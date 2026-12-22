@@ -1,0 +1,106 @@
+# Tries prototypes/watch on real Windows, Mac and Linux machines. Not for merging.
+name: Watch prototype
+
+on:
+  push:
+    branches: [claude/project-thread-jipo8b]
+    paths: [prototypes/**, .github/workflows/watch-prototype.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release --manifest-path prototypes/watch/Cargo.toml
+      - name: As a standard user
+        shell: pwsh
+        run: |
+          # The builder's own account is an administrator, so make one that isn't.
+          $plain = 'Pw-' + [guid]::NewGuid()
+          New-LocalUser player -Password (ConvertTo-SecureString $plain -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember -Group Users -Member player
+          $who = [pscredential]::new('player', (ConvertTo-SecureString $plain -AsPlainText -Force))
+          $dir = 'C:\watch-test'
+          mkdir $dir | Out-Null
+          icacls $dir /grant 'player:(OI)(CI)F' | Out-Null
+          copy prototypes/watch/target/release/watch-prototype.exe $dir
+          $exe = "$dir\watch-prototype.exe"
+          $server = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 5999)
+          $server.Start()
+          $address = "$((Get-NetIPAddress -AddressFamily IPv4 | Where-Object IPAddress -ne '127.0.0.1')[0].IPAddress):5999"
+
+          foreach ($breakaway in $null, '1') {
+            $env:ALLOW_BREAKAWAY = $breakaway
+            Write-Host "===== breakaway allowed: $([bool]$breakaway)"
+            Remove-Item "$dir\game.pid" -ErrorAction Ignore
+            $common = @{ Credential = $who; WorkingDirectory = $dir; PassThru = $true; UseNewEnvironment = $false }
+            $game = Start-Process $exe "game $dir $address" @common -RedirectStandardOutput "$dir\game.txt" -RedirectStandardError "$dir\game-err.txt"
+            while (-not (Test-Path "$dir\game.pid")) { Start-Sleep -Milliseconds 100 }
+            Start-Sleep 1
+            $watch = Start-Process $exe "watch $(Get-Content $dir\game.pid)" @common -RedirectStandardOutput "$dir\watch.txt" -RedirectStandardError "$dir\watch-err.txt"
+            $watch.WaitForExit(); $game.WaitForExit()
+            Get-Content "$dir\game.txt", "$dir\game-err.txt", "$dir\watch.txt", "$dir\watch-err.txt"
+          }
+
+          Write-Host '===== game goes on when the watcher is stopped'
+          Remove-Item "$dir\game.pid"
+          $game = Start-Process $exe "game $dir $address" @common -RedirectStandardOutput "$dir\game.txt"
+          while (-not (Test-Path "$dir\game.pid")) { Start-Sleep -Milliseconds 100 }
+          Start-Sleep 1
+          $watch = Start-Process $exe "watch $(Get-Content $dir\game.pid)" @common
+          Start-Sleep 2
+          Stop-Process $watch
+          $game.WaitForExit()
+          Get-Content "$dir\game.txt"
+
+          Write-Host '===== event tracing as a standard user'
+          Start-Process logman 'create trace dmm -p Microsoft-Windows-Kernel-Process -o t.etl -ets' @common -Wait -RedirectStandardOutput "$dir\etw.txt" | Out-Null
+          Get-Content "$dir\etw.txt"
+      - run: prototypes/watch/target/release/watch-prototype.exe snapshot C:\watch-test\saves
+
+  others:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release --manifest-path prototypes/watch/Cargo.toml
+      - run: |
+          id
+          bin=$PWD/prototypes/watch/target/release/watch-prototype
+          dir=$(mktemp -d)
+          python3 -c "
+          import socket, time
+          s = socket.create_server(('0.0.0.0', 5999), backlog=50)
+          time.sleep(60)" &
+          sleep 1
+          (cd / && SteamAppId=5246700 nohup "$bin" game "$dir" 127.0.0.1:5999 > "$dir/game.txt" 2>&1 &)
+          sleep 2
+          "$bin" watch "$(cat "$dir/game.pid")"
+          cat "$dir/game.txt"
+          "$bin" snapshot "$dir/saves"
+      # Proton is Wine with changes, so this is close to it but not the same.
+      - name: A Windows program in Wine, watched from Linux
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq wine64 gcc-mingw-w64-x86-64 > /dev/null
+          rustup target add x86_64-pc-windows-gnu
+          cargo build --release --target x86_64-pc-windows-gnu --manifest-path prototypes/watch/Cargo.toml
+          export WINEDEBUG=-all WINEPREFIX=$HOME/prefix
+          timeout 100 wine wineboot -i || true
+          python3 -c "
+          import socket, time
+          s = socket.create_server(('0.0.0.0', 5998), backlog=50)
+          time.sleep(60)" &
+          dir=$(mktemp -d)
+          exe=$PWD/prototypes/watch/target/x86_64-pc-windows-gnu/release/watch-prototype.exe
+          (cd / && SteamAppId=5246700 nohup wine "$exe" game "Z:$dir" 127.0.0.1:5998 > "$dir/game.txt" 2>&1 &)
+          for i in $(seq 100); do test -f "$dir/game.pid" && break; sleep 0.2; done
+          pid=$(pgrep -f 'watch-prototype.exe game' | tail -1)
+          prototypes/watch/target/release/watch-prototype watch "$pid"
+          cat "$dir/game.txt"
