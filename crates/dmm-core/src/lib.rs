@@ -4,6 +4,7 @@
 
 mod beside;
 pub mod changelog;
+pub mod changes;
 pub mod check;
 pub mod choices;
 pub mod conflicts;
