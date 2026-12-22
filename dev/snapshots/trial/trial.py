@@ -4,7 +4,7 @@ python trial.py <copy> <new results folder> [--only NAME...]
 
 <copy> holds `game` (with Defilade.exe and DefiladeSE) and `data` (what the game gets as APPDATA).
 Never the real install. It refuses to start while any Defilade is running, and stops only the game
-it started. Takes about 12 minutes. report.txt in the results folder says what came out."""
+it started. Takes about 20 minutes. report.txt in the results folder says what came out."""
 import argparse, hashlib, json, os, shutil, subprocess, sys, time
 from pathlib import Path
 
@@ -17,6 +17,10 @@ RUNS = [  # name, requests, extra. "*x" is the snapshot that run x took.
     ("load100-twice", [{"do": "load", "id": "*made100", "seconds": 30}, {"do": "load", "id": "*made100", "seconds": 30}], {}),
     ("made300", [{"do": "make", "name": "Three hundred", "men": 300}], {}),
     ("load300", [{"do": "load", "id": "*made300", "seconds": 20}], {}),
+    # The battle in a process of its own, as the game does without DefiladeSE.
+    ("split", [{"do": "take", "name": "Split", "men": 15}], {"skirmish": True, "split": True}),
+    ("split-load", [{"do": "load", "id": "*split", "seconds": 20}], {"split": True}),
+    ("split-made", [{"do": "make", "name": "Split hundred", "men": 100}], {"split": True}),
 ]
 
 def running():
@@ -36,6 +40,10 @@ def read(path):
 def alike(a, b):
     """How two moments differ: men that differ in each value, and how far apart they stand."""
     if not a or not b: return "nothing to compare"
+    by_name = [{m[0]: m for m in side["men"]} for side in (a, b)]
+    if by_name[0].keys() == by_name[1].keys() and len(by_name[0]) == len(a["men"]):
+        # The same men, perhaps in another order.
+        a, b = ({**side, "men": [men[n] for n in sorted(men)]} for side, men in zip((a, b), by_name))
     names = ["name", "team", "dead", "downed", "x", "y", "z", "hp", "ammo", "grenades", "posture", "suppression", "state", "goal"]
     differ = {n: sum(p[i] != q[i] for p, q in zip(a["men"], b["men"])) for i, n in enumerate(names)}
     apart = sorted(sum((p[i] - q[i]) ** 2 for i in (4, 5, 6)) ** .5 for p, q in zip(a["men"], b["men"]))
@@ -67,7 +75,6 @@ def main():
     ids = {}
     try:
         user.mkdir(parents=True, exist_ok=True)
-        config.write_text("{}")
         helper.mkdir()
         shutil.copy(next(p for p in (HERE / "helper.gd", HERE / "../../../crates/dmm-core/snapshots/main.gd") if p.exists()), helper / "main.gd")
         (helper / "mod.json").write_text('{"id": "dmm_snapshots", "name": "Battle snapshots", "version": "1", "author": ""}')
@@ -82,6 +89,7 @@ def main():
             if any(r.get("id") == "missing" for r in requests):
                 say("skipped, there is no snapshot for it"); continue
             (own / "trial.json").write_text(json.dumps({"out": str(place).replace("\\", "/"), **extra}))
+            config.write_text(json.dumps({"single_process_sp": not extra.get("split", False)}))
             (helper / "state.json").unlink(missing_ok=True)
             before, begun, n = saves(user), time.time(), 1
             def ask(): (helper / "request.json").write_text(json.dumps({"n": n, "close": n == len(requests), **requests[n - 1]}))
@@ -98,6 +106,10 @@ def main():
                     say("FAIL it took too long and was stopped"); process.kill(); break
                 time.sleep(.3)
             process.wait()
+            for _ in range(60):  # The battle's own process ends a little later.
+                if not running(): break
+                time.sleep(.5)
+            else: say("FAIL a Defilade is still running after 30 s")
             state = read(helper / "state.json") or state
             say("ok  " if state.get("stage") == "done" else "FAIL", json.dumps(state))
             say(f"exit {process.returncode}, {time.time() - begun:.0f} s, stages {stages}")
@@ -113,7 +125,7 @@ def main():
         for p in sorted(shots.rglob("*")):
             if p.is_file(): say(f"{p.stat().st_size:>12,} {p.relative_to(shots)}")
         say("\n== Taken, against just after loading")
-        for made, load in (("skirmish", "skirmish-load"), ("made100", "load100"), ("made300", "load300")):
+        for made, load in (("skirmish", "skirmish-load"), ("made100", "load100"), ("made300", "load300"), ("split", "split-load")):
             say(load, alike(read(out / made / "taken.json"), read(out / load / "load1-00.json")))
         say("\n== Two loads of one snapshot, every 4 seconds")
         for other, first in (("a new start", ("load100-twice", 1)), ("loaded again in the same game", ("load100-twice", 2))):

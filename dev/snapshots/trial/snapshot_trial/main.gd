@@ -8,10 +8,14 @@ var _mark := -1.0
 var _step := 0
 var _loads := 0
 var _started := false
+var _told := false
 
 func _mod_init(api) -> void:
 	_api = api
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	var split = ResourceLoader.load("res://scripts/core/solo_split.gd")
+	# The window tells it all, also about a battle in a process of its own.
+	set_process(not (split and split.is_child))
 	_plan = _api.load_json("trial.json", {})
 	get_tree().create_timer(300.0, true, false, true).timeout.connect(get_tree().quit)
 
@@ -34,9 +38,15 @@ func _process(_delta: float) -> void:
 			_write("taken", game)
 		if stage == "loading":
 			_loads += 1
+			_told = false
 			_mark = -1.0
 			_step = 0
 		_stage = stage
+	if stage == "running" and not _told:
+		_told = true
+		var said: Dictionary = ResourceLoader.load("res://scripts/core/save_game.gd").last.duplicate()
+		said.erase("live")
+		FileAccess.open(str(_plan["out"]).path_join("load%d-report.txt" % _loads), FileAccess.WRITE).store_string(str(said).left(100000))
 	if stage in ["loading", "running"] and _api.is_in_match() and game.soldiers.size() > 0 and not ResourceLoader.load("res://scripts/core/save_game.gd").busy:
 		var time := float(game.get("sim_time"))
 		if _mark < 0.0:

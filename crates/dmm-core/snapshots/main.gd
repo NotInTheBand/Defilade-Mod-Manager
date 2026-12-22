@@ -52,12 +52,15 @@ func _process(_delta: float) -> void:
 		_begin(asked)
 	if not _job["stage"] in ENDED:
 		_step()
+	_hold(_job.get("held", false) and _api.is_in_match())
 	_tell()
 
 func _begin(asked: Dictionary) -> void:
 	if _job["stage"] == "saving" or _job["stage"] == "loading":
 		return  # Its turn comes when that is over.
 	var testing: bool = _job["testing"]
+	_hold(false)
+	_all_back()
 	_job.clear()
 	_job.merge({"n": int(asked["n"]), "do": str(asked.get("do", "")), "id": str(asked.get("id", "")), "text": "",
 		"name": str(asked.get("name", "")), "want": int(asked.get("men", 0)), "seconds": float(asked.get("seconds", 0)), "build": asked.get("build"),
@@ -82,11 +85,17 @@ func _stage(name: String) -> void:
 	_job["since"] = Time.get_ticks_msec()
 
 func _fail(why: String) -> void:
+	_all_back()
 	_job["text"] = why
 	_stage("failed")
 	_api.log_warn("Snapshot: %s." % why)
 	if _job.get("close", false):
 		_close()
+
+# The game's own reason, if it gave one.
+func _because(said) -> String:
+	var why := str(said.get("why", "")) if said is Dictionary else ""
+	return "" if why == "" else ": " + why.left(300)
 
 func _seconds() -> float:
 	return (Time.get_ticks_msec() - int(_job["since"])) / 1000.0
@@ -102,8 +111,8 @@ func _missing() -> bool:
 	var game_save = _script("core/save_game.gd")
 	var store = _script("core/save_store.gd")
 	var campaign = _script("core/campaign_save.gd")
-	if game_save and store and campaign and "busy" in game_save and "root" in store and "path" in campaign \
-			and _takes(game_save, {"can_save": 1, "save": 4, "load_game": 3}) \
+	if game_save and store and campaign and "busy" in game_save and "last" in game_save and "root" in store and "path" in campaign \
+			and _takes(game_save, {"can_save": 1, "save_now": 4, "load_game": 3}) \
 			and _takes(store, {"use_root": 1, "new_slot_id": 0, "generations": 1, "slot_dir": 1}):
 		return false
 	_fail("This version of Defilade saves battles in another way, so snapshots don't work with it yet")
@@ -144,7 +153,8 @@ func _step() -> void:
 # ---- Taking one ----
 
 func _wait_for_men() -> void:
-	if not _api.is_in_match():
+	# The men are there before the map is ready, and then the clock doesn't run yet.
+	if not _api.is_in_match() or float(_api.get_game().get("sim_time")) < 1.0:
 		return
 	var men := _count()[0]
 	if men > 0 and men >= int(_job["want"]):
@@ -156,8 +166,6 @@ func _save() -> void:
 	var game: Node = _api.get_game()
 	var game_save = _script("core/save_game.gd")
 	var store = _script("core/save_store.gd")
-	if _api.is_solo_split_active():
-		return _fail("This battle runs in a process of its own. Turn on DefiladeSE's single process for single player, and start the battle again")
 	if game_save.busy or not game_save.can_save(game):
 		return _fail("The game can't save this battle right now")
 	_stage("saving")
@@ -166,11 +174,16 @@ func _save() -> void:
 	var count := _count()
 	var squads := _there("squads")
 	var modded := _modded()
+	var bench = _script("modes/bench_battles.gd")
+	var held: bool = bench != null and bench.get("holding") == true
 	DirAccess.make_dir_recursive_absolute(_folder())
 	job["own_root"] = store.root
+	# The game only saves a battle that stands still, and mods can use that to tidy up.
+	var stood := await _stand_still()
 	store.use_root(_folder())
 	var id: String = store.new_slot_id()
-	var said = await game_save.save(game, id, str(job["name"]))
+	var said = await game_save.save_now(game, id, str(job["name"]))
+	_go_on(stood)
 	if int(job["n"]) != n or job["stage"] != "saving":
 		return
 	var made: bool = not store.generations(id).is_empty()
@@ -178,7 +191,7 @@ func _save() -> void:
 	_own_saves_back()
 	job["said"] = str(said).left(500)
 	if not made:
-		return _fail("The game couldn't save this battle")
+		return _fail("The game couldn't save this battle" + _because(said))
 	var mods := []
 	for mod in _se.mods.values():
 		if mod["status"] == "loaded" and not str(mod["id"]).begins_with("dmm_"):
@@ -186,13 +199,40 @@ func _save() -> void:
 	job["id"] = id
 	job["modded"] = modded
 	_write(_folder().path_join(id + ".json"), {
-		"id": id, "name": job["name"], "men": count[0], "vehicles": count[1], "squads": squads, "modded": modded, "made": int(Time.get_unix_time_from_system()),
+		"id": id, "name": job["name"], "men": count[0], "vehicles": count[1], "squads": squads, "modded": modded, "held": held, "made": int(Time.get_unix_time_from_system()),
 		"battle_time": float(game.get("sim_time")), "folder": place.trim_prefix(_folder()).trim_prefix("/"), "build": job["build"], "mods": mods,
 	})
 	_api.notify("Snapshot taken with %d men" % count[0], "success")
 	if modded > 0:
 		_api.log_warn("Snapshot: a mod changed the script of %d soldiers, squads or vehicles. The game can leave those out." % modded)
 	_finish()
+
+# Returns whether the battle stood still already, such as under the pause menu.
+func _stand_still() -> bool:
+	var stood := get_tree().paused
+	var split = _split_battle()
+	if split:
+		# The battle has a process of its own, and this makes the game's window stop it.
+		_script("core/solo_split.gd").hold_for(self, true)
+		for i in 300:
+			if split.get("_sent_stop") == true:
+				break
+			await get_tree().process_frame
+	else:
+		get_tree().paused = true
+	for i in 2:
+		await get_tree().process_frame
+	return stood
+
+func _go_on(stood: bool) -> void:
+	if _split_battle():
+		_script("core/solo_split.gd").hold_for(self, false)
+	else:
+		get_tree().paused = stood
+
+func _split_battle():
+	var split = _script("core/solo_split.gd")
+	return split.get("i") if split and _takes(split, {"joined": 0, "hold_for": 2}) and split.joined() else null
 
 func _own_saves_back() -> void:
 	if _job.has("own_root"):
@@ -208,8 +248,16 @@ func _menu() -> Node:
 func _at_menu() -> void:
 	if _seconds() > MENU_S:
 		return _fail("The game's main menu didn't come up")
-	# From one battle to the next there is no menu in between.
-	if not _api.is_in_match():
+	# From one battle to a snapshot there is no menu in between, except from a Performance
+	# battle: the game can't load or save what comes straight after one.
+	if _api.is_in_match():
+		var bench = _script("modes/benchmark.gd")
+		if _job["do"] == "make" or (bench and bench.get("active") == true):
+			if not _job.has("left"):
+				_job["left"] = true
+				_api.get_game()._quit_to_tester_menu()
+			return
+	else:
 		var menu := _menu()
 		if menu == null:
 			_job["menu"] = 0
@@ -251,16 +299,28 @@ func _wait_for_battle() -> void:
 		_own_saves_back()
 		return _fail("The battle didn't start")
 	var game: Node = _api.get_game()
+	var game_save = _script("core/save_game.gd")
+	if game_save.busy:
+		return
+	if not _job.get("loaded", false):
+		if game_save.last.get("restored", false) != true:
+			_own_saves_back()
+			return _fail("Defilade couldn't bring that battle back" + _because(game_save.last))
+		_job["loaded"] = true
+		var then := _written()
+		_compare(then)
+		_unpause(game)
+		_job["held"] = then.get("held", false) == true
+		return
 	var time := float(game.get("sim_time")) if game and _api.is_in_match() else -1.0
 	var count := _count()
-	var moved: bool = time > float(_job.get("time", INF)) and count[0] > 0 and not _script("core/save_game.gd").busy
+	var moved: bool = time > float(_job.get("time", INF)) and count[0] > 0
 	_job["time"] = time
 	# The clock of the map that is being built moves for a moment too.
 	_job["moves"] = int(_job.get("moves", 0)) + 1 if moved else 0
 	if int(_job["moves"]) < 3:
 		return
 	_own_saves_back()
-	_compare()
 	_job["load_seconds"] = _seconds()
 	_job["men_first"] = count[0]
 	_job["vehicles_first"] = count[1]
@@ -269,10 +329,30 @@ func _wait_for_battle() -> void:
 	_job["time_first"] = time
 	_stage("running")
 
-# What was in the battle when it was saved and isn't now. Men who fell since still count.
-func _compare() -> void:
+# The game shows a loaded battle standing still, under its pause menu.
+func _unpause(game: Node) -> void:
+	var menu = game.get("pause_menu")
+	if is_instance_valid(menu) and menu.has_method("close"):
+		menu.close()
+	var pause = _script("modes/tactical_pause.gd")
+	if pause and is_instance_valid(pause.get("i")) and pause.i.get("held") == true:
+		pause.i.hold(false)
+	get_tree().paused = false
+
+func _written() -> Dictionary:
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(_folder().path_join(str(_job["id"]) + ".json")))
-	var then: Dictionary = parsed if parsed is Dictionary else {}
+	return parsed if parsed is Dictionary else {}
+
+# In a Performance battle the generals and the supplies stand still. The game forgets that
+# when it loads one, and then the battle would grow.
+func _hold(on: bool) -> void:
+	var bench = _script("modes/bench_battles.gd")
+	if bench and "holding" in bench and (on or _job.get("holds", false)):
+		bench.holding = on
+		_job["holds"] = on
+
+# What was in the battle when it was saved and isn't now. Men who fell since still count.
+func _compare(then: Dictionary) -> void:
 	for name in ["men", "vehicles", "squads"]:
 		_job["missing_" + name] = maxi(int(then.get(name, 0)) - _there("soldiers" if name == "men" else name), 0)
 
@@ -304,13 +384,33 @@ func _begin_battle() -> void:
 	if bench == null or menu == null or not menu.has_signal("benchmark_pressed") or not "men_override" in bench:
 		return _fail("This version of Defilade has no battles to start by itself. Start one and take a snapshot of it")
 	_stage("making")
+	# In one process, or the number of men doesn't reach the battle. And without the game's own
+	# test, which starts by itself after a while.
+	_set_aside("core/solo_split.gd", "on")
+	_set_aside("modes/benchmark.gd", "auto_check")
 	menu.emit_signal("benchmark_pressed")
+
+func _set_aside(path: String, name: String) -> void:
+	var script = _script(path)
+	if script and name in script:
+		_job["aside " + name] = script.get(name)
+		script.set(name, false)
+
+func _all_back() -> void:
+	for at in [["core/solo_split.gd", "on"], ["modes/benchmark.gd", "auto_check"]]:
+		if _job.has("aside " + at[1]):
+			_script(at[0]).set(at[1], _job["aside " + at[1]])
+			_job.erase("aside " + at[1])
+	if _job.has("override"):
+		_script("modes/bench_battles.gd").men_override = _job["override"]
+		_job.erase("override")
 
 func _make() -> void:
 	if _seconds() > BUILD_S:
 		return _fail("The battle didn't get that many men")
 	var game: Node = _api.get_game()
-	if not _api.is_in_match() or float(game.get("sim_time")) < 3.0:
+	# The game places men of its own first. Its pause menu comes last.
+	if not _api.is_in_match() or not is_instance_valid(game.get("pause_menu")) or float(game.get("sim_time")) < 3.0:
 		return
 	if not _job.has("staged"):
 		var bench = _script("modes/bench_battles.gd")
@@ -326,8 +426,11 @@ func _make() -> void:
 		# A few fall before the last ones stand.
 		if _count()[0] >= int(_job["want"]) * 0.9:
 			_job["staged"] = float(game.get("sim_time"))
-			_script("modes/bench_battles.gd").men_override = _job["override"]
+			var lab = _script("core/perf_lab.gd")
+			if lab and _takes(lab, {"shut": 0}):
+				lab.shut()
 	elif float(game.get("sim_time")) > float(_job["staged"]) + 3.0:
+		_all_back()
 		_save()
 
 # ---- Telling the manager ----
@@ -377,7 +480,7 @@ func _list(game: Node, name: String) -> Array:
 func _tell() -> void:
 	var count := _count()
 	var state := {"pid": OS.get_process_id(), "at": int(Time.get_unix_time_from_system()), "in_battle": _api.is_in_match(), "men": count[0], "vehicles": count[1]}
-	for key in ["n", "stage", "text", "id", "want", "testing", "said", "load_seconds", "men_first", "vehicles_first", "modded", "missing_men", "missing_vehicles", "missing_squads", "men_last", "vehicles_last", "frames_a_second", "ticks_a_second", "speed"]:
+	for key in ["n", "stage", "text", "id", "want", "testing", "said", "load_seconds", "men_first", "vehicles_first", "modded", "missing_men", "missing_vehicles", "missing_squads", "men_last", "vehicles_last", "frames_a_second", "ticks_a_second", "speed", "holds"]:
 		if _job.has(key):
 			state[key] = _job[key]
 	_write(_api.mod_dir.path_join(STATE), state)

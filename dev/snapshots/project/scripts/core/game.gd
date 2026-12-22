@@ -5,6 +5,8 @@ extends Node3D
 const Campaign = preload("res://scripts/core/campaign_save.gd")
 const Menu = preload("res://scripts/ui/tester_menu.gd")
 const Squad = preload("res://scripts/ai/squad.gd")
+const Pause = preload("res://scripts/ui/pause_menu.gd")
+const Benchmark = preload("res://scripts/modes/benchmark.gd")
 class Man extends Node3D:
 	var dead := false
 	var downed := false
@@ -15,6 +17,8 @@ var arena
 var sim_time := 0.0
 var growing := false
 var menu: Node
+var pause_menu: Node
+var can_be_saved := false
 var _menu_in_match := false
 var _menu_backdrop := false
 var match_over := false
@@ -26,9 +30,8 @@ func _ready() -> void:
 	var se = script.new()
 	se.name = "DefiladeSE"
 	get_tree().root.add_child.call_deferred(se)
-	menu = Menu.new()
-	menu.benchmark_pressed.connect(func(): start(0))
-	add_child(menu)
+	add_child(preload("res://scripts/core/solo_split.gd").new())
+	open_menu()
 	var args := OS.get_cmdline_user_args()
 	if "--battle" in args:
 		growing = true
@@ -36,12 +39,30 @@ func _ready() -> void:
 	if "--reload" in args:
 		await get_tree().create_timer(4.0).timeout
 		se.reload_all_mods()
+func open_menu() -> void:
+	menu = Menu.new()
+	menu.benchmark_pressed.connect(start_benchmark)
+	add_child(menu)
+func _quit_to_tester_menu() -> void:
+	Benchmark.active = false
+	arena = null
+	_menu_in_match = false
+	open_menu()
+# The game places men of its own a while after the battle began, and its pause menu after that.
+func start_benchmark() -> void:
+	start(0)
+	Benchmark.active = true
+	await get_tree().create_timer(4.0).timeout
+	add_men(10)
+	pause_menu = Pause.new()
+	add_child(pause_menu)
 # As in the game, any battle writes to the one campaign.
 func start(men: int, at := 0.0) -> void:
 	if menu:
 		menu.queue_free()
 		menu = null
 	Campaign.save(self)
+	can_be_saved = not Benchmark.active
 	for man in soldiers:
 		man.queue_free()
 	soldiers.clear()
