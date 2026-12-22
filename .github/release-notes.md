@@ -45,3 +45,5 @@ Mods are scripts that run with the same access to your computer as the game. Onl
 - Only `.zip` archives work. Unpack `.7z` and `.rar` files and zip the mod's folder.
 
 `SHA256SUMS.txt` lists checksums, if you want to check a download.
+
+Free software under the [GPL 3.0](https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/v{{version}}/LICENSE).

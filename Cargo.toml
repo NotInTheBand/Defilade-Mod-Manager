@@ -5,6 +5,7 @@ members = ["crates/dmm-core", "src-tauri"]
 [workspace.package]
 version = "0.4.0"
 edition = "2021"
+license = "GPL-3.0-only"
 
 [profile.release]
 lto = "thin"
