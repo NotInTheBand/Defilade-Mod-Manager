@@ -6,7 +6,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 
 ## Layout
 
-- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `settings.rs` mod settings, `install.rs` handles zips, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
+- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `settings.rs` mod settings, `install.rs` handles zips, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `nexus.rs` does the same for mods and finds their author and page, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
 - `src-tauri`: thin Tauri commands over the core.
 - `ui`: the page. Mod text is untrusted, so set it with `textContent`, never `innerHTML`.
 - `.github/workflows/build.yml`: lints, tests and builds on all three systems.
@@ -31,6 +31,8 @@ Checked against the game (v0.1.261) and DefiladeSE 1.1.3's source in December 20
 - The F9 menu stores its off switches in `disabled_mods` in `<user data>/defiladese_config.json`, next to every mod's settings. Preserve the other keys. The running game overwrites this file.
 - Nexus upload numbers (6) don't match DefiladeSE's own version (1.1.3), so `updates.rs` compares upload dates. It finds the installed copy's date from the size of the zip it came from, or from `KNOWN_VERSION`; raise that constant when a new DefiladeSE is checked. Nexus's file listing (`modFileContents`) lags by a week or more, so don't rely on it. It uses the public `api.nexusmods.com/v2/graphql`, which needed no key in December 2026 but isn't officially documented, so a failed check must never block anything.
 - Mac loader: `Defilade.app/Contents/Frameworks/libsentry.macos.release.dylib`, original kept as `libsentry_orig.macos.release.dylib`. The Mac instructions on DefiladeSE's page say the same (December 2026), and make keeping the original optional. Not checked against the real Mac files.
+
+Mods and Nexus pages: no `mod.json` names its page, and some have a wrong author ("you", "Local"). Nexus file names carry the mod number, so `install.rs` saves it with the file size in `dmm-source.json` in the mod's folder. `nexus.rs` trusts it only if the page has an upload of exactly that size. A Nexus file version ("24") often differs from the mod's own ("1.1.5"), so never compare the two; an update is a newer live upload that replaces ours. Checked with 11 real downloads in December 2026.
 
 Load order: DefiladeSE sorts by `priority`, then id, then puts `depends` first. Nothing else sets it, so `order.rs` edits `priority` in as few `mod.json` files as it can and keeps the original as `dmm_own_priority`. That key also marks a place the person chose, which `install.rs` carries over on update.
 
