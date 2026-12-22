@@ -37,6 +37,8 @@ to what you need:
 | Give money or men, or change limits and buildings | [Sides, armies and money](#sides-armies-and-money) |
 | Make the computer play differently | [The computer's side](#the-computers-side) |
 | Bring in new units | [Adding units](#adding-units) |
+| Make a battle of your own, with things that happen in it | [Battles of your own](#battles-of-your-own) |
+| Show messages, or read files and text from other people | [Text and speech](#text-and-speech), [Files and text from others](#files-and-text-from-others) |
 | Change the ground or houses | [The world](#the-world) |
 | Change trenches | [Trenches](#trenches) |
 | Change smoke, flashes or sounds | [Effects and sound](#effects-and-sound) |
@@ -54,8 +56,9 @@ Everything in order: [The short version](#the-short-version), [The engine](#the-
 [Shooting and explosions](#shooting-and-explosions), [Soldiers](#soldiers),
 [How soldiers are animated](#how-soldiers-are-animated), [Minds](#minds), [Squads](#squads), [Vehicles](#vehicles),
 [Sides, armies and money](#sides-armies-and-money), [The computer's side](#the-computers-side),
-[Adding units](#adding-units), [The world](#the-world), [Trenches](#trenches), [Cover and routes](#cover-and-routes),
-[Effects and sound](#effects-and-sound), [Camera and panels](#camera-and-panels), [Threads](#threads),
+[Adding units](#adding-units), [Battles of your own](#battles-of-your-own), [The world](#the-world), [Trenches](#trenches), [Cover and routes](#cover-and-routes),
+[Effects and sound](#effects-and-sound), [Camera and panels](#camera-and-panels), [Text and speech](#text-and-speech),
+[Files and text from others](#files-and-text-from-others), [Threads](#threads),
 [Big battles](#big-battles), [A battle can run in a second process](#a-battle-can-run-in-a-second-process), [Online games](#online-games),
 [Ways to change the game, safest first](#ways-to-change-the-game-safest-first), [Saved battles](#saved-battles),
 [What things cost](#what-things-cost), [What goes wrong most](#what-goes-wrong-most),
@@ -151,17 +154,25 @@ to one quick check.
 ## How a battle runs
 
 1. **Starting.** The menu (`ui/tester_menu.gd`) sends its signal `play_pressed` with a map number. Sending that signal
-   from a mod starts an offline skirmish with the settings in the menu. **[seen]**
-2. **Loading.** About 30 seconds in our run, spread over some 700 frames: soldiers' models, then ground, water, towns,
-   trees, cover, flags and last the generals. **[seen]** Mods run meanwhile, and much is still null.
+   from a mod starts an offline skirmish with the settings in the menu. **[seen]** The menu is made anew each time it
+   opens, and `game.tester_menu` holds it. To add a button, wait for it with DefiladeSE's `watch_nodes`. **[code]**
+2. **Loading.** A skirmish usually takes 21 to 35 seconds and once took 111. Campaign maps took 16 to 42. It is spread
+   over hundreds of frames: soldiers' models, then ground, water, towns, trees, cover, flags and last the generals.
+   **[seen]** Mods run meanwhile, and much is still null.
 3. **`match_started`.** DefiladeSE sends it when the world is built. The loading picture is still up for some seconds,
    and soldiers can still be missing. Wait for `soldier_spawned` rather than reading the list
    once.
 4. **Fighting.** See [One step and one frame](#one-step-and-one-frame).
 5. **`match_ended`.** DefiladeSE sends it when `match_over` turns true, or when the player leaves. **[mods]**
 
-Defilade keeps one saved war, and **starting any battle replaces it.** **[seen]** Say so before you ask someone to try
-a mod in a battle, so they can copy their saves first. Defilade Mod Management does that when it starts a modded game.
+A skirmish ends for a side when it has lost its last base, or all its soldiers if it never had a base. `match_over`,
+`winner` and `win_reason` hold the result, and `ui/match_end.gd` shows it. **[code]**
+
+**Defilade keeps one saved war, and a Defend battle can overwrite it.** Only the campaign's own code writes that file, and
+Skirmish and Sandbox don't use it. Defend does, with a file of its own, but goes back to the player's file a moment too
+early when you leave. **[code]** We lost a saved war that way once, and haven't repeated it on purpose. So before you ask
+someone to try a mod in Defend, tell them to copy their saves. Defilade Mod Management does that when it starts a modded
+game.
 
 The modes are in the enum `Mode` of `core/match_config.gd`: `SKIRMISH`, `CONQUEST`, `TRENCHES`, `OPERATION`, `RTS`,
 `RANGE`, `SIEGE`, `SANDBOX`, `STUDIO`, `SURVIVAL`, `CAMPAIGN`, `ROYALE` and `HUNT`. The skirmish from the menu is `RTS`:
@@ -393,6 +404,29 @@ The game object has functions for it: `spawn_squad_card(team, at, tool, rally)`,
 Use these and never `Soldier.new()`: a soldier needs a mind, a squad, a class, a model and a place in the lists. Get the
 height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_solid_world(at)`. **[names]**
 
+## Battles of your own
+
+For a mod that sets up a battle and lets things happen in it. All **[code]**, and none of it tried in the game yet.
+
+- **Which mode.** Sandbox never ends by itself and has no money, bases or fog of war. A skirmish has all of them, and ends as
+  described in [How a battle runs](#how-a-battle-runs).
+- **An example to follow** is the tutorial, `modes/first_battle.gd`. It is a skirmish with steps, messages and an attack that
+  comes when it is wanted.
+- **Placing.** `spawn_rts_infantry` can put a new soldier into a nearby squad that is short of men, and can change its kind.
+  For exact squads and vehicles look at `modes/sandbox_hand.gd`, which also takes them away again cleanly.
+- **Keeping units away from the computer.** The skirmish general leaves out squads with the meta `stage_hold`, and vehicles
+  whose `player` is true. `ai/field_general.gd` leaves out what is in its `in_hand`. That is how the sandbox lets a player take
+  over a unit and give it back (`modes/sandbox_orders.gd`).
+- **A general for a few units.** `setup_group(...)` in `ai/field_general.gd` makes one for the soldiers and vehicles you name.
+  You have to run its steps yourself. It puts the soldiers into new squads, so remember soldiers and not squads.
+- **Orders.** Give them to a squad, a mind or a vehicle. What you set on a soldier directly is undone at the next thought.
+- **Single units.** `modes/sandbox_test.gd` can switch off a unit's mind, protect it, heal it and repair it.
+- **Noticing what happens.** There are signals for deaths, wounds, shots, wrecks, purchases, bases, towns, deliveries and trench
+  work. We found none for squads, fog of war or buildings. So look a few times a second whether someone is in an area, is
+  seen, or has lost half a squad.
+- **Several players.** Follow `modes/sandbox_net.gd`: a player's game asks for something by name, and the host checks it and
+  does it. Read [Online games](#online-games) first.
+
 ## The world
 
 - `arena.boxes` lists every solid block: walls, houses, rocks. Our small map had about 10,000, and cover and routes are
@@ -484,6 +518,31 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
 - Keys the game uses: F3, F4, F8 and F11. F9 is DefiladeSE's menu and F12 is Steam's. Players can change the
   game's keys. **[seen]**
 
+## Text and speech
+
+All **[code]**, and not tried in the game yet.
+
+- `ui/hq_caption.gd` types a subtitle: `say(text, seconds, alarm)`. `alarm` gives it a red mark.
+- `fx/radio_rig.gd` plays sounds as a radio call. `transmit(...)` takes one dictionary with the sounds in `lines`, and returns
+  how many seconds the call takes.
+- In the campaign, `say(side, text, at)` of `logistics/campaign_war.gd` shows a line written as "Name: words" with its speaker.
+- In the campaign, each soldier of a unit can bring a `record` with name, rank and experience into the battle.
+- For a menu page in the game's look, see `ui/menu_style.gd`.
+
+## Files and text from others
+
+A name, a chat line, a shared scenario or a downloaded file can come from anyone. Two of Godot's comforts turn it into code
+that runs on the player's computer:
+
+- **Never show such text in a `RichTextLabel` with `bbcode_enabled`.** An `[img]` tag in it can make Godot load a resource
+  file, and a script inside that file runs at once. **[tested]** Use a `Label`. If you need colours or bold, leave
+  `bbcode_enabled` off and build the text with `push_bold()` and `add_text()`.
+- **Never use `load()` on a `.tres`, `.tscn` or `.res` from someone else**, for the same reason. Share JSON or plain text
+  instead, and read pictures and sounds from their bytes, for example with `Image.load_png_from_buffer`.
+- Check everything you read: is the key there, is it the right type, is the number within limits?
+- `JSON.parse_string` turns every number into a decimal one. **[tested]** Use `int(...)` before you use it as an index or
+  compare it with an enum.
+
 ## Threads
 
 - `core/tick_crew.gd` runs soldiers' steps and `units/pose_crew.gd` their poses on several threads in big battles. **[code]**
@@ -523,7 +582,7 @@ To measure your own mod:
 
 - The game's Performance page, under Single Player, starts battles of a fixed size from `modes/bench_battles.gd`. They are
   better for comparing than a normal battle, but two runs of the same one differed by 40 %. So switch your mod's work on
-  and off several times within one battle. They replace the saved war like any other battle.
+  and off several times within one battle.
 - 14 seconds after that page opens, the game starts a check of the computer that changes the zoom and graphics and
   pauses now and then. What you measure during it says nothing about your mod.
 - Godot's `Performance.TIME_PROCESS` and `TIME_PHYSICS_PROCESS` give the worst moment of the last second and not the average.
@@ -612,6 +671,8 @@ save has been tried.
   afterwards. Add only `static var`s to it, because every other variable goes into the save. **[tested]**
 - Values you changed on a unit are saved with it. If your mod multiplies a value at the start of each battle, a loaded battle
   gets it twice. Mark what you changed, or set the value instead of multiplying it.
+- Saving works in skirmish, Sandbox, Frontlines and Defend, but not in the tutorial, missions, replays or online games.
+- Metadata you put on a unit is saved with it, unless its name starts with `__` or `_edit_`.
 - True or false switches named `on` or `enabled`, or ending in `_on` or `_enabled`, are never saved. Other static variables of
   the game can be, and come back when the battle is loaded.
 - If your mod replaces scripts, save and load a battle, with the mod and without it, before you publish it.
@@ -645,6 +706,8 @@ hurts is doing them for every pair of soldiers, or for all soldiers in one frame
   them. Make a copy with `duplicate()` first.
 - **A function named like one of Godot's** but with other arguments, such as `_set`. The mod loads without an error and
   then does nothing. **[tested]**
+- **A mod that does nothing at all.** DefiladeSE doesn't complain when a mod's folder has no `main.gd`. It does refuse a mod
+  whose `depends` isn't loaded. **[mods]** (1.2.1)
 - **Leaving nodes outside the scene.** Models kept in a variable and never freed crashed the game while it closed. **[seen]**
   Free them in `_exit_tree`. DefiladeSE 1.2.1 calls `_mod_unload` when the game closes, and older versions don't.
 
@@ -677,4 +740,5 @@ for m in script.get_script_method_list():
 - Don't put the game's files or code in your mod, and don't decrypt anyone's mod. The developer was asked before the
   **[code]** lines here were written. That okay was for us, so ask for your own if you want to read the scripts.
 - Leave `Defilade.exe`, `Defilade.pck` and the saves alone. Keep your settings with `api.register_setting`.
+- Never let text or files from other people become code. See [Files and text from others](#files-and-text-from-others).
 - Another mod's licence decides what you may take from it. Some forbid any change.

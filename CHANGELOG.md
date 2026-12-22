@@ -17,6 +17,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Those notes come with a guide to how Defilade is built, for AI assistants and for people. You can also copy it from the log's options and paste it into a chat.
 - Save a battle as a snapshot and start Defilade straight into it, to test a mod (developer mode). It can also start a battle of the size you choose and save that.
 - Take and start snapshots from a script or an AI assistant.
+- A picture shows while Defilade starts, and tells you if the game didn't open. You can turn it off in Options.
 
 ## 0.6.0 (2026-12-22)
 

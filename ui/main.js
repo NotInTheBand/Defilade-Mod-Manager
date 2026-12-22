@@ -1376,6 +1376,7 @@ function drawOptions() {
   const { game, extender, extender_version: version } = view;
   $("manager-text").textContent = `Version ${versionText()}. ${managerState()}`;
   $("check-updates").checked = view.check_updates;
+  $("splash").checked = view.splash;
   $("path").textContent = game?.dir ?? "Defilade wasn't found.";
   $("choose").textContent = game ? "Change folder" : "Choose folder";
   const states = { none: "", checking: "Checking for updates…", current: "Up to date.", outdated: "An update is available.", unknown: "Can't tell if it's up to date, because its files don't match a published version.", failed: "Couldn't check for updates." };
@@ -1523,6 +1524,7 @@ $("check-all").onclick = () => {
   if (canCheckExtender()) checkExtender();
 };
 $("check-updates").onchange = (e) => run(() => invoke("set_check_updates", { on: e.target.checked }));
+$("splash").onchange = (e) => run(() => invoke("set_splash", { on: e.target.checked }));
 $("open").onclick = () => run(() => invoke("open_mods"));
 $("filter").oninput = drawTable;
 $("all-on").onchange = async () => {
@@ -1566,5 +1568,10 @@ function refreshQuietly() {
   if (!busy) refresh().catch((e) => say(String(e), true));
 }
 window.addEventListener("focus", refreshQuietly);
+// Asked for from the picture that shows while Defilade starts.
+window.__TAURI__.event.listen("show-report", async () => {
+  await refresh();
+  if (view.report && !document.querySelector("dialog[open]")) openReport();
+});
 // Unlock the window again once the game closes, and show how it went.
 setInterval(() => { if (view.running || view.guarded) refreshQuietly(); }, 5000);

@@ -1,0 +1,26 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+:root { color-scheme: dark; }
+body {
+  margin: 0; height: 100vh; position: relative; overflow: hidden; background: #15171b; color: #e8eaee;
+  font: 14px/1.4 Inter, "Segoe UI", system-ui, sans-serif; user-select: none; -webkit-user-select: none; cursor: default;
+}
+/* The edge of the window, over everything else. */
+body::after { content: ""; position: absolute; inset: 0; border: 1px solid #454b55; pointer-events: none; }
+img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+h1, p { margin: 0; }
+#smoke, #night { position: absolute; inset: 0; overflow: hidden; }
+#smoke div { position: absolute; opacity: 0; background-size: 100% 100%; }
+#smoke #ember { left: 435px; top: 156px; width: 40px; height: 16px; border-radius: 50%; opacity: .6; background: radial-gradient(closest-side, rgba(255,140,50,.8), rgba(255,110,30,0)); }
+#night { background: #0b0e13; opacity: .5; transition: opacity 1s linear; }
+#app { position: absolute; left: 28px; top: 24px; font-size: 12px; font-weight: 500; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
+#says { position: absolute; left: 28px; bottom: 26px; width: 380px; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
+h1 { font-size: 30px; line-height: 1.2; font-weight: 800; }
+#line { margin-top: 4px; color: #c3c9d3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+#buttons { position: absolute; right: 28px; bottom: 26px; display: flex; align-items: center; gap: 12px; }
+#clock { color: #c3c9d3; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
+button { height: 36px; padding: 0 16px; font: inherit; color: #e8eaee; background: #212429; border: 1px solid #454b55; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+button:hover { background: #2a2e35; }
+.primary { background: #6fb0ff; border-color: #6fb0ff; color: #0b1a2c; font-weight: 600; }
+.primary:hover { background: #8fc2ff; }
+:focus-visible { outline: 2px solid #6fb0ff; outline-offset: 2px; }
