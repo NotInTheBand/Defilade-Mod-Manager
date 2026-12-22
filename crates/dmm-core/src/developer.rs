@@ -11,7 +11,8 @@ use crate::{
     game::Game,
     install, keys,
     mods::{self, is_plain_name, read_json, Manifest, Mod},
-    text::without_user_name,
+    names,
+    text::{json_from_godot, without_user_name},
     unpack::{holds, is_safe_name},
     write_json, Result,
 };
@@ -274,7 +275,7 @@ pub fn log(game: &Game, position: &Position) -> Log {
         };
         if read.is_ok() {
             log.more |= full;
-            let text = String::from_utf8_lossy(&bytes[..whole]);
+            let text = json_from_godot(&bytes[..whole]);
             let entries = text.lines().filter_map(|l| serde_json::from_str(l).ok());
             log.entries.extend(entries.map(tidy));
         }
@@ -330,7 +331,12 @@ fn id_from(name: &str) -> String {
 /// Where a new mod can go, if nothing has that id yet.
 fn free_place(game: &Game, id: &str) -> Result<PathBuf> {
     let root = game.mod_roots.first().ok_or("No mod folder found")?;
-    let reserved = [extender::EXTENDER_FOLDER, keys::FOLDER, FOLDER];
+    let reserved = [
+        extender::EXTENDER_FOLDER,
+        keys::FOLDER,
+        names::FOLDER,
+        FOLDER,
+    ];
     if reserved.iter().any(|r| id.eq_ignore_ascii_case(r)) {
         return Err(format!("A mod can't use the id \"{id}\""));
     }
@@ -550,9 +556,11 @@ mod tests {
 
         // The next game starts a new log.
         prepare(&g, &on()).unwrap();
-        fs::write(file.with_file_name("log-13.jsonl"), "{\"text\":\"c\"}\n").unwrap();
+        // Godot leaves control characters as they are, such as those for coloured text.
+        let coloured = "{\"text\":\"c\u{1b}[0m\"}\n";
+        fs::write(file.with_file_name("log-13.jsonl"), coloured).unwrap();
         let third = log(&g, &second.position);
-        assert!(third.fresh && third.entries[0].text == "c");
+        assert!(third.fresh && third.entries[0].text == "c\u{1b}[0m");
     }
 
     #[test]

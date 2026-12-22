@@ -14,6 +14,28 @@ fn is_hidden(c: char) -> bool {
             | '\u{e0000}'..='\u{e007f}')
 }
 
+/// JSON that Godot wrote, made valid. Godot puts most control characters in a text as they are,
+/// where JSON wants them escaped, writes one as `\v`, which JSON doesn't know, and can write
+/// bytes that aren't UTF-8.
+pub(crate) fn json_from_godot(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some('v') => out += "\\u000b",
+                next => out.extend([c].into_iter().chain(next)),
+            },
+            // These three can also stand between values. Within a text Godot does escape them.
+            '\t' | '\n' | '\r' => out.push(c),
+            '\0'..' ' => out += &format!("\\u{:04x}", c as u32),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// One line of at most `longest` characters, without hidden ones.
 pub(crate) fn one_line(text: &str, longest: usize) -> String {
     let space = |c: char| if c.is_whitespace() { ' ' } else { c };
@@ -64,6 +86,34 @@ fn own_home(home: &Path) -> Option<Regex> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_json_as_godot_writes_it() {
+        // Seen in Godot 4.7.1: only these are escaped, and `\v` isn't JSON.
+        let all: String = (1..160).filter_map(char::from_u32).collect();
+        let mut godot = all.replace('\\', r"\\").replace('"', "\\\"");
+        for (c, name) in [
+            ('\u{8}', 'b'),
+            ('\t', 't'),
+            ('\n', 'n'),
+            ('\u{b}', 'v'),
+            ('\u{c}', 'f'),
+            ('\r', 'r'),
+        ] {
+            godot = godot.replace(c, &format!("\\{name}"));
+        }
+        let read = |text: &str| {
+            let json = json_from_godot(format!("{{\n\t\"a\": \"{text}\"\n}}").as_bytes());
+            serde_json::from_str::<serde_json::Value>(&json).unwrap()["a"].clone()
+        };
+        assert_eq!(read(&godot), all);
+        // A folder, not that character.
+        assert_eq!(read(r"C:\\vehicles\\v"), r"C:\vehicles\v");
+        assert_eq!(
+            json_from_godot(b"\"\xed\xa0\x80\""),
+            "\"\u{fffd}\u{fffd}\u{fffd}\""
+        );
+    }
 
     #[test]
     fn names_stay_on_one_line_and_in_order() {

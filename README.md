@@ -19,10 +19,11 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Shows when a mod needs another mod that is missing or off.
 - Points out mods that clash, and lets you change a key or turn off just the part that clashes.
 - Tells you which mods didn't load in your last game and why, and when Defilade was updated since.
+- Points out mods that use something an update of Defilade removed or changed.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
 - Tells you when a newer version of the manager is out, and shows what changed in each version.
-- Has a developer mode for people who make mods, with a live log and a check for mistakes in scripts.
+- Has a developer mode for people who make mods, with a live log, a check for mistakes in scripts, and a search through what mods can use in the game.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
 
@@ -208,6 +209,12 @@ To stop all of this, open **Options** and untick **Look for updates by itself**.
 
 **Options**, then **What's new**, lists what changed in each version. The same list is in [CHANGELOG.md](CHANGELOG.md).
 
+### After an update of Defilade
+
+The first time you play with mods after an update, a small helper mod called `dmm_names` writes down at the main menu which names mods can use in the game. The manager keeps that list on your computer, compares it with the one from before the update, and removes the helper. If a mod that is on uses something that is gone or works differently, the manager says so and shows what. **Copy for the authors** makes a text to send along when you report it.
+
+This compares names, so it is a hint. A mod it lists can still work, and one it doesn't list can still have trouble. The first list has nothing to be compared with, so this starts with the second version of Defilade you play. The helper does nothing in an online game.
+
 ### Make your own mods
 
 Open the options and tick **Show tools for making mods**. It is off unless you turn it on.
@@ -216,7 +223,7 @@ Open the options and tick **Show tools for making mods**. It is off unless you t
 - **Log:** press Play in the manager, and everything mods log shows up at the bottom while you play, with the script and line it came from. That includes `print`, `push_error` and mistakes that keep a script from loading. If the game crashes, the last message shows how far your mod got. The log also names the scripts that called the one with the error.
 - **Reload:** when you save a `.gd` file of a mod you're working on, the game reloads its mods. **Reload in game** does it by hand, for example after changing a picture. Both do the same as **Reload Mods** in the F9 menu, so other mods reload too. Neither works during an online game.
 - **Check:** **Check my mods** looks for mistakes without running anything, and pressing Play does so too. It finds things like a misspelled DefiladeSE function or a missing file. Choose your own copy of [Godot 4.7.1](https://godotengine.org/download/archive/4.7.1-stable/) in the log's own options, and it also finds whatever would stop Godot from loading a script.
-
+- **Look up names:** search the functions, variables, signals and constants of the game's scripts, with their arguments and types, or see what the last update changed. The list is made on your computer, from your own game. The code of the game can't be seen this way.
 - **Find hidden mistakes:** the released game doesn't report mistakes in a script that is already running. Calling something that doesn't exist, or using an empty variable, is skipped without a word. Tick **Find hidden mistakes while I play** in the log's own options, and the log names them with their file and line. When the mods reload or the game closes, it also lists the functions that never ran, and the names your mod looked for with care but never found.
 - **Notes for an AI assistant:** a button in the details of a mod you're working on puts `AGENTS.md` and `DEFILADE.md` in its folder. Most assistants read that by themselves. It explains how Defilade mods work, lists what your version of DefiladeSE offers, and names what often goes wrong. Files of those names that you wrote yourself are left alone.
 - **Guide to Defilade:** [`DEFILADE.md`](crates/dmm-core/developer/game.md) explains how the game is built: its main systems, soldiers and their minds, squads, money, threads, online games, and safe ways to change things. It says how sure each part is. For an AI in a chat, which can't read your files, **Copy the guide to Defilade** in the log's own options puts it on the clipboard.

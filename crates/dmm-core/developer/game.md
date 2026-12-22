@@ -660,6 +660,8 @@ for m in script.get_script_method_list():
 ```
 
   `get_script_property_list()`, `get_script_signal_list()` and `get_script_constant_map()` do the same for the rest.
+- If you can't run anything yourself, ask the person you help to use **Look up names** in the developer mode of Defilade Mod
+  Management. It lists the names in their own copy of the game, and what the last update changed.
 - Ask only scripts that are already loaded, which `ResourceLoader.has_cached(path)` tells. Loading another one runs its
   static code in the middle of a game. **[tested]**
 - Before you call a function, check that it exists and takes as many values as you expect. The next update may change it.

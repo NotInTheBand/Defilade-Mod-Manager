@@ -10,6 +10,8 @@ Only versions that players could download are listed, newest first. The manager 
 - See what an update changes before it replaces your copy, and get a warning if it comes from another Nexus Mods page.
 - Stop a frozen game from the manager. After a crash or a stop, see which mods are new since your last good game, and play without them.
 - The report on your last game with mods tells you when new program files turned up next to Defilade, and can move them out.
+- See which of your mods use something that an update of Defilade removed or changed.
+- Developer mode: look up the functions, variables, signals and constants mods can use in the game.
 - Developer mode can find mistakes that Defilade itself never reports. Turn on "Find hidden mistakes" in the log's options, play with your mod, and the log names the file and line.
 - Developer mode can write notes for an AI assistant into your mod's folder, with what works in DefiladeSE and what to avoid.
 - Those notes come with a guide to how Defilade is built, for AI assistants and for people. You can also copy it from the log's options and paste it into a chat.

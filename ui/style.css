@@ -293,6 +293,23 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #new-mod-dialog label { display: block; margin: 12px 0 4px; }
 #new-mod-dialog input { width: 100%; }
 #new-mod-problem { margin-top: 10px; }
+.listing { max-height: calc(100vh - 300px); overflow-y: auto; margin-top: 10px; padding: 2px 14px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font-size: 13px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.listing h3 { margin: 12px 0 4px; font-size: 13px; color: var(--text); }
+.listing li { margin: 6px 0 0 18px; list-style: disc; }
+.listing p { margin: 5px 0; }
+.listing code { font: 12px/1.45 ui-monospace, Consolas, Menlo, monospace; }
+.listing li code, .listing code + code { display: block; }
+.listing small { font-size: 12px; color: var(--muted); }
+.listing p small { margin-right: 8px; }
+.listing small.warn { color: var(--warn); }
+:is(#affected, #names) p.muted { font-size: 13px; }
+#affected-copied { min-height: 18px; margin-top: 8px; font-size: 13px; color: var(--accent); }
+#names { width: 720px; }
+#names-ask { display: flex; gap: 8px; margin-top: 12px; font-size: 13px; }
+#names-query { flex: 1; }
+#names-list { height: calc(100vh - 330px); }
+#names-count { margin-top: 8px; }
+.listing li small { display: block; }
 
 /* A button below a setting. */
 .after { margin-top: 10px; }

@@ -159,6 +159,51 @@ async function checkedToPlay() {
   return !found || ask(`The check found ${count(found, "mistake")} in your mods. See the log at the bottom. Start Defilade anyway?`, "Start anyway");
 }
 
+// ---- Looking up names in the game ----
+
+let lookups = 0;
+
+async function lookUp() {
+  const turn = ++lookups;
+  const show = $("names-show").value;
+  let found;
+  try {
+    found = await invoke("developer_names", { query: $("names-query").value, show });
+  } catch (e) {
+    $("names-count").textContent = String(e);
+    return;
+  }
+  if (turn !== lookups) return; // Replaced by a newer search.
+  const { made, updated, total, hits } = found;
+  $("names-about").textContent = made
+    ? `What mods can use in Defilade, as of ${dateOf(made)}. The code itself can't be seen. The manager makes a new list when you play with mods after an update.`
+    : "Play one game with mods from here. At the main menu, the manager then writes down what mods can use in Defilade.";
+  $("names-ask").hidden = $("names-list").hidden = !made;
+  const nodes = [];
+  let script;
+  for (const h of hits) {
+    if (h.script !== script) nodes.push(el("h3", "", shortScript(h.script)));
+    script = h.script;
+    const what = h.what && el("small", h.what === "gone" ? "warn" : "", { gone: "Gone", changed: "Changed", new: "New" }[h.what]);
+    const text = h.text || "The whole script";
+    nodes.push(el("p", "", what, el("code", "", h.class ? `${h.class}: ${text}` : text), h.before && el("code", "muted", `Was ${h.before}`)));
+  }
+  $("names-list").replaceChildren(...nodes);
+  $("names-list").scrollTop = 0;
+  $("names-count").textContent = !made ? ""
+    : show === "update" && !updated ? "Nothing to compare yet. This fills after the next update of Defilade."
+    : total > hits.length ? `Showing ${hits.length} of ${total}. Type more to narrow it down.`
+    : `${total} found`;
+}
+
+$("dev-names").onclick = () => {
+  $("names").showModal();
+  $("names-query").select();
+  lookUp();
+};
+$("names-query").oninput = $("names-show").onchange = lookUp;
+$("names-close").onclick = () => $("names").close();
+
 // ---- Starting and linking a mod ----
 
 function showNew(id) {

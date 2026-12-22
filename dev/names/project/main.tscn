@@ -1,0 +1,7 @@
+[gd_scene load_steps=3 format=3]
+[ext_resource type="Script" path="res://scripts/core/game.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/ui/tester_menu.gd" id="2"]
+[node name="Main" type="Node"]
+script = ExtResource("1")
+[node name="Menu" type="Control" parent="."]
+script = ExtResource("2")

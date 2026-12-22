@@ -1,8 +1,9 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
 // githubonly, apart, badzip, twice, shared, risky, clash,
-// clashrunning, clashused, takendown, crash, quiet, stopped, leftover, updated, developer, devgame (running, with a log) or
-// problem, damaged to the address for other situations.
+// clashrunning, clashused, takendown, crash, quiet, stopped, leftover, updated,
+// broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
+// address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -93,6 +94,20 @@ let report = {
   ] : state === "leftover" ? [{ ...wrong("New program files turned up in Defilade's folder while you played", "They can run every time Defilade starts, also without mods. If you didn't add them yourself, move them out and be careful with mods you added lately."), files: ["version.dll", "winmm.dll"] }]
     : state === "quiet" ? [wrong("Quiet Radio Chatter reported a problem", "no radio found on this map", false)] : [],
 };
+// Made-up names, not the game's.
+const rowed = { what: "changed", script: "res://scripts/units/boat.gd", name: "row_to", before: "func row_to(place: Vector2)", after: "func row_to(place: Vector2, speed: float)" };
+let broken = state !== "broken" ? [] : [
+  { root: 0, entry: "drone", active_folder: true, name: "Drone Controls Plus", uses: [{ what: "gone", script: "res://scripts/units/kite.gd", name: "string_length", before: "var string_length: float", after: "", file: "path.gd", line: 88 }, { ...rowed, file: "main.gd", line: 140 }] },
+  { root: 0, entry: "names", active_folder: true, name: "Squad Names", uses: [{ what: "gone", script: "res://scripts/ui/<b>old</b>_list.gd", name: "", before: "", after: "", file: "list.gd", line: 12 }] },
+];
+const names = [
+  { script: "res://scripts/units/boat.gd", class: "", text: "func row_to(place: Vector2, speed: float)", what: "changed", before: rowed.before },
+  { script: "res://scripts/units/boat.gd", class: "", text: "var oars: int", what: null, before: "" },
+  { script: "res://scripts/units/boat.gd", class: "Crew", text: "func count(asleep: bool = false) -> int", what: "new", before: "" },
+  { script: "res://scripts/units/kite.gd", class: "", text: "var string_length: float", what: "gone", before: "" },
+  { script: "res://scripts/units/kite.gd", class: "", text: `const COLOURS = ${JSON.stringify(Array(12).fill("<b>red</b>"))}`, what: null, before: "" },
+  { script: "res://scripts/units/kite.gd", class: "", text: "signal string_cut(by: Node)", what: null, before: "" },
+];
 report.stopped = state === "stopped";
 report.newest = state === "crash" ? [{ root: 0, entry: "radio", active_folder: true, name: "Quiet Radio Chatter", needs_new: false }]
   : state === "stopped" ? ["tunnel", "winter", "drone"].map((entry) => ({ root: 0, entry, active_folder: true, name: mods.find((m) => m.entry === entry).name, needs_new: entry === "drone" })) : [];
@@ -257,6 +272,14 @@ const commands = {
   set_switch: change((a) => { switches = switches.filter((s) => s !== a.switch).concat(a.on ? a.switch : []); }),
   take_out_files: () => { report.problems = []; },
   hide_problems: () => { report.hidden = true; },
+  affected_mods: () => broken,
+  hide_affected: () => { broken = []; },
+  developer_names: ({ query, show }) => {
+    if (state === "developer") return { made: null, updated: null, total: 0, hits: [] };
+    const found = names.filter((n) => (show === "all" || (show === "update" ? n.what : n.text.includes({ functions: "func ", variables: "var ", signals: "signal ", constants: "const " }[show])))
+      && query.toLowerCase().split(/\s+/).every((w) => `${n.script} ${n.text}`.toLowerCase().includes(w)));
+    return { made: today - 86400, updated: today - 90000, total: found.length === names.length ? 4210 : found.length, hits: found.map((n) => ({ ...n, what: show === "update" ? n.what : null, before: show === "update" ? n.before : "" })) };
+  },
   hide_game_update: () => { report.game_updated = false; },
   reorder: change(({ keys }) => { mods = [...keys.map((k) => find({ key: k })), ...mods.filter((m) => m.problem)]; }),
   preset_switch: change(({ name }) => {
