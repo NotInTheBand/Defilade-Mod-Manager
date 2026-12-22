@@ -274,6 +274,18 @@ pub(crate) mod tests {
         }
     }
 
+    /// A Mac game as Steam installs it, without mods.
+    pub fn mac_game(dir: &Path) -> Game {
+        let frameworks = dir.join(crate::extender::MAC_FRAMEWORKS);
+        fs::create_dir_all(&frameworks).unwrap();
+        fs::write(frameworks.join(crate::extender::MAC_DYLIB), "game").unwrap();
+        Game {
+            build: Build::Mac,
+            mod_roots: vec![dir.join("user/mods"), dir.join("mods")],
+            ..game(dir)
+        }
+    }
+
     pub fn add(dir: &Path, id: &str, depends: &str) {
         let d = dir.join(id);
         fs::create_dir_all(&d).unwrap();

@@ -192,7 +192,11 @@ fn spawn_guard(game: &Game) -> Result<()> {
         Some(path) => PathBuf::from(path),
         None => std::env::current_exe().map_err(|e| e.to_string())?,
     };
-    std::process::Command::new(exe)
+    let mut command = std::process::Command::new(exe);
+    // In its own group, so macOS doesn't close it along with the app.
+    #[cfg(target_os = "macos")]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command
         .arg(GUARD)
         .arg(&game.dir)
         .stdin(std::process::Stdio::null())

@@ -4,11 +4,15 @@
 //! the original, kept as `libsentry_orig.dll`. This app only puts it there while a modded
 //! game is running (see `session`). The rest of the time the loader is parked in the
 //! DefiladeSE folder and the game's own DLL is in place, so starting from Steam is vanilla.
+//!
+//! The Mac version works the same way with a `.dylib` inside `Defilade.app`. There the kept
+//! original is moved back instead of copied, so the app is exactly as Steam installed it and
+//! its signature stays whole.
 
 use crate::{
     ctx,
     game::{Build, Game},
-    session, Result,
+    mac, session, Result,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -17,7 +21,8 @@ use std::path::{Path, PathBuf};
 pub const EXTENDER_FOLDER: &str = "DefiladeSE";
 pub const DLL: &str = "libsentry.windows.release.x86_64.dll";
 const DLL_ORIGINAL: &str = "libsentry_orig.dll";
-const MAC_FRAMEWORKS: &str = "Defilade.app/Contents/Frameworks";
+pub const MAC_FRAMEWORKS: &str = "Defilade.app/Contents/Frameworks";
+pub const MAC_DYLIB: &str = "libsentry.macos.release.dylib";
 const MAC_ORIGINAL: &str = "libsentry_orig.macos.release.dylib";
 /// Our own files, inside the DefiladeSE folder.
 const PARKED: &str = "dmm-loader.dll";
@@ -27,7 +32,7 @@ const RECORD: &str = "dmm-install.json";
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     Installed,
-    /// Its folder is there but the loader DLL is not, for example when a Steam update
+    /// Its folder is there but the loader is not, for example when a Steam update
     /// replaced one that was installed by hand.
     NeedsReinstall,
     Missing,
@@ -38,6 +43,23 @@ pub enum Status {
 struct Record {
     version: Option<String>,
     zip_size: u64,
+}
+
+/// The name of the game library that the loader stands in for.
+pub(crate) fn library(build: Build) -> &'static str {
+    match build {
+        Build::Windows => DLL,
+        Build::Mac => MAC_DYLIB,
+    }
+}
+
+/// Where the game loads that library from, and where the loader looks for the original.
+fn places(game: &Game) -> (PathBuf, PathBuf) {
+    let (dir, original) = match game.build {
+        Build::Windows => (game.dir.clone(), DLL_ORIGINAL),
+        Build::Mac => (game.dir.join(MAC_FRAMEWORKS), MAC_ORIGINAL),
+    };
+    (dir.join(library(game.build)), dir.join(original))
 }
 
 pub(crate) fn folder(game: &Game) -> Option<PathBuf> {
@@ -51,11 +73,7 @@ pub fn status(game: &Game) -> Status {
     let Some(folder) = folder(game) else {
         return Status::Missing;
     };
-    let ready = match game.build {
-        Build::Windows => folder.join(PARKED).is_file() || is_ours(&game.dir.join(DLL)),
-        Build::Mac => game.dir.join(MAC_FRAMEWORKS).join(MAC_ORIGINAL).is_file(),
-    };
-    if ready {
+    if folder.join(PARKED).is_file() || is_ours(&places(game).0) {
         Status::Installed
     } else {
         Status::NeedsReinstall
@@ -97,62 +115,88 @@ fn is_ours(dll: &Path) -> bool {
     is_stand_in(dll) && mentions(dll, "DefiladeSE")
 }
 
+/// Also knows the parked loader by its exact contents, in case a build of it lacks those
+/// names.
+fn is_loader(dll: &Path, parked: &Path) -> bool {
+    is_ours(dll) || fs::read(dll).is_ok_and(|d| fs::read(parked).is_ok_and(|p| d == p))
+}
+
 /// Replaces a file in one step, so a crash can't leave half of it.
 fn put(from: &Path, to: &Path) -> Result<()> {
     let tmp = to.with_extension("dmm-tmp");
-    ctx(
-        fs::copy(from, &tmp).and_then(|_| fs::rename(&tmp, to)),
-        format!(
-            "Could not replace {} (is the game running?)",
-            to.file_name().unwrap_or_default().to_string_lossy()
-        ),
-    )
+    replaced(fs::copy(from, &tmp).and_then(|_| fs::rename(&tmp, to)), to)
+}
+
+fn replaced(result: std::io::Result<()>, to: &Path) -> Result<()> {
+    let blocked = matches!(&result, Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied);
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let result = ctx(
+        result,
+        format!("Could not replace {name} (is the game running?)"),
+    );
+    if cfg!(target_os = "macos") && blocked {
+        return result.map_err(|e| format!("{e}. If macOS blocked it, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Manager."));
+    }
+    result
 }
 
 /// Puts the game's own library back and parks the loader. `adopt` also takes in a loader
 /// that was installed by hand. Does nothing if the game is already vanilla.
 pub(crate) fn disarm(game: &Game, adopt: bool) -> Result<()> {
-    let (Build::Windows, Some(folder)) = (game.build, folder(game)) else {
+    let Some(folder) = folder(game) else {
         return Ok(());
     };
-    let (live, original, parked) = (
-        game.dir.join(DLL),
-        game.dir.join(DLL_ORIGINAL),
-        folder.join(PARKED),
-    );
-    if !is_ours(&live) {
+    let (live, original) = places(game);
+    let parked = folder.join(PARKED);
+    if !is_loader(&live, &parked) {
+        // Steam replaced the loader, or arming stopped halfway. The spare copy of the
+        // original would leave an extra file in the Mac app.
+        let spare = live.is_file() && !is_stand_in(&live) && original.is_file();
+        if game.build == Build::Mac && spare && !is_stand_in(&original) {
+            return ctx(
+                fs::remove_file(&original),
+                "Could not tidy up Defilade's app",
+            );
+        }
         return Ok(());
     }
     if !parked.is_file() || (adopt && fs::read(&live).ok() != fs::read(&parked).ok()) {
         put(&live, &parked)?;
+        if game.build == Build::Mac {
+            mac::make_loadable(&parked)?;
+        }
     }
     if !original.is_file() || is_stand_in(&original) {
         return Err("Starting Defilade from Steam still loads mods, because the game's own libsentry file is missing. To fix it, open Defilade's Properties in Steam, then Installed Files, and choose Verify integrity of game files.".into());
     }
-    put(&original, &live)
+    match game.build {
+        Build::Windows => put(&original, &live),
+        Build::Mac => replaced(fs::rename(&original, &live), &live),
+    }
 }
 
 /// Puts the loader in place for a modded game.
 pub(crate) fn arm(game: &Game) -> Result<()> {
     let folder = folder(game).ok_or("DefiladeSE isn't installed")?;
-    let live = game.dir.join(DLL);
-    if is_ours(&live) {
+    if game.build == Build::Mac && mac::refuses_loaders(&game.dir.join("Defilade.app")) {
+        return Err("macOS only lets this copy of Defilade load files from its own developer, so mods can't load. DefiladeSE's Nexus Mods page has a Terminal command for this in its Mac instructions. Starting from Steam still works without mods.".into());
+    }
+    let (live, original) = places(game);
+    let parked = folder.join(PARKED);
+    if is_loader(&live, &parked) {
         return Ok(());
     }
     if is_stand_in(&live) {
         return Err("Another mod has replaced the game's libsentry file, so DefiladeSE can't load. Uninstall that mod first.".into());
     }
     // Copied every time, because a Steam update can change it.
-    put(&live, &game.dir.join(DLL_ORIGINAL))?;
-    put(&folder.join(PARKED), &live)
+    put(&live, &original)?;
+    put(&parked, &live)
 }
 
-/// Installs from an unpacked archive: `dll` and `from` are its loader DLL and DefiladeSE
-/// folder. Existing files in the folder that the archive lacks (settings, logs) are kept.
-pub(crate) fn install(game: &Game, dll: &Path, from: &Path, zip_size: u64) -> Result<()> {
-    if game.build != Build::Windows {
-        return Err("This is the Windows version of DefiladeSE. The Mac version has to be installed by hand for now.".into());
-    }
+/// Installs from an unpacked archive: `loader` and `from` are its stand-in library and
+/// DefiladeSE folder. Existing files in the folder that the archive lacks (settings, logs) are kept.
+pub(crate) fn install(game: &Game, loader: &Path, from: &Path, zip_size: u64) -> Result<()> {
     if session::active(game) {
         return Err("Close Defilade first, then install DefiladeSE.".into());
     }
@@ -161,10 +205,16 @@ pub(crate) fn install(game: &Game, dll: &Path, from: &Path, zip_size: u64) -> Re
     let _ = disarm(game, true);
     let folder = game.mod_roots[0].join(EXTENDER_FOLDER);
     copy_over(from, &folder)?;
-    put(dll, &folder.join(PARKED))?;
-    let live = game.dir.join(DLL);
-    if is_ours(&live) {
-        put(dll, &live)?;
+    let parked = folder.join(PARKED);
+    let (live, _) = places(game);
+    // Only when the original is missing, so the loader could not be taken out.
+    let still_live = is_loader(&live, &parked);
+    put(loader, &parked)?;
+    if game.build == Build::Mac {
+        mac::make_loadable(&parked)?;
+    }
+    if still_live {
+        put(&parked, &live)?;
     }
     let record = Record {
         version: version(game),

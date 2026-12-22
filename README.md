@@ -11,7 +11,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Turns mods on and off, and removes them.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows when a mod needs another mod that is missing or off.
-- Starts the game with mods, while starting it from Steam stays vanilla (Windows and Linux).
+- Starts the game with mods, while starting it from Steam stays vanilla.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
 
@@ -22,7 +22,7 @@ There is no release yet. For a test build, open the newest successful run on the
 ## Use it
 
 1. Start Defilade once, then quit it.
-2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it.
+2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it. On Mac, pick the MacOS file under Optional files.
 3. In the manager, choose **Install from .zip** and pick that file.
 4. Install other mods the same way.
 5. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
@@ -37,7 +37,7 @@ Mods are scripts that run with the same access to your computer as the game. Onl
 
 The manager does this by putting DefiladeSE's file in the game folder when you press Play, and putting the game's own file back when the game closes. A small background process handles this, so you can close the manager while you play. If the computer shuts down during a modded game, open the manager once before starting from Steam, so it can finish putting things back.
 
-This also applies if you installed DefiladeSE by hand or with Vortex: once you open this manager, starting from Steam runs the game without mods. On Mac, mods still load whichever way you start the game.
+This also applies if you installed DefiladeSE by hand or with Vortex: once you open this manager, starting from Steam runs the game without mods.
 
 ### DefiladeSE updates
 
@@ -51,7 +51,13 @@ While you play, DefiladeSE's file sits next to `Defilade.exe`, where Proton shou
 
 ### Mac
 
-You can manage mods, but DefiladeSE itself has to be installed by hand for now. Its Nexus Mods page has a Mac version with instructions.
+The manager installs the Mac version of DefiladeSE. While you play with mods, its file replaces one inside `Defilade.app`. When the game closes, the app goes back to exactly how Steam installed it. In the game, press **fn+F9** if F9 alone does nothing.
+
+This hasn't been tried with the real game yet, so please report how it goes. macOS may get in the way:
+
+- If it stops the manager from changing Defilade, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Manager.
+- If it blocks Defilade itself, open Privacy & Security and choose Open Anyway.
+- If the manager says this copy of Defilade only loads files from its own developer, use the Terminal command in the Mac instructions on DefiladeSE's page. It signs the game again on your Mac. Steam's Verify integrity of game files undoes it.
 
 ## Where files go
 
@@ -63,7 +69,7 @@ You can manage mods, but DefiladeSE itself has to be installed by hand for now. 
 
 On Windows and Linux these are in the game folder. On Mac they are in `~/Library/Application Support/Godot/app_userdata/Defilade`. The manager also lists mods from the other folder that DefiladeSE reads on each system.
 
-To remove DefiladeSE on Windows or Linux, close the game, open the manager once, then delete `mods/DefiladeSE` and `libsentry_orig.dll` from the game folder.
+To remove DefiladeSE on Windows or Linux, close the game, open the manager once, then delete `mods/DefiladeSE` and `libsentry_orig.dll` from the game folder. On Mac, do the same with `mods/DefiladeSE` in the folder above. Nothing is left inside `Defilade.app`.
 
 ## Not supported yet
 

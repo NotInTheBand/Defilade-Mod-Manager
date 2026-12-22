@@ -5,6 +5,7 @@
 pub mod extender;
 pub mod game;
 pub mod install;
+mod mac;
 pub mod mods;
 pub mod session;
 pub mod updates;
