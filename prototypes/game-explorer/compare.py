@@ -6,10 +6,15 @@ Without mods it lists every name that went away or works differently. With mods 
 those that a mod's scripts mention. That is a hint: a mod can mention a name for another
 reason, or build names while it runs.
 """
+import collections
 import json
 import pathlib
 import re
 import sys
+
+
+GAME = "res://scripts/core/game.gd"
+RARE = 2
 
 
 def signature(method):
@@ -83,23 +88,26 @@ def own_names(mod):
 
 
 def everywhere(reference):
-    found = set()
+    """Each name -> how many scripts have it."""
+    found = collections.Counter()
     for script in reference["scripts"].values():
-        found.update(name.split(".")[-1] for name in members(script))
+        found.update({name.split(".")[-1] for name in members(script)})
     return found
 
 
-def affected(changes, new, mod):
+def affected(changes, count, mod):
     """The changes a mod may notice, with the place it uses the name."""
-    used, own, still = words(mod), own_names(mod), everywhere(new)
+    used, own = words(mod), own_names(mod)
+    # Mods get the game's main script from DefiladeSE without naming it.
+    if "get_game" in used:
+        used.setdefault(GAME, used["get_game"])
     out = []
     for what, path, name, before, after in changes:
         word = name.split(".")[-1] or path
         if what == "new" or word not in used or word in own:
             continue
-        # A common name such as `pos` that another script still has says little, unless the
-        # mod names this very script.
-        sure = path in used or (what == "gone" and word not in still)
+        # A common name such as `pos` says little, unless the mod uses this very script.
+        sure = path in used or count[word] <= RARE
         out.append((sure, what, path, name, before, after, used[word]))
     return sorted(out, key=lambda c: (not c[0], c[2], c[3]))
 
@@ -115,8 +123,9 @@ def main():
         for what, path, name, before, after in changes:
             if what != "new":
                 print(f"{what:8}{path} {name}\n        was {before[:160]}" + (f"\n        now {after[:160]}" if after else ""))
+    names = everywhere(old)
     for mod in sys.argv[3:]:
-        hits = affected(changes, new, mod)
+        hits = affected(changes, names, mod)
         sure = [h for h in hits if h[0]]
         print(f"\n{pathlib.Path(mod).name}: {len(sure)} likely, {len(hits) - len(sure)} possible")
         for _, what, path, name, before, after, place in sure:
