@@ -411,6 +411,20 @@ fn main() {
         let done = args.next().map(|dir| session::guard(dir.as_ref()));
         std::process::exit(i32::from(!matches!(done, Some(Ok(())))));
     }
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    // WebView2 contacts Microsoft on its own. The window needs nothing from the internet, so
+    // the build that never goes online stops that too. The first part is Tauri's default.
+    #[cfg(all(windows, not(feature = "online")))]
+    for window in &mut context.config_mut().app.windows {
+        window.additional_browser_args = Some(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+             --disable-background-networking --disable-component-update --disable-sync \
+             --disable-domain-reliability --no-pings \
+             --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE *.localhost\""
+                .into(),
+        );
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -439,6 +453,6 @@ fn main() {
             open_page,
             play
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("could not start Defilade Mod Management");
 }

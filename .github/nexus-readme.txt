@@ -10,9 +10,19 @@ WINDOWS
      If no window opens, install Microsoft's WebView2 Runtime. Windows 11
      has it already.
 
+MAC
+  Open the .dmg and drag the app to Applications. The first time, macOS
+  stops it: go to System Settings, Privacy & Security, and choose Open
+  Anyway. Nobody has tried the Mac version with the game yet.
+
+LINUX AND STEAM DECK
+  Allow the .AppImage to run as a program in its properties, then open it.
+  Nobody has tried the Linux version with the game yet.
+
 FIRST USE
   1. Start Defilade once, then quit it.
   2. Download DefiladeSE from Nexus Mods (Defilade, mod 3) as a .zip.
+     On Mac, pick the MacOS file under Optional files.
   3. Choose Add mods and pick that file. Add other mods the same way.
      Don't rename the files, because the name tells which page a mod is from.
   4. Choose Play with mods, then press F9 in the game to see your mods.
@@ -22,7 +32,8 @@ This version has no update check. To see if a mod has an update,
 open its page from the manager.
 
 To update, replace the program with the newer one. Your presets and
-settings stay. To remove it, delete the folder.
+settings stay. To remove it, delete the
+program.
 
 LICENCE AND SOURCE
   GNU General Public License 3.0, see LICENSE.txt.
