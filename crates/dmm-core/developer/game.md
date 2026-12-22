@@ -38,6 +38,7 @@ to what you need:
 | Make the computer play differently | [The computer's side](#the-computers-side) |
 | Bring in new units | [Adding units](#adding-units) |
 | Change the ground, houses or trenches | [The world](#the-world) |
+| Change smoke, flashes or sounds | [Effects and sound](#effects-and-sound) |
 | Change panels, marks, keys or the camera | [Camera and panels](#camera-and-panels) |
 | Change how soldiers look or move | [How soldiers are animated](#how-soldiers-are-animated) |
 | Replace one of the game's functions | [Ways to change the game](#ways-to-change-the-game-safest-first), [Threads](#threads), [Saved battles](#saved-battles) |
@@ -53,8 +54,8 @@ Everything in order: [The short version](#the-short-version), [The engine](#the-
 [How soldiers are animated](#how-soldiers-are-animated), [Minds](#minds), [Squads](#squads), [Vehicles](#vehicles),
 [Sides, armies and money](#sides-armies-and-money), [The computer's side](#the-computers-side),
 [Adding units](#adding-units), [The world](#the-world), [Cover and routes](#cover-and-routes),
-[Camera and panels](#camera-and-panels), [Threads](#threads), [Big battles](#big-battles),
-[A battle can run in a second process](#a-battle-can-run-in-a-second-process), [Online games](#online-games),
+[Effects and sound](#effects-and-sound), [Camera and panels](#camera-and-panels), [Threads](#threads),
+[Big battles](#big-battles), [A battle can run in a second process](#a-battle-can-run-in-a-second-process), [Online games](#online-games),
 [Ways to change the game, safest first](#ways-to-change-the-game-safest-first), [Saved battles](#saved-battles),
 [What things cost](#what-things-cost), [What goes wrong most](#what-goes-wrong-most),
 [Finding out more](#finding-out-more), [Rules that keep players safe](#rules-that-keep-players-safe).
@@ -82,7 +83,8 @@ Everything in order: [The short version](#the-short-version), [The engine](#the-
 - It is a release build. A call to something that doesn't exist, a missing property or a null is skipped and gives null.
   Calling something that was freed can crash the game. **[tested]**
 - **The physics rate isn't fixed.** We saw 60 steps a second in the menu and a small battle, and 30 or 20 in big ones.
-  **[seen]** So use `delta`, or `Engine.physics_ticks_per_second`, and don't count steps.
+  **[seen]** It follows the number of soldiers plus three times the vehicles, and drops to 30 already at 40. **[code]** So
+  use `delta`, or `Engine.physics_ticks_per_second`, and don't count steps.
 - The physics engine is Jolt, and it takes little of the time even in big battles. **[seen]**
 - Distances are metres and y is up. Maps are centred on (0, 0, 0): a small one reached 726 m each way. **[seen]**
 
@@ -314,7 +316,8 @@ and 3, and half of that for idle ones. **[names]** What follows:
 
 ## Vehicles
 
-`vehicles/vehicle.gd` is a `CharacterBody3D` too, and helicopters are vehicles with their `heli` set. **[names]**
+`vehicles/vehicle.gd` is a `CharacterBody3D` too, and aircraft are vehicles with their `heli` set. **Wrecks stay in
+`game.vehicles`** and serve as cover, so check `dead`. **[code]**
 
 - `kind` comes from the enum `Kind`: `TANK`, `APC`, `TRUCK`, `TECHNICAL`, `ARTILLERY`, `HIND`, `LEOPARD`, `BMP`, `BRADLEY`,
   `T90`, `APACHE`, `BLACKHAWK`, `STRYKER`, `EXCAVATOR` and about twenty more. **[seen]** `is_tank()`, `is_apc()`,
@@ -322,9 +325,27 @@ and 3, and half of that for idle ones. **[names]** What follows:
 - `hp`, `dead`, `team`, `force`, `player`, and `crew` (`vehicles/vehicle_crew.gd`). **[seen]** The top `hp` differs for each
   kind, so remember what a vehicle started with instead of assuming 100.
 - `take_fire(amount, from)` where `from` is a **place**. A soldier's `take_damage` wants the attacker. **[names]**
-- `order_to(at)`, `order_along(points)`, `cancel_orders()`. **[names]**
+- `order_to(at)`, `attack(vehicle)`, `stop()` and `has_orders()`. **[code]** `order_along(points)` and `cancel_orders()`.
+  **[names]** An order only asks for a route. Two vehicles a frame get theirs, so one doesn't start at once. **[code]**
 - Signal `knocked_out(who)`.
-- A vehicle without a crew stands still. `crew.can_drive()` and `crew.can_shoot()` tell. **[names]**
+- `crew`, `tactics`, `bay` (passengers), `launcher`, `hull_ammo`, `hatch` and `heli` are objects of their own, and null where
+  a vehicle has no such part. **[code]**
+- Without a living driver it can't drive, and without a gunner it can't shoot. **[code]** `crew.can_drive()` and
+  `crew.can_shoot()` tell. **[names]** Every 1.5 seconds an empty seat is filled if it can be. **[code]**
+- A parked vehicle off the screen with no enemy near is worked out only in every third step, with a larger `delta`. **[code]**
+- A tank looks for enemy vehicles every 0.6 seconds and prefers them to soldiers. It takes the first good target it can see
+  without endangering friends. **[code]**
+- Vehicles have a grid of their own for routes, with room for the hull. Long ways prefer roads if that is quicker. A blocked
+  route is noticed within about a second and searched again. **[code]**
+
+| For | Look in `vehicles/` |
+| --- | --- |
+| Sizes, speeds and other values of each kind | `vehicle.gd` |
+| Accelerating, steering, sliding | `hull_motion.gd` |
+| Seats and crews, soldiers getting in and out | `vehicle_crew.gd`, `troop_bay.gd` |
+| What a tank decides by itself, when it may fire | `armour_tactics.gd`, `hull_gunnery.gd` |
+| Guns of lighter vehicles, ammunition | `apc_guns.gd`, `bmp3_guns.gd`, `hull_ammo.gd` |
+| Roads and taking turns on bridges | `road_net.gd`, `bridge_traffic.gd` |
 
 ## Sides, armies and money
 
@@ -340,13 +361,24 @@ and 3, and half of that for idle ones. **[names]** What follows:
   `Kind`: `BARRACKS`, `FACTORY`, `RESEARCH`, `HELIPAD`, `MEDIC_TENT`, `DOCKS`, `SILO`.
 - Useful signals of `supply`: `supply_changed`, `bought`, `fob_built`, `fob_lost`, `fob_captured`, `delivered`,
   `manpower_changed`, `town_taken`. They save you from looking every frame.
+- `supply` works 4 times a second: bases, purchases, capturing, towns, manpower, then trucks. **[code]**
+- A base earns only while it is connected. A truck drives there from the edge of the map, unloads and drives back. It is an
+  ordinary vehicle that can be shot, and bases far away earn less. **[code]**
 - Limits on army size are in `logistics/men_cap.gd`, `army_cap.gd` and `front_cap.gd`, as static functions. **[names]**
 
 ## The computer's side
 
 - `rts_commander` plays the general in a skirmish. `general(team)` gives its character: how much it keeps back, when it
   expands, what it builds. **[names]** The log names the one that was dealt. **[seen]**
-- The many `rts_*.gd` files in `logistics` are its advisers, one for each matter: economy, scouting, artillery, air, mines.
+- It thinks in rounds, every 0.5 to 30 seconds depending on the general, and spreads one round over several frames. So what
+  you change shows in its orders only later, and not all at once. **[code]**
+- It knows what its side has seen and forgets old contacts, unless its settings let it see everything. **[code]**
+- One object serves all sides. Most of its functions take the team first. **[code]**
+- Its parts, in `logistics`: character and choices in `rts_brain.gd`, what it knows in `rts_picture.gd`, purchases in
+  `rts_economy.gd`, tanks in `rts_armour.gd`. **[code]** The other `rts_*.gd` files are for one matter each, such as scouting
+  or artillery.
+- Other modes have other generals: `ai/field_general.gd`, `ai/front_general.gd`, `ai/defend_general.gd`,
+  `logistics/frontal_general.gd`.
 - The campaign has a general of its own, in `campaign_mind_*.gd`. A change to one doesn't reach the other.
 - The general plays with the same money and limits as a player, through `supply`. **[names]**
 
@@ -368,8 +400,6 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
 - `game.enemies_near(team, at, radius)` and `game.near(at, radius)` find soldiers through a grid the game keeps. **[names]**
   Use them instead of going through all soldiers for each soldier: with 300 soldiers that took 14 ms in our stand-in, and
   1.3 ms with a grid. **[tested]**
-- 3D sound has a fixed number of players and drops the least important sound when all are busy. **[names]** So don't
-  count on every sound being heard.
 - Trees, grass and many props are drawn in batches (`MultiMeshInstance3D`). There is no node for one tree. **[seen]**
 
 ## Cover and routes
@@ -387,6 +417,22 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
 - Routes avoid danger: places near known enemies and under fire cost more. Vehicles have a coarser network of their own and
   prefer roads. Broken walls, new trenches and wrecks change all of it, so don't keep a copy. **[names]**
 
+## Effects and sound
+
+- Effects come from pools of a fixed size that are made in advance: 96 tracers, for example, or 12 moving lights. When a pool
+  is full, the oldest is used again. **[code]** Do the same in your mod instead of making a node for each shot.
+- Sound has 64 voices, 80 more for guns and 4 for shouts. When all are busy, something isn't heard. **[code]**
+- **Smoke screens aren't only an effect.** Soldiers can't see through them, so changing them changes the battle. **[code]**
+- Close to the ground every object is its own. Further out, plants, boxes, roofs, soldiers and vehicles are swapped for simpler
+  or shared ones, and at last for a picture of the ground. Some are then hidden by their layers and not by `visible`. **[code]**
+
+| For | Look in |
+| --- | --- |
+| Smoke puffs and dust, bullet impacts, ricochets | `fx/puff_batch.gd`, `fx/impact_fx.gd`, `fx/ricochet_fx.gd` |
+| Muzzle flashes, flashes of light | `fx/muzzle_fx.gd`, `fx/light_pool.gd` |
+| Sounds and gunfire, shouts, vehicles' engines | `fx/audio.gd`, `fx/battle_shouts.gd`, `fx/vehicle_sound.gd` |
+| What changes when you zoom out | `core/zoom_lod.gd`, `core/one_world_far.gd` |
+
 ## Camera and panels
 
 - **Setting a value isn't always enough.** Setting `game.cam_pitch` changed the number and not the picture. **[seen]** Use
@@ -396,6 +442,16 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
   disappears. Published interface mods apply theirs again each time, or run after the game with a high
   `process_priority`. **[mods]**
 - Put your own panels in a `CanvasLayer` of your own instead of inside the game's.
+- `ui/command.gd` holds what the player has selected and works out what the mouse points at. Ask it instead of searching
+  yourself. **[code]**
+- Marks over squads (`ui/unit_marks.gd`) look for new units 5 times a second and follow them in between. A mark sits at the
+  middle of its soldiers, without the stragglers. **[code]**
+- For a mark of your own, read the soldier's place in `_process` with a higher `process_priority` than the game's, or it
+  lags one frame behind. **[code]**
+- Speech bubbles and shouts are made together (`ui/speech_bubbles.gd`), so switching off the bubbles also silences the
+  soldiers. **[code]**
+- The radar is `ui/rts_radar.gd`, the panels are `ui/hud.gd`, `ui/squad_bar.gd` and `ui/unit_roster.gd`, and fog of war is
+  `ui/fog_of_war.gd`.
 - Keys the game uses: F3, F4, F8 and F11. F9 is DefiladeSE's menu and F12 is Steam's. Players can change the
   game's keys. **[seen]**
 
@@ -454,11 +510,28 @@ To measure your own mod:
   the battle overwrites it. **[mods]** `api.is_solo_split_active()` tells whether it is in use, and the static `is_child`
   in `core/solo_split.gd` which copy you are in. In one short try with 400 soldiers the picture was
   smoother and the battle no faster. **[seen]** Both copies share DefiladeSE's settings and log.
-- The window joins the battle like a player online. So the game's own answer to "is this offline?" is no in both copies, even
-  for one player. **[code]** `api.is_online_mp()` knows the difference. **[mods]**
-- **Online**, whoever hosts can run the battle in a second, windowless copy (`core/mp_split.gd`). **[names]** DefiladeSE
-  loads mods in the second copy too, which we saw in a battle for one player. **[seen]**
-  So don't assume a window, a camera or a player: `DisplayServer.get_name() == "headless"` tells.
+- **The window's units are copies.** They glide between the states the battle sends, up to 20 a second, so they lag slightly.
+  Their minds are placeholders. **[code]**
+- Works in both: looks, panels, sounds, and rules you set the same way at every start. Doesn't work: changing the battle from a
+  key or a menu, or adding units, because that happens only in the window. **[code]**
+- Values such as class, speed and accuracy aren't sent, and the map must be the same in both. So change them in both copies
+  or in neither, and don't use chance for it. **[code]**
+- **Online**, the host's battle runs in the same kind of windowless copy (`core/mp_split.gd`). **[code]** DefiladeSE loads mods
+  in the second copy too, which we saw in a battle for one player. **[seen]** So don't assume a window, a camera or a player:
+  `DisplayServer.get_name() == "headless"` tells.
+
+Which copy am I in? `is_child` and `joined()` belong to `core/solo_split.gd`, and `role` to `core/net.gd`. All three are
+static. **[code]**
+
+| | `is_child` | `joined()` | `role` |
+| --- | --- | --- | --- |
+| Everything in one process | no | no | off |
+| One player, the window | no | yes | client |
+| One player, the battle | yes | no | host |
+| Online, the host's battle | yes | no | host |
+| Online, someone who joined | no | no | client |
+
+So `role` alone doesn't say whether a game is online.
 
 ## Online games
 
@@ -468,6 +541,8 @@ To measure your own mod:
   player has is either invisible to the others or makes the games differ. **[names]**
 - Ask `api.is_online_mp()` before you change anything, **each time** and not just once at the start, because someone can
   join later. A mod for looks or panels can stay on. A mod that changes the battle should do nothing.
+- In DefiladeSE 1.1.3 and 1.2.1 that answer can wrongly be no after a battle for one player that ran in two processes.
+  **[mods]** So if `role` isn't off and `is_child` and `joined()` are both no, treat the game as online too.
 
 ## Ways to change the game, safest first
 
