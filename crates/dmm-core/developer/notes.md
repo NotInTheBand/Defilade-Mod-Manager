@@ -27,8 +27,8 @@ function of the game. If you aren't sure that one exists, say so and have it tri
 ## How the game is built
 
 `{guide}` beside this file explains it: the game object, soldiers and their minds, squads, vehicles, money, threads,
-online games, and safe ways to change things. **Read it before you use anything of the game's.** It says how sure each
-part is and how to look up a name in the running game.
+online games, and safe ways to change things. **Read it before you use anything of the game's.** It begins with a table
+that says where to look for what. It also says how sure each part is, and how to look up a name in the running game.
 
 ## What DefiladeSE offers
 

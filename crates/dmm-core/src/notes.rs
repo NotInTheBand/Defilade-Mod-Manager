@@ -76,6 +76,29 @@ mod tests {
     use crate::mods::tests::game;
 
     #[test]
+    fn links_in_the_guide_lead_somewhere() {
+        let place = |heading: &str| -> String {
+            let kept = |c: &char| c.is_ascii_alphanumeric() || *c == ' ';
+            let name: String = heading.chars().filter(kept).collect();
+            name.to_lowercase().replace(' ', "-")
+        };
+        let places: Vec<_> = GUIDE
+            .lines()
+            .filter_map(|l| l.strip_prefix("## "))
+            .collect();
+        let places: Vec<_> = places.into_iter().map(place).collect();
+        let links = Regex::new(r"\]\(#([^)]+)\)").unwrap();
+        let links: Vec<_> = links
+            .captures_iter(GUIDE)
+            .map(|c| c[1].to_string())
+            .collect();
+        assert!(!links.is_empty());
+        for link in links {
+            assert!(places.contains(&link), "no section for #{link}");
+        }
+    }
+
+    #[test]
     fn writes_what_the_installed_version_offers() {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());

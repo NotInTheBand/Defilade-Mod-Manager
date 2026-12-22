@@ -3,11 +3,11 @@
 
 A guide for AI assistants and people who make mods for the Steam game Defilade. It is not official and doesn't come
 from the game's makers. It describes the structure in our own words and names the scripts, variables and functions
-that a mod is most likely to need. It holds none of the game's code, which is encrypted and should stay that way.
+that a mod is most likely to need. It holds none of the game's code.
 
 **Checked against Defilade v0.1.261 (21 December 2026) and DefiladeSE 1.1.3, unless a line says otherwise.** The big
-battles were measured with DefiladeSE 1.2.1. The game
-is in early access and changes often. In another version, treat every name here as a guess until you have seen it.
+battles were measured with DefiladeSE 1.2.1. The game is in early access and changes often. In another version, treat
+every name here as a guess until you have seen it.
 
 How sure each part is:
 
@@ -15,10 +15,49 @@ How sure each part is:
 | --- | --- |
 | **[seen]** | Seen or measured in the running game |
 | **[tested]** | Tried in the official Godot 4.7.1 release build with a made-up game, not in Defilade |
+| **[code]** | Read in the game's own scripts for v0.1.261, after asking its developer, and told in our own words |
 | **[mods]** | Read in the code of published mods or of DefiladeSE |
 | **[names]** | The name exists in the game. What it does is worked out from the name, its arguments and its type |
 
-A **[names]** line can be wrong about what something does. Try it before you build on it.
+A **[names]** line can be wrong about what something does. Try it before you build on it. A **[code]** line says how the
+game works in that version, not that a mod has tried it.
+
+## Find your way
+
+**Read [The short version](#the-short-version) and [What goes wrong most](#what-goes-wrong-most) first, always.** Then go
+to what you need:
+
+| You want to | Read |
+| --- | --- |
+| Change a soldier's health, weapon, speed or ammunition | [Soldiers](#soldiers) |
+| Change what soldiers decide, or give them orders | [Minds](#minds), [Squads](#squads) |
+| Change how far they see, hear or shoot | [Seeing and hearing](#seeing-and-hearing), [Shooting and explosions](#shooting-and-explosions) |
+| Change cover, routes or rescuing the wounded | [Cover and routes](#cover-and-routes), [Squads](#squads) |
+| Change tanks, trucks or helicopters | [Vehicles](#vehicles) |
+| Give money or men, or change limits and buildings | [Sides, armies and money](#sides-armies-and-money) |
+| Make the computer play differently | [The computer's side](#the-computers-side) |
+| Bring in new units | [Adding units](#adding-units) |
+| Change the ground, houses or trenches | [The world](#the-world) |
+| Change panels, marks, keys or the camera | [Camera and panels](#camera-and-panels) |
+| Change how soldiers look or move | [How soldiers are animated](#how-soldiers-are-animated) |
+| Replace one of the game's functions | [Ways to change the game](#ways-to-change-the-game-safest-first), [Threads](#threads), [Saved battles](#saved-battles) |
+| Make a mod faster, or measure it | [Big battles](#big-battles), [What things cost](#what-things-cost) |
+| Know when your code runs | [How a battle runs](#how-a-battle-runs), [One step and one frame](#one-step-and-one-frame) |
+| Know whether it works online | [Online games](#online-games), [A battle can run in a second process](#a-battle-can-run-in-a-second-process) |
+| Find a name that isn't here | [Where things are](#where-things-are), [Finding out more](#finding-out-more) |
+
+Everything in order: [The short version](#the-short-version), [The engine](#the-engine),
+[Where things are](#where-things-are), [The scene](#the-scene), [How a battle runs](#how-a-battle-runs),
+[One step and one frame](#one-step-and-one-frame), [Bodies](#bodies), [Seeing and hearing](#seeing-and-hearing),
+[Shooting and explosions](#shooting-and-explosions), [Soldiers](#soldiers),
+[How soldiers are animated](#how-soldiers-are-animated), [Minds](#minds), [Squads](#squads), [Vehicles](#vehicles),
+[Sides, armies and money](#sides-armies-and-money), [The computer's side](#the-computers-side),
+[Adding units](#adding-units), [The world](#the-world), [Cover and routes](#cover-and-routes),
+[Camera and panels](#camera-and-panels), [Threads](#threads), [Big battles](#big-battles),
+[A battle can run in a second process](#a-battle-can-run-in-a-second-process), [Online games](#online-games),
+[Ways to change the game, safest first](#ways-to-change-the-game-safest-first), [Saved battles](#saved-battles),
+[What things cost](#what-things-cost), [What goes wrong most](#what-goes-wrong-most),
+[Finding out more](#finding-out-more), [Rules that keep players safe](#rules-that-keep-players-safe).
 
 ## The short version
 
@@ -115,8 +154,7 @@ to one quick check.
 3. **`match_started`.** DefiladeSE sends it when the world is built. The loading picture is still up for some seconds,
    and soldiers can still be missing. Wait for `soldier_spawned` rather than reading the list
    once.
-4. **Fighting.** Each physics step moves soldiers and vehicles. Seeing, thinking and finding ways are dealt out over
-   several steps (see "Minds"). **[names]**
+4. **Fighting.** See [One step and one frame](#one-step-and-one-frame).
 5. **`match_ended`.** DefiladeSE sends it when `match_over` turns true, or when the player leaves. **[mods]**
 
 Defilade keeps one saved war, and **starting any battle replaces it.** **[seen]** Say so before you ask someone to try
@@ -126,24 +164,69 @@ The modes are in the enum `Mode` of `core/match_config.gd`: `SKIRMISH`, `CONQUES
 `RANGE`, `SIEGE`, `SANDBOX`, `STUDIO`, `SURVIVAL`, `CAMPAIGN`, `ROYALE` and `HUNT`. The skirmish from the menu is `RTS`:
 its log said so, with five flags and 150 tickets a side. **[seen]**
 
-## Bodies, sight and shooting
+## One step and one frame
+
+A **step** is Godot's physics step, `_physics_process`. A **frame** is one picture, `_process`. In a big battle one frame
+often has two steps. **[code]** unless marked.
+
+In each step, in this order:
+
+1. The game object: its clock, the danger map, sorting the living into a grid, melee, surrender, fires, mines, the mode.
+2. The soldiers. In big battles most of them are worked out on several threads at once, first the body and then the mind.
+   What touches others, such as a shot, a sound or a request, is only noted there.
+3. Each soldier's own turn, on the main thread. What was noted is carried out now, one soldier after the other. Soldiers who
+   aren't allowed on the threads do their whole step here.
+4. Squads, 8 times a second each and not all in the same step.
+
+In each frame:
+
+1. Looking and thinking, from a queue (see [Minds](#minds)). It runs once a frame, so a low frame rate also means less
+   thinking.
+2. Poses of the soldiers on screen.
+3. Effects, camera, craters, plants, the far view, panels.
+
+So in a mod's `_process` you see soldiers after their step and before or after their pose, depending on your
+`process_priority`.
+
+## Bodies
 
 - Soldiers and vehicles are bodies with one collision shape each. The map is thousands of separate solid blocks, about
   6,500 in our small battle, and the ground is one body of over 900 pieces. **[seen]**
 - `units/soldier.gd` names its physics layers: `LAYER_WORLD`, `LAYER_SOLDIER` and `LAYER_ROOF`. A soldier's `BODY_MASK`
-  is world and roofs, so soldiers don't bump into each other. The game keeps them apart in another way. **[names]**
+  is world and roofs, so soldiers don't bump into each other. **[names]** A script keeps them apart. **[code]**
+- **Vehicles are on the same layer as walls**, so they block sight too. **[code]**
+- Walls can change without being replaced: a blast makes one shorter, a door is switched off, a piece of trench gets
+  another shape. **[code]** So a new or removed node isn't the only sign that the world changed.
+- A body you move reaches the physics only after the step. Until then a ray meets it where it was, unless you call
+  `force_update_transform()`. **[tested]**
+- When one shape of a body is removed or swapped, rays can miss the whole body until the next step. **[tested]**
+- The dead stay in `game.soldiers` for 18 seconds and are then retired. **[code]**
+
+## Seeing and hearing
+
 - By default a soldier sees 46 m and hears 64 m (`SIGHT_RANGE` and `HEAR_RANGE` in `ai/soldier_brain.gd`), changed by the
   class. They see a little over 100 degrees to each side, notice anyone within 5 m, and remember an enemy for about
   9 seconds. **[names]**
-- Smoke isn't a solid thing, so a ray goes through it. Ask `game.smoke_blocks(a, b)` as well. **[names]**
+- A look takes the enemies already known first and then a few others in turn, not everyone in range. For each it asks about
+  smoke, then sends a ray to the chest, and if that is blocked one to the eyes. **[code]**
+- Where soldiers look from, and where their chest is, comes from their place, stance and lean, not from the drawn
+  body. **[code]**
+- Smoke isn't a solid thing, so a ray goes through it. Ask `game.smoke_blocks(a, b)` as well. A smoke cloud grows and ages in
+  its frame callback, and sight depends on it, so never slow that down. **[code]**
+- A soldier who hears an enemy without seeing them guesses the place, less exactly from farther away. Sounds from about the
+  same place within a sixth of a second count once, except very loud ones. **[code]**
 - What the player sees through the fog of war is worked out apart from what soldiers see. **[names]**
-- A bullet is a straight line checked at the moment of firing, and the tracer is only a picture. Rockets, shells,
-  grenades and bombs are objects that fly. A shot also scares soldiers close to its line. **[names]**
+
+## Shooting and explosions
+
+- A bullet is a straight line checked at the moment of firing, and the tracer is only a picture. A shot also scares soldiers
+  close to its line, and everyone in earshot works out its sound. **[code]** Rockets, shells, grenades and bombs are objects
+  that fly. **[names]**
 - An explosion does many jobs: harm, throwing people, craters, breaking walls, then new cover and routes around the
   damage. Many at once are costly. **[names]**
 - Cast your own rays in `_physics_process`, not from threads. Four threads asking at once got a few wrong answers from
   Godot's older physics engine, and none from Jolt, which the game uses. **[tested]** Rays from threads haven't been
-  tried in the game itself.
+  checked well enough in the game itself.
 
 ## Soldiers
 
@@ -174,6 +257,20 @@ The classes are in its enum `Kind`: `RIFLEMAN`, `LMG`, `MARKSMAN`, `MEDIC`, `SUP
 A soldier being carried, healed, thrown by a blast, climbing or riding has a script of its own that moves the body
 meanwhile. Setting a position or a pose then has no effect or looks broken. **[names]**
 
+## How soldiers are animated
+
+- Each soldier has an animation tree and a skeleton of 22 bones. The game steps both by hand. **[seen]** So settings that tell
+  Godot when to play them do nothing. On top of the clips, `units/soldier_pose.gd` bends the skeleton for aiming, cover and
+  wounds. **[names]**
+- Soldiers off the screen aren't animated at all, and the dead are frozen after 2.5 seconds. **[code]** So don't read a bone to
+  learn where somebody is or aims.
+- Godot hands the finished skeletons on after all `_process` callbacks. A bone you read before that is from before the
+  bending. **[tested]**
+- The pose matters to the battle in a few places: where a grenade leaves the hand, how fast a limping soldier walks, how
+  someone falls, and where the wounded are held. The crouch clips in trenches (`units/crouch_body.gd`) also limit walking
+  speed and can hold fire. **[code]** So changing those animations changes the battle.
+- The drawn muzzle is used for the tracer and for the sound of a shot, not for the shot itself. **[code]**
+
 ## Minds
 
 `ai/soldier_brain.gd` is a node named `Brain` under each soldier. **[seen]**
@@ -185,17 +282,17 @@ meanwhile. Setting a position or a pose then has no effect or looks broken. **[n
   orders to one soldier. **[names]**
 - `status_word()` and `state_name()` give text for a panel. **[names]**
 
-**Thinking is rationed.** From 80 soldiers on, `core/combat_scheduler.gd` keeps queues for seeing, thinking and finding
-ways, with a time limit for each step. The constants say that a soldier looks around about 11 times a second and thinks
-about 6.5 times, and less often in big battles. **[names]** So a value you set may take a moment to matter, and a soldier
-may act on what was true a moment ago. Three things follow, if this reading is right:
+**Thinking is rationed.** From about 80 soldiers on, `core/combat_scheduler.gd` keeps queues for looking, thinking and finding
+ways. It serves them once a frame until its time is used up, a few milliseconds, and then up to 10 who waited too long.
+**[code]** With few soldiers each looks around up to 11 times a second and thinks 6.5 times. In big battles it is meant to be 6
+and 3, and half of that for idle ones. **[names]** What follows:
 
 - The limit is in real time, so a slow computer, or a slow mod, makes soldiers think later. The same battle can go
   differently twice. Compare two games without your mod before you blame it for a difference.
 - A target or position you set directly can be replaced at the next thought. Give an order instead.
-- In battles with 300 soldiers or more the queues were never empty, and the longest waits were 4 to 8 seconds. **[seen]** So a late reaction there is normal and no sign of a broken mod.
-- Quiet soldiers think less often, and wake up when something happens near them. **[names]** They are still moved in every
-  step and, with everything in one process, posed in every frame, near or far. **[seen]**
+- In battles with 300 soldiers or more the queues were never empty, and the longest waits were 4 to 8 seconds. **[seen]** So
+  a late reaction there is normal and no sign of a broken mod.
+- Quiet soldiers far from any enemy think less often, and wake up when an enemy, a shot or a blast comes near. **[names]**
 
 ## Squads
 
@@ -203,7 +300,13 @@ may act on what was true a moment ago. Three things follow, if this reading is r
 
 - `members` and `leader` are **minds**. Use `member.body` for the soldier, and check both with `is_instance_valid`.
 - `alive()` gives those who still fight, `centre()` where they are. **[names]**
-- A squad collects the enemies its men report, makes a plan and hands out roles. **[names]**
+- 8 times a second a squad passes on messages, forgets old enemies, hands out roles, looks after its wounded, plans and
+  gives orders. **[code]** It can know many enemies: 71 on average with 200 soldiers a side. **[seen]** So don't do much for
+  each of them.
+- **Rescue:** for each wounded soldier nobody is fetching, the squad finds the calmest enemy who can see them. It sends help
+  only if that enemy is pinned down enough, and may ask for smoke first. **[code]**
+- A squad gets its name, team and game just before it enters the scene, and its soldiers after that. **[code]** In
+  `node_added` it is still empty.
 - `team`, `player` (belongs to the player), `objective`, `callsign`, `formation`, `hulls` (their vehicles). **[seen]**
 - `cmd` is the current order, from the enum `Cmd`: `NONE`, `MOVE`, `HOLD`, `SUPPRESS`, `FLANK_L`, `FLANK_R`, `ASSAULT`,
   `CAPTURE`, `WITHDRAW`. **[seen]**
@@ -262,18 +365,27 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
   built from them. **[seen]**
 - Damage the world with `arena.damage_sphere(...)` or `game.apply_blast(...)`, never by removing nodes. Collision, cover,
   routes and drawing are separate and have to change together. **[names]**
-- `map.find_path(from, to)` and `map.find_vehicle_path(from, to)` are costly searches. The game limits how much time it
-  gives them, so don't call them for many units in one frame. **[names]**
-- `map.sight_clear(a, b)` and `map.walk_clear(a, b)` answer simple questions. **[names]**
 - `game.enemies_near(team, at, radius)` and `game.near(at, radius)` find soldiers through a grid the game keeps. **[names]**
   Use them instead of going through all soldiers for each soldier: with 300 soldiers that took 14 ms in our stand-in, and
   1.3 ms with a grid. **[tested]**
-- Routes avoid danger: places near known enemies and under fire cost more. Broken walls, new trenches and wrecks change
-  the grids, so don't keep a copy of your own. **[names]**
-- `cover.points` had 18,000 places on that map. Each is for one soldier. **[seen]** for the number, **[names]** for the rest.
 - 3D sound has a fixed number of players and drops the least important sound when all are busy. **[names]** So don't
   count on every sound being heard.
 - Trees, grass and many props are drawn in batches (`MultiMeshInstance3D`). There is no node for one tree. **[seen]**
+
+## Cover and routes
+
+- `cover.points` had 18,000 places on that small map. **[seen]** Each is for one soldier. Those near broken walls or new
+  trenches are made again, so a place you remember may be gone. **[code]**
+- `cover.near(at, radius, team)` gives everything in the 8 m squares around, also places farther away than you asked. Check the
+  distance yourself. **[code]**
+- Choosing isn't only reading: places at trees turn towards the enemy of whoever is choosing. And a place is taken by a
+  separate function, so don't choose for several soldiers at once. **[code]**
+- A choice compares every near place with every enemy the squad knows, so it costs most in towns and trenches. **[code]**
+- `map.find_path(from, to)` and `map.find_vehicle_path(from, to)` are costly searches. The game limits how much time it
+  gives them, so don't call them for many units in one frame. **[names]**
+- `map.sight_clear(a, b)` and `map.walk_clear(a, b)` answer simple questions. **[names]**
+- Routes avoid danger: places near known enemies and under fire cost more. Vehicles have a coarser network of their own and
+  prefer roads. Broken walls, new trenches and wrecks change all of it, so don't keep a copy. **[names]**
 
 ## Camera and panels
 
@@ -289,14 +401,19 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
 
 ## Threads
 
-- `core/tick_crew.gd` runs soldiers' steps and `units/pose_crew.gd` their poses on worker threads once there are enough of
-  them. `core/hull_crew.gd` is made to do so for vehicles. **[names]**
+- `core/tick_crew.gd` runs soldiers' steps and `units/pose_crew.gd` their poses on several threads in big battles. **[code]**
+  `core/hull_crew.gd` does so for vehicles, from 12 on. **[names]**
+- Soldiers stay on the main thread while they are down, dead, riding, in melee, throwing, firing a rocket, climbing,
+  carrying, helping, on a mounted gun or surrendering. **[code]** So the same function can run on a thread now and on the
+  main thread a moment later.
 - **DefiladeSE's events and your `_process` run on the main thread.** Reading and setting simple values from there is what
   all published mods do.
 - Don't call `randf`, `randi`, `shuffle` or `pick_random` in code that runs in a battle. They all draw from one shared
   generator. Make a `RandomNumberGenerator` of your own.
 - A function of yours that **replaces** one in `soldier.gd` or `soldier_brain.gd` may be called from several threads at
-  once. It must not touch anything shared: no counters, lists, nodes or logging.
+  once. It must not touch anything shared: no counters, lists, nodes or logging. In such code write the types down, and use
+  `maxf` instead of `max`: untyped access, `dictionary["name"]` and `max` got five times slower on four threads in the
+  official Godot. **[tested]**
 - Don't start threads of your own that touch the game's objects.
 
 ## Big battles
@@ -330,14 +447,18 @@ To measure your own mod:
 ## A battle can run in a second process
 
 - **Without mods**, a battle for one player normally runs in a second `Defilade.exe`, while the first one is the window
-  that draws it. They talk over a local connection. **[seen]** The script is `core/solo_split.gd`.
+  that draws it. They talk over a local connection. **[seen]** The script is `core/solo_split.gd`. Only the `RTS` mode does this,
+  and not on Mac. **[code]**
 - **DefiladeSE turns this off** by default (`single_process_sp`), so with mods the battle normally runs in the game you
   see. **[seen]** If a player turns it back on, a change made from a key or a menu reaches only the copy that draws, and
   the battle overwrites it. **[mods]** `api.is_solo_split_active()` tells whether it is in use, and the static `is_child`
   in `core/solo_split.gd` which copy you are in. In one short try with 400 soldiers the picture was
   smoother and the battle no faster. **[seen]** Both copies share DefiladeSE's settings and log.
+- The window joins the battle like a player online. So the game's own answer to "is this offline?" is no in both copies, even
+  for one player. **[code]** `api.is_online_mp()` knows the difference. **[mods]**
 - **Online**, whoever hosts can run the battle in a second, windowless copy (`core/mp_split.gd`). **[names]** DefiladeSE
-  loads mods in the second copy too, which we saw in a battle for one player. **[seen]** So don't assume a window, a camera or a player: `DisplayServer.get_name() == "headless"` tells.
+  loads mods in the second copy too, which we saw in a battle for one player. **[seen]**
+  So don't assume a window, a camera or a player: `DisplayServer.get_name() == "headless"` tells.
 
 ## Online games
 
@@ -364,12 +485,44 @@ To measure your own mod:
    - It sets **every** variable of that object back to its default. **[tested]**
    - Two mods that swap the same script undo each other. **[tested]**
    - The author of a popular mod gave it up for the live supply and command scripts and blames it for crashes. **[mods]**
+   - Units with your script can go missing from saves. See [Saved battles](#saved-battles). **[code]**
+   - A function that waits at an `await` never finishes. **[tested]**
    - If nothing else works, do it on a new object from `node_added`, before the game sets it up. Call `super` and never
-     rewrite a function whose code you can't see.
+     rewrite a function whose code you can't see. Only functions the game's script has itself can be replaced, not its calls
+     to Godot, such as `move_and_slide`. **[tested]**
 
 What doesn't work **[tested]**: replacing a static function, making the game's own `X.new()` build your class, and giving
 a game script new source with `reload`. That last one reports success, keeps the old code and resets the script's static
 variables.
+
+## Saved battles
+
+Players can save in the middle of a battle. A mod can spoil that without any warning. **[code]** unless marked, and no real
+save has been tried.
+
+- The game writes down units by the path of their script, and only paths under `res://scripts/` count. **A soldier or squad
+  that carries your script can be missing after loading**, or come back without its values.
+- One way around it: give your script the path of the game's own with `set_path_cache(path)`, and check `resource_path`
+  afterwards. Add only `static var`s to it, because every other variable goes into the save. **[tested]**
+- Values you changed on a unit are saved with it. If your mod multiplies a value at the start of each battle, a loaded battle
+  gets it twice. Mark what you changed, or set the value instead of multiplying it.
+- True or false switches named `on` or `enabled`, or ending in `_on` or `_enabled`, are never saved. Other static variables of
+  the game can be, and come back when the battle is loaded.
+- If your mod replaces scripts, save and load a battle, with the mod and without it, before you publish it.
+
+## What things cost
+
+On a fast computer, in the real game with 400 soldiers. **[seen]**, one run:
+
+| Question | Time |
+| --- | --- |
+| A ray | 1 to 2 µs |
+| `game.smoke_blocks(a, b)`, with 100 clouds | 4 to 5 µs |
+| `game.near(at, radius)` | 2 µs at 4 m, 4 µs at 12 m, 37 µs at 46 m |
+| Whether a body can move somewhere | 3 to 8 µs |
+
+An empty callback, a call or a new node costs about 1 µs or less. **[tested]** None of these is worth saving by itself. What
+hurts is doing them for every pair of soldiers, or for all soldiers in one frame.
 
 ## What goes wrong most
 
@@ -413,6 +566,7 @@ for m in script.get_script_method_list():
 
 ## Rules that keep players safe
 
-- Don't try to decrypt the game or anyone's mod, and don't put the game's files in yours.
+- Don't put the game's files or code in your mod, and don't decrypt anyone's mod. The developer was asked before the
+  **[code]** lines here were written. That okay was for us, so ask for your own if you want to read the scripts.
 - Leave `Defilade.exe`, `Defilade.pck` and the saves alone. Keep your settings with `api.register_setting`.
 - Another mod's licence decides what you may take from it. Some forbid any change.
