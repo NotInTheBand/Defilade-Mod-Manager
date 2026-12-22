@@ -2,7 +2,7 @@
 
 A small desktop app that installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/) on Windows, Mac and Linux. It is an unofficial community project.
 
-**Status: early (0.6.0).** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
+**Status: early (0.7.0).** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
 
 ## What it does
 
@@ -11,6 +11,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Adds a whole folder of mods at once, and points out duplicates before it installs anything.
 - Turns mods on and off, and removes them.
 - Saves presets, so you can switch between mod lists.
+- Shares a preset as text you can post in Discord, and makes a preset from one you paste.
 - Changes the order mods load in, and the mods' own settings.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
@@ -68,6 +69,16 @@ The manager also tells you if a mod is already installed twice.
 ### Presets
 
 A preset remembers which mods are on and the order they load in. Your first one, **Default**, is made from the mods you have. When you change mods, **Save** appears next to the preset's name. Switching presets doesn't change any mod's settings. Mods the preset doesn't know are turned off.
+
+A preset can hold mods you don't have, for example from a list someone shared. They show up as **Required download**. Once you add such a mod, it takes its place in the load order. If you don't want it, open its row and choose **Take out of preset**.
+
+### Share a mod list
+
+Open the preset menu and choose **Copy for Discord**, then **Copy**, and paste it in Discord. The list has the mods that are on, in load order, with their versions and their Nexus Mods pages where the manager knows them. Up to about 20 mods fit in one Discord message with full links. Longer lists use short ones, such as `#12`.
+
+To use a list, copy the whole message, open the preset menu and choose **Paste a list**. You first see which mods you have, which have another version and which you need to download. **Make preset** then turns on the mods you have and turns off the ones that aren't on the list. For the others, open the row and choose **Open mod page**.
+
+A list holds only names, versions and Nexus page numbers. It can't install anything, and its links only ever open Defilade pages on Nexus Mods. Anyone can write a list though, so look at a mod's page before you download it.
 
 ### Load order
 

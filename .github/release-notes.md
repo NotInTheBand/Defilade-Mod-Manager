@@ -22,6 +22,7 @@ These builds aren't signed with a paid certificate, so your system may warn you 
 - Adds a whole folder of mods at once, and points out duplicates before it installs anything.
 - Turns mods on and off, and removes them.
 - Saves presets, so you can switch between mod lists.
+- Shares a preset as text you can post in Discord, and makes a preset from one you paste.
 - Changes the order mods load in, and the mods' own settings.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.

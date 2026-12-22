@@ -8,7 +8,7 @@ const EXTENDER = {
 const EXTENDER_MAC = "Most mods need the Mac version of DefiladeSE. Download its .zip from Nexus Mods, then add it here like any mod.";
 
 let view = { mods: [] };
-let picked = null; // Key of the mod shown in the details panel.
+let picked = null; // Key of the mod shown in the details panel, or { gone: id } for one that isn't installed.
 let shown = ""; // What the details panel was drawn from, so it is only redrawn when that changes.
 let renaming = null;
 let update = { state: "checking" };
@@ -85,6 +85,12 @@ function pickedMod() {
   if (!picked) return null;
   return view.mods.find((m) => sameKey(m, picked)) ?? view.mods.find((m) => m.root === picked.root && m.entry === picked.entry) ?? null;
 }
+
+// Mods the preset uses that aren't installed.
+const gone = () => view.presets?.gone ?? [];
+const pickedGone = () => gone().find((g) => g.id === picked?.gone);
+const otherVersion = (mod) => view.presets?.other_versions.find((o) => o.id === mod.id)?.wants;
+const isOpen = () => Boolean(pickedMod() ?? pickedGone());
 
 // ---- Actions ----
 
@@ -329,8 +335,9 @@ window.__TAURI__.webview.getCurrentWebview().onDragDropEvent(onDrag);
 function status(mod) {
   if (mod.problem) return el("span", "warn", icon("warn"), "Won't load");
   if (!mod.enabled) return "Off";
-  if (mod.missing.length) return el("span", "warn", icon("warn"), pickedMod() ? "Missing" : "Missing a mod");
-  if (onNexus(mod)?.update) return el("span", "new", icon("up"), pickedMod() ? "Update" : "Update available");
+  if (mod.missing.length) return el("span", "warn", icon("warn"), isOpen() ? "Missing" : "Missing a mod");
+  if (mod.enabled && otherVersion(mod)) return el("span", "new", icon("info"), "Other version");
+  if (onNexus(mod)?.update) return el("span", "new", icon("up"), isOpen() ? "Update" : "Update available");
   return view.extender === "installed" ? "Ready" : "On";
 }
 
@@ -384,11 +391,33 @@ function row(mod) {
   return tr;
 }
 
+function goneRow(mod) {
+  const open = pickedGone() === mod;
+  const tr = el("tr", open ? "ghost picked" : "ghost");
+  const name = button(`name gone ${mod.id}`, "name", null, mod.name);
+  name.setAttribute("aria-expanded", open);
+  name.title = mod.name;
+  tr.append(
+    cell("td", "c-on"),
+    cell("td", "c-order", "–"),
+    cell("th", "", name),
+    cell("td", "c-version", mod.version || "Unknown"),
+    cell("td", "c-author", "Not installed"),
+    cell("td", "c-status", isOpen() ? "Required" : "Required download"),
+  );
+  tr.onclick = () => {
+    picked = open ? null : { gone: mod.id };
+    draw();
+    document.querySelector(`[data-focus="${CSS.escape(`name gone ${mod.id}`)}"]`)?.focus();
+  };
+  return tr;
+}
+
 function drag(start, mod, tr) {
   if (start.button !== 0 || tr.classList.contains("fixed")) return;
   start.preventDefault();
   const grip = start.currentTarget;
-  const rows = [...$("mods").rows].slice(0, loadable().length);
+  const rows = [...$("mods").rows].filter((r) => !r.classList.contains("ghost")).slice(0, loadable().length);
   const from = rows.indexOf(tr);
   let to = from;
   const clear = () => rows.forEach((r) => r.classList.remove("before", "after"));
@@ -425,22 +454,61 @@ function drag(start, mod, tr) {
 
 function drawTable() {
   const words = $("filter").value.trim().toLowerCase();
-  const mods = view.mods.filter((m) => `${m.name} ${authorOf(m)}`.toLowerCase().includes(words));
+  const rows = [];
+  const add = (text, make) => text.toLowerCase().includes(words) && rows.push(make());
+  // Each missing mod goes where it will load.
+  const addGone = (after) => gone().filter((g) => g.after === after).forEach((g) => add(g.name, () => goneRow(g)));
+  addGone(null);
+  const seen = new Set();
+  for (const m of view.mods) {
+    add(`${m.name} ${authorOf(m)}`, () => row(m));
+    if (!m.problem && !seen.has(m.id)) addGone(m.id);
+    seen.add(m.id);
+  }
   const scroll = $("scroll").scrollTop;
-  $("mods").replaceChildren(...mods.map(row));
+  $("mods").replaceChildren(...rows);
   $("scroll").scrollTop = scroll;
-  $("table").classList.toggle("narrow", Boolean(pickedMod()));
-  $("table").hidden = mods.length === 0;
-  $("empty").hidden = mods.length > 0;
+  $("table").classList.toggle("narrow", isOpen());
+  $("table").hidden = rows.length === 0;
+  $("empty").hidden = rows.length > 0;
   $("empty-choose").hidden = Boolean(view.game);
   $("empty-text").textContent = !view.game
     ? "Defilade wasn't found. Choose the folder it is installed in."
-    : view.mods.length ? "No mods match that filter." : "No mods yet. Download one, then choose Add mods and pick the .zip, .7z or .rar file. You can also drag files or a whole folder here.";
+    : view.mods.length || gone().length ? "No mods match that filter." : "No mods yet. Download one, then choose Add mods and pick the .zip, .7z or .rar file. You can also drag files or a whole folder here.";
 }
 
 // ---- Details panel ----
 
+function drawGone(mod) {
+  picked = { gone: mod.id };
+  const now = JSON.stringify([mod, view.running]);
+  if (now === shown) return;
+  shown = now;
+  delete $("details").dataset.mod;
+  const close = iconButton("close", "close", "Close details", () => { picked = null; draw(); });
+  const link = mod.mod_id != null;
+  $("details").replaceChildren(
+    el("div", "body",
+      el("div", "head", el("div", "", el("h2", "", mod.name), el("p", "", mod.version ? `Version ${mod.version}` : "Unknown version")), close),
+      el("div", "alert", icon("get"), el("span", "", "Required download. This preset uses this mod, but it isn't installed.")),
+      el("section", "", el("h3", "", "Nexus Mods"),
+        el("div", "order", el("span", "", link ? `Mod ${mod.mod_id}` : "Page unknown"),
+          button("page", "link", () => openGone(mod), link ? "Open mod page" : "Search Nexus Mods"))),
+      el("p", "muted", "Download it there, then choose Add mods and pick the file. It takes this place in the load order.")),
+    el("div", "foot", button("forget", "", () => {
+      picked = null;
+      run(() => invoke("preset_forget", { id: mod.id }), `${mod.name} is no longer in this preset`);
+    }, icon("bin"), "Take out of preset")));
+}
+
+const openGone = (mod) => mod.mod_id != null ? run(() => invoke("open_gone_page", { id: mod.id })) : openPage("mods");
+
 function drawDetails() {
+  const missing = pickedGone();
+  if (missing) {
+    $("details").hidden = false;
+    return drawGone(missing);
+  }
   const mod = pickedMod();
   $("details").hidden = !mod;
   if (!mod) {
@@ -451,7 +519,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, onNexus(mod), nexus.state, place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, onNexus(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -481,6 +549,8 @@ function drawDetails() {
       body.append(more);
     }
   }
+  const wants = mod.enabled && otherVersion(mod);
+  if (wants) body.append(el("div", "alert info", icon("info"), el("span", "", `The list this preset came from has version ${wants}. You have ${mod.version}.`)));
   for (const id of mod.enabled ? mod.missing : []) {
     const { text, action } = need(id, "Needs");
     body.append(el("div", "alert", icon("warn"), el("span", "", text), action));
@@ -610,8 +680,9 @@ function need(id, start) {
     on.disabled = view.running;
     return { text: `${start} ${other.name}, which is off.`, action: on };
   }
-  const page = button(`need ${id}`, "link", () => openPage("mods"), "Find it");
-  return { text: `${start} ${nameOf(id)}, which ${other ? "won't load" : "isn't installed"}.`, action: page };
+  const wanted = gone().find((g) => g.id === id);
+  const page = button(`need ${id}`, "link", () => (wanted ? openGone(wanted) : openPage("mods")), "Find it");
+  return { text: `${start} ${wanted?.name ?? nameOf(id)}, which ${other ? "won't load" : "isn't installed"}.`, action: page };
 }
 
 const openPage = (page) => run(() => invoke("open_page", { page }));
@@ -651,7 +722,13 @@ function drawIssues() {
     if (update) add(false, `${mod.name} has an update from ${dateOf(update.published)}.`, button(`update ${placeOf(mod)}`, "link", () => openModPage(mod), "Get update"));
   }
   if (presets?.gone.length)
-    add(true, `This preset also uses ${presets.gone.join(", ")}, which ${presets.gone.length > 1 ? "aren't" : "isn't"} installed.`);
+    add(true, presets.gone.length === 1 ? `${presets.gone[0].name} is in this preset but isn't installed.` : `${presets.gone.length} mods in this preset aren't installed.`,
+      button("show gone", "link", () => {
+        picked = { gone: presets.gone[0].id };
+        $("filter").value = "";
+        draw();
+        document.querySelector("tr.picked")?.scrollIntoView({ block: "nearest" });
+      }, presets.gone.length === 1 ? "Show it" : "Show the first"));
   if (game && extender === "installed" && update.state === "outdated") {
     add(false, `A newer DefiladeSE came out on ${dateOf(update.published)}. ${game.build === "mac" ? "Download the .zip of its Mac version, then add it here." : "Download its .zip, then add it here."}`,
       button("update", "link", () => openPage("extender"), "Get update"));
@@ -706,11 +783,125 @@ async function checkMods(again = false) {
   });
 }
 
+// ---- Sharing ----
+
+const note = (text) => el("li", "", text);
+
+async function shareList() {
+  closeMenus();
+  let list;
+  try {
+    list = await invoke("share_list");
+  } catch (e) {
+    return say(String(e), true);
+  }
+  $("share-title").textContent = `Share ${$("preset-name").textContent}`;
+  $("share-text").value = list.text;
+  const notes = [];
+  if (list.too_long) notes.push(note("This is longer than one Discord message without Nitro. Discord will offer to send it as a file, which friends can open and copy from. You can also post it in two parts."));
+  if (list.no_link.length) notes.push(note(`No link for ${list.no_link.join(", ")}, because the manager doesn't know the page. Adding the mod again from its Nexus Mods file fixes that.`));
+  if (list.left_out.length) notes.push(note(`Left out ${list.left_out.join(", ")}, because the id has characters a list can't hold.`));
+  $("share-notes").replaceChildren(...notes);
+  $("share").showModal();
+  $("share-text").scrollTop = 0;
+  $("share-copy").focus();
+}
+
+async function copyList() {
+  const box = $("share-text");
+  try {
+    await navigator.clipboard.writeText(box.value);
+  } catch {
+    // Some systems only allow the older way.
+    box.select();
+    if (!document.execCommand("copy")) {
+      $("share-notes").prepend(note("Couldn't copy it. The text is selected, so press Ctrl+C, or Cmd+C on a Mac."));
+      return;
+    }
+  }
+  $("share").close();
+  say("Copied. Paste it in Discord.");
+}
+
+let reads = 0;
+
+async function readList() {
+  const turn = ++reads;
+  const text = $("paste-text").value;
+  let list = null;
+  let problem = "";
+  if (text.trim()) {
+    try {
+      list = await invoke("read_list", { text });
+    } catch (e) {
+      problem = String(e);
+    }
+  }
+  if (turn !== reads) return; // The text has changed since.
+  $("paste-problem").textContent = problem;
+  $("paste-problem").hidden = !problem;
+  $("paste-found").hidden = !list;
+  $("paste-use").disabled = !list;
+  if (!list) return;
+  const missing = list.mods.filter((m) => !m.installed);
+  $("paste-summary").textContent = missing.length
+    ? `${count(list.mods.length, "mod")}. You have ${list.mods.length - missing.length} and need to download ${missing.length}.`
+    : `${count(list.mods.length, "mod")}. You have ${list.mods.length === 1 ? "it" : "all of them"}.`;
+  // What needs doing comes first.
+  const urgency = (m) => (!m.installed ? 0 : m.have != null ? 1 : 2);
+  const sorted = [...list.mods].sort((a, b) => urgency(a) - urgency(b));
+  $("paste-mods").replaceChildren(...sorted.map((m) => {
+    const state = !m.installed ? el("span", "warn", m.mod_id == null ? "Required download, no link" : "Required download")
+      : m.have != null ? el("span", "", `You have ${m.have}`)
+      : el("span", "muted", "Installed");
+    return el("li", "", el("span", "", m.name), el("span", "muted", m.version), state);
+  }));
+  const current = view.presets.list.find((p) => p.current);
+  const notes = [];
+  if (list.lost) notes.push(note(`${count(list.lost, "mod")} from this list ${list.lost === 1 ? "is" : "are"} missing in the text. Try copying the whole message again.`));
+  if (view.presets.edited) notes.push(note(`Your changes to ${current.name} aren't saved. Making this preset loses them.`));
+  notes.push(note("The new preset turns off every mod that isn't on the list. Nothing is downloaded for you."));
+  $("paste-notes").replaceChildren(...notes);
+  $("paste-name").value = list.name;
+}
+
+function pasteList() {
+  closeMenus();
+  $("paste-form").reset();
+  readList();
+  $("paste").showModal();
+  $("paste-text").focus();
+}
+
+$("copy-list").onclick = shareList;
+$("share-copy").onclick = copyList;
+$("share-close").onclick = () => $("share").close();
+$("paste-list").onclick = pasteList;
+$("paste-close").onclick = () => $("paste").close();
+$("paste-text").oninput = readList;
+$("paste-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $("paste-text").value;
+  const name = $("paste-name").value.trim();
+  try {
+    await invoke("preset_add_list", { text, name });
+  } catch (error) {
+    $("paste-problem").textContent = String(error);
+    $("paste-problem").hidden = false;
+    return;
+  }
+  $("paste").close();
+  picked = null;
+  run(async () => {}, () => `Made the preset ${name}`);
+};
+
 // ---- Menus ----
 
 function drawPresets() {
   const { presets, running } = view;
   $("preset").disabled = !presets;
+  $("copy-list").disabled = !presets || !(view.mods.some((m) => m.enabled) || presets.gone.length);
+  $("paste-list").disabled = running;
   $("save").hidden = !presets?.edited;
   $("preset-name").textContent = presets?.list.find((p) => p.current).name ?? "";
   $("preset-list").replaceChildren(...(presets?.list ?? []).map((preset) => {
@@ -810,7 +1001,7 @@ function draw() {
   $("play").disabled = !game || running;
   $("open").disabled = !game;
   $("install").disabled = !game || running;
-  $("count").textContent = game ? `${mods.length} installed, ${on} on` : "";
+  $("count").textContent = game ? `${mods.length} installed, ${on} on${gone().length ? `, ${gone().length} to download` : ""}` : "";
   $("steam-note").textContent = modded ? "Starting from Steam plays without mods" : "";
   drawPresets();
   drawOptions();
@@ -858,7 +1049,7 @@ $("play").onclick = () => run(() => invoke("play"), "Starting Defilade");
 run(async () => {});
 // Show what changed on disk while the window was in the background.
 function refreshQuietly() {
-  const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null;
+  const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null || document.querySelector("dialog[open]");
   if (!busy) refresh().catch((e) => say(String(e), true));
 }
 window.addEventListener("focus", refreshQuietly);
