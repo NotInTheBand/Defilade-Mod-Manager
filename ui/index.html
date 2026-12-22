@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Defilade Mod Manager</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="where">
+      <h1>Defilade mods</h1>
+      <p><span id="path">Looking for Defilade…</span> <button id="choose" class="link">Change folder</button></p>
+    </div>
+    <button id="play" class="primary">Play</button>
+  </header>
+
+  <section id="extender" class="notice" hidden>
+    <p id="extender-text"></p>
+    <button id="extender-page">Get DefiladeSE</button>
+  </section>
+
+  <p id="message" role="status" hidden></p>
+
+  <main>
+    <div class="bar">
+      <h2 id="count">Mods</h2>
+      <button id="refresh">Refresh</button>
+      <button id="open">Open mods folder</button>
+      <button id="install">Install from .zip</button>
+    </div>
+    <ul id="mods"></ul>
+    <p id="empty" hidden>No mods yet. Download one as a .zip, then choose Install from .zip.</p>
+  </main>
+
+  <dialog id="confirm">
+    <form method="dialog">
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button value="no">Cancel</button>
+        <button value="yes" class="danger">Remove</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

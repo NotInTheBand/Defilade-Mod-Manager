@@ -1,0 +1,363 @@
+//! Lists mods and turns them on, off or removes them.
+//!
+//! A mod is off when it sits in `mods_disabled`, next to `mods`. The loader never looks
+//! there. DefiladeSE's F9 menu has its own off switch, which is read here too, and cleared
+//! when a mod is turned on, so both agree.
+
+use crate::{ctx, extender::EXTENDER_FOLDER, game::Game, Result};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// The parts of `mod.json` shown to the person. Real mods vary, so anything missing or of
+/// an unexpected type is left empty instead of failing the whole mod.
+#[derive(Debug, Clone, Default)]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub author: String,
+    pub description: String,
+    pub depends: Vec<String>,
+}
+
+impl Manifest {
+    pub fn read(mod_dir: &Path) -> Result<Manifest> {
+        let json = read_json(&mod_dir.join("mod.json"))?;
+        let text = |key: &str| match &json[key] {
+            Value::String(s) => s.clone(),
+            Value::Number(n) => n.to_string(),
+            _ => String::new(),
+        };
+        // The loader reads `depends`; some mods write `requires` instead.
+        let depends = ["depends", "requires"]
+            .iter()
+            .filter_map(|k| json[k].as_array())
+            .flatten()
+            .filter_map(|v| v.as_str().map(String::from))
+            .collect();
+        Ok(Manifest {
+            id: text("id"),
+            name: text("name"),
+            version: text("version"),
+            author: text("author"),
+            description: text("description"),
+            depends,
+        })
+    }
+}
+
+fn read_json(path: &Path) -> Result<Value> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let bytes = ctx(fs::read(path), format!("Could not read {name}"))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let json: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|e| format!("{name} is not valid: {e}"))?;
+    if json.is_object() {
+        Ok(json)
+    } else {
+        Err(format!("{name} is not valid: it should be a JSON object"))
+    }
+}
+
+/// Ids switched off in the loader's own F9 menu.
+fn switched_off_in_game(game: &Game) -> Vec<String> {
+    game.loader_config
+        .as_ref()
+        .and_then(|p| read_json(p).ok())
+        .and_then(|c| {
+            let ids = c["disabled_mods"].as_array()?;
+            Some(
+                ids.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect(),
+            )
+        })
+        .unwrap_or_default()
+}
+
+/// Clears a mod's F9 "off" switch and leaves the loader's other settings alone.
+fn switch_on_in_game(game: &Game, id: &str) -> Result<()> {
+    let Some(path) = &game.loader_config else {
+        return Ok(());
+    };
+    if !switched_off_in_game(game).iter().any(|d| d == id) {
+        return Ok(());
+    }
+    let mut config = read_json(path)?;
+    if let Some(ids) = config["disabled_mods"].as_array_mut() {
+        ids.retain(|v| v.as_str() != Some(id));
+    }
+    let tmp = path.with_extension("json.tmp");
+    let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+    ctx(
+        fs::write(&tmp, text).and_then(|()| fs::rename(&tmp, path)),
+        "Could not update DefiladeSE's settings",
+    )
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Mod {
+    /// Index into `Game::mod_roots`.
+    pub root: usize,
+    /// Folder name on disk.
+    pub entry: String,
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub author: String,
+    pub description: String,
+    /// In `mods`, not `mods_disabled`.
+    pub active_folder: bool,
+    /// Will load: in `mods`, and not switched off in the F9 menu.
+    pub enabled: bool,
+    pub missing: Vec<String>,
+    pub problem: Option<String>,
+}
+
+pub(crate) fn sibling(root: &Path, name: &str) -> PathBuf {
+    root.with_file_name(name)
+}
+
+fn disabled_dir(root: &Path) -> PathBuf {
+    sibling(root, "mods_disabled")
+}
+
+pub fn list(game: &Game) -> Vec<Mod> {
+    let mut found = Vec::new();
+    for (i, root) in game.mod_roots.iter().enumerate() {
+        scan(root, i, true, &mut found);
+        scan(&disabled_dir(root), i, false, &mut found);
+    }
+    let off = switched_off_in_game(game);
+    for m in &mut found {
+        m.enabled = m.active_folder && m.problem.is_none() && !off.contains(&m.id);
+    }
+    let active: HashSet<String> = found
+        .iter()
+        .filter(|m| m.enabled)
+        .map(|m| m.id.clone())
+        .collect();
+    for m in &mut found {
+        m.missing
+            .retain(|d| !d.eq_ignore_ascii_case(EXTENDER_FOLDER) && !active.contains(d));
+    }
+    found.sort_by_key(|m| (m.name.to_lowercase(), m.entry.clone()));
+    found
+}
+
+fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let entry = e.file_name().to_string_lossy().into_owned();
+        let path = e.path();
+        // The loader only looks at folders; anything loose in `mods` does nothing.
+        if entry.starts_with('.') || entry.eq_ignore_ascii_case(EXTENDER_FOLDER) || !path.is_dir() {
+            continue;
+        }
+        let (manifest, problem) = match Manifest::read(&path) {
+            Ok(m) => (m, None),
+            Err(e) => (Manifest::default(), Some(format!("Won't load. {e}"))),
+        };
+        let or_entry = |s: String| if s.is_empty() { entry.clone() } else { s };
+        out.push(Mod {
+            root,
+            id: or_entry(manifest.id),
+            name: or_entry(manifest.name),
+            version: manifest.version,
+            author: manifest.author,
+            description: manifest.description,
+            active_folder,
+            enabled: false,
+            missing: manifest.depends,
+            problem,
+            entry,
+        });
+    }
+}
+
+/// True for one plain file name, so a request can never reach outside the mod folders.
+pub(crate) fn is_plain_name(name: &str) -> bool {
+    let mut parts = Path::new(name).components();
+    matches!(parts.next(), Some(Component::Normal(p)) if p == name)
+        && parts.next().is_none()
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\', ':'])
+}
+
+fn find(game: &Game, root: usize, entry: &str, active_folder: bool) -> Result<Mod> {
+    if !is_plain_name(entry) {
+        return Err(format!("\"{entry}\" is not a mod"));
+    }
+    list(game)
+        .into_iter()
+        .find(|m| m.root == root && m.entry == entry && m.active_folder == active_folder)
+        .ok_or_else(|| format!("\"{entry}\" is no longer there"))
+}
+
+pub(crate) fn path_of(game: &Game, m: &Mod) -> PathBuf {
+    let root = &game.mod_roots[m.root];
+    if m.active_folder {
+        root.join(&m.entry)
+    } else {
+        disabled_dir(root).join(&m.entry)
+    }
+}
+
+pub fn set_enabled(
+    game: &Game,
+    root: usize,
+    entry: &str,
+    active_folder: bool,
+    enabled: bool,
+) -> Result<()> {
+    let m = find(game, root, entry, active_folder)?;
+    if enabled != active_folder {
+        let root = &game.mod_roots[root];
+        let to = if enabled {
+            root.clone()
+        } else {
+            disabled_dir(root)
+        };
+        if to.join(entry).exists() {
+            return Err(format!("{} already has a \"{entry}\"", to.display()));
+        }
+        ctx(fs::create_dir_all(&to), "Could not create the mod folder")?;
+        ctx(
+            fs::rename(path_of(game, &m), to.join(entry)),
+            format!("Could not move \"{entry}\" (is the game running?)"),
+        )?;
+    }
+    if enabled {
+        switch_on_in_game(game, &m.id)?;
+    }
+    Ok(())
+}
+
+/// Moves a mod to `mods_removed`, where it can still be recovered. Returns its new place.
+pub fn remove(game: &Game, root: usize, entry: &str, active_folder: bool) -> Result<PathBuf> {
+    let m = find(game, root, entry, active_folder)?;
+    retire(&game.mod_roots[root], &path_of(game, &m))
+}
+
+pub(crate) fn retire(root: &Path, path: &Path) -> Result<PathBuf> {
+    let bin = sibling(root, "mods_removed");
+    ctx(fs::create_dir_all(&bin), "Could not create mods_removed")?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let to = bin.join(format!("{stamp}-{name}"));
+    ctx(
+        fs::rename(path, &to),
+        format!("Could not remove \"{name}\" (is the game running?)"),
+    )?;
+    Ok(to)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::game::Build;
+
+    pub fn game(dir: &Path) -> Game {
+        Game {
+            dir: dir.to_path_buf(),
+            build: Build::Windows,
+            mod_roots: vec![dir.join("mods"), dir.join("user/mods")],
+            loader_config: Some(dir.join("user/defiladese_config.json")),
+        }
+    }
+
+    pub fn add(dir: &Path, id: &str, depends: &str) {
+        let d = dir.join(id);
+        fs::create_dir_all(&d).unwrap();
+        let json = format!("\u{feff}{{\"id\":\"{id}\",\"name\":\"{id}\",\"depends\":[{depends}]}}");
+        fs::write(d.join("mod.json"), json).unwrap();
+    }
+
+    #[test]
+    fn toggles_and_reports_missing_dependencies() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "base", "");
+        add(&g.mod_roots[0], "addon", "\"base\"");
+        fs::create_dir_all(g.mod_roots[0].join(EXTENDER_FOLDER)).unwrap();
+        assert_eq!(list(&g).len(), 2);
+        assert!(list(&g)[0].missing.is_empty());
+
+        set_enabled(&g, 0, "base", true, false).unwrap();
+        let mods = list(&g);
+        assert_eq!(mods[0].missing, ["base"]);
+        assert!(!mods[1].enabled);
+
+        set_enabled(&g, 0, "base", false, true).unwrap();
+        assert!(list(&g).iter().all(|m| m.enabled));
+    }
+
+    #[test]
+    fn removing_keeps_a_copy() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "base", "");
+        let kept = remove(&g, 0, "base", true).unwrap();
+        assert!(kept.join("mod.json").is_file());
+        assert!(list(&g).is_empty());
+    }
+
+    #[test]
+    fn refuses_names_that_escape_the_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for bad in ["..", "../x", "a/b", "a\\b", "C:", "", ".", EXTENDER_FOLDER] {
+            assert!(set_enabled(&g, 0, bad, true, false).is_err(), "{bad}");
+            assert!(remove(&g, 0, bad, true).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn broken_manifest_is_listed_with_its_problem() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        fs::create_dir_all(g.mod_roots[0].join("odd")).unwrap();
+        fs::write(g.mod_roots[0].join("odd/mod.json"), "{").unwrap();
+        assert!(list(&g)[0].problem.is_some());
+    }
+
+    #[test]
+    fn follows_and_clears_the_in_game_switch() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let config = g.loader_config.clone().unwrap();
+        add(&g.mod_roots[1], "base", "");
+        let text = r#"{"disabled_mods":["base","other"],"mod_settings":{"base":{"x":1.5}}}"#;
+        fs::write(&config, text).unwrap();
+        let m = &list(&g)[0];
+        assert!(m.active_folder && !m.enabled);
+
+        set_enabled(&g, 1, "base", true, true).unwrap();
+        assert!(list(&g)[0].enabled);
+        let after = read_json(&config).unwrap();
+        assert_eq!(after["disabled_mods"], serde_json::json!(["other"]));
+        assert_eq!(after["mod_settings"]["base"]["x"], 1.5);
+    }
+
+    #[test]
+    fn accepts_manifests_the_loader_accepts() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let d = g.mod_roots[0].join("folder_name");
+        fs::create_dir_all(&d).unwrap();
+        let json = r#"{"version":2,"depends":"nope","requires":["defiladese","x"]}"#;
+        fs::write(d.join("mod.json"), json).unwrap();
+        let m = &list(&g)[0];
+        assert_eq!((m.id.as_str(), m.version.as_str()), ("folder_name", "2"));
+        assert_eq!(m.missing, ["x"]);
+        assert!(m.enabled);
+    }
+}

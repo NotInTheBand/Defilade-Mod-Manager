@@ -1,0 +1,302 @@
+//! Installs mods, or DefiladeSE itself, from a .zip file.
+
+use crate::{
+    ctx, extender,
+    extender::EXTENDER_FOLDER,
+    game::Game,
+    mods::{self, is_plain_name, Manifest},
+    Result,
+};
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use zip::ZipArchive;
+
+const MAX_FILES: usize = 50_000;
+const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+
+/// Deletes the unpacked files however the install ends.
+struct Staging(PathBuf);
+impl Drop for Staging {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Returns the names of what was installed. Nothing in the game changes until the whole
+/// archive has been unpacked and checked.
+pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
+    let root = game.mod_roots.first().ok_or("No mod folder found")?;
+    // Next to `mods`, so the finished mod can be moved into place in one step.
+    let staging = Staging(mods::sibling(
+        root,
+        &format!(".dmm-staging-{}", std::process::id()),
+    ));
+    let _ = fs::remove_dir_all(&staging.0);
+    ctx(
+        fs::create_dir_all(&staging.0),
+        "Could not create a working folder",
+    )?;
+    unpack(archive, &staging.0)?;
+
+    let mut found = Found::default();
+    search(&staging.0, 0, &mut found)?;
+
+    let mut plan = Vec::new();
+    for dir in found.mods {
+        let mut m = Manifest::read(&dir)?;
+        if m.id.is_empty() && dir != staging.0 {
+            // Like the loader, fall back to the folder's name.
+            m.id = dir.file_name().unwrap_or_default().to_string_lossy().into();
+        }
+        if !is_plain_name(&m.id) || m.id.eq_ignore_ascii_case(EXTENDER_FOLDER) {
+            return Err(format!("mod.json has an unusable id: \"{}\"", m.id));
+        }
+        if plan.iter().any(|(_, p): &(PathBuf, Manifest)| p.id == m.id) {
+            return Err(format!("The archive contains \"{}\" twice", m.id));
+        }
+        plan.push((dir, m));
+    }
+
+    let mut done = Vec::new();
+    match (found.dll, found.extender) {
+        (Some(dll), Some(folder)) => {
+            extender::install(game, &dll, &folder)?;
+            done.push("Defilade Script Extender".to_string());
+            // The download also carries an example mod for modders. Leave it out.
+            plan.clear();
+        }
+        (None, None) if plan.is_empty() => {
+            return Err("No mod.json found in this archive, so it can't be installed automatically. Check the mod's page for its own instructions.".into())
+        }
+        (None, None) => {}
+        _ => return Err("This looks like DefiladeSE, but part of it is missing from the archive.".into()),
+    }
+
+    ctx(fs::create_dir_all(root), "Could not create the mods folder")?;
+    for (dir, m) in plan {
+        // An update keeps the mod on or off as it was; the old version goes to mods_removed.
+        let old = mods::list(game).into_iter().find(|o| o.id == m.id);
+        let target = match &old {
+            Some(o) => mods::path_of(game, o),
+            None => root.join(&m.id),
+        };
+        let kept = match &old {
+            Some(o) => Some(mods::retire(&game.mod_roots[o.root], &target)?),
+            None => None,
+        };
+        if let Err(e) = move_dir(&dir, &target) {
+            // Put the old version back.
+            if let Some(kept) = &kept {
+                let _ = fs::remove_dir_all(&target);
+                let _ = fs::rename(kept, &target);
+            }
+            return Err(format!("Could not install \"{}\": {e}", m.id));
+        }
+        if let Some(kept) = &kept {
+            keep_settings(kept, &target)?;
+        }
+        done.push(if m.name.is_empty() { m.id } else { m.name });
+    }
+    Ok(done)
+}
+
+/// The per-user mods folder can be on another drive, where a rename isn't possible.
+fn move_dir(from: &Path, to: &Path) -> Result<()> {
+    match fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(_) => extender::copy_over(from, to),
+    }
+}
+
+/// Mods can save data files in their own folder. Carry over those the new version lacks.
+fn keep_settings(old: &Path, new: &Path) -> Result<()> {
+    for e in ctx(fs::read_dir(old), "Could not read the old version")?.flatten() {
+        let (path, target) = (e.path(), new.join(e.file_name()));
+        let is_data = path.extension().is_some_and(|x| {
+            ["json", "cfg", "ini"]
+                .iter()
+                .any(|k| x.eq_ignore_ascii_case(k))
+        });
+        if path.is_file() && is_data && !target.exists() {
+            ctx(
+                fs::copy(&path, &target),
+                "Could not keep the mod's settings",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn unpack(archive: &Path, to: &Path) -> Result<()> {
+    let bad = |e: zip::result::ZipError| format!("Could not read the .zip file: {e}");
+    let file = ctx(File::open(archive), "Could not open the file")?;
+    let mut zip = ZipArchive::new(file).map_err(bad)?;
+    if zip.len() > MAX_FILES {
+        return Err("The archive has too many files".into());
+    }
+    let mut left = MAX_BYTES;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(bad)?;
+        let rel = entry
+            .enclosed_name()
+            .ok_or("The archive has a file that would unpack outside its folder")?;
+        let out = to.join(rel);
+        if entry.is_dir() {
+            ctx(fs::create_dir_all(&out), "Could not unpack")?;
+            continue;
+        }
+        if entry.is_symlink() {
+            return Err("The archive contains links, which are not supported".into());
+        }
+        if let Some(p) = out.parent() {
+            ctx(fs::create_dir_all(p), "Could not unpack")?;
+        }
+        let mut f = ctx(File::create(&out), "Could not unpack")?;
+        // Count real bytes; the size an archive states can be false.
+        let n = ctx(
+            std::io::copy(&mut (&mut entry).take(left + 1), &mut f),
+            "Could not unpack",
+        )?;
+        ctx(f.flush(), "Could not unpack")?;
+        left = left
+            .checked_sub(n)
+            .ok_or("The archive is too large when unpacked")?;
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct Found {
+    mods: Vec<PathBuf>,
+    dll: Option<PathBuf>,
+    extender: Option<PathBuf>,
+}
+
+fn search(dir: &Path, depth: usize, found: &mut Found) -> Result<()> {
+    if depth > 6 {
+        return Ok(());
+    }
+    if dir.join("mod.json").is_file() {
+        found.mods.push(dir.to_path_buf());
+        return Ok(());
+    }
+    for e in ctx(fs::read_dir(dir), "Could not read the unpacked files")?.flatten() {
+        let (path, name) = (e.path(), e.file_name());
+        if path.is_dir() {
+            if name.eq_ignore_ascii_case(EXTENDER_FOLDER) && !path.join("mods").is_dir() {
+                found.extender = Some(path);
+            } else if name != "__MACOSX" {
+                search(&path, depth + 1, found)?;
+            }
+        } else if name.eq_ignore_ascii_case(extender::DLL) {
+            found.dll = Some(path);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::extender::{status, Status, DLL};
+    use crate::mods::tests::{add, game};
+    use zip::{write::SimpleFileOptions, ZipWriter};
+
+    fn make_zip(path: &Path, files: &[(&str, &str)]) {
+        let mut z = ZipWriter::new(File::create(path).unwrap());
+        for (name, body) in files {
+            z.start_file(*name, SimpleFileOptions::default()).unwrap();
+            z.write_all(body.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+    }
+
+    fn no_staging_left(dir: &Path) {
+        assert!(!fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with(".dmm")));
+    }
+
+    #[test]
+    fn installs_every_common_layout() {
+        for prefix in ["", "cool/", "mods/cool/", "Cool-1.0/mods/cool/"] {
+            let t = tempfile::tempdir().unwrap();
+            let (g, z) = (game(t.path()), t.path().join("a.zip"));
+            let (json, gd) = (format!("{prefix}mod.json"), format!("{prefix}lib/main.gd"));
+            make_zip(&z, &[(&json, r#"{"id":"cool","name":"Cool"}"#), (&gd, "x")]);
+            assert_eq!(from_zip(&g, &z).unwrap(), ["Cool"], "{prefix}");
+            assert!(g.mod_roots[0].join("cool/lib/main.gd").is_file());
+            no_staging_left(t.path());
+        }
+    }
+
+    #[test]
+    fn update_keeps_a_disabled_mod_disabled() {
+        let t = tempfile::tempdir().unwrap();
+        let (g, z) = (game(t.path()), t.path().join("a.zip"));
+        add(&g.mod_roots[0], "cool", "");
+        fs::write(g.mod_roots[0].join("cool/save.json"), "mine").unwrap();
+        mods::set_enabled(&g, 0, "cool", true, false).unwrap();
+        make_zip(&z, &[("cool/mod.json", r#"{"id":"cool","version":"2"}"#)]);
+        from_zip(&g, &z).unwrap();
+        let list = mods::list(&g);
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].version.as_str(), list[0].enabled), ("2", false));
+        assert!(t.path().join("mods_disabled/cool/save.json").is_file());
+    }
+
+    #[test]
+    fn rejects_bad_archives_without_touching_mods() {
+        let cases: [&[(&str, &str)]; 4] = [
+            &[("readme.txt", "hi")],
+            &[("a/mod.json", r#"{"id":"../evil"}"#)],
+            &[("../evil.txt", "x"), ("a/mod.json", r#"{"id":"a"}"#)],
+            &[("libsentry.windows.release.x86_64.dll", "libsentry_orig")],
+        ];
+        for files in cases {
+            let t = tempfile::tempdir().unwrap();
+            let (g, z) = (game(t.path()), t.path().join("a.zip"));
+            make_zip(&z, files);
+            assert!(from_zip(&g, &z).is_err(), "{files:?}");
+            assert!(mods::list(&g).is_empty());
+            assert!(!t.path().parent().unwrap().join("evil.txt").exists());
+            no_staging_left(t.path());
+        }
+    }
+
+    #[test]
+    fn installs_and_repairs_the_extender() {
+        let t = tempfile::tempdir().unwrap();
+        let (g, z) = (game(t.path()), t.path().join("se.zip"));
+        let (live, orig) = (t.path().join(DLL), t.path().join("libsentry_orig.dll"));
+        fs::write(&live, "game v1").unwrap();
+        assert_eq!(status(&g), Status::Missing);
+        make_zip(
+            &z,
+            &[
+                (DLL, "loader -> libsentry_orig.dll"),
+                ("mods/DefiladeSE/core/a.gd", "x"),
+                ("mods/example/mod.json", r#"{"id":"example"}"#),
+            ],
+        );
+        from_zip(&g, &z).unwrap();
+        assert_eq!(status(&g), Status::Installed);
+        assert_eq!(fs::read_to_string(&orig).unwrap(), "game v1");
+        assert!(mods::list(&g).is_empty());
+
+        // Installing twice must not replace the backup with the loader.
+        from_zip(&g, &z).unwrap();
+        assert_eq!(fs::read_to_string(&orig).unwrap(), "game v1");
+
+        // A Steam update restores the game's library.
+        fs::write(&live, "game v2").unwrap();
+        fs::write(g.mod_roots[0].join("DefiladeSE/settings.cfg"), "mine").unwrap();
+        assert_eq!(status(&g), Status::NeedsReinstall);
+        from_zip(&g, &z).unwrap();
+        assert_eq!(status(&g), Status::Installed);
+        assert_eq!(fs::read_to_string(&orig).unwrap(), "game v2");
+        assert!(g.mod_roots[0].join("DefiladeSE/settings.cfg").is_file());
+    }
+}
