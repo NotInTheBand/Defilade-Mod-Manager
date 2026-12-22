@@ -22,7 +22,7 @@ pub mod presets;
 pub mod report;
 pub mod saves;
 pub mod scan;
-mod script;
+pub mod script;
 pub mod session;
 pub mod settings;
 pub mod share;
