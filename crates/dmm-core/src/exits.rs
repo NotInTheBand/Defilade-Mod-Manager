@@ -314,7 +314,7 @@ mod tests {
             std::fs::write(dir.join("wait.cmd"), wait).unwrap();
             let start = format!(
                 "(Start-Process cmd -WindowStyle Hidden -PassThru \
-                 -ArgumentList '/c wait.cmd {end}').Id"
+                 -ArgumentList '/c .\\wait.cmd {end}').Id"
             );
             let mut command = Command::new("powershell");
             command.args(["-NoProfile", "-Command", &start]);
