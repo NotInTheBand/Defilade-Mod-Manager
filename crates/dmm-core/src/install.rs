@@ -1,7 +1,7 @@
 //! Installs mods, or DefiladeSE itself, from a .zip, .7z or .rar file or an unpacked folder.
 
 use crate::{
-    ctx, extender,
+    ctx, developer, extender,
     extender::EXTENDER_FOLDER,
     game::{Build, Game},
     mods::{self, is_plain_name, Manifest},
@@ -74,7 +74,10 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
             // Like the loader, fall back to the folder's name.
             m.id = dir.file_name().unwrap_or_default().to_string_lossy().into();
         }
-        if !is_plain_name(&m.id) || m.id.eq_ignore_ascii_case(EXTENDER_FOLDER) {
+        if !is_plain_name(&m.id)
+            || m.id.eq_ignore_ascii_case(EXTENDER_FOLDER)
+            || m.id.eq_ignore_ascii_case(developer::FOLDER)
+        {
             return Err(format!("mod.json has an unusable id: \"{}\"", m.id));
         }
         if mods.iter().any(|(_, p): &(PathBuf, Manifest)| p.id == m.id) {

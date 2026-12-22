@@ -2,9 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use dmm_core::{
+    developer::{self, Config, Log, Position},
     extender::{self, Status},
     game::{Game, APP_ID},
     install,
+    mistakes::{self, Checked},
     mods::{self, Mod},
     nexus,
     order::{self, Key},
@@ -28,6 +30,8 @@ const GUARD: &str = "--guard";
 const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3";
 const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
 const PRESETS: &str = "presets.json";
+const DEVELOPER: &str = "developer.json";
+const GODOT_PAGE: &str = "https://godotengine.org/download/archive/4.7.1-stable/";
 /// Set this to test without touching the person's own settings and presets.
 const CONFIG_DIR: &str = "DMM_CONFIG_DIR";
 
@@ -55,6 +59,25 @@ struct View {
     /// The game is open, so mods can't be changed now.
     running: bool,
     presets: Option<presets::View>,
+    /// Only while developer mode is on.
+    developer: Option<Developer>,
+}
+
+#[derive(Serialize)]
+struct Developer {
+    reload: bool,
+    /// Ids of the mods being worked on.
+    mods: Vec<String>,
+    godot: Option<PathBuf>,
+    /// The real folders of linked mods.
+    links: Vec<Link>,
+}
+
+#[derive(Serialize)]
+struct Link {
+    #[serde(flatten)]
+    key: Key,
+    folder: PathBuf,
 }
 
 fn config_dir(app: &AppHandle) -> Result<PathBuf> {
@@ -99,6 +122,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         None => None,
     };
     View {
+        developer: game.as_ref().and_then(|g| view_developer(&app, g, &mods)),
         online: updates::ONLINE,
         version: env!("CARGO_PKG_VERSION"),
         extender: game.as_ref().map(extender::status),
@@ -121,6 +145,27 @@ fn view_presets(app: &AppHandle, mods: &[Mod]) -> Result<presets::View> {
         presets.write(&file)?;
     }
     Ok(presets.view(mods))
+}
+
+fn developer_file(app: &AppHandle) -> Result<PathBuf> {
+    Ok(config_dir(app)?.join(DEVELOPER))
+}
+
+fn view_developer(app: &AppHandle, game: &Game, mods: &[Mod]) -> Option<Developer> {
+    let config = Config::read(&developer_file(app).ok()?);
+    let link = |m: &Mod| {
+        let folder = developer::linked_to(&mods::path_of(game, m))?;
+        Some(Link {
+            key: Key::of(m),
+            folder,
+        })
+    };
+    config.on.then(|| Developer {
+        reload: config.reload,
+        mods: config.mods,
+        godot: config.godot,
+        links: mods.iter().filter_map(link).collect(),
+    })
 }
 
 #[tauri::command(async)]
@@ -280,6 +325,117 @@ fn change_setting(
     })
 }
 
+/// Saves a change to the developer settings, and tells a running game about it.
+fn change_developer(app: &AppHandle, action: impl FnOnce(&mut Config)) -> Result<()> {
+    let file = developer_file(app)?;
+    let mut config = Config::read(&file);
+    action(&mut config);
+    config.write(&file)?;
+    developer::request(&game(app)?, &config, false)
+}
+
+#[tauri::command(async)]
+fn developer_mode(app: AppHandle, busy: State<Busy>, on: bool) -> Result<()> {
+    change(&app, &busy, |game| {
+        change_developer(&app, |c| c.on = on)?;
+        match on {
+            true => Ok(()), // The helper goes in when a game starts.
+            false => developer::clean(game),
+        }
+    })
+}
+
+#[tauri::command(async)]
+fn developer_reload_on_save(app: AppHandle, busy: State<Busy>, on: bool) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    change_developer(&app, |c| c.reload = on)
+}
+
+#[tauri::command(async)]
+fn developer_work_on(app: AppHandle, busy: State<Busy>, key: Key, on: bool) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let id = find_mod(&game(&app)?, &key)?.id;
+    change_developer(&app, |c| c.work_on(&id, on))
+}
+
+/// Returns the new mod's id.
+#[tauri::command(async)]
+fn developer_new_mod(
+    app: AppHandle,
+    busy: State<Busy>,
+    name: String,
+    author: String,
+) -> Result<String> {
+    change(&app, &busy, |game| {
+        let id = developer::new_mod(game, &name, &author)?;
+        change_developer(&app, |c| c.work_on(&id, true))?;
+        Ok(id)
+    })
+}
+
+/// Returns the linked mod's id, or nothing if the person closed the picker.
+#[tauri::command(async)]
+fn developer_link(app: AppHandle, busy: State<Busy>) -> Result<Option<String>> {
+    let picker = app
+        .dialog()
+        .file()
+        .set_title("Choose the folder of your mod");
+    let Some(picked) = picker.blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    change(&app, &busy, |game| {
+        let id = developer::link(game, &path)?;
+        change_developer(&app, |c| c.work_on(&id, true))?;
+        Ok(Some(id))
+    })
+}
+
+/// Returns false if the person closed the picker.
+#[tauri::command(async)]
+fn developer_choose_godot(app: AppHandle, busy: State<Busy>) -> Result<bool> {
+    let picker = app.dialog().file().set_title("Choose the Godot program");
+    let Some(picked) = picker.blocking_pick_file() else {
+        return Ok(false);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    let program = mistakes::godot_program(&path)?;
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    change_developer(&app, |c| c.godot = Some(program))?;
+    Ok(true)
+}
+
+/// Looks for mistakes in the mods being worked on. Runs none of them.
+#[tauri::command(async)]
+fn developer_check(app: AppHandle) -> Result<Checked> {
+    // Without the lock, because Godot can take a moment.
+    let config = Config::read(&developer_file(&app)?);
+    Ok(mistakes::check(&game(&app)?, &config))
+}
+
+/// What mods logged since `position`.
+#[tauri::command(async)]
+fn developer_log(app: AppHandle, position: Position) -> Result<Log> {
+    Ok(developer::log(&game(&app)?, &position))
+}
+
+/// Reloads the mods in the running game.
+#[tauri::command(async)]
+fn developer_reload(app: AppHandle, busy: State<Busy>) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let config = Config::read(&developer_file(&app)?);
+    developer::request(&game(&app)?, &config, true)
+}
+
+/// Opens a script named in the log or the check.
+#[tauri::command(async)]
+fn developer_open(app: AppHandle, id: String, file: String) -> Result<()> {
+    let path = developer::file_of(&game(&app)?, &id, &file)?;
+    app.opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 /// Changes the saved presets, and writes them only if that worked.
 fn change_presets(
     app: &AppHandle,
@@ -419,6 +575,9 @@ fn open_mods(app: AppHandle) -> Result<()> {
 fn play(app: AppHandle, busy: State<Busy>) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
+    if !session::active(&game) {
+        developer::prepare(&game, &Config::read(&developer_file(&app)?))?;
+    }
     session::play(
         &game,
         || spawn_guard(&game),
@@ -457,6 +616,7 @@ fn spawn_guard(game: &Game) -> Result<()> {
 enum Page {
     Extender,
     Mods,
+    Godot,
 }
 
 #[tauri::command(async)]
@@ -464,6 +624,7 @@ fn open_page(app: AppHandle, page: Page) -> Result<()> {
     let url = match page {
         Page::Extender => EXTENDER_PAGE,
         Page::Mods => MODS_PAGE,
+        Page::Godot => GODOT_PAGE,
     };
     app.opener()
         .open_url(url, None::<&str>)
@@ -508,6 +669,16 @@ fn main() {
             reorder,
             mod_settings,
             change_setting,
+            developer_mode,
+            developer_reload_on_save,
+            developer_work_on,
+            developer_new_mod,
+            developer_link,
+            developer_choose_godot,
+            developer_check,
+            developer_log,
+            developer_reload,
+            developer_open,
             preset_switch,
             preset_save,
             preset_add,

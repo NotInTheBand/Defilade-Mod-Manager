@@ -28,6 +28,7 @@ These builds aren't signed with a paid certificate, so your system may warn you 
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
 - Shows when a mod needs another mod that is missing or off.
 - Starts the game with mods, while starting it from Steam stays vanilla.
+- Has a developer mode for people who make mods, with a live log and a check for mistakes in scripts.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
 

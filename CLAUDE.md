@@ -8,7 +8,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 
 ## Layout
 
-- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `share.rs` turns one into text for Discord and back, `settings.rs` mod settings, `scan.rs` looks through files and folders for mods and flags duplicates before anything is installed, `install.rs` installs what an archive or unpacked folder holds, `unpack.rs` safely unpacks `.zip`, `.7z` and `.rar`, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `nexus.rs` does the same for mods and finds their author and page, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
+- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `share.rs` turns one into text for Discord and back, `settings.rs` mod settings, `scan.rs` looks through files and folders for mods and flags duplicates before anything is installed, `install.rs` installs what an archive or unpacked folder holds, `unpack.rs` safely unpacks `.zip`, `.7z` and `.rar`, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `nexus.rs` does the same for mods and finds their author and page, `developer.rs` is developer mode (the helper mod and its log, new and linked mods), `mistakes.rs` checks scripts, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
 - `src-tauri`: thin Tauri commands over the core.
 - `ui`: the page. Mod text is untrusted, so set it with `textContent`, never `innerHTML`.
 - `.github/workflows/build.yml`: lints, tests, builds and test-installs on all three systems. Run by hand with `draft_release` ticked, it also makes a draft GitHub release with the text in `.github/release-notes.md`. Only the user publishes it.
@@ -44,6 +44,17 @@ Load order: DefiladeSE sorts by `priority`, then id, then puts `depends` first. 
 Shared lists: a line is `1. name | version | id | page`, inside a code block because Discord eats `_` and `*` elsewhere. A message holds 2,000 characters without Nitro, so long lists shorten the page to `#12`. People will keep old messages, so `share.rs` has to go on reading every format it ever wrote. A pasted list is untrusted: only a Nexus page number is taken from a link, and ids are only compared with installed ones. A preset keeps mods that aren't installed (`gone`) until the person takes them out or removes the mod in the manager.
 
 Settings: the config holds only values. Types and labels exist only in `register_setting(...)` calls in the mods' scripts, so `settings.rs` parses those as text and never runs them. Choices built at run time come back as `in_game`.
+
+## Developer mode
+
+Tested in December 2026 with DefiladeSE 1.1.3 in the official 4.7.1 release template, not yet in the real game.
+
+- A release build has no checks on running scripts. A bad call, a missing property or a null is skipped and gives null, and calling a freed object crashes. Nothing is logged and a `Logger` hears nothing, so mid-battle mistakes can't be caught. Don't promise it.
+- What does reach a `Logger`: `print`, `push_error`, engine errors, and parse errors with their line. DefiladeSE compiles mods from text, so Godot calls them `gdscript://<id>.gd`. `developer/helper.gd` finds the file by comparing the text. The game's own `godot.log` is written late, so a crash loses its end; the helper writes each line at once.
+- The helper is `mods/dmm_developer`, put in place by Play and hidden from the list by `is_ours`. It never reloads in an online game or in a headless process, where online battles run.
+- The check runs the person's own Godot on `developer/check.gd`. It adds a last line that can't compile, so Godot reports every mistake and never runs the script, not even its static variables. Of 82 scripts in 14 real mods, none got a false alarm from Godot. Repeat that with the `find_mistakes` example after changing it.
+- `DMM_TEST_GODOT=<Godot> cargo test -p dmm-core` includes the test that needs Godot. `developer_log` is an example for trying the helper outside the game.
+- A linked mod is a junction on Windows and a symbolic link elsewhere. Removing it moves only the link.
 
 ## Vanilla from Steam, modded from the manager
 

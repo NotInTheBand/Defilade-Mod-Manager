@@ -6,6 +6,7 @@
   <title>Defilade Mod Management</title>
   <link rel="stylesheet" href="style.css">
   <script src="main.js" defer></script>
+  <script src="developer.js" defer></script>
 </head>
 <body>
   <svg hidden aria-hidden="true">
@@ -28,6 +29,7 @@
     <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 8h11v12H9zM6 16H4V4h11v1"/></symbol>
     <symbol id="i-paste" viewBox="0 0 24 24"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM12 11v6M9 14l3 3 3-3"/></symbol>
     <symbol id="i-get" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/></symbol>
     <symbol id="i-grip" viewBox="0 0 24 24"><path stroke-width="2.6" d="M9 6v.1M15 6v.1M9 12v.1M15 12v.1M9 18v.1M15 18v.1"/></symbol>
   </svg>
 
@@ -59,6 +61,8 @@
   <div id="adding" class="menu" hidden>
     <button id="add-files" class="row"><svg><use href="#i-add"/></svg>Choose files…</button>
     <button id="add-folder" class="row"><svg><use href="#i-folder"/></svg>Choose a folder…</button>
+    <button id="new-mod" class="row" hidden><svg><use href="#i-pen"/></svg>Make a new mod…</button>
+    <button id="link-mod" class="row" hidden><svg><use href="#i-link"/></svg>Link my mod's folder…</button>
     <p>Or drag files or folders onto this window.</p>
   </div>
 
@@ -69,6 +73,13 @@
     <h2>DefiladeSE</h2>
     <p id="se-text"></p>
     <button id="se-check">Check for updates</button>
+    <h2>Developer mode</h2>
+    <label class="tick"><input id="dev-on" type="checkbox">Show tools for making mods</label>
+    <div id="dev-options" hidden>
+      <label class="tick"><input id="dev-reload-on-save" type="checkbox">Reload my mods in the game when I save a script</label>
+      <p id="dev-godot"></p>
+      <div class="pair"><button id="dev-choose-godot">Choose Godot</button><button id="dev-get-godot" class="link">Get Godot 4.7.1</button></div>
+    </div>
   </div>
 
   <div id="message" role="status" hidden><p id="message-text"></p><button id="message-close" class="bare" aria-label="Dismiss"><svg><use href="#i-close"/></svg></button></div>
@@ -86,6 +97,20 @@
     </div>
     <aside id="details" aria-label="Mod details" hidden></aside>
   </main>
+
+  <section id="dev" aria-label="Developer log" hidden>
+    <div id="dev-bar">
+      <button id="dev-toggle" class="bare" aria-expanded="true" aria-controls="dev-log"><svg><use href="#i-down"/></svg>Log</button>
+      <button id="dev-check"><svg><use href="#i-tick"/></svg>Check my mods</button>
+      <button id="dev-reload"><svg><use href="#i-refresh"/></svg>Reload in game</button>
+      <span class="gap"></span>
+      <label class="tick"><input id="dev-problems" type="checkbox">Problems only</label>
+      <select id="dev-from" aria-label="Show messages from"></select>
+      <button id="dev-copy" class="bare" aria-label="Copy the log" title="Copy the log"><svg><use href="#i-copy"/></svg></button>
+      <button id="dev-clear" class="bare" aria-label="Clear the log" title="Clear the log"><svg><use href="#i-bin"/></svg></button>
+    </div>
+    <div id="dev-log" role="log" tabindex="0" aria-label="Messages"></div>
+  </section>
 
   <footer><span id="count"></span><span><span id="steam-note"></span><span id="version"></span></span></footer>
 
@@ -133,6 +158,22 @@
         <p id="review-note" class="muted">Versions you replace move to mods_removed.</p>
         <button value="no">Cancel</button>
         <button id="review-yes" value="yes" class="primary"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="new-mod-dialog" aria-labelledby="new-mod-title">
+    <form id="new-mod-form">
+      <h2 id="new-mod-title">Make a new mod</h2>
+      <p class="muted">Adds a small working mod to your mods folder, ready to change.</p>
+      <label for="new-mod-name">Name</label>
+      <input id="new-mod-name" maxlength="60" autocomplete="off" required>
+      <label for="new-mod-author">Author</label>
+      <input id="new-mod-author" maxlength="60" autocomplete="off">
+      <p id="new-mod-problem" class="warn" role="status" hidden></p>
+      <div class="actions">
+        <button id="new-mod-close" type="button">Cancel</button>
+        <button class="primary">Make mod</button>
       </div>
     </form>
   </dialog>

@@ -204,3 +204,40 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
   #play { padding: 0 10px; }
   aside { width: 350px; }
 }
+
+.tick { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+#options h2 + .tick, #dev-options .tick { margin-top: 6px; }
+#options button + h2, #options #se-check[hidden] + h2 { margin-top: 14px; }
+#dev-godot { margin-top: 10px !important; }
+.pair { display: flex; align-items: center; gap: 12px; }
+#options .pair .link { background: none; }
+#dev { flex: none; height: 38%; min-height: 150px; display: flex; flex-direction: column; background: var(--deep); border-top: 1px solid var(--line); }
+#dev.closed { height: auto; min-height: 0; }
+#dev.closed #dev-log { display: none; }
+#dev.closed #dev-toggle svg { transform: rotate(-90deg); }
+#dev-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 10px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 12px; }
+#dev-bar button, #dev-bar select { height: 26px; }
+#dev-bar button svg { width: 14px; height: 14px; }
+#dev-toggle { width: auto; padding: 0 6px 0 0; color: var(--text); font-weight: 600; }
+#dev-from { width: 150px; padding: 0 4px; }
+.gap { flex: 1; }
+#dev-log { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0; font: 12px/1.45 ui-monospace, Consolas, Menlo, monospace; user-select: text; -webkit-user-select: text; }
+#dev-log:focus-visible { outline-offset: -2px; }
+#dev-log > p { padding: 8px 14px; font: 13px/1.4 Inter, "Segoe UI", system-ui, sans-serif; }
+.line { display: flex; align-items: flex-start; gap: 12px; padding: 2px 14px; }
+.line time { flex: none; color: var(--muted); }
+.line .who { flex: none; width: 130px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line .said { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.line small { display: block; font-size: 11px; color: var(--muted); }
+.line small .link { display: inline; font-size: 11px; }
+.line .link { font: inherit; }
+.line > .link, .line > .muted { flex: none; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.line.warn { color: inherit; }
+.line.warn .said { color: var(--warn); }
+.line.error { background: #2a1b1a; }
+.line.error .said { color: var(--bad); }
+#new-mod-dialog { width: 400px; font-size: 13px; }
+#new-mod-dialog h2 { font-size: 16px; margin-bottom: 6px; }
+#new-mod-dialog label { display: block; margin: 12px 0 4px; }
+#new-mod-dialog input { width: 100%; }
+#new-mod-problem { margin-top: 10px; }

@@ -129,7 +129,10 @@ function keepFocus(redraw) {
 const setEnabled = (mod, enabled) => run(() => invoke("set_enabled", { key: keyOf(mod), enabled }));
 
 async function removeMod(mod) {
-  if (await ask(`Remove ${mod.name}? Its files move to the mods_removed folder, so you can get them back.`, "Remove"))
+  const question = linkOf(mod)
+    ? `Stop using ${mod.name}? Only the link is removed. Your folder stays as it is.`
+    : `Remove ${mod.name}? Its files move to the mods_removed folder, so you can get them back.`;
+  if (await ask(question, "Remove"))
     run(() => invoke("remove", { key: keyOf(mod) }), `Removed ${mod.name}`);
 }
 
@@ -468,7 +471,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, onNexus(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, view.developer, onNexus(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -505,7 +508,9 @@ function drawDetails() {
     body.append(el("div", "alert", icon("warn"), el("span", "", text), action));
   }
 
-  if (!mod.problem) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
+  // A mod the person is still making has no page yet.
+  const unpublished = !mod.source && view.developer?.mods.includes(mod.id);
+  if (!mod.problem && !unpublished) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
 
   if (place >= 0) {
     const earlier = button("earlier", "", () => move(mod, place - 1), icon("up"), "Earlier");
@@ -524,6 +529,8 @@ function drawDetails() {
 
   const remove = button("remove", "", () => removeMod(mod), icon("bin"), "Remove");
   remove.disabled = view.running;
+  const dev = developerSection(mod);
+  if (dev) body.append(dev);
   const foot = el("div", "foot",
     button("open", "", () => run(() => invoke("open_mod", { key: keyOf(mod) })), icon("folder"), "Open folder"), remove);
   $("details").replaceChildren(body, foot);
@@ -956,6 +963,7 @@ function draw() {
   drawOptions();
   drawTable();
   drawDetails();
+  drawDeveloper();
   drawIssues();
 }
 
@@ -993,8 +1001,10 @@ $("refresh").onclick = async () => {
 $("open").onclick = () => run(() => invoke("open_mods"));
 $("filter").oninput = drawTable;
 $("message-close").onclick = () => say("");
-$("play").onclick = () => run(() => invoke("play"), "Starting Defilade");
-run(async () => {});
+$("play").onclick = async () => {
+  if (await checkedToPlay()) run(() => invoke("play"), "Starting Defilade");
+};
+window.addEventListener("DOMContentLoaded", () => run(async () => {}));
 // Show what changed on disk while the window was in the background.
 function refreshQuietly() {
   const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null || document.querySelector("dialog[open]");

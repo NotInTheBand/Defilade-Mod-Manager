@@ -21,6 +21,7 @@ ureq = { version = "3", features = ["json"], optional = true }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
+junction = "2"
 winreg = "0.55"
 
 [dev-dependencies]

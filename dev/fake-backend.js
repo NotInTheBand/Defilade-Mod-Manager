@@ -1,6 +1,6 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, offline, nexus, badzip,
-// twice, shared or problem to the address for other situations.
+// twice, shared, developer, devgame (running, with a log) or problem to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -47,9 +47,23 @@ const find = ({ key }) => {
   return m;
 };
 const change = (action) => (args) => {
-  if (state === "running") throw "Close Defilade first.";
+  if (["running", "devgame"].includes(state)) throw "Close Defilade first.";
   return action(args);
 };
+const link = { root: 0, entry: "drone", active_folder: true, folder: "D:\\Projects\\drone-controls" };
+const developer = { on: ["developer", "devgame"].includes(state), reload: true, mods: ["names", "drone"], godot: state === "devgame" ? "C:\\Tools\\Godot_v4.7.1-stable_win64.exe" : null, links: [link] };
+const said = (time, level, mod, text, file = "", line = 0, more = {}) => ({ time, level, mod, text, file, line, trace: [], skipped: 0, battle: false, ...more });
+const gameLog = state !== "devgame" ? [] : [
+  said("21:14:02", "info", "DefiladeSE", "Loaded mod: Longer Sight Ranges v0.9.1 by Marl"),
+  said("21:14:02", "info", "drone", "Drone controls ready", "main.gd", 21),
+  said("21:14:02", "error", "names", "Parse Error: Expected \":\" after \"if\" condition.", "list.gd", 48),
+  said("21:14:02", "info", "", "[gate] open: Steam has this account's copy", "res://scripts/core/game.gd", 3101),
+  said("21:14:40", "info", "DefiladeSE", "Hot-reloading all mods..."),
+  said("21:14:40", "info", "names", "Loaded 14 squad names", "list.gd", 31),
+  said("21:16:09", "info", "DefiladeSE", "Match started — notifying mods."),
+  said("21:16:11", "warn", "drone", "No waypoint set, so the drone hovers", "path.gd", 77, { skipped: 212 }),
+  said("21:16:30", "error", "drone", "Can't draw a path with <b>1</b> point", "path.gd", 92, { trace: [{ mod: "drone", file: "path.gd", line: 92, function: "draw_path" }, { mod: "drone", file: "main.gd", line: 140, function: "_on_drone_moved" }, { mod: "", file: "res://scripts/units/drone.gd", line: 510, function: "_process" }, { mod: "DefiladeSE", file: "core/DefiladeSE.gd", line: 1, function: "x" }] }),
+];
 const none = ["nogame", "noextender"].includes(state);
 const commands = {
   load: () => {
@@ -59,7 +73,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      online: state !== "nexus", version: "0.6.0-test.3", running: state === "running", problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      online: state !== "nexus", version: "0.6.0-test.3", running: ["running", "devgame"].includes(state), developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), missing: needs.filter((n) => !on.has(n)) })),
@@ -115,6 +129,25 @@ const commands = {
   remove: change((a) => { const m = find(a); mods = mods.filter((x) => x !== m); }),
   mod_settings: (a) => find(a).settings,
   change_setting: change((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),
+  developer_mode: change(({ on }) => { developer.on = on; }),
+  developer_reload_on_save: ({ on }) => { developer.reload = on; },
+  developer_work_on: ({ key, on }) => { const { id } = find({ key }); developer.mods = developer.mods.filter((m) => m !== id).concat(on ? id : []); },
+  developer_new_mod: change(({ name, author }) => {
+    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+    if (mods.some((m) => m.id === id)) throw `You already have a mod with the id "${id}": ${name}`;
+    mods.push(mod(id, name, "0.1.0", author, "", [bool("say_hello", "Say hello when a battle starts", true)], { source: null }));
+    developer.mods.push(id);
+    return id;
+  }),
+  developer_link: change(() => null),
+  developer_choose_godot: () => { developer.godot = "C:\\Tools\\Godot_v4.7.1-stable_win64.exe"; return true; },
+  developer_check: () => ({ scripts: 6, with_godot: Boolean(developer.godot), note: null, mistakes: [
+    { mod: "names", file: "list.gd", line: 52, text: "DefiladeSE has no get_squad(). The game skips it without a word. Did you mean get_squads()?", sure: true },
+    ...(developer.godot ? [{ mod: "drone", file: "path.gd", line: 88, text: 'The method "set_txt()" is not present on the inferred type "Label" (but may be present on a subtype).', sure: false }] : []),
+  ] }),
+  developer_log: ({ position }) => ({ entries: gameLog.slice(position.log ?? 0), position: { log: gameLog.length }, fresh: false, more: false }),
+  developer_reload: () => { gameLog.push(said(new Date().toTimeString().slice(0, 8), "info", "DefiladeSE", "Hot-reloading all mods...")); },
+  developer_open: () => {},
   reorder: change(({ keys }) => { mods = [...keys.map((k) => find({ key: k })), ...mods.filter((m) => m.problem)]; }),
   preset_switch: change(({ name }) => {
     preset = presets.find((p) => p.name === name);
