@@ -337,7 +337,7 @@ To measure your own mod:
   in `core/solo_split.gd` which copy you are in. In one short try with 400 soldiers the picture was
   smoother and the battle no faster. **[seen]** Both copies share DefiladeSE's settings and log.
 - **Online**, whoever hosts can run the battle in a second, windowless copy (`core/mp_split.gd`). **[names]** DefiladeSE
-  loads mods in the second copy too. **[seen]** So don't assume a window, a camera or a player: `DisplayServer.get_name() == "headless"` tells.
+  loads mods in the second copy too, which we saw in a battle for one player. **[seen]** So don't assume a window, a camera or a player: `DisplayServer.get_name() == "headless"` tells.
 
 ## Online games
 
