@@ -3,6 +3,7 @@ use std::ffi::c_void;
 use std::net::Ipv4Addr;
 use std::os::windows::process::CommandExt;
 use std::ptr::{null, null_mut};
+use std::sync::mpsc::{channel, Receiver};
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_ALL,
@@ -74,20 +75,25 @@ impl Job {
         }
     }
 
-    pub fn drain(&self, mut found: impl FnMut(String)) {
-        loop {
+    /// Waits on its own thread, because a program can be gone again in a few milliseconds.
+    pub fn listen(&self) -> Receiver<String> {
+        let (send, receive) = channel();
+        let port = self.port as usize;
+        std::thread::spawn(move || loop {
             let (mut message, mut key, mut value) = (0u32, 0usize, null_mut::<OVERLAPPED>());
+            let port = port as HANDLE;
             let ok = unsafe {
-                GetQueuedCompletionStatus(self.port, &mut message, &mut key, &mut value, 0)
+                GetQueuedCompletionStatus(port, &mut message, &mut key, &mut value, INFINITE)
             };
             if ok == 0 {
                 return;
             }
             if message == JOB_OBJECT_MSG_NEW_PROCESS {
                 let pid = value as usize as u32;
-                found(format!("pid {pid} {}", image(pid)));
+                let _ = send.send(format!("pid {pid} {}", image(pid)));
             }
-        }
+        });
+        receive
     }
 }
 

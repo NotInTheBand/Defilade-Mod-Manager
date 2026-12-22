@@ -50,16 +50,18 @@ jobs:
           $game = Start-Process $exe "game $dir $address" @common -RedirectStandardOutput "$dir\game.txt"
           while (-not (Test-Path "$dir\game.pid")) { Start-Sleep -Milliseconds 100 }
           Start-Sleep 1
+          $env:WATCH_MS = 2000
           $watch = Start-Process $exe "watch $(Get-Content $dir\game.pid)" @common
-          Start-Sleep 2
-          Stop-Process $watch
+          $watch.WaitForExit()
+          Write-Host "watcher stopped, game still running: $(-not $game.HasExited)"
           $game.WaitForExit()
           Get-Content "$dir\game.txt"
 
           Write-Host '===== event tracing as a standard user'
           Start-Process logman 'create trace dmm -p Microsoft-Windows-Kernel-Process -o t.etl -ets' @common -Wait -RedirectStandardOutput "$dir\etw.txt" | Out-Null
           Get-Content "$dir\etw.txt"
-      - run: prototypes/watch/target/release/watch-prototype.exe snapshot C:\watch-test\saves
+      - if: always()
+        run: prototypes/watch/target/release/watch-prototype.exe snapshot C:\watch-test\saves
 
   others:
     strategy:

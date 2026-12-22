@@ -146,12 +146,12 @@ fn watch(game: u32) {
             note(&mut seen, "polling connections", remote);
         }
         #[cfg(windows)]
-        if let Ok(job) = &job {
-            job.drain(|text| note(&mut seen, "job", text));
+        for text in started.iter().flat_map(|s| s.try_iter()) {
+            note(&mut seen, "job", text);
         }
         cost += start.elapsed();
         looks += 1;
-        if system.process(Pid::from_u32(game)).is_none() || begun.elapsed() > MS(60_000) {
+        if system.process(Pid::from_u32(game)).is_none() || begun.elapsed() > MS(limit) {
             break;
         }
         std::thread::sleep(MS(250));
