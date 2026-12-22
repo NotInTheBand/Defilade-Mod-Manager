@@ -9,14 +9,16 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, BOOL, HANDLE};
 use windows_sys::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertSidToStringSidW,
-    ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
-    EXPLICIT_ACCESS_W, GRANT_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
+    ConvertStringSidToSidW, GetNamedSecurityInfoW, GetSecurityInfo, SetEntriesInAclW,
+    SetNamedSecurityInfoW, SetSecurityInfo, EXPLICIT_ACCESS_W, GRANT_ACCESS, SE_FILE_OBJECT,
+    SE_WINDOW_OBJECT, TRUSTEE_IS_SID,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::System::Environment::GetCommandLineW;
+use windows_sys::Win32::System::StationsAndDesktops::{GetProcessWindowStation, GetThreadDesktop};
 use windows_sys::Win32::System::Threading::*;
 
 /// Stands for "the modded game" in file permissions. Folders the game may use are opened to it.
@@ -31,7 +33,11 @@ pub enum Mode {
     Low,
     /// Can only touch what is open to every user, or to `GAME_SID`.
     Fenced,
-    FencedLow,
+    /// Can only touch what is open to every app from the Microsoft Store, or to `GAME_SID`.
+    /// That leaves out other drives, and lets it read Program Files but not change it.
+    Tight,
+    /// The same, without the id of this sign-in, which can read the memory of other programs.
+    Tighter,
     AppContainer,
 }
 
@@ -41,7 +47,8 @@ impl Mode {
             "medium" => Self::Medium,
             "low" => Self::Low,
             "fenced" => Self::Fenced,
-            "fenced-low" => Self::FencedLow,
+            "tight" => Self::Tight,
+            "tighter" => Self::Tighter,
             "appcontainer" => Self::AppContainer,
             _ => return None,
         })
@@ -123,19 +130,24 @@ fn token(mode: Mode) -> Result<HANDLE> {
         check(OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &mut own))?;
         let (user, logon) = user_and_logon(own)?;
         let mut new = null_mut();
-        let fenced = matches!(mode, Mode::Fenced | Mode::FencedLow);
+        let fenced = matches!(mode, Mode::Fenced | Mode::Tight | Mode::Tighter);
         if fenced {
             // Every access is checked twice: as the person, and as only these. The person's
             // own id is missing, so what only they may open stays closed.
-            let mut names = vec![
-                "S-1-1-0",      // Everyone
-                "S-1-5-32-545", // Users
-                "S-1-5-11",     // Authenticated Users
-                "S-1-5-4",      // Interactive
-                "S-1-5-12",     // Restricted, which may read most of the registry
-                GAME_SID,
-            ];
-            names.extend(logon.as_deref());
+            // The last is Restricted, which may read most of the person's registry.
+            let mut names = vec!["S-1-1-0", GAME_SID, "S-1-5-12"];
+            if mode == Mode::Fenced {
+                // Users, Authenticated Users and Interactive.
+                names.extend(["S-1-5-32-545", "S-1-5-11", "S-1-5-4"]);
+            } else {
+                // All application packages.
+                names.push("S-1-15-2-1");
+            }
+            if mode == Mode::Tighter {
+                open_screen()?;
+            } else {
+                names.extend(logon.as_deref());
+            }
             let sids = names
                 .iter()
                 .map(|s| Ok(SID_AND_ATTRIBUTES { Sid: sid(s)?, Attributes: 0 }))
@@ -172,7 +184,7 @@ fn token(mode: Mode) -> Result<HANDLE> {
         check(SetTokenInformation(
             new, TokenOwner, (&raw const owner).cast(), size_of::<TOKEN_OWNER>() as u32,
         ))?;
-        let level = if matches!(mode, Mode::Low | Mode::FencedLow) {
+        let level = if mode == Mode::Low {
             "S-1-16-4096"
         } else {
             "S-1-16-8192"
@@ -245,6 +257,34 @@ pub fn launch(mode: Mode, command: &str, folder: Option<&str>) -> Result<(HANDLE
         }
         CloseHandle(pi.hThread);
         Ok((pi.hProcess, pi.dwProcessId))
+    }
+}
+
+/// Lets the fenced game show windows. Lasts until the person signs out.
+fn open_screen() -> Result<()> {
+    unsafe {
+        let ok = |e: u32| if e == 0 { Ok(()) } else { Err(Error::from_raw_os_error(e as i32)) };
+        for (handle, rights) in [
+            (GetProcessWindowStation(), 0x2037F),
+            (GetThreadDesktop(GetCurrentThreadId()), 0x201FF),
+        ] {
+            let (mut old, mut sd, mut new) = (null_mut(), null_mut(), null_mut());
+            ok(GetSecurityInfo(
+                handle, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION,
+                null_mut(), null_mut(), &mut old, null_mut(), &mut sd,
+            ))?;
+            let mut entry: EXPLICIT_ACCESS_W = zeroed();
+            entry.grfAccessPermissions = rights;
+            entry.grfAccessMode = GRANT_ACCESS;
+            entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+            entry.Trustee.ptstrName = sid(GAME_SID)?.cast();
+            ok(SetEntriesInAclW(1, &entry, old, &mut new))?;
+            ok(SetSecurityInfo(
+                handle, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION,
+                null_mut(), null_mut(), new, null(),
+            ))?;
+        }
+        Ok(())
     }
 }
 

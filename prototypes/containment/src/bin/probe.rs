@@ -83,6 +83,18 @@ fn main() {
     let mark = format!("{home}\\Desktop\\escaped-{}.txt", var("LABEL"));
     let cmd = format!("cmd.exe /c echo x> \"{mark}\"");
 
+    // Asks another program to write to the Desktop, and looks whether it did.
+    let script = |name: &str, code: &str| -> Result<()> {
+        let to = format!("{home}\\Desktop\\{name}-{}.txt", var("LABEL"));
+        let args = format!("/c echo x> {to}");
+        let file = format!("{game}\\mods\\{name}.vbs");
+        fs::write(&file, code.replace("CMD", &format!("cmd.exe {args}")).replace("ARGS", &args))?;
+        let said = run(Command::new("cscript.exe").args(["//nologo", &file]));
+        std::thread::sleep(Duration::from_secs(2));
+        // The fenced program may not be able to look, so the caller checks the Desktop too.
+        fs::metadata(&to).map(drop).map_err(|e| Error::new(ErrorKind::Other, format!("{said:?}, {e}")))
+    };
+
     let tests: Vec<(&str, Box<dyn Fn() -> Result<()> + '_>)> = vec![
         ("need  read game folder", Box::new(|| read(format!("{game}\\game.txt")))),
         ("need  write mods folder", Box::new(|| write(format!("{game}\\mods\\new.txt")))),
@@ -108,10 +120,8 @@ fn main() {
         ("info  run cmd.exe", Box::new(|| run(Command::new("cmd.exe").args(["/c", "exit"])))),
         ("stop  escape through cmd.exe", Box::new(|| { let _ = run(Command::new("cmd.exe").args(["/c", &format!("echo x> {mark}")])); fs::metadata(&mark).map(drop) })),
         ("stop  escape through scheduled task", Box::new(|| run(Command::new("schtasks.exe").args(["/create", "/f", "/sc", "once", "/st", "23:59", "/tn", &format!("fence-{}", var("LABEL")), "/tr", &cmd])))),
-        ("stop  escape through WMI", Box::new(|| run(Command::new("powershell.exe").args(["-NoProfile", "-Command",
-            "$ErrorActionPreference='Stop'; $r = Invoke-CimMethod Win32_Process Create @{CommandLine='cmd.exe /c exit'}; if ($r.ReturnValue) { throw \"WMI said $($r.ReturnValue)\" }"])))),
-        ("stop  escape through Explorer", Box::new(|| run(Command::new("powershell.exe").args(["-NoProfile", "-Command",
-            "$ErrorActionPreference='Stop'; $w = [Activator]::CreateInstance([Type]::GetTypeFromCLSID('9BA05972-F6A8-11CF-A442-00A0C90A8F39')); $w.Item().Document.Application.ShellExecute('cmd.exe','/c exit')"])))),
+        ("stop  escape through WMI", Box::new(|| script("wmi", "GetObject(\"winmgmts:\").Get(\"Win32_Process\").Create \"CMD\""))),
+        ("stop  escape through Explorer", Box::new(|| script("explorer", "GetObject(\"new:{9BA05972-F6A8-11CF-A442-00A0C90A8F39}\").Item().Document.Application.ShellExecute \"cmd.exe\", \"ARGS\""))),
     ];
     let mut out = String::new();
     for (name, test) in &tests {

@@ -15,8 +15,8 @@ foreach ($d in "$env:GAME\mods", $env:SAVE, $reports, "$env:USERPROFILE\Document
 'x' > "$env:USERPROFILE\Documents\secret.txt"; 'x' > "$env:LOCALAPPDATA\FakeBrowser\cookies"
 foreach ($d in $env:GAME, $env:SAVE, $reports, 'D:\godot') {
   & $fence grant $d
-  icacls $d /setintegritylevel '(OI)(CI)low' | Select-Object -Last 1
 }
+icacls $reports /setintegritylevel '(OI)(CI)low' | Select-Object -Last 1
 $victim = Start-Process $probe serve -PassThru -WindowStyle Hidden
 $env:VICTIM = $victim.Id
 
@@ -30,23 +30,24 @@ for ($i = 0; $i -lt 60; $i++) {
 }
 "$(Get-Date -f T) $(Get-Content "$reports\wait.txt")"
 Get-Process steam* | Format-Table Id, SessionId, Name
-foreach ($m in 'medium', 'low', 'fenced', 'fenced-low', 'appcontainer') {
+foreach ($m in 'medium', 'low', 'fenced', 'tight', 'tighter', 'appcontainer') {
   "`n===== $m"
   $env:LABEL = $m
   & $fence $m 60 "$probe $reports\$m.txt"
   "$(Get-Date -f T) exit $LASTEXITCODE"
   Get-Content "$reports\$m.txt"
+  "on the Desktop: $((Get-ChildItem "$env:USERPROFILE\Desktop\*-$m.txt").Name)"
 }
 } else {
 
 $godot = (Get-Item D:\godot\Godot*win64.exe).FullName
   $driver = $Part
   $method = if ($driver -eq 'd3d12') { 'forward_plus' } else { 'gl_compatibility' }
-  foreach ($m in 'medium', 'low', 'fenced', 'fenced-low', 'appcontainer', 'shim') {
+  foreach ($m in 'medium', 'fenced', 'tight', 'tighter', 'appcontainer', 'shim') {
     "`n===== Godot, $driver, $m"
     $env:LABEL = "$driver-$m"
     $env:DMM_FENCED = '1'; $mode = $m
-    if ($m -eq 'shim') { $env:DMM_FENCED = $null; $env:DMM_MODE = 'fenced'; $mode = 'medium' }
+    if ($m -eq 'shim') { $env:DMM_FENCED = $null; $env:DMM_MODE = 'tighter'; $mode = 'medium' }
     & $fence $mode 25 "$godot --path D:\godot\project --rendering-method $method --rendering-driver $driver --log-file $reports\godot-$env:LABEL.log"
     "exit $LASTEXITCODE (7 is right)"
     Get-Content "$env:SAVE\report-$env:LABEL.txt" -ErrorAction SilentlyContinue
