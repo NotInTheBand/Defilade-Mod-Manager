@@ -286,7 +286,7 @@ fn scan_mods(app: AppHandle, busy: State<Busy>, paths: Vec<PathBuf>) -> Result<S
         let mut scan = scan::scan(game, &paths)?;
         for m in &mut scan.mods {
             // Only for an update. Someone else's mod could use the same id.
-            m.trusted = m.installed.is_some() && trusted.covers(&m.id, &m.findings);
+            m.trusted = m.installed.is_some() && trusted.covers_update(&m.id, &m.findings);
         }
         Ok(scan)
     })
