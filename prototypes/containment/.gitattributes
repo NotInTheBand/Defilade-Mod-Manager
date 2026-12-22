@@ -1,0 +1,2 @@
+*.sh text eol=lf
+STEPS.txt text eol=crlf
