@@ -7,7 +7,7 @@
 // DLLs have their own import tables and are not affected.
 //
 // Settings, read once at start: DMM_GUARD=block (default), log or off.
-// DMM_GUARD_NET=1 also limits TCP. DMM_GUARD_LOG is the log file, DMM_GUARD_APP
+// DMM_GUARD_NET=1 also limits TCP; without it, far connections are only noted. DMM_GUARD_LOG is the log file, DMM_GUARD_APP
 // the name of the game's save folder, and DMM_ASK the event that asks a program
 // outside the game to open the mods folder.
 #include <winsock2.h>
@@ -36,7 +36,7 @@ static bool refuse(const char *call, const wstring &what) {
 	EnterCriticalSection(&g_lock);
 	HANDLE h = CreateFileW(g_logfile.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr);
 	if (h != INVALID_HANDLE_VALUE) {
-		std::string line = std::string(g_block ? "blocked " : "would block ") + call + " ";
+		std::string line = std::string(*call == '(' ? "" : g_block ? "blocked " : "would block ") + call + " ";
 		char buf[2048]; int n = WideCharToMultiByte(CP_UTF8, 0, what.c_str(), (int)what.size(), buf, sizeof buf, nullptr, nullptr);
 		line.append(buf, n > 0 ? n : 0).append("\r\n");
 		DWORD w; WriteFile(h, line.data(), (DWORD)line.size(), &w, nullptr); CloseHandle(h);
@@ -295,8 +295,30 @@ static bool bad_peer(SOCKET s, const sockaddr *a) {
 	}
 	return !((v4 >> 24) == 127 || (v4 >> 24) == 10 || (v4 >> 16) == 0xC0A8 || (v4 >> 20) == 0xAC1);
 }
-static int WINAPI h_connect(SOCKET s, const sockaddr *a, int n) { if (g_net && bad_peer(s, a) && refuse("connect", L"tcp")) { WSASetLastError(WSAEACCES); return SOCKET_ERROR; } return connect(s, a, n); }
-static int WINAPI h_WSAConnect(SOCKET s, const sockaddr *a, int n, LPWSABUF x, LPWSABUF y, LPQOS q, LPQOS r) { if (g_net && bad_peer(s, a) && refuse("connect", L"tcp")) { WSASetLastError(WSAEACCES); return SOCKET_ERROR; } return WSAConnect(s, a, n, x, y, q, r); }
+// Notes each place once, even when far connections aren't limited, to show whether the
+// game uses them. The engine calls connect again and again while it waits, and addresses
+// are cut short because logs get shared.
+static bool refuse_peer(SOCKET s, const sockaddr *a) {
+	if (!bad_peer(s, a)) return false;
+	wchar_t where[64];
+	if (a->sa_family == AF_INET6 && !IN6_IS_ADDR_V4MAPPED(&((const sockaddr_in6 *)a)->sin6_addr)) {
+		auto &b = ((const sockaddr_in6 *)a)->sin6_addr.s6_addr;
+		swprintf(where, 64, L"%02x%02x:%02x%02x:..., port %u", b[0], b[1], b[2], b[3], ntohs(((const sockaddr_in6 *)a)->sin6_port));
+	} else {
+		bool six = a->sa_family == AF_INET6;
+		auto b = six ? &((const sockaddr_in6 *)a)->sin6_addr.s6_addr[12] : (const unsigned char *)&((const sockaddr_in *)a)->sin_addr;
+		swprintf(where, 64, L"%u.%u.x.x, port %u", b[0], b[1], ntohs(six ? ((const sockaddr_in6 *)a)->sin6_port : ((const sockaddr_in *)a)->sin_port));
+	}
+	static std::vector<wstring> seen;
+	EnterCriticalSection(&g_lock);
+	bool first = std::find(seen.begin(), seen.end(), where) == seen.end() && seen.size() < 200;
+	if (first) seen.push_back(where);
+	LeaveCriticalSection(&g_lock);
+	if (first) refuse(g_net ? "connect" : "(only noted) connect", where);
+	return g_net && g_block;
+}
+static int WINAPI h_connect(SOCKET s, const sockaddr *a, int n) { if (refuse_peer(s, a)) { WSASetLastError(WSAEACCES); return SOCKET_ERROR; } return connect(s, a, n); }
+static int WINAPI h_WSAConnect(SOCKET s, const sockaddr *a, int n, LPWSABUF x, LPWSABUF y, LPQOS q, LPQOS r) { if (refuse_peer(s, a)) { WSASetLastError(WSAEACCES); return SOCKET_ERROR; } return WSAConnect(s, a, n, x, y, q, r); }
 
 struct Hook { const char *name; void *fn; bool needed; int hits; };
 #define H(n) { #n, (void *)h_##n, true, 0 }

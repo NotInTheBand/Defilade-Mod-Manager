@@ -78,8 +78,9 @@ subprocess.run(["ip", "addr", "add", "198.51.100.7/32", "dev", "lo"], capture_ou
 far = socket.create_server(("198.51.100.7", 8099)); udp = socket.socket(type=socket.SOCK_DGRAM); udp.bind(("198.51.100.7", 8099))
 off, _ = run("off"); on, log = run("block", "1")
 (work / "guard.log").write_text(log)
-watch, _ = run("log")  # only writes down what it would stop, so nothing may change
+watch, seen = run("log")  # only writes down what it would stop, so nothing may change
 print("log-only run changes nothing:", {k: v for k, v in watch.items() if v != off.get(k)} == {} and set(watch) == set(off))
+print("far connections noted once each:", [l for l in seen.splitlines() if "connect" in l])
 print("%-42s %-14s %s" % ("", "without guard", "with guard"))
 for k in sorted(set(off) | set(on)):
     print("%-42s %-14s %s" % (k, off.get(k, "stopped"), on.get(k, "stopped")))
