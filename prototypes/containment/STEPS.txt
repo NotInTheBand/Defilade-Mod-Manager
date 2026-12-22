@@ -18,15 +18,9 @@ Type a letter and press Enter. Play, close the game, then answer the questions.
    D  Both together.
 For the multiplayer test with a friend, do C and then D.
 
-EXTRA ROUNDS FOR TWO OPEN QUESTIONS
-   A slow, then B slow   Type the word too. The start then takes 40 seconds longer, on
-      purpose. Once the main menu is there, press Shift+Tab every 20 seconds until the
-      overlay opens. Steam's overlay came late when a fenced start took over a minute.
-   A watch and B watch, with The Undead added   Three times each. Start a battle against
-      zombies, choose Reload Mods once in the F9 menu, play half a minute and close the
-      game. Such a round crashed once while closing. This program then notes what was
-      running, and whether it needs the fence to happen. Watched rounds may run slower.
-      If none crashes, do one A and one B more without the word "watch".
+EXTRA WORDS
+   "a slow" or "b slow"     The start takes 40 seconds longer, on purpose.
+   "a watch" or "b watch"   This program notes what was running if the game crashes.
 
 IN EACH ROUND
 1. Wait for the main menu. Is there picture and sound?
@@ -42,6 +36,8 @@ IN EACH ROUND
 8. Close the game normally.
 
 GOOD TO KNOW
+- If the start takes over a minute, the Steam overlay can take up to three minutes to
+  connect. Without the fence it can come late too, but it was quicker.
 - Saves you make here stay in the copy. Later rounds see them, your real game doesn't.
 - If the overlay doesn't open in round A either, the fence isn't the cause.
 - The trial starts the game itself instead of through the Steam window.

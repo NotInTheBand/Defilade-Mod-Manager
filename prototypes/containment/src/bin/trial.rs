@@ -346,6 +346,13 @@ mod trial {
             });
             std::thread::sleep(Duration::from_millis(200));
             let since = SystemTime::now();
+            // Windows gives a game that is watched from its first moment a much slower way of
+            // keeping memory, and Defilade then hangs at the start. This turns that off.
+            if watch {
+                env::set_var("_NO_DEBUG_HEAP", "1");
+            } else {
+                env::remove_var("_NO_DEBUG_HEAP");
+            }
             let mode = if fence { Mode::Tight } else { Mode::Medium };
             let launched = launch(mode, &command, Some(&text(game)));
             env::set_var("USERPROFILE", &profile);
