@@ -20,11 +20,15 @@ let checkedVersion;
 let checks = { mods: new Map(), asked: "" }; // What the files of the installed mods can do.
 let nexus = { state: "none", mods: new Map(), asked: "" }; // What Nexus Mods says about the installed mods.
 
+// Without the characters that turn the text after them back to front. A mod could use one to
+// change how a warning reads.
+const plain = (text) => String(text).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+
 // Mod details come from other people's files, so they are only ever set as text.
 function el(tag, className, ...children) {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  node.append(...children.filter((c) => c !== "" && c != null && c !== false));
+  node.append(...children.filter((c) => c !== "" && c != null && c !== false).map((c) => (c instanceof Node ? c : plain(c))));
   return node;
 }
 
@@ -55,14 +59,14 @@ function iconButton(id, name, label, onclick) {
 }
 
 function say(text, error = false) {
-  $("message-text").textContent = text;
+  $("message-text").textContent = plain(text);
   $("message").hidden = !text;
   $("message").classList.toggle("error", error);
 }
 
 function ask(text, yes) {
   const dialog = $("confirm");
-  $("confirm-text").textContent = text;
+  $("confirm-text").textContent = plain(text);
   $("confirm-yes").textContent = yes;
   dialog.returnValue = "no";
   dialog.showModal();
@@ -704,7 +708,7 @@ function settingRow(mod, setting, box) {
     input.type = "checkbox";
     input.checked = setting.value;
   } else if (setting.kind === "choice") {
-    input.append(...setting.options.map((o) => new Option(o, o)));
+    input.append(...setting.options.map((o) => new Option(plain(o), o)));
     input.value = setting.value ?? "";
   } else {
     input.type = number ? "number" : "text";
@@ -799,6 +803,9 @@ function drawIssues() {
   };
   if (view.running) add(false, "Defilade is running. Close it to change mods.");
   if (view.problem) add(true, view.problem);
+  if (view.damaged?.length)
+    add(true, `The file with your ${view.damaged.join(" and the one with your ")} is damaged. Starting over makes a new one and keeps the damaged one beside it.`,
+      button("start-over", "link", () => run(() => invoke("start_over"), (names) => `The damaged file is kept as ${names.join(" and ")}`), "Start over"));
   const wrong = serious();
   if (wrong.length && !view.running && !view.report.hidden)
     add(true, wrong.length === 1 ? `Last game with mods: ${wrong[0].title}.` : `${wrong.length} things went wrong in your last game with mods.`,
@@ -1028,6 +1035,11 @@ async function readList() {
   }));
   const current = view.presets.list.find((p) => p.current);
   const notes = [];
+  // A list from a stranger must not turn on what the person never accepted.
+  const ids = new Set(list.mods.map((m) => m.id));
+  const risky = view.mods.filter((m) => !m.enabled && !m.problem && ids.has(m.id) && unasked(checkOf(m)).length);
+  if (risky.length) notes.push(el("li", "warn", `This turns on ${risky.map((m) => m.name).join(", ")}, which can do things outside the game. Open ${risky.length === 1 ? "it" : "them"} in the list of mods first to see what.`));
+  $("paste-use").textContent = risky.length ? "Make preset anyway" : "Make preset";
   if (list.lost) notes.push(note(`${count(list.lost, "mod")} from this list ${list.lost === 1 ? "is" : "are"} missing in the text. Try copying the whole message again.`));
   if (view.presets.edited) notes.push(note(`Your changes to ${current.name} aren't saved. Making this preset loses them.`));
   notes.push(note("The new preset turns off every mod that isn't on the list. Nothing is downloaded for you."));
@@ -1058,6 +1070,8 @@ $("paste-form").onsubmit = async (e) => {
   } catch (error) {
     $("paste-problem").textContent = String(error);
     $("paste-problem").hidden = false;
+    // Some mods can have been switched before it went wrong.
+    refresh().catch((e) => say(String(e), true));
     return;
   }
   $("paste").close();
@@ -1226,7 +1240,8 @@ async function refresh() {
   view = next;
   draw();
   checkFiles();
-  checkClashes();
+  // Reading every script takes a while, and nothing here can change while the game runs.
+  if (!clashes.found || !(view.running || view.guarded)) checkClashes();
   // What was found out about another version no longer counts.
   if (checkedVersion !== (view.extender_version ?? "")) update = { state: "none" };
   if (!view.check_updates) return drawOptions();
@@ -1273,8 +1288,15 @@ $("filter").oninput = drawTable;
 $("message-close").onclick = () => say("");
 $("play").onclick = async () => {
   if (!(await checkedToPlay())) return;
-  run(() => invoke("play"), (leftOut) => "Starting Defilade" + (!leftOut ? ""
-    : `. Your ${leftOut === 1 ? "oldest saved battle wasn't" : `${leftOut} oldest saved battles weren't`} copied, because the copies would take too much space.`));
+  run(() => invoke("play"), ({ battles, unread }) => {
+    let text = "Starting Defilade";
+    if (battles) text += `. Your ${battles === 1 ? "oldest saved battle wasn't" : `${battles} oldest saved battles weren't`} copied, because the copies would take too much space`;
+    if (unread.length) {
+      const rest = unread.length - 3;
+      text += `. Not copied, because the manager couldn't read ${unread.length === 1 ? "it" : "them"}: ${unread.slice(0, 3).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+    }
+    return text + (battles || unread.length ? "." : "");
+  });
 };
 window.addEventListener("DOMContentLoaded", () => run(async () => {}));
 // Show what changed on disk while the window was in the background.

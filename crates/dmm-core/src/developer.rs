@@ -11,7 +11,8 @@ use crate::{
     game::Game,
     install, keys,
     mods::{self, is_plain_name, read_json, Manifest, Mod},
-    unpack::is_safe_name,
+    text::without_user_name,
+    unpack::{holds, is_safe_name},
     write_json, Result,
 };
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,10 @@ const TEMPLATE: &str = include_str!("../developer/template.gd");
 const REQUEST: &str = "request.json";
 /// How much of a log is handed over at a time.
 const MAX_READ: u64 = 512 * 1024;
+/// What the helper keeps to as well.
+const MAX_TEXT: usize = 4000;
+const MAX_NAME: usize = 500;
+const MAX_TRACE: usize = 50;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -100,8 +105,14 @@ fn is_log(name: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// True only for a folder with nothing in it but our files. Anything else stays visible.
+/// True only for a folder with nothing in it but exactly our files. Anything else stays
+/// visible.
 pub(crate) fn is_ours(dir: &Path) -> bool {
+    looks_like_ours(dir) && fs::read_to_string(dir.join("main.gd")).is_ok_and(|s| s == HELPER)
+}
+
+/// Also true for the helper of another version of the app, or a mod that poses as it.
+fn looks_like_ours(dir: &Path) -> bool {
     let known = |e: fs::DirEntry| {
         let name = e.file_name().to_string_lossy().into_owned();
         ["mod.json", "main.gd", REQUEST, "request.json.tmp"].contains(&name.as_str())
@@ -119,6 +130,7 @@ pub fn clean(game: &Game) -> Result<()> {
             fs::remove_dir_all(dir),
             "Could not remove the developer helper",
         ),
+        Some(dir) if looks_like_ours(&dir) => mods::retire(&game.mod_roots[0], &dir).map(|_| ()),
         _ => Ok(()),
     }
 }
@@ -220,7 +232,10 @@ pub fn log(game: &Game, position: &Position) -> Log {
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|e| Some((e.file_name().into_string().ok()?, e.metadata().ok()?.len())))
+        .filter_map(|e| {
+            let file = e.metadata().ok().filter(|m| m.is_file())?;
+            Some((e.file_name().into_string().ok()?, file.len()))
+        })
         .filter(|(name, _)| is_log(name))
         .collect();
     files.sort();
@@ -238,26 +253,41 @@ pub fn log(game: &Game, position: &Position) -> Log {
             f.take(MAX_READ).read_to_end(&mut bytes)
         });
         // The last line may still be being written.
-        let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        let full = bytes.len() as u64 == MAX_READ;
+        let whole = match bytes.iter().rposition(|b| *b == b'\n') {
+            Some(i) => i + 1,
+            // The helper writes no line this long. Waiting for its end would hold up the rest.
+            None if full => bytes.len(),
+            None => 0,
+        };
         if read.is_ok() {
-            log.more |= bytes.len() as u64 == MAX_READ && whole > 0;
+            log.more |= full;
             let text = String::from_utf8_lossy(&bytes[..whole]);
             let entries = text.lines().filter_map(|l| serde_json::from_str(l).ok());
-            log.entries.extend(entries.map(without_home));
+            log.entries.extend(entries.map(tidy));
         }
         log.position.insert(name, from + whole as u64);
     }
     log
 }
 
-/// The log is for passing on, and the name of the home folder is often the person's own.
-fn without_home(mut entry: Entry) -> Entry {
-    let home = std::env::home_dir().unwrap_or_default();
-    let home = home.to_string_lossy();
-    if home.len() > 3 {
-        for form in [home.to_string(), home.replace('\\', "/")] {
-            entry.text = entry.text.replace(&form, "~");
-        }
+/// Any mod can write to the log, so nothing in it is taken as it is. It is also for passing
+/// on, and the name of the home folder is often the person's own.
+fn tidy(mut entry: Entry) -> Entry {
+    let short = |text: &str, longest: usize| -> String {
+        let text: String = text.chars().take(longest).collect();
+        without_user_name(&text)
+    };
+    if !["info", "warn", "error"].contains(&entry.level.as_str()) {
+        entry.level = "info".into();
+    }
+    entry.time = short(&entry.time, 20);
+    entry.text = short(&entry.text, MAX_TEXT);
+    entry.file = short(&entry.file, MAX_NAME);
+    entry.trace.truncate(MAX_TRACE);
+    for f in &mut entry.trace {
+        f.file = short(&f.file, MAX_NAME);
+        f.function = short(&f.function, MAX_NAME);
     }
     entry
 }
@@ -421,6 +451,9 @@ pub fn file_of(game: &Game, id: &str, file: &str) -> Result<PathBuf> {
     let m = all.iter().find(of_mod).or(all.iter().find(|m| m.id == id));
     let dir = mods::path_of(game, m.ok_or_else(missing)?);
     let dir = dir.canonicalize().map_err(|_| missing())?;
+    if !holds(&dir, file) {
+        return Err(missing());
+    }
     let path = dir.join(file).canonicalize().map_err(|_| missing())?;
     let kind = path.extension().unwrap_or_default().to_ascii_lowercase();
     if !path.starts_with(&dir) || !path.is_file() || (kind != "gd" && kind != "json") {
@@ -463,6 +496,14 @@ mod tests {
         assert!(request(&g, &on(), true).is_err());
         request(&g, &on(), false).unwrap();
 
+        // Another script in the same clothes isn't hidden, and Play takes it out.
+        prepare(&g, &on()).unwrap();
+        fs::write(dir.join("main.gd"), "extends Node").unwrap();
+        assert_eq!(mods::list(&g).len(), 1);
+        prepare(&g, &Config::default()).unwrap();
+        assert!(!dir.exists());
+        fs::remove_dir_all(t.path().join("mods_removed")).unwrap();
+
         // Someone else's mod with this name is never hidden or deleted.
         add(&g.mod_roots[0], FOLDER, "");
         assert_eq!(mods::list(&g).len(), 1);
@@ -500,6 +541,31 @@ mod tests {
         fs::write(file.with_file_name("log-13.jsonl"), "{\"text\":\"c\"}\n").unwrap();
         let third = log(&g, &second.position);
         assert!(third.fresh && third.entries[0].text == "c");
+    }
+
+    #[test]
+    fn a_hostile_log_neither_blocks_nor_gives_away_the_user_name() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        prepare(&g, &on()).unwrap();
+        let file = folder(&g).unwrap().join("log-1.jsonl");
+        let frame = json!({"mod": "x", "file": "C:/Users/Ann/x.gd", "function": "/home/Ann/f"});
+        let entry = json!({"level": "menu", "text": r#"{"dir":"C:\\Users\\Ann\\x"}"#,
+            "file": "Z:\\home\\Ann\\x.gd", "trace": vec![frame; 900]});
+        let long = "x".repeat(MAX_READ as usize + 10);
+        fs::write(&file, format!("{long}\n{entry}\n{{\"text\":\"last\"}}\n")).unwrap();
+        let (mut entries, mut position) = (vec![], Position::new());
+        for _ in 0..9 {
+            let next = log(&g, &position);
+            entries.extend(next.entries);
+            position = next.position;
+        }
+        assert_eq!(entries.last().unwrap().text, "last");
+        assert_eq!(
+            (entries[0].level.as_str(), entries[0].trace.len()),
+            ("info", MAX_TRACE)
+        );
+        assert!(!format!("{entries:?}").contains("Ann"));
     }
 
     #[test]
@@ -588,7 +654,14 @@ mod tests {
         add(&g.mod_roots[0], "other", "");
         fs::write(g.mod_roots[0].join("mine/run.exe"), "").unwrap();
         assert!(file_of(&g, "mine", "mod.json").is_ok());
-        for bad in ["../other/mod.json", "run.exe", "", "nope.gd"] {
+        for bad in [
+            "../other/mod.json",
+            "run.exe",
+            "",
+            "nope.gd",
+            "//server/x.gd",
+            r"\\server\x.gd",
+        ] {
             assert!(file_of(&g, "mine", bad).is_err(), "{bad}");
         }
         assert!(file_of(&g, "none", "mod.json").is_err());

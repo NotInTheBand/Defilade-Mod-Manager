@@ -1,7 +1,7 @@
 // The panel with mods that change the same thing. Loaded after main.js, which it builds on.
 
 let clashes = { open: false, found: null, error: "" };
-let clashChecks = 0;
+let clashCheck = "none"; // Or "running", or "again" if something changed since it started.
 
 // The rest are values two mods both set, which is often fine.
 const isLoud = (clash) => clash.level !== "order";
@@ -25,10 +25,10 @@ function clashTitle(clash) {
     if (what.startsWith("key ")) return `${clash.parts.find((p) => p.hotkey)?.hotkey.now ?? what.slice(4)} key`;
     const [owner, ...rest] = what.split(".");
     const value = rest.pop() ?? "";
-    return `${owner} ${VALUES[value] ?? value.replace(/^shader:/, "")}`.replaceAll("_", " ").trim();
+    return `${owner} ${(Object.hasOwn(VALUES, value) ? VALUES[value] : value).replace(/^shader:/, "")}`.replaceAll("_", " ").trim();
   });
   const shown = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
-  return shown[0].toUpperCase() + shown.slice(1);
+  return shown ? shown[0].toUpperCase() + shown.slice(1) : "One value";
 }
 
 function clashText({ level, winner, order_decides: byOrder, parts, what }) {
@@ -44,7 +44,7 @@ function clashText({ level, winner, order_decides: byOrder, parts, what }) {
 function hotkeyRow({ key, name, hotkey }) {
   const id = JSON.stringify(hotkey.by);
   const select = el("select");
-  select.append(...[hotkey.now, ...hotkey.free.filter((k) => k !== hotkey.now)].map((k) => new Option(k, k)));
+  select.append(...[hotkey.now, ...hotkey.free.filter((k) => k !== hotkey.now)].map((k) => new Option(plain(k), k)));
   select.value = hotkey.now;
   select.disabled = view.running || select.options.length === 1;
   select.dataset.focus = `hotkey ${key.entry} ${id}`;
@@ -139,14 +139,18 @@ function toggleClashes(open) {
 
 // Runs in the background, because reading every script takes a moment.
 async function checkClashes() {
-  const turn = ++clashChecks;
+  // One at a time, because with many mods it can take longer than the time between two refreshes.
+  if (clashCheck !== "none") return void (clashCheck = "again");
+  clashCheck = "running";
   let next;
   try {
     next = { found: view.game && (await invoke("find_clashes")), error: "" };
   } catch (e) {
     next = { found: null, error: String(e) };
   }
-  if (turn !== clashChecks) return; // Replaced by a newer check.
+  const again = clashCheck === "again";
+  clashCheck = "none";
+  if (again) return checkClashes();
   const same = JSON.stringify([clashes.found, clashes.error]) === JSON.stringify([next.found, next.error]);
   Object.assign(clashes, next);
   if (same || document.body.classList.contains("dragging")) return;
