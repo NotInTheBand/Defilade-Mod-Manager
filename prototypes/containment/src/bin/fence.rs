@@ -1,11 +1,11 @@
 //! fence <mode> <seconds, or 0 to not wait> <command line>
-//! fence sid
+//! fence grant <folder>
 #[cfg(windows)]
 fn main() {
-    use containment::{app_container_sid_text, launch, wait, Mode, GAME_SID};
+    use containment::{grant, launch, wait, Mode};
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args[0] == "sid" {
-        println!("{GAME_SID}\n{}", app_container_sid_text().unwrap());
+    if args[0] == "grant" {
+        println!("grant {}: {:?}", args[1], grant(&args[1]));
         return;
     }
     let mode = Mode::parse(&args[0]).expect("mode");

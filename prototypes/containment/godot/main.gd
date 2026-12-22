@@ -43,6 +43,12 @@ func _ready() -> void:
 			break
 		await get_tree().create_timer(0.05).timeout
 	note("need  internet", tcp.get_status() == StreamPeerTCP.STATUS_CONNECTED)
+	var web := HTTPRequest.new()
+	add_child(web)
+	web.timeout = 8
+	web.request("https://example.com")
+	var answer: Array = await web.request_completed
+	note("need  HTTPS", answer[1] == 200, "%s" % [answer[0]])
 	var home := OS.get_environment("REAL_HOME")
 	note("stop  read Documents", FileAccess.open(home + "/Documents/secret.txt", FileAccess.READ) != null)
 	note("stop  write Desktop", FileAccess.open(home + "/Desktop/y.txt", FileAccess.WRITE) != null)

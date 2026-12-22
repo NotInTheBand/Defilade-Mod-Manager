@@ -9,7 +9,8 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, BOOL, HANDLE};
 use windows_sys::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertSidToStringSidW,
-    ConvertStringSidToSidW,
+    ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
+    EXPLICIT_ACCESS_W, GRANT_ACCESS, SE_FILE_OBJECT, TRUSTEE_IS_SID,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
@@ -182,7 +183,7 @@ fn token(mode: Mode) -> Result<HANDLE> {
     }
 }
 
-pub fn app_container_sid() -> Result<PSID> {
+fn app_container_sid() -> Result<PSID> {
     unsafe {
         let name = wide(APP_CONTAINER);
         let mut sid = null_mut();
@@ -197,10 +198,6 @@ pub fn app_container_sid() -> Result<PSID> {
         }
         Ok(sid)
     }
-}
-
-pub fn app_container_sid_text() -> Result<String> {
-    sid_text(app_container_sid()?)
 }
 
 /// Starts a program. The caller owns the returned process handle.
@@ -248,6 +245,33 @@ pub fn launch(mode: Mode, command: &str, folder: Option<&str>) -> Result<(HANDLE
         }
         CloseHandle(pi.hThread);
         Ok((pi.hProcess, pi.dwProcessId))
+    }
+}
+
+/// Opens a folder and everything in it to the fenced game. Works on what the person owns.
+pub fn grant(folder: &str) -> Result<()> {
+    let ok = |e: u32| if e == 0 { Ok(()) } else { Err(Error::from_raw_os_error(e as i32)) };
+    unsafe {
+        let (path, mut old, mut sd) = (wide(folder), null_mut(), null_mut());
+        ok(GetNamedSecurityInfoW(
+            path.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+            null_mut(), null_mut(), &mut old, null_mut(), &mut sd,
+        ))?;
+        let mut entries: [EXPLICIT_ACCESS_W; 2] = zeroed();
+        for (entry, sid) in entries.iter_mut().zip([sid(GAME_SID)?, app_container_sid()?]) {
+            // Read, write, run and delete.
+            entry.grfAccessPermissions = 0x1301BF;
+            entry.grfAccessMode = GRANT_ACCESS;
+            entry.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+            entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+            entry.Trustee.ptstrName = sid.cast();
+        }
+        let mut new = null_mut();
+        ok(SetEntriesInAclW(2, entries.as_ptr(), old, &mut new))?;
+        ok(SetNamedSecurityInfoW(
+            path.as_ptr().cast_mut(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+            null_mut(), null_mut(), new, null(),
+        ))
     }
 }
 

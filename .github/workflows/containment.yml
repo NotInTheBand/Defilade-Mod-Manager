@@ -18,6 +18,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: cargo build --release
+      # A pretend sound card, to see whether sound still works.
+      - if: matrix.part != 'rights'
+        uses: LABSN/sound-ci-helpers@v1
       - name: Set up
         run: |
           mkdir D:\tools, D:\godot, D:\drive, D:\lib, D:\reports -Force
@@ -30,7 +33,8 @@ jobs:
           'res://shim.gdextension' | Set-Content D:\godot\project\.godot\extension_list.cfg
           # The permissions a new Windows drive has.
           foreach ($d in 'D:\tools', 'D:\godot', 'D:\drive', 'D:\lib', 'D:\reports') { icacls $d /grant '*S-1-5-11:(OI)(CI)M' '*S-1-5-32-545:(OI)(CI)RX' }
-          icacls $env:USERPROFILE
+          # Stands for being the owner.
+          foreach ($d in 'D:\godot', 'D:\reports') { icacls $d /grant "${env:USERNAME}:(OI)(CI)F" }
           if ('${{ matrix.part }}' -ne 'rights') { exit 0 }
           curl.exe -sSfLo steam.exe https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe
           Start-Process .\steam.exe /S -Wait

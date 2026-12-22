@@ -1,21 +1,20 @@
 # Runs as an ordinary user (see the workflow), so everything here works without administrator rights.
 # Part is 'rights' or the name of a graphics driver.
 param($Tools, $Part)
-$ErrorActionPreference = 'Continue'
+$ErrorActionPreference = 'Continue'; $PSStyle.OutputRendering = 'PlainText'
 $fence = "$Tools\fence.exe"; $probe = "$Tools\probe.exe"
 $env:REAL_HOME = $env:USERPROFILE
 $env:GAME = 'D:\lib\game'; $env:SAVE = "$env:APPDATA\Godot\app_userdata\FenceTest"
 $env:DRIVE = 'D:\drive'; $env:STEAMLIKE = 'C:\Program Files (x86)\Steam'
 $env:STEAMCLIENT = "$env:STEAMLIKE\steamclient64.dll"
 $reports = 'D:\reports'
-"I am:"; whoami /groups | Select-String 'Label|Administrators'
+"I am:"; whoami /groups | Select-String 'Label'
 
 foreach ($d in "$env:GAME\mods", $env:SAVE, $reports, "$env:USERPROFILE\Documents", "$env:USERPROFILE\Desktop", "$env:LOCALAPPDATA\FakeBrowser") { mkdir $d -Force | Out-Null }
 'x' > "$env:GAME\game.txt"; 'x' > "$env:SAVE\save.txt"; 'x' > "$env:DRIVE\file.txt"
 'x' > "$env:USERPROFILE\Documents\secret.txt"; 'x' > "$env:LOCALAPPDATA\FakeBrowser\cookies"
-$sids = & $fence sid
-foreach ($d in $env:GAME, $env:SAVE, $reports) {
-  foreach ($s in $sids) { icacls $d /grant "*${s}:(OI)(CI)M" | Select-Object -Last 1 }
+foreach ($d in $env:GAME, $env:SAVE, $reports, 'D:\godot') {
+  & $fence grant $d
   icacls $d /setintegritylevel '(OI)(CI)low' | Select-Object -Last 1
 }
 $victim = Start-Process $probe serve -PassThru -WindowStyle Hidden
@@ -41,7 +40,6 @@ foreach ($m in 'medium', 'low', 'fenced', 'fenced-low', 'appcontainer') {
 } else {
 
 $godot = (Get-Item D:\godot\Godot*win64.exe).FullName
-$sids | ForEach-Object { icacls D:\godot /grant "*${_}:(OI)(CI)M" | Select-Object -Last 1 }
   $driver = $Part
   $method = if ($driver -eq 'd3d12') { 'forward_plus' } else { 'gl_compatibility' }
   foreach ($m in 'medium', 'low', 'fenced', 'fenced-low', 'appcontainer', 'shim') {
@@ -51,8 +49,9 @@ $sids | ForEach-Object { icacls D:\godot /grant "*${_}:(OI)(CI)M" | Select-Objec
     if ($m -eq 'shim') { $env:DMM_FENCED = $null; $env:DMM_MODE = 'fenced'; $mode = 'medium' }
     & $fence $mode 25 "$godot --path D:\godot\project --rendering-method $method --rendering-driver $driver --log-file $reports\godot-$env:LABEL.log"
     "exit $LASTEXITCODE (7 is right)"
-    Get-Content "$env:SAVE\report-$env:LABEL.txt"
-    if ($LASTEXITCODE -ne 7) { Get-Content "$reports\godot-$env:LABEL.log" -Tail 25; Get-Process Godot* | Stop-Process -Force }
+    Get-Content "$env:SAVE\report-$env:LABEL.txt" -ErrorAction SilentlyContinue
+    "log:"; Get-Content "$reports\godot-$env:LABEL.log" -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | Select-Object -Last 14
+    if ($LASTEXITCODE -ne 7) { Get-Process Godot* | Stop-Process -Force }
   }
 }
 Stop-Process $victim
