@@ -36,8 +36,7 @@ UPDATES
   "Look for updates by itself".
 
 To update, replace the program with the newer one. Your presets and
-settings stay. To remove it, delete the
-program.
+settings stay. To remove it, delete the program.
 
 LICENCE AND SOURCE
   GNU General Public License 3.0, see LICENSE.txt.

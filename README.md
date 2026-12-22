@@ -2,7 +2,7 @@
 
 A small desktop app that installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/) on Windows, Mac and Linux. It is an unofficial community project.
 
-**Status: early.** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
+**Status: early.** Back up your saves before modding. Only the Windows version has been used with the real game. The Mac and Linux versions install and open on test computers, but nobody has tried them with the game, or on a Steam Deck, yet.
 
 ## What it does
 
@@ -28,7 +28,7 @@ It never changes `Defilade.exe` or `Defilade.pck`.
 
 ## Get it
 
-Download the file for your system from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases). Until the first release is out, use a test build, as described below.
+Download the file for your system from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases), or get it from [Nexus Mods](https://www.nexusmods.com/defilade/mods/208). If the version you want isn't there yet, use a test build, as described below.
 
 | System | File |
 | --- | --- |
@@ -115,7 +115,7 @@ Open a mod to see the same settings as in the F9 menu. You can only change them 
 
 When two mods want the same key or replace the same game script, both are marked **Clash**. Choose the link at the bottom of the window to see why, and to settle it without giving up a whole mod:
 
-- **Same key:** pick another key for one of them. The manager uses the mod's own setting if it has one. Otherwise it adds a small helper mod, `mods/dmm_keys`, that changes the key while the game runs. The mod's own text can still name the old key. Keys that Defilade, DefiladeSE or Steam use by default, such as F11 for fullscreen, aren't offered. If you moved a mod to one of those with an earlier test build, the manager points it out and leaves the choice to you. It can't see keys you changed in the game's own options.
+- **Same key:** pick another key for one of them. The manager uses the mod's own setting if it has one. Otherwise it adds a small helper mod, `mods/dmm_keys`, that changes the key while the game runs. The mod's own text can still name the old key. Keys that Defilade, DefiladeSE or Steam use by default, such as F11 for fullscreen, aren't offered. It can't see keys you changed in the game's own options.
 - **Same value,** such as soldier health: turn off the part of a mod that changes it, if the mod has a setting for that. Many of these overlaps are fine as they are.
 - **Same game script:** the manager says so, but can't combine them yet.
 
@@ -162,7 +162,7 @@ This protects against mistakes, not against a mod that means harm. Such a mod co
 
 When it opens, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new file and add it the same way.
 
-The manager learns which page a mod is from by the name of the file you add, so don't rename downloads. For a mod it doesn't recognise, or one you added before version 0.4.0, add the file again. Everything else about the mod still works without this.
+The manager learns which page a mod is from by the name of the file you add, so don't rename downloads. For a mod it doesn't recognise, or one you put in the folder yourself, add the file again. Everything else about the mod still works without this.
 
 DefiladeSE works the same way, and keeps your settings.
 

@@ -4,6 +4,7 @@ Only versions that players could download are listed, newest first. The manager 
 
 ## 0.6.0
 
+- Mac and Linux versions to download, including Steam Deck. Nobody has tried them with the real game yet, so please report how it goes.
 - Add a whole folder of mods at once, or drag files and folders onto the window.
 - See duplicates, older versions and files that can't be installed before anything is added.
 - Get a warning before you add or turn on a mod that can do things outside the game, such as going online or starting other programs.
@@ -15,6 +16,7 @@ Only versions that players could download are listed, newest first. The manager 
 - The Nexus Mods download now also checks for updates to your mods and DefiladeSE. You can turn all update checks off in Options.
 - Read what changed in each version of the manager.
 - See why a mod didn't load or the game crashed, copy a report for the mod's author, and get told when Defilade was updated.
+- Change two DefiladeSE switches in Options: whether mods can change solo battles, and the Mods button in the game.
 - Developer mode, for people who make mods: a live log, a check for mistakes in scripts, and mods that reload when you save. Turn it on in Options.
 
 ## 0.5.0 (2026-12-21)
