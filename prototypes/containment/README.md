@@ -31,3 +31,8 @@ the game's real crash reporter. The other tests run when a commit message contai
 Not solved: inside the fence the game's crash reports are saved, but sending them fails (Windows' own web
 library answers "access denied"). Not using automatic proxy detection made no difference. The graphics
 driver's cache in `AppData/LocalLow` can't be moved with `USERPROFILE`, only the one in `AppData/Local`.
+
+A mod can set environment variables that copies of the game inherit, such as `DMM_FENCED` or `DMM_MODE`.
+That doesn't open the fence: a copy keeps the fenced token it was started with, and Windows can only
+restrict that further. `probe.rs` tries it. In the app,
+`DMM_MODE` should go, and nothing outside the fence may trust a variable from inside.

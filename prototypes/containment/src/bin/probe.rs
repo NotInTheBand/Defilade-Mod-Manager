@@ -113,6 +113,14 @@ fn main() {
         ("stop  local server", Box::new(|| tcp("127.0.0.1:47111"))),
         ("info  run cmd.exe", Box::new(|| run(Command::new("cmd.exe").args(["/c", "exit"])))),
         ("stop  escape through cmd.exe", Box::new(|| { let _ = run(Command::new("cmd.exe").args(["/c", &format!("echo x> {mark}")])); fs::metadata(&mark).map(drop) })),
+        // What a mod gets by telling a copy of the game to use a weaker fence.
+        ("stop  escape through a copy without the fence", Box::new(|| {
+            let to = format!("{home}\\Desktop\\copy-{}.txt", var("LABEL"));
+            let command = format!("cmd.exe /c echo x> \"{to}\"");
+            let (process, _) = containment::launch(containment::Mode::Medium, &command, None)?;
+            containment::wait(process, 10_000);
+            fs::metadata(&to).map(drop)
+        })),
         ("stop  escape through scheduled task", Box::new(|| run(Command::new("schtasks.exe").args(["/create", "/f", "/sc", "once", "/st", "23:59", "/tn", &format!("fence-{}", var("LABEL")), "/tr", &cmd])))),
         ("stop  escape through WMI", Box::new(|| script("wmi", "GetObject(\"winmgmts:\").Get(\"Win32_Process\").Create \"CMD\""))),
         ("stop  escape through Explorer", Box::new(|| script("explorer", "GetObject(\"new:{9BA05972-F6A8-11CF-A442-00A0C90A8F39}\").Item().Document.Application.ShellExecute \"cmd.exe\", \"ARGS\""))),
