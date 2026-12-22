@@ -9,7 +9,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Finds Defilade in any Steam library, or lets you choose the folder.
 - Installs mods from the `.zip`, `.7z` and `.rar` files you download, including updates to mods you already have.
 - Adds a whole folder of mods at once, and points out duplicates before it installs anything.
-- Turns mods on and off, and removes them.
+- Turns mods on and off, one at a time or many at once, and removes them.
 - Saves presets, so you can switch between mod lists.
 - Shares a preset as text you can post in Discord, and makes a preset from one you paste.
 - Changes the order mods load in, and the mods' own settings.
@@ -54,7 +54,8 @@ For a test build of the newest code, open the latest successful run on the [Acti
 2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it. On Mac, pick the MacOS file under Optional files.
 3. In the manager, choose **Add mods** and pick that file.
 4. Install other mods the same way, or [a whole folder at once](#add-many-mods-at-once).
-5. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
+5. New mods start turned off. Tick the ones you want to play with.
+6. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
 
 Close the game before you change mods. The game reads them when it starts, and DefiladeSE can overwrite changes made while it is running.
 
@@ -85,10 +86,23 @@ If there is more than one mod, or something to point out, you see a list first a
 
 - If the same mod is in there more than once, the one that looks newest is ticked. That goes by the mod's version, then by the upload time in the name Nexus Mods gave the file, then by the file's date.
 - Mods you already have are marked as an update, older, or already installed. Older and already installed ones aren't ticked.
+- For a mod you already have, you see how many files the other copy changes, adds and leaves out. Pictures, sounds, settings and notes aren't counted. If it comes from another Nexus Mods page than your copy, it isn't ticked.
 - Mods that can do things outside the game are marked, and aren't ticked.
 - Files that can't be installed are listed with the reason, and don't stop the rest.
 
 The manager also tells you if a mod is already installed twice.
+
+### Turn many mods on or off
+
+A new mod is off until you turn it on. An update stays on or off as the old version was. The mods you just added are selected, so **Turn on** at the bottom of the list turns them all on.
+
+To select mods yourself:
+
+- **Ctrl+click** adds a mod to the selection or takes it out. On a Mac, use Cmd.
+- **Shift+click** selects everything from the last mod you clicked to this one.
+- **Ctrl+A** selects all mods, and **Esc** clears the selection.
+
+With the keyboard, use Ctrl or Shift with the space bar on a mod's name. The box at the top of the list turns all mods on or off. If you typed something in the filter, all of this only touches the mods that are listed.
 
 ### Presets
 
@@ -96,7 +110,7 @@ A preset remembers which mods are on and the order they load in. Your first one,
 
 If the file with your presets ever gets damaged, the manager offers **Start over**. That makes a new one and keeps the damaged file beside it.
 
-A preset can hold mods you don't have, for example from a list someone shared. They show up as **Required download**. Once you add such a mod, it takes its place in the load order. If you don't want it, open its row and choose **Take out of preset**.
+A preset can hold mods you don't have, for example from a list someone shared. They show up as **Required download**. Once you add such a mod, it takes its place in the load order. Like any new mod, it is off until you turn it on. If you don't want it, open its row and choose **Take out of preset**.
 
 ### Share a mod list
 
@@ -170,6 +184,14 @@ This protects against mistakes, not against a mod that means harm. Such a mod co
 ### Updates
 
 When it opens, and when you add or remove a mod, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new file and add it the same way.
+
+The same check tells you when Nexus Mods took a mod you have down:
+
+- **Staff removed it**, or are looking into it. The manager can't see why. It can be for breaking a rule as well as for being harmful.
+- **The virus scan flagged the file you have**, so nobody can download it for now. This happens to harmless mods too.
+- **The author removed or hid it.** This is only mentioned in the mod's details.
+
+Nothing is turned off for you. Choose **Turn off**, or **Hide warning** in the mod's details to keep using it. Turning a mod off doesn't undo what it already did.
 
 The manager learns which page a mod is from by the name of the file you add, so don't rename downloads. For a mod it doesn't recognise, or one you put in the folder yourself, add the file again. Everything else about the mod still works without this.
 

@@ -96,10 +96,16 @@
     <div id="left">
       <div id="scroll">
         <table id="table">
-          <thead><tr><th scope="col" class="c-on">On</th><th scope="col" class="c-order">Order</th><th scope="col">Mod</th><th scope="col" class="c-version">Version</th><th scope="col" class="c-author">Author</th><th scope="col" class="c-status">Status</th></tr></thead>
+          <thead><tr><th scope="col" class="c-on"><label><input id="all-on" type="checkbox"><span>On</span></label></th><th scope="col" class="c-order">Order</th><th scope="col">Mod</th><th scope="col" class="c-version">Version</th><th scope="col" class="c-author">Author</th><th scope="col" class="c-status">Status</th></tr></thead>
           <tbody id="mods"></tbody>
         </table>
         <div id="empty" hidden><p id="empty-text"></p><button id="empty-choose">Choose folder</button></div>
+      </div>
+      <div id="chosen" role="group" aria-label="Selected mods" hidden>
+        <span id="chosen-count" role="status"></span>
+        <button id="chosen-on">Turn on</button>
+        <button id="chosen-off">Turn off</button>
+        <button id="chosen-clear" class="bare" aria-label="Clear the selection" title="Clear the selection"><svg><use href="#i-close"/></svg></button>
       </div>
       <section id="issues" hidden aria-labelledby="issues-title"><h2 id="issues-title"></h2><ul id="issue-list"></ul></section>
     </div>
