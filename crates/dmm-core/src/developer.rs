@@ -100,8 +100,14 @@ fn is_log(name: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// True only for a folder with nothing in it but our files. Anything else stays visible.
+/// True only for a folder with nothing in it but exactly our files. Anything else stays
+/// visible.
 pub(crate) fn is_ours(dir: &Path) -> bool {
+    looks_like_ours(dir) && fs::read_to_string(dir.join("main.gd")).is_ok_and(|s| s == HELPER)
+}
+
+/// Also true for the helper of another version of the app, or a mod that poses as it.
+fn looks_like_ours(dir: &Path) -> bool {
     let known = |e: fs::DirEntry| {
         let name = e.file_name().to_string_lossy().into_owned();
         ["mod.json", "main.gd", REQUEST, "request.json.tmp"].contains(&name.as_str())
@@ -119,6 +125,7 @@ pub fn clean(game: &Game) -> Result<()> {
             fs::remove_dir_all(dir),
             "Could not remove the developer helper",
         ),
+        Some(dir) if looks_like_ours(&dir) => mods::retire(&game.mod_roots[0], &dir).map(|_| ()),
         _ => Ok(()),
     }
 }
@@ -462,6 +469,14 @@ mod tests {
         assert!(!dir.exists());
         assert!(request(&g, &on(), true).is_err());
         request(&g, &on(), false).unwrap();
+
+        // Another script in the same clothes isn't hidden, and Play takes it out.
+        prepare(&g, &on()).unwrap();
+        fs::write(dir.join("main.gd"), "extends Node").unwrap();
+        assert_eq!(mods::list(&g).len(), 1);
+        prepare(&g, &Config::default()).unwrap();
+        assert!(!dir.exists());
+        fs::remove_dir_all(t.path().join("mods_removed")).unwrap();
 
         // Someone else's mod with this name is never hidden or deleted.
         add(&g.mod_roots[0], FOLDER, "");

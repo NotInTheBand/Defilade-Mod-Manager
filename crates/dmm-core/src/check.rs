@@ -6,13 +6,17 @@
 //! still get past it, so finding nothing must never be shown as "safe".
 
 use crate::{mods, Result};
+use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 const MAX_TEXT: u64 = 4 * 1024 * 1024;
+/// How much of what is in a zip is looked at.
+const MAX_UNPACKED: u64 = 512 * 1024 * 1024;
 const MAX_FILES: usize = 50_000;
 /// Places named for one finding.
 const MAX_PLACES: usize = 3;
@@ -36,6 +40,15 @@ impl Kind {
     /// Worth asking about. The rest is common in harmless mods, and only shown.
     pub fn asks(self) -> bool {
         !matches!(self, Kind::Links | Kind::Deletes)
+    }
+
+    /// The person accepted something nobody could look at, so another version of it is a new
+    /// question.
+    pub fn unreadable(self) -> bool {
+        matches!(
+            self,
+            Kind::Loader | Kind::Native | Kind::Hidden | Kind::Packed
+        )
     }
 
     fn text(self) -> &'static str {
@@ -136,13 +149,35 @@ pub fn folder(dir: &Path) -> Vec<Finding> {
 
 /// Checks the paths in `mod.json`, which the loader follows even out of the mod's folder.
 /// Returns the script it starts with, which can have any name.
-fn manifest(dir: &Path, report: &mut Report) -> Option<std::path::PathBuf> {
-    let json = mods::read_json(&dir.join("mod.json")).ok()?;
-    let packs = json["packs"].as_array().into_iter().flatten();
-    for path in packs
-        .chain([&json["entry"], &json["patches"]])
+fn manifest(dir: &Path, report: &mut Report) -> Option<PathBuf> {
+    let file = dir.join("mod.json");
+    let Ok(json) = mods::read_json(&file) else {
+        // The loader may still understand it, and then nobody knows what it starts.
+        if file.exists() {
+            report.add(Kind::Packed, "mod.json".into());
+        }
+        return None;
+    };
+    let mut paths: Vec<&str> = [&json["entry"], &json["patches"]]
+        .into_iter()
         .filter_map(|v| v.as_str())
-    {
+        .collect();
+    paths.extend(
+        json["packs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str()),
+    );
+    // The loader goes through the names in `{}` as if it were a list.
+    paths.extend(
+        json["packs"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(k, _)| k.as_str()),
+    );
+    for path in paths {
         let up = path.split(['/', '\\']).any(|p| p.trim_end() == "..");
         if up || path.contains(':') || path.starts_with(['/', '\\']) {
             report.add(Kind::Outside, "mod.json".into());
@@ -181,7 +216,8 @@ fn file(
         report.add(Kind::Native, place);
         return Ok(());
     }
-    if start.starts_with(b"PK\x03\x04") || extension == "zip" {
+    // Godot mounts a zip by either of these names, even with something else in front of it.
+    if start.starts_with(b"PK\x03\x04") || matches!(extension.as_str(), "zip" | "pcz") {
         if zip_has_code(path) {
             report.add(Kind::Packed, place);
         }
@@ -207,26 +243,52 @@ fn file(
     }
 
     let script = is_entry || matches!(extension.as_str(), "gd" | "tscn" | "tres");
-    if size > MAX_TEXT {
-        // Pictures, sounds and models are often this large.
-        if script {
-            report.add(Kind::Packed, place);
-        }
+    // A script can be started whatever its file is called, and whatever else is in there.
+    if !script && !holds_code(&mut file)? {
         return Ok(());
     }
+    if size > MAX_TEXT {
+        report.add(Kind::Packed, place);
+        return Ok(());
+    }
+    file.seek(SeekFrom::Start(0))?;
     let mut bytes = Vec::new();
     file.take(MAX_TEXT).read_to_end(&mut bytes)?;
-    if !script && std::str::from_utf8(&bytes).is_err() {
-        return Ok(());
-    }
-    let text = String::from_utf8_lossy(&bytes);
-    let tokens = tokens(&text);
-    // A script can be started whatever its file is called.
-    let has = |word: &str| tokens.iter().any(|t| t.0 == word);
-    if script || (has("func") && (has("extends") || has("var"))) {
-        look(&tokens, &place, report, scripts);
-    }
+    look_at_text(&String::from_utf8_lossy(&bytes), &place, report, scripts);
     Ok(())
+}
+
+/// Whether there is something in here that Godot could run: a function, a variable, which can
+/// call one as it is made, or an object in a settings file, which can carry a script.
+fn holds_code(mut file: &mut dyn Read) -> std::io::Result<bool> {
+    static CODE: LazyLock<Regex> = LazyLock::new(|| {
+        let name = r"[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]{0,99}";
+        let gap = r"[ \t\r\n\\]{1,20}";
+        let code = format!(
+            r"(?-u)(?:^|[^A-Za-z0-9_]|\\[ntr])(?:func{gap}{name}[ \t]*\(|var{gap}{name}[ \t]*[:=])|Object[ \t]*\("
+        );
+        Regex::new(&code).expect("tested")
+    });
+    // Pictures, sounds and models can be very large. Godot doesn't run a script that starts
+    // like one.
+    const MEDIA: [&[u8]; 8] = [
+        b"\x89PNG",
+        b"\xFF\xD8\xFF",
+        b"RIFF",
+        b"OggS",
+        b"glTF",
+        b"GST2",
+        b"DDS ",
+        b"\0\x01\0\0",
+    ];
+    let mut start = Vec::new();
+    Read::by_ref(&mut file).take(4).read_to_end(&mut start)?;
+    if MEDIA.iter().any(|m| start.starts_with(m)) {
+        return Ok(false);
+    }
+    search(&mut start.as_slice().chain(file), 300, &|part| {
+        CODE.is_match(part)
+    })
 }
 
 fn is_program(extension: &str, start: &[u8]) -> bool {
@@ -275,7 +337,11 @@ fn zip_has_code(path: &Path) -> bool {
     let zip = File::open(path)
         .ok()
         .and_then(|f| zip::ZipArchive::new(f).ok());
-    let Some(zip) = zip else { return true };
+    let Some(mut zip) = zip else { return true };
+    // Two lists of files in one zip could show us another one than Godot.
+    if !lists_once(path, zip.len()).unwrap_or(false) {
+        return true;
+    }
     let code = |name: &str| {
         let name = name.to_ascii_lowercase();
         let extension = name.rsplit('.').next().unwrap_or_default();
@@ -284,8 +350,39 @@ fn zip_has_code(path: &Path) -> bool {
         ];
         holds.contains(&extension) || is_program(extension, &[])
     };
-    let found = zip.file_names().any(|n| n.map_or(true, |n| code(&n)));
-    found
+    if zip.file_names().any(|n| n.map_or(true, |n| code(&n))) {
+        return true;
+    }
+    // A script can have any name in here too.
+    let mut left = MAX_UNPACKED;
+    (0..zip.len()).any(|i| {
+        let Ok(entry) = zip.by_index(i) else {
+            return true;
+        };
+        let mut entry = entry.take(left + 1);
+        let found = holds_code(&mut entry).unwrap_or(true);
+        let size = left + 1 - entry.limit();
+        let too_much = size > left;
+        left = left.saturating_sub(size);
+        found || too_much
+    })
+}
+
+/// Whether a zip has one list of files, with this many in it.
+fn lists_once(path: &Path, files: usize) -> std::io::Result<bool> {
+    let mut found = [0; 2];
+    let signs: [&[u8]; 2] = [b"PK\x01\x02", b"PK\x05\x06"];
+    for (found, sign) in found.iter_mut().zip(signs) {
+        let finder = memchr::memmem::Finder::new(sign);
+        // One byte less than the sign, so none is counted twice.
+        let count = std::cell::Cell::new(0);
+        search(&mut File::open(path)?, sign.len() - 1, &|part| {
+            count.set(count.get() + finder.find_iter(part).count());
+            false
+        })?;
+        *found = count.get();
+    }
+    Ok(found == [files, 1])
 }
 
 /// Godot also finds a pack that is stuck to the end of another file.
@@ -306,22 +403,35 @@ fn pack_has_code(file: &mut File, start: &[u8]) -> std::io::Result<bool> {
         return Ok(true);
     }
     file.seek(SeekFrom::Start(0))?;
-    contains(
-        file,
-        &[
-            b".gd\0",
-            b".gdc",
-            b".gd.remap",
-            b".gdextension",
-            b"GDScript",
-            b"RSCC",
-        ],
-    )
+    let names: [&[u8]; 6] = [
+        b".gd\0",
+        b".gdc",
+        b".gd.remap",
+        b".gdextension",
+        b"GDScript",
+        b"RSCC",
+    ];
+    if contains(file, &names)? {
+        return Ok(true);
+    }
+    file.seek(SeekFrom::Start(0))?;
+    holds_code(file)
 }
 
 fn contains(file: &mut File, words: &[&[u8]]) -> std::io::Result<bool> {
-    const OVERLAP: usize = 16;
     let finders: Vec<_> = words.iter().map(memchr::memmem::Finder::new).collect();
+    search(file, 16, &|part| {
+        finders.iter().any(|f| f.find(part).is_some())
+    })
+}
+
+/// Goes through a file of any size. `overlap` is how much of each part is seen again with the
+/// next, because what we look for can be split between two.
+fn search(
+    file: &mut dyn Read,
+    overlap: usize,
+    found: &dyn Fn(&[u8]) -> bool,
+) -> std::io::Result<bool> {
     let mut buffer = vec![0; 1024 * 1024];
     let mut kept = 0;
     loop {
@@ -330,21 +440,222 @@ fn contains(file: &mut File, words: &[&[u8]]) -> std::io::Result<bool> {
             return Ok(false);
         }
         let all = kept + n;
-        if finders.iter().any(|f| f.find(&buffer[..all]).is_some()) {
+        if found(&buffer[..all]) {
             return Ok(true);
         }
-        // A word can be split between two reads.
-        kept = all.min(OVERLAP);
+        kept = all.min(overlap);
         buffer.copy_within(all - kept..all, 0);
     }
+}
+
+/// How deep texts in texts are followed.
+const MAX_NESTED: usize = 4;
+/// Stands for a line break that is written as `\n`, so lines can still be counted. Rust sees
+/// it as a space.
+const BREAK: char = '\u{85}';
+
+/// Looks at a script as it is written, without its comments, and at every text in it, because
+/// mods build scripts out of those.
+fn look_at_text(text: &str, file: &str, report: &mut Report, scripts: &mut Scripts) {
+    // As it is written too, in case something here reads the quotes differently than Godot.
+    look(&tokens(text, 1), file, report, scripts);
+    let mut parts = vec![(text.to_string(), 1, 0)];
+    while let Some((text, line, depth)) = parts.pop() {
+        let (code, texts) = split(&text, line);
+        look(&tokens(&code, line), file, report, scripts);
+        for t in texts {
+            if t.is_path() && path_leaves(&t.text) {
+                report.add(Kind::Outside, format!("{file}, line {}", t.line));
+            }
+            if depth < MAX_NESTED && t.text.len() > 5 {
+                parts.push((t.text, t.line, depth + 1));
+            }
+        }
+    }
+}
+
+/// A text in quotes, as the script sees it.
+struct Text {
+    text: String,
+    line: usize,
+    /// The code just before it.
+    before: String,
+}
+
+impl Text {
+    /// Not where `..` is the parent of a node, or a text to look for.
+    fn is_path(&self) -> bool {
+        let before = self.before.trim_end();
+        let Some(call) = before.strip_suffix('(') else {
+            return !before.ends_with(['$', '^', '%']);
+        };
+        let call = call.trim_end();
+        let word = call
+            .rsplit(|c: char| !c.is_alphanumeric() && c != '_')
+            .next();
+        let other = [
+            "NodePath",
+            "get_node",
+            "get_node_or_null",
+            "has_node",
+            "get_node_and_resource",
+            "contains",
+            "begins_with",
+            "ends_with",
+            "find",
+            "rfind",
+            "count",
+            "replace",
+            "split",
+            "trim_prefix",
+            "trim_suffix",
+        ];
+        !word.is_some_and(|w| other.contains(&w))
+    }
+}
+
+/// Takes the comments out of a script, which can stand between any two words, and reads the
+/// texts in it. Texts that are only added together count as one.
+fn split(script: &str, first: usize) -> (String, Vec<Text>) {
+    let mut code = String::with_capacity(script.len());
+    let mut texts: Vec<Text> = Vec::new();
+    // Where in `code` the last text ended.
+    let mut ended = None;
+    let mut line = first;
+    let mut rest = script;
+    while let Some(c) = rest.chars().next() {
+        if c == '#' {
+            rest = &rest[rest.find(['\n', BREAK]).unwrap_or(rest.len())..];
+            continue;
+        }
+        if c == '\\' {
+            // Carries on in the next line.
+            let after = rest[1..].trim_start_matches('\r');
+            if after.starts_with(['\n', BREAK]) {
+                rest = after;
+                continue;
+            }
+        }
+        if c != '"' && c != '\'' {
+            line += usize::from(c == '\n');
+            code.push(c);
+            rest = &rest[c.len_utf8()..];
+            continue;
+        }
+        let quote = match rest.starts_with(&c.to_string().repeat(3)) {
+            true => &rest[..3],
+            false => &rest[..1],
+        };
+        let mut word = code.chars().rev();
+        let raw = word.next() == Some('r') && !word.next().is_some_and(char::is_alphanumeric);
+        let body = &rest[quote.len()..];
+        let (text, used) = read_text(body, quote, raw);
+        let whole = &rest[..(quote.len() + used).min(rest.len())];
+
+        let between = ended.map(|e: usize| code[e..].trim());
+        match texts.last_mut() {
+            Some(last) if between == Some("+") => last.text.push_str(&text),
+            _ => texts.push(Text {
+                text,
+                line,
+                before: code
+                    .char_indices()
+                    .rev()
+                    .nth(39)
+                    .map_or(code.as_str(), |(i, _)| &code[i..])
+                    .into(),
+            }),
+        }
+        line += whole.matches('\n').count();
+        code.push_str(whole);
+        ended = Some(code.len());
+        rest = &rest[whole.len()..];
+    }
+    (code, texts)
+}
+
+/// Reads up to the closing quote. Also returns how much that was, with the quote.
+fn read_text(body: &str, quote: &str, raw: bool) -> (String, usize) {
+    let mut out = String::new();
+    let mut at = 0;
+    while let Some(c) = body[at..].chars().next() {
+        if body[at..].starts_with(quote) {
+            return (out, at + quote.len());
+        }
+        at += c.len_utf8();
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let Some(next) = body[at..].chars().next() else {
+            break;
+        };
+        at += next.len_utf8();
+        let digits = match next {
+            _ if raw => {
+                out.extend([c, next]);
+                continue;
+            }
+            'u' => 4,
+            'U' => 6,
+            'n' | 'r' => {
+                out.push(BREAK);
+                continue;
+            }
+            't' => {
+                out.push('\t');
+                continue;
+            }
+            // A line that carries on.
+            '\n' => continue,
+            other => {
+                out.push(other);
+                continue;
+            }
+        };
+        let code = body.get(at..at + digits);
+        if let Some(c) = code.and_then(|h| char::from_u32(u32::from_str_radix(h, 16).ok()?)) {
+            out.push(c);
+            at += digits;
+        }
+    }
+    (out, body.len())
+}
+
+/// Whether a whole text is a path that leads out of the folder it starts in, or to another
+/// place on the computer.
+fn path_leaves(text: &str) -> bool {
+    let up = text.split(['/', '\\']).any(|p| p.trim_end() == "..");
+    if up && text.contains(['/', '\\']) {
+        return true;
+    }
+    // A computer on the network, such as `//server/share`.
+    let server = text
+        .strip_prefix("//")
+        .or_else(|| text.strip_prefix("\\\\"));
+    if let Some((name, _)) = server.and_then(|s| s.split_once(['/', '\\'])) {
+        let fits = |c: char| c.is_alphanumeric() || ".-_?".contains(c);
+        return !name.is_empty() && name.chars().all(fits);
+    }
+    let top = text.strip_prefix('/').and_then(|t| t.split_once('/'));
+    let places = [
+        "Volumes",
+        "Library",
+        "Applications",
+        "private",
+        "opt",
+        "usr",
+        "mnt",
+    ];
+    top.is_some_and(|(name, _)| places.contains(&name)) || text.eq_ignore_ascii_case("c:")
 }
 
 /// A word or a single sign, and the line it is on.
 type Token<'a> = (&'a str, usize);
 
 /// Splits a script so that spaces and line breaks can't hide a call. The text in quotes is
-/// split too, because mods build scripts out of it.
-fn tokens(text: &str) -> Vec<Token<'_>> {
+/// split too, because mods build scripts out of it. `first` is the number of the first line.
+fn tokens(text: &str, first: usize) -> Vec<Token<'_>> {
     let word = |c: char| c.is_alphanumeric() || c == '_';
     let mut out = Vec::new();
     for (n, line) in text.lines().enumerate() {
@@ -361,7 +672,7 @@ fn tokens(text: &str) -> Vec<Token<'_>> {
                 false => c.len_utf8(),
             };
             if !c.is_whitespace() {
-                out.push((&rest[..end], n + 1));
+                out.push((&rest[..end], n + first));
             }
             rest = &rest[end..];
         }
@@ -388,6 +699,38 @@ const INTERNET: [&str; 17] = [
     "ENetMultiplayerPeer",
     "UPNP",
 ];
+/// What `OS` has that stays within the game. Anything we don't know is asked about, because it
+/// could be new, or the start of a name that is put together later.
+const HARMLESS: &str =
+    " get_entropy get_system_ca_certificates get_connected_midi_inputs open_midi_inputs \
+    close_midi_inputs alert crash set_low_processor_usage_mode is_in_low_processor_usage_mode \
+    set_low_processor_usage_mode_sleep_usec get_low_processor_usage_mode_sleep_usec \
+    set_delta_smoothing is_delta_smoothing_enabled get_processor_count get_processor_name \
+    get_system_fonts get_system_font_path get_system_font_path_for_text get_executable_path \
+    read_string_from_stdin read_buffer_from_stdin get_stdin_type get_stdout_type get_stderr_type \
+    is_process_running get_process_exit_code get_process_id has_environment set_environment \
+    unset_environment get_name get_distribution_name get_version get_version_alias \
+    get_cmdline_args get_cmdline_user_args get_video_adapter_driver_info is_restart_on_exit_set \
+    get_restart_on_exit_arguments delay_usec delay_msec get_locale get_locale_language \
+    get_model_name is_userfs_persistent is_stdout_verbose is_debug_build get_static_memory_usage \
+    get_static_memory_peak_usage get_memory_info get_user_data_dir get_unique_id \
+    get_keycode_string is_keycode_unicode find_keycode_from_string \
+    set_use_file_access_save_and_swap set_thread_name get_thread_caller_id get_main_thread_id \
+    has_feature is_sandboxed request_permission request_permissions get_granted_permissions \
+    revoke_granted_permissions add_logger remove_logger free get_class is_class set set_indexed \
+    get_property_list get_method_list property_can_revert property_get_revert notification \
+    to_string get_instance_id set_meta remove_meta get_meta has_meta get_meta_list \
+    has_user_signal remove_user_signal emit_signal has_method get_method_argument_count \
+    has_signal get_signal_list get_signal_connection_list get_incoming_connections disconnect \
+    is_connected has_connections set_block_signals is_blocking_signals \
+    notify_property_list_changed set_message_translation can_translate_messages tr tr_n \
+    get_translation_domain set_translation_domain is_queued_for_deletion cancel_free \
+    low_processor_usage_mode low_processor_usage_mode_sleep_usec delta_smoothing RenderingDriver \
+    RENDERING_DRIVER_VULKAN RENDERING_DRIVER_OPENGL3 RENDERING_DRIVER_D3D12 \
+    RENDERING_DRIVER_METAL SystemDir SYSTEM_DIR_DESKTOP SYSTEM_DIR_DCIM SYSTEM_DIR_DOCUMENTS \
+    SYSTEM_DIR_DOWNLOADS SYSTEM_DIR_MOVIES SYSTEM_DIR_MUSIC SYSTEM_DIR_PICTURES \
+    SYSTEM_DIR_RINGTONES StdHandleType STD_HANDLE_INVALID STD_HANDLE_CONSOLE STD_HANDLE_FILE \
+    STD_HANDLE_PIPE STD_HANDLE_UNKNOWN ";
 const NATIVE: [&str; 5] = [
     "GDExtension",
     "GDExtensionManager",
@@ -414,14 +757,38 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
             w if INTERNET.contains(&w) => Some(Kind::Internet),
             w if NATIVE.contains(&w) => Some(Kind::Native),
             "IP" if at(i + 1) == "." => Some(Kind::Internet),
-            "OS" if at(i + 1) == "." => os(at(i + 2), &|n| at(i + 3 + n)),
+            "OS" if at(i + 1) == "." => {
+                // With a space it is the end of a sentence.
+                let whole = tokens
+                    .get(i + 2)
+                    .is_some_and(|t| t.0.as_ptr() as usize == word.as_ptr() as usize + "OS.".len());
+                os(at(i + 2), whole, &|n| at(i + 3 + n))
+            }
+            "Engine" | "ClassDB"
+                if at(i + 1) == "."
+                    && matches!(
+                        at(i + 2),
+                        "call" | "callv" | "call_deferred" | "get" | "bind"
+                    ) =>
+            {
+                Some(Kind::Hidden)
+            }
             // Passed on under another name.
             "OS" if at(i + 1) == "[" => Some(Kind::Hidden),
-            "OS" if matches!(before, "=" | "(" | "," | "[" | ":" | "return") => {
-                let ends = matches!(at(i + 1), ")" | "," | "]" | "}" | ";" | "");
+            "OS" => {
+                let starts = matches!(
+                    before,
+                    "=" | "(" | "," | "[" | ":" | "{" | "return" | "else" | "and" | "or" | "in"
+                );
+                let ends = matches!(
+                    at(i + 1),
+                    ")" | "," | "]" | "}" | ";" | "" | "if" | "as" | "else" | "and" | "or"
+                );
                 let last = tokens.get(i + 1).is_some_and(|t| t.1 > line);
-                (ends || last).then_some(Kind::Hidden)
+                (starts && (ends || last)).then_some(Kind::Hidden)
             }
+            // As the name of a method to call.
+            "get_singleton" if quote(before) => Some(Kind::Hidden),
             "get_singleton" if before == "." => {
                 (!plain(i + 1) || named(i + 1) == "OS").then_some(Kind::Hidden)
             }
@@ -431,6 +798,10 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
                 (!plain(i + 1)).then_some(Kind::Hidden)
             }
             "gdextension" if before == "." => Some(Kind::Native),
+            // Up from where a path starts, more than once or from the top.
+            "get_base_dir" if before == "." => {
+                climbs(&|n| at(i.wrapping_sub(n))).then_some(Kind::Outside)
+            }
             "cfg" if before == "." && at(i.max(2) - 2) == "override" => Some(Kind::Startup),
             "bytes_to_var_with_objects" | "dict_to_inst" => Some(Kind::Hidden),
             "remove_absolute" | "rename_absolute" => Some(Kind::Deletes),
@@ -438,8 +809,23 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
                 scripts.builds = true;
                 None
             }
-            "base64_to_utf8" | "base64_to_raw" | "base64_to_variant" | "hex_decode"
-            | "AESContext" => {
+            "base64_to_utf8"
+            | "base64_to_raw"
+            | "base64_to_variant"
+            | "hex_decode"
+            | "AESContext"
+            | "decompress_dynamic"
+            | "open_compressed"
+            | "open_encrypted"
+            | "open_encrypted_with_pass"
+            | "ZIPReader"
+            | "str_to_var" => {
+                scripts.decodes.get_or_insert_with(place);
+                None
+            }
+            // `Image` has one too, which takes nothing. One letter by its number is how a name
+            // is spelled out.
+            "decompress" | "char" | "chr" if at(i + 1) == "(" && at(i + 2) != ")" => {
                 scripts.decodes.get_or_insert_with(place);
                 None
             }
@@ -452,13 +838,15 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
     }
 }
 
-/// `method` is what is used of `OS`, and `next` what follows it.
-fn os<'a>(method: &str, next: &dyn Fn(usize) -> &'a str) -> Option<Kind> {
+/// `method` is what is used of `OS`, `whole` whether it follows without a space, and `next` what follows it.
+fn os<'a>(method: &str, whole: bool, next: &dyn Fn(usize) -> &'a str) -> Option<Kind> {
     match method {
         "execute"
         | "execute_with_pipe"
         | "create_process"
         | "create_instance"
+        | "open_with_program"
+        | "set_restart_on_exit"
         | "kill"
         | "shell_show_in_file_manager" => Some(Kind::Programs),
         "shell_open" => {
@@ -468,9 +856,20 @@ fn os<'a>(method: &str, next: &dyn Fn(usize) -> &'a str) -> Option<Kind> {
         }
         "get_environment" | "get_system_dir" | "get_data_dir" | "get_config_dir"
         | "get_cache_dir" | "get_temp_dir" | "move_to_trash" => Some(Kind::Outside),
-        "call" | "callv" | "call_deferred" | "get" | "bind" => Some(Kind::Hidden),
-        _ => None,
+        _ if !whole || !method.starts_with(|c: char| c.is_alphabetic() || c == '_') => None,
+        _ if HARMLESS.contains(&format!(" {method} ")) => None,
+        _ => Some(Kind::Hidden),
     }
+}
+
+/// Whether a `get_base_dir` leaves the folder a path starts in. `back` gives what comes before
+/// it, with 1 for the dot.
+fn climbs<'a>(back: &dyn Fn(usize) -> &'a str) -> bool {
+    if back(2) == ")" && back(3) == "(" {
+        return matches!(back(4), "get_base_dir" | "get_user_data_dir");
+    }
+    // As in `dir = dir.get_base_dir()`, which can be repeated.
+    back(3) == "=" && back(2) == back(4)
 }
 
 /// Whether a text that starts here is a path to somewhere else on the computer.
@@ -537,6 +936,12 @@ impl Trusted {
         let known = self.0.get(id);
         let mut asks = findings.iter().filter(|f| f.asks);
         asks.all(|f| known.is_some_and(|k| k.contains(&f.kind)))
+    }
+
+    /// The same for another version of the mod, which can hold something else where we can't
+    /// look.
+    pub fn covers_update(&self, id: &str, findings: &[Finding]) -> bool {
+        self.covers(id, findings) && !findings.iter().any(|f| f.kind.unreadable())
     }
 
     pub fn trust(&mut self, id: &str, findings: &[Finding]) {
@@ -630,9 +1035,82 @@ mod tests {
             "if peer is ENetMultiplayerPeer: return",
             "var pos = a[\"OS X\"]",
             "Marshalls.base64_to_raw(picture)",
+            "s.source_code = a\nimage.decompress()",
+            "get_node(\"../Units/Tank\")",
+            "$\"../Units\".show()",
+            "if name.contains(\"../\"): return",
+            "NodePath(\"../..\")",
+            "OS.get_executable_path().get_base_dir()",
+            "text.split(\"\\\\n\")",
+            "label.text = \"Runs on any OS. Has fun\"",
         ] {
             assert_eq!(script(text), [], "{text}");
         }
+    }
+
+    /// Every one of these ran in Godot 4.7.1 without a word from an earlier version of the check.
+    #[test]
+    fn is_not_fooled_by_how_a_call_is_written() {
+        for (text, kind) in [
+            // Texts with line breaks written as signs.
+            (
+                "s.source_code = \"func a():\\n\\tOS.execute(x)\"",
+                Kind::Programs,
+            ),
+            (
+                "s.source_code = \"var a = \\\"b\\\"\\nOS.execute(x)\"",
+                Kind::Programs,
+            ),
+            ("s.source_code = \"\\u004fS.execute(x)\"", Kind::Programs),
+            // Comments in the middle.
+            ("(OS # hi\n\t.execute(x))", Kind::Programs),
+            ("(OS. # \"\n\texecute(x))", Kind::Programs),
+            ("a(\"#\", OS. # \"\n\texecute(x))", Kind::Programs),
+            ("OS.open_with_program(\"cmd\", [])", Kind::Programs),
+            (
+                "OS.set_restart_on_exit(true, [\"--script\", x])",
+                Kind::Programs,
+            ),
+            ("OS.something_new(x)", Kind::Hidden),
+            ("var o = OS if true else null", Kind::Hidden),
+            ("var o = null if false else OS", Kind::Hidden),
+            ("(OS as Object).foo(x)", Kind::Hidden),
+            ("Engine.call(\"get_singleton\", \"OS\")", Kind::Hidden),
+            ("Engine.call(\"get_\" + \"singleton\", x)", Kind::Hidden),
+            ("ClassDB.callv(a, b)", Kind::Hidden),
+            (
+                "s.source_code = z.decompress(9, 3).get_string_from_utf8()",
+                Kind::Hidden,
+            ),
+            ("s.source_code = char(79) + a", Kind::Hidden),
+            ("s.source_code = ZIPReader.new().read_file(x)", Kind::Hidden),
+            (
+                "FileAccess.open(\"user://../../Startup/x.bat\", 2)",
+                Kind::Outside,
+            ),
+            ("OS.get_user_data_dir() + \"/../../x.bat\"", Kind::Outside),
+            ("a.path_join(\"../x.bat\")", Kind::Outside),
+            ("OS.get_user_data_dir().get_base_dir()", Kind::Outside),
+            ("d = d.get_base_dir()", Kind::Outside),
+            ("open(\"//server/share/x\")", Kind::Outside),
+            ("open(r\"\\\\server\\x\")", Kind::Outside),
+            ("open(\"C:\" + a)", Kind::Outside),
+            ("open(\"/Volumes/USB/x\")", Kind::Outside),
+        ] {
+            assert!(script(text).contains(&kind), "{text}: {:?}", script(text));
+        }
+        let split_up = script("s.source_code = \"OS.exe\" + \"cute(x)\"");
+        assert_eq!(split_up, [Kind::Programs, Kind::Hidden]);
+    }
+
+    #[test]
+    fn names_the_right_line_in_a_long_text() {
+        let t = tempfile::tempdir().unwrap();
+        let text =
+            "var a = \"x\\ny\"\nvar b = \"\"\"\n# no\nOS.execute(x)\"\"\"\nHTTPRequest.new()";
+        fs::write(t.path().join("main.gd"), text).unwrap();
+        let places: Vec<_> = folder(t.path()).into_iter().map(|f| f.places).collect();
+        assert_eq!(places, [["main.gd, line 4"], ["main.gd, line 5"]]);
     }
 
     #[test]
@@ -643,6 +1121,23 @@ mod tests {
         let json = br#"{"id":"a","entry":"start.dat"}"#;
         let files: &[(&str, &[u8])] = &[("mod.json", json), ("start.dat", b"OS.execute(x)")];
         assert_eq!(check(files), [Kind::Programs]);
+        let hidden = b"func _init(): OS.execute(x)";
+        assert_eq!(check(&[("notes.txt", hidden)]), [Kind::Programs]);
+        let broken = b"extends Node\n# \xff\nvar x = OS.execute(x)";
+        assert_eq!(check(&[("notes.txt", broken)]), [Kind::Programs]);
+        let mut long = b"func a():\n\tOS.execute(x)\n".to_vec();
+        long.resize(MAX_TEXT as usize + 1, b'#');
+        assert_eq!(check(&[("notes.txt", &long)]), [Kind::Packed]);
+        let object = b"[a]\nb=Object(GDScript,\"script/source\":\"func a():\\n\\tOS.execute(x)\")";
+        assert_eq!(check(&[("s.cfg", object)]), [Kind::Programs]);
+        assert_eq!(check(&[("mod.json", b"{")]), [Kind::Packed]);
+        // Godot reads this one.
+        let loose = b"{\"description\":\"a\nb\",\"packs\":[\"../x.pck\",],}";
+        assert_eq!(check(&[("mod.json", loose)]), [Kind::Outside]);
+        assert_eq!(
+            check(&[("mod.json", br#"{"packs":{"../x.pck":1}}"#)]),
+            [Kind::Outside]
+        );
         for entry in ["../other/main.gd", "a\\..\\..\\b.gd", "C:/x.gd"] {
             let json = serde_json::json!({ "id": "a", "packs": [entry] }).to_string();
             assert_eq!(check(&[("mod.json", json.as_bytes())]), [Kind::Outside]);
@@ -666,12 +1161,33 @@ mod tests {
         );
         assert_eq!(check(&[("a.bin", &pack(0, b"main.gdc\0"))]), [Kind::Packed]);
         assert_eq!(check(&[("a.pck", &pack(1, b""))]), [Kind::Packed]);
+        let text = pack(0, b"a.txt\0func _init():");
+        assert_eq!(check(&[("a.pck", &text)]), [Kind::Packed]);
         assert_eq!(check(&[("a.pck", b"something else")]), [Kind::Packed]);
         assert_eq!(check(&[("a.gdc", b"GDSC")]), [Kind::Packed]);
         assert_eq!(check(&[("a.zip", b"PK\x03\x04 broken")]), [Kind::Packed]);
         assert_eq!(check(&[("lib/a.dll", b"")]), [Kind::Native]);
         assert_eq!(check(&[("a.png", b"MZ\x90\0\x03")]), [Kind::Native]);
         assert_eq!(check(&[("a.png", b"\x89PNG\r\n")]), []);
+    }
+
+    #[test]
+    fn looks_inside_a_zip() {
+        let zip = |files: &[(&str, &str)]| {
+            let t = tempfile::tempdir().unwrap();
+            crate::install::tests::make_zip(&t.path().join("a"), files);
+            fs::read(t.path().join("a")).unwrap()
+        };
+        let good = zip(&[("a.png", "picture"), ("b.txt", "Functions and variables")]);
+        assert_eq!(check(&[("a.zip", &good)]), []);
+        let script = zip(&[("a.dat", "extends Node\nfunc _init():\n\tpass")]);
+        assert_eq!(check(&[("a.zip", &script)]), [Kind::Packed]);
+        let named = zip(&[("a.gd", "")]);
+        let behind = [b"something", named.as_slice()].concat();
+        assert_eq!(check(&[("a.pcz", &behind)]), [Kind::Packed]);
+        // Two lists of files.
+        let both = [named, good].concat();
+        assert_eq!(check(&[("a.zip", &both)]), [Kind::Packed]);
     }
 
     #[cfg(unix)]
@@ -700,6 +1216,11 @@ mod tests {
         let mut trusted = Trusted::read(&file);
         assert!(trusted.covers("a", &found(Kind::Internet)));
         assert!(!trusted.covers("a", &found(Kind::Programs)));
+        assert!(trusted.covers_update("a", &found(Kind::Internet)));
+        // Nobody can tell what is new in there.
+        trusted.trust("a", &found(Kind::Packed));
+        assert!(trusted.covers("a", &found(Kind::Packed)));
+        assert!(!trusted.covers_update("a", &found(Kind::Packed)));
         assert!(!trusted.covers("b", &found(Kind::Internet)));
         assert!(trusted.forget("a") && !trusted.covers("a", &found(Kind::Internet)));
     }

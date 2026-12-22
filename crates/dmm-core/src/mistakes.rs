@@ -10,7 +10,7 @@ use crate::{
     developer::{self, Config},
     extender,
     game::Game,
-    mods::{self, read_json, Mod},
+    mods::{self, read_strict_json, Mod},
     Result,
 };
 use serde::{Deserialize, Serialize};
@@ -135,7 +135,7 @@ fn scripts_in(dir: &Path) -> Vec<Script> {
 
 fn check_manifest(m: &Mod, dir: &Path, add: &mut impl FnMut(&str, Option<usize>, String, bool)) {
     const FILE: &str = "mod.json";
-    let json = match read_json(&dir.join(FILE)) {
+    let json = match read_strict_json(&dir.join(FILE)) {
         Ok(json) => json,
         Err(e) => {
             // "… at line 3 column 5"
