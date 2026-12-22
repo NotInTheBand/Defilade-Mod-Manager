@@ -1,5 +1,5 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, nomods, many, noextender, running, mac, offline, checksoff,
+// Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
 // githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning or problem to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
@@ -131,7 +131,7 @@ const commands = {
     }));
   },
   open_mod_page: () => {},
-  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => {},
+  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => state === "many" ? 2 : 0,
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: change(({ paths }) => {
@@ -222,6 +222,19 @@ const commands = {
     if (current) commands.preset_switch(presets[0]);
   }),
 };
+const hour = 3600;
+const today = Math.floor(Date.now() / 1000);
+const part = (changes, now, then, names = [], missing = 0) => ({ changes, names, missing, now: now && today - now * hour, then: then && today - then * hour });
+let copies = [
+  { id: "3-play", made: today - 3 * hour, reason: "play", campaign: part(1, 1, 20), battles: part(2, 1, 30), settings: part(3, 1, 4), other: part(2, 1, 40, ["mod_stats.json", "skirmishes"]) },
+  { id: "2-restore", made: today - 50 * hour, reason: "restore", campaign: part(0, 1, 1), battles: part(0, 1, 1), settings: part(1, 1, 51), other: part(0, 1, 1) },
+  { id: "1-play", made: today - 90 * hour, reason: "play", campaign: part(1, 1, null), battles: part(2, 1, 95, [], 3), settings: part(4, 1, 91), other: part(0, null, null) },
+];
+commands.list_saves = () => ({ copies: state === "nosaves" ? [] : copies, seen: "a" });
+commands.restore_saves = change(({ id, parts }) => {
+  if (!copies.some((c) => c.id === id)) throw "That copy is no longer there";
+  return id === "1-play" && parts.includes("battles") ? ["saved_games/game/0123456789abcdef/g1.dsav"] : [];
+});
 window.calls = [];
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };

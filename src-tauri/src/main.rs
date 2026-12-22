@@ -13,6 +13,7 @@ use dmm_core::{
     nexus,
     order::{self, Key},
     presets::{self, Presets},
+    saves::{self, Saves},
     scan::{self, Scan},
     session,
     settings::{self, Setting},
@@ -486,6 +487,24 @@ fn preset_rename(app: AppHandle, busy: State<Busy>, from: String, to: String) ->
     change_presets(&app, &game(&app)?, |p, _| p.rename(&from, &to))
 }
 
+/// The copies made before games with mods, compared with the saves as they are now.
+#[tauri::command(async)]
+fn list_saves(app: AppHandle, busy: State<Busy>) -> Result<Saves> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    saves::view(&game(&app)?)
+}
+
+#[tauri::command(async)]
+fn restore_saves(
+    app: AppHandle,
+    busy: State<Busy>,
+    id: String,
+    parts: Vec<saves::Kind>,
+    seen: String,
+) -> Result<Vec<String>> {
+    change(&app, &busy, |game| saves::restore(game, &id, &parts, &seen))
+}
+
 /// The current mods as text to paste in Discord.
 #[tauri::command(async)]
 fn share_list(app: AppHandle, busy: State<Busy>) -> Result<Shared> {
@@ -580,9 +599,9 @@ fn open_mods(app: AppHandle) -> Result<()> {
 }
 
 /// Starts the game through Steam, which also applies Proton on Linux. With DefiladeSE
-/// installed, mods are on for this run only.
+/// installed, mods are on for this run only. Returns how many saved battles weren't copied.
 #[tauri::command(async)]
-fn play(app: AppHandle, busy: State<Busy>) -> Result<()> {
+fn play(app: AppHandle, busy: State<Busy>) -> Result<usize> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
     session::play(
@@ -695,6 +714,8 @@ fn main() {
             preset_add,
             preset_rename,
             preset_delete,
+            list_saves,
+            restore_saves,
             preset_add_list,
             preset_forget,
             share_list,
