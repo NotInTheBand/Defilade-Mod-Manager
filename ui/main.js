@@ -905,12 +905,40 @@ function need(id, start) {
 
 const serious = () => view.report?.problems.filter((p) => p.serious) ?? [];
 
+const named = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+// Which mods to try without after a crash or a stop. This is a hint, so it never says that one
+// of them did it.
+function newestText() {
+  const newest = view.report?.newest ?? [];
+  const names = (needs) => named(newest.filter((n) => n.needs_new === needs).map((n) => n.name));
+  if (!newest.length) return "";
+  return `New or changed since your last good game: ${names(false)}.${names(true) && ` Without ${newest.filter((n) => !n.needs_new).length === 1 ? "it" : "them"}, ${names(true)} can't load either.`}`;
+}
+
+const takeOut = () => button("take-out", "link", () => {
+  $("report").close();
+  run(() => invoke("take_out_files"), "Moved to mods_removed in Defilade's folder");
+}, "Move them out");
+
+const withoutNewest = () => button("play-without", "link", async () => {
+  const { newest } = view.report;
+  $("report").close();
+  const off = named(newest.map((n) => n.name));
+  if (!(await ask(`This turns off ${off} and starts Defilade. You can turn ${newest.length === 1 ? "it" : "them"} back on in the list later.`, "Turn off and play"))) return;
+  start(() => invoke("set_all_enabled", { keys: newest.map(keyOf), enabled: false }));
+}, view.report.newest.length === 1 ? "Play without it" : "Play without them");
+
 function openReport() {
   closeMenus();
   const { ended, problems } = view.report;
   $("report-when").textContent = `Ended ${momentOf(ended)}`;
   const items = problems.map((p) =>
-    el("li", p.serious ? "warning" : "", icon(p.serious ? "warn" : "info"), el("span", "", el("b", "", p.title), el("small", "", p.advice))));
+    el("li", p.serious ? "warning" : "", icon(p.serious ? "warn" : "info"), el("span", "", el("b", "", p.title), el("small", "", p.advice), p.files?.length ? el("small", "", p.files.join(", ")) : "", p.files?.length ? takeOut() : "")));
+  if (view.report.stopped)
+    items.unshift(el("li", "", icon("info"), el("span", "", el("b", "", "You stopped the game"), el("small", "", "What wasn't saved is lost."))));
+  if (newestText())
+    items.push(el("li", "", icon("info"), el("span", "", el("b", "", "Try without your newest mods"), el("small", "", `${newestText()} This is a hint about what to try, not proof.`), withoutNewest())));
   $("report-list").replaceChildren(...(items.length ? items : [
     el("li", "", icon("tick"), el("span", "", "No problems found.", el("small", "", "Defilade doesn't record mistakes that mods make during a battle. If something went wrong there, turn half of your mods off and try again to find the one that causes it."))),
   ]));
@@ -997,6 +1025,9 @@ function drawIssues() {
     add(true, wrong.length === 1 ? `Last game with mods: ${wrong[0].title}.` : `${wrong.length} things went wrong in your last game with mods.`,
       button("report", "link", openReport, "See report"),
       button("report-hide", "link", () => run(() => invoke("hide_problems")), "Hide"));
+  if (newestText() && !view.running && !view.guarded && !view.report.hidden)
+    add(false, `${wrong.length ? "" : "You stopped your last game with mods. "}${newestText()}`, withoutNewest(),
+      !wrong.length && button("newest-hide", "link", () => run(() => invoke("hide_problems")), "Hide"));
   if (view.report?.game_updated && extender === "installed" && view.mods.some((m) => m.enabled))
     add(false, "Defilade was updated since your last game with mods. If a mod stops working, look for a newer version of it.",
       button("game-update-hide", "link", () => run(() => invoke("hide_game_update")), "Hide"));
@@ -1422,6 +1453,9 @@ function draw() {
   const modded = extender === "installed" && game.build === "windows";
   $("play-text").textContent = modded && on ? `Play with ${on} ${on === 1 ? "mod" : "mods"}` : "Play";
   $("play").disabled = !game || running;
+  // Only a game with mods, which the manager cleans up after.
+  $("play").hidden = Boolean(running && view.guarded);
+  $("stop").hidden = !$("play").hidden;
   $("open").disabled = !game;
   $("install").disabled = !game || running;
   $("count").textContent = game ? `${mods.length} installed, ${on} on${gone().length ? `, ${gone().length} to download` : ""}` : "";
@@ -1505,9 +1539,12 @@ for (const [id, other, enabled] of [["chosen-on", "chosen-off", true], ["chosen-
   };
 $("chosen-clear").onclick = () => choose([]);
 $("message-close").onclick = () => say("");
-$("play").onclick = async () => {
+async function start(first = async () => {}) {
   if (!(await checkedToPlay())) return;
-  run(() => invoke("play"), ({ battles, unread }) => {
+  run(async () => {
+    await first();
+    return invoke("play");
+  }, ({ battles, unread }) => {
     let text = "Starting Defilade";
     if (battles) text += `. Your ${battles === 1 ? "oldest saved battle wasn't" : `${battles} oldest saved battles weren't`} copied, because the copies would take too much space`;
     if (unread.length) {
@@ -1516,6 +1553,11 @@ $("play").onclick = async () => {
     }
     return text + (battles || unread.length ? "." : "");
   });
+}
+$("play").onclick = () => start();
+$("stop").onclick = async () => {
+  if (await ask("Stop Defilade now? You lose everything since your last save, and leave an online match if you're in one.", "Stop game"))
+    run(() => invoke("stop_game"), "Defilade stopped");
 };
 window.addEventListener("DOMContentLoaded", () => run(async () => {}));
 // Show what changed on disk while the window was in the background.

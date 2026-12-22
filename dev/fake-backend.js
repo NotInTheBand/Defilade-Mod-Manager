@@ -1,8 +1,9 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
 // githubonly, apart, badzip, twice, shared, risky, clash,
-// clashrunning, clashused, takendown, crash, quiet, updated, broken (by an update), developer,
-// devgame (running, with a log) or problem, damaged to the address for other situations.
+// clashrunning, clashused, takendown, crash, quiet, stopped, leftover, updated,
+// broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
+// address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -48,7 +49,7 @@ const find = ({ key }) => {
   if (!m) throw `"${key.entry}" is no longer there`;
   return m;
 };
-const running = ["running", "clashrunning", "devgame"].includes(state);
+let running = ["running", "clashrunning", "devgame"].includes(state);
 // Clashes, worked out from the settings and keys below.
 const made = { settings: [], keys: [], used: { F11: "Defilade uses for fullscreen" } };
 const clashing = ["clash", "clashrunning"].includes(state);
@@ -90,7 +91,8 @@ let report = {
     wrong("Squad Names didn't load, because Longer Sight Ranges didn't", "It needs that mod."),
     wrong("Quiet Radio Chatter reported a problem", "no <b>radio</b> found on this map", false),
     wrong("The graphics card stopped answering", "This can also happen without mods. Update the graphics driver, and try once with your mods off."),
-  ] : state === "quiet" ? [wrong("Quiet Radio Chatter reported a problem", "no radio found on this map", false)] : [],
+  ] : state === "leftover" ? [{ ...wrong("New program files turned up in Defilade's folder while you played", "They can run every time Defilade starts, also without mods. If you didn't add them yourself, move them out and be careful with mods you added lately."), files: ["version.dll", "winmm.dll"] }]
+    : state === "quiet" ? [wrong("Quiet Radio Chatter reported a problem", "no radio found on this map", false)] : [],
 };
 // Made-up names, not the game's.
 const rowed = { what: "changed", script: "res://scripts/units/boat.gd", name: "row_to", before: "func row_to(place: Vector2)", after: "func row_to(place: Vector2, speed: float)" };
@@ -106,6 +108,9 @@ const names = [
   { script: "res://scripts/units/kite.gd", class: "", text: `const COLOURS = ${JSON.stringify(Array(12).fill("<b>red</b>"))}`, what: null, before: "" },
   { script: "res://scripts/units/kite.gd", class: "", text: "signal string_cut(by: Node)", what: null, before: "" },
 ];
+report.stopped = state === "stopped";
+report.newest = state === "crash" ? [{ root: 0, entry: "radio", active_folder: true, name: "Quiet Radio Chatter", needs_new: false }]
+  : state === "stopped" ? ["tunnel", "winter", "drone"].map((entry) => ({ root: 0, entry, active_folder: true, name: mods.find((m) => m.entry === entry).name, needs_new: entry === "drone" })) : [];
 let switches = ["single_process_sp", "show_corner_badge"];
 const link = { root: 0, entry: "drone", active_folder: true, folder: "D:\\Projects\\drone-controls" };
 const developer = { on: ["developer", "devgame"].includes(state), reload: true, mods: ["names", "drone"], godot: state === "devgame" ? "C:\\Tools\\Godot_v4.7.1-stable_win64.exe" : null, links: [link] };
@@ -183,7 +188,7 @@ const commands = {
   },
   keep_mod: ({ key, trouble }) => { const { source } = find({ key }); kept.push(`${source.mod_id}/${source.size}/${trouble}`); },
   open_mod_page: () => {},
-  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => ({ battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] }),
+  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => ({ battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] }), stop_game: () => { running = false; report.stopped = true; },
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: change(({ paths }) => {
@@ -262,6 +267,7 @@ const commands = {
     keyFor[modId] = made.keys.splice(i, 1)[0].from;
   }),
   set_switch: change((a) => { switches = switches.filter((s) => s !== a.switch).concat(a.on ? a.switch : []); }),
+  take_out_files: () => { report.problems = []; },
   hide_problems: () => { report.hidden = true; },
   affected_mods: () => broken,
   hide_affected: () => { broken = []; },

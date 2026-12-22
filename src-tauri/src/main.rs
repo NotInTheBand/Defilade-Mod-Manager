@@ -580,6 +580,12 @@ fn hide_problems(app: AppHandle, busy: State<Busy>) -> Result<()> {
     report::hide_problems(&game(&app)?)
 }
 
+/// Moves files that mods left beside the game out of its folder.
+#[tauri::command(async)]
+fn take_out_files(app: AppHandle, busy: State<Busy>) -> Result<()> {
+    change(&app, &busy, report::take_out_files)
+}
+
 #[tauri::command(async)]
 fn hide_game_update(app: AppHandle, busy: State<Busy>) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -913,6 +919,13 @@ fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
     )
 }
 
+/// Ends the running game at once. Not under the lock, because it can take a few seconds and
+/// changes no files that anything else here does.
+#[tauri::command(async)]
+fn stop_game(app: AppHandle) -> Result<()> {
+    session::stop(&game(&app)?)
+}
+
 /// How long the guard may take to start. Normally well under a second.
 const GUARD_TIME: Duration = Duration::from_secs(20);
 
@@ -1041,6 +1054,7 @@ fn main() {
             undo_key,
             set_switch,
             hide_problems,
+            take_out_files,
             hide_game_update,
             affected_mods,
             hide_affected,
@@ -1072,7 +1086,8 @@ fn main() {
             open_mod,
             open_mods,
             open_page,
-            play
+            play,
+            stop_game
         ])
         .run(context)
         .expect("could not start Defilade Mod Management");

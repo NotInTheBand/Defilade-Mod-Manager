@@ -160,6 +160,12 @@ Defilade doesn't record mistakes that mods make during a battle, so the report c
 
 Some crashes leave nothing in the logs, such as one while the game is closing. The manager notices those by the exit code the game ends with. That shows that Defilade crashed, not why or which mod did it. On Linux this needs kernel 6.15 or newer. On an older one, the copied report says `Exit codes: unknown`, and only crashes that the logs mention are found.
 
+If a game with mods freezes, switch to the manager and choose **Stop game**, where **Play** was. That ends Defilade at once, so you lose everything since your last save. If you were in an online match, you leave it.
+
+After a crash or a stop, the manager names the mods that are new or changed since your last good game, and can start Defilade again without them. A good game is one of at least 10 minutes with no serious problem in it. Mods that need one of the new ones are turned off along with them. This is only a hint about what to try first: all mods run inside one program, so the manager can't tell which one caused it. Turn them back on in the list whenever you like.
+
+The report also says when new program files, such as a `.dll`, turned up next to Defilade while you played, or when existing ones changed. Windows can load such a file each time Defilade starts, even without mods. **Move them out** puts the new ones in `mods_removed` in Defilade's folder. For changed ones, let Steam verify the game's files. The manager says nothing about this if Steam updated the game in the meantime.
+
 It also tells you when Steam has updated Defilade since your last game with mods, because an update can break them.
 
 ### DefiladeSE's switches
