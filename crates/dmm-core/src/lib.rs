@@ -2,6 +2,7 @@
 //!
 //! Everything here is plain file work, so it can be tested without the game or a window.
 
+mod beside;
 pub mod changelog;
 pub mod check;
 pub mod choices;
@@ -17,6 +18,7 @@ mod mac;
 pub mod manager;
 pub mod mistakes;
 pub mod mods;
+pub mod newest;
 pub mod nexus;
 pub mod order;
 pub mod presets;

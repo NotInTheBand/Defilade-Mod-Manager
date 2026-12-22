@@ -48,8 +48,8 @@ header { height: 52px; flex: none; display: flex; align-items: center; gap: 8px;
 #search:focus-within { border-color: var(--accent); }
 #search svg { width: 14px; height: 14px; }
 #filter { flex: 1; height: 100%; padding: 0; background: none; border: 0; outline: 0; }
-#play { height: 34px; font-size: 14px; }
-#play svg { width: 13px; height: 13px; }
+#play, #stop { height: 34px; font-size: 14px; }
+#play svg, #stop svg { width: 13px; height: 13px; }
 
 .menu { position: absolute; top: 46px; z-index: 2; width: 320px; padding: 6px; background: var(--raised); border: 1px solid #4d545f; border-radius: 6px; box-shadow: 0 10px 28px rgb(0 0 0 / .45); }
 .menu button:not(.bare, .row) { background: var(--panel); }
@@ -245,7 +245,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
   header { gap: 6px; }
   #preset { width: 145px; }
   #search { min-width: 56px; }
-  #play { padding: 0 10px; }
+  #play, #stop { padding: 0 10px; }
   aside { width: 350px; }
 }
 
