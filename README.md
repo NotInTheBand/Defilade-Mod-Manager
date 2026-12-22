@@ -112,13 +112,13 @@ Open a mod to see the same settings as in the F9 menu. You can only change them 
 
 When two mods want the same key or replace the same game script, both are marked **Clash**. Choose the link at the bottom of the window to see why, and to settle it without giving up a whole mod:
 
-- **Same key:** pick another key for one of them. The manager uses the mod's own setting if it has one. Otherwise it adds a small helper mod, `mods/dmm_keys`, that changes the key while the game runs. The mod's own text can still name the old key.
+- **Same key:** pick another key for one of them. The manager uses the mod's own setting if it has one. Otherwise it adds a small helper mod, `mods/dmm_keys`, that changes the key while the game runs. The mod's own text can still name the old key. Keys that Defilade, DefiladeSE or Steam use by default, such as F11 for fullscreen, aren't offered. If you moved a mod to one of those with an earlier test build, the manager points it out and leaves the choice to you. It can't see keys you changed in the game's own options.
 - **Same value,** such as soldier health: turn off the part of a mod that changes it, if the mod has a setting for that. Many of these overlaps are fine as they are.
 - **Same game script:** the manager says so, but can't combine them yet.
 
 **Undo** in the same place takes back each choice. Your choices stay when a mod is updated, and the mods' own files aren't changed.
 
-This can miss clashes. The manager reads the scripts without running them, so it doesn't see everything, and it doesn't know which keys the game itself uses.
+This can miss clashes. The manager reads the scripts without running them, so it doesn't see everything. It also doesn't point out a mod that uses one of the game's own keys.
 
 ### With mods or without
 
