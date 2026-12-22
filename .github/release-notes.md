@@ -43,3 +43,5 @@ Mods are scripts that run with the same access to your computer as the game. Onl
 - Only the Windows version has been used with the real game. If you try it on Linux, Steam Deck or Mac, please [report how it goes](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues).
 
 `SHA256SUMS.txt` lists checksums, if you want to check a download.
+
+Free software under the [GPL 3.0](https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/v{{version}}/LICENSE).

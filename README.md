@@ -129,3 +129,7 @@ npm run build   # make an installer for your system
 1. Set the new `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and update `.github/release-notes.md`. Push both to `main`.
 2. On the Actions page, open **Build**, choose **Run workflow**, tick **Make a draft release** and run it.
 3. When it finishes, check the draft on the Releases page and publish it. Nobody else can see it until then.
+
+## Licence
+
+Copyright (C) 2026 NotInTheBand. This program is free software under the [GNU General Public License, version 3](LICENSE). You can use, change and share it, as long as versions you share stay under the same licence and come with their source. It comes without any warranty.
