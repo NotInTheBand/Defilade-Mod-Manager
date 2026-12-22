@@ -13,6 +13,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 - `dev/keys/run.sh`: tries that helper in a real Godot with DefiladeSE.
 - `dev/names/run.sh`: tries the helper in `crates/dmm-core/names` in a stand-in game, run by a release build of Godot with DefiladeSE.
 - `dev/layers`: a prototype helper mod that stacks the scripts of two mods that replace the same game script. `dev/layers/test/run.sh` tries it in a real Godot with DefiladeSE. Not shipped or written by the app yet.
+- `dev/icon/make.py`: makes the app's icons from the Nexus Mods main picture without its background. Don't use `tauri icon`: sizes under 64 pixels are a simpler drawing.
 - `src-tauri`: thin Tauri commands over the core.
 - `ui`: the page. Mod text is untrusted, so set it with `textContent`, never `innerHTML`, and through `plain` where `el`, `say` or `ask` don't do that already. `stay_here` in `src-tauri` keeps the window from opening any other page.
 - A file name that comes from a mod goes through `holds` in `unpack.rs` before anything looks for it. On Windows, only checking whether `\\server\file` exists signs in to that server with the player's account.
