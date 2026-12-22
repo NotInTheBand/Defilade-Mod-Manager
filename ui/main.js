@@ -12,6 +12,8 @@ const SWITCHES = { "se-solo": "single_process_sp", "se-badge": "show_corner_badg
 
 let view = { mods: [] };
 let picked = null; // Key of the mod shown in the details panel, or { gone: id } for one that isn't installed.
+const chosen = new Set(); // Places of the mods selected to be turned on or off together.
+let anchor = null; // Where a selection with Shift starts.
 let shown = ""; // What the details panel was drawn from, so it is only redrawn when that changes.
 let renaming = null;
 let update = { state: "none" };
@@ -140,16 +142,31 @@ const unasked = (found) => (found && !found.trusted ? found.findings.filter((f) 
 const checkOf = (mod) => checks.mods.get(placeOf(mod));
 const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
 
-async function setEnabled(mod, enabled) {
-  const found = enabled ? unasked(checkOf(mod)) : [];
-  if (found.length) {
-    const what = found.map((f) => `it ${lowerFirst(f.text)}`).join("; ");
-    if (!(await ask(`Turn on ${mod.name}? The check found that ${what}. Only turn it on if you trust whoever made it.`, "Turn on"))) return drawTable();
+const setEnabled = (mod, enabled) => setAllEnabled([mod], enabled);
+
+async function setAllEnabled(mods, enabled, done) {
+  const risky = enabled ? mods.filter((m) => unasked(checkOf(m)).length) : [];
+  if (risky.length) {
+    const what = (mod) => unasked(checkOf(mod)).map((f) => `it ${lowerFirst(f.text)}`).join("; ");
+    const question = mods.length === 1
+      ? `Turn on ${mods[0].name}? The check found that ${what(mods[0])}. Only turn it on if you trust whoever made it.`
+      : `Turn on ${count(mods.length, "mod")}? The check found something in ${risky.length === 1 ? "one" : risky.length} of them:\n\n${risky.map((m) => `${m.name}: ${what(m)}.`).join("\n")}\n\nOnly turn them on if you trust whoever made them.`;
+    if (!(await ask(question, "Turn on"))) return void drawTable();
   }
-  run(async () => {
-    if (found.length) await trust(mod);
-    await invoke("set_enabled", { key: keyOf(mod), enabled });
-  });
+  await run(async () => {
+    for (const mod of risky) await trust(mod);
+    await invoke("set_all_enabled", { keys: mods.map(keyOf), enabled });
+  }, done);
+}
+
+// With two copies of a mod, only one can load, so turning on many leaves the other off.
+const canTurnOn = (mods) => mods.filter((m, i) => !m.enabled
+  && !view.mods.some((o) => o.id === m.id && o.enabled) && mods.findIndex((o) => o.id === m.id) === i);
+
+async function setMany(mods, enabled) {
+  const change = enabled ? canTurnOn(mods) : mods.filter((m) => m.enabled);
+  if (change.length) await setAllEnabled(change, enabled, `Turned ${enabled ? "on" : "off"} ${count(change.length, "mod")}`);
+  return change;
 }
 
 async function trust(mod) {
@@ -277,19 +294,28 @@ async function addMods(getPaths) {
   const { mods, failed, other } = found;
   if (!mods.length) return say(nothingFound(failed, other), true);
   const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && !unasked(mods[0]).length;
-  const chosen = simple ? mods : await review(found);
-  if (!chosen.length) return;
+  const picks = simple ? mods : await review(found);
+  if (!picks.length) return;
   // One archive can hold several mods.
   const items = new Map();
-  for (const { path, id, findings } of chosen) {
+  for (const { path, id, findings } of picks) {
     if (!items.has(path)) items.set(path, { path, ids: [], accepted: {} });
     items.get(path).ids.push(id);
     items.get(path).accepted[id] = findings.map((f) => f.kind);
   }
-  run(() => {
-    say(`Adding ${count(chosen.length, "mod")}…`);
+  const before = new Set(view.mods.map(placeOf));
+  await run(() => {
+    say(`Adding ${count(picks.length, "mod")}…`);
     return invoke("install_mods", { items: [...items.values()] });
   }, (names) => `Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`);
+  // New mods start off. Selecting them makes turning them on one click.
+  const added = view.mods.filter((m) => !m.problem && !m.enabled && !before.has(placeOf(m)));
+  if (!added.length) return;
+  if (!$("message").classList.contains("error"))
+    say(`${$("message-text").textContent}. ${picks.length === 1 ? "It is" : added.length === 1 ? `${added[0].name} is` : "New mods are"} off until you turn ${added.length === 1 ? "it" : "them"} on.`);
+  $("filter").value = "";
+  choose(added.map(placeOf));
+  document.querySelector("tr.chosen")?.scrollIntoView({ block: "nearest" });
 }
 
 function nothingFound(failed, other) {
@@ -387,6 +413,62 @@ window.__TAURI__.webview.getCurrentWebview().onDragDropEvent(onDrag);
 
 // ---- Mod list ----
 
+const matches = (text) => text.toLowerCase().includes($("filter").value.trim().toLowerCase());
+const inList = (mod) => matches(`${mod.name} ${authorOf(mod)}`);
+// Only what is in view counts, so nothing the filter hides is changed by surprise.
+const listedMods = () => loadable().filter(inList);
+const chosenMods = () => listedMods().filter((m) => chosen.has(placeOf(m)));
+
+function choose(places) {
+  chosen.clear();
+  for (const place of places) chosen.add(place);
+  if (chosen.size) picked = null;
+  draw();
+}
+
+// Ctrl adds or takes out one mod, and Shift takes everything from the last one to here.
+function chooseWith(e, mod) {
+  if (mod.problem) return;
+  const place = placeOf(mod);
+  const places = listedMods().map(placeOf);
+  // An opened mod looks selected, so it counts as the first one.
+  const open = pickedMod();
+  const now = new Set(open && !open.problem ? [placeOf(open)] : chosen);
+  if (e.shiftKey) {
+    const from = places.includes(anchor) ? places.indexOf(anchor) : places.indexOf(place);
+    const to = places.indexOf(place);
+    if (!e.ctrlKey && !e.metaKey) now.clear();
+    for (const p of places.slice(Math.min(from, to), Math.max(from, to) + 1)) now.add(p);
+    anchor = places[from];
+  } else {
+    if (!now.delete(place)) now.add(place);
+    anchor = place;
+  }
+  picked = null;
+  choose(now);
+  focusName(mod);
+}
+
+const focusName = (mod) => document.querySelector(`[data-focus="${CSS.escape(`name ${placeOf(mod)}`)}"]`)?.focus();
+
+function drawChosen() {
+  const all = listedMods();
+  const mods = chosenMods();
+  const on = all.filter((m) => m.enabled).length;
+  const more = canTurnOn(all).length;
+  const box = $("all-on");
+  box.checked = on > 0 && !more;
+  box.indeterminate = on > 0 && more > 0;
+  box.disabled = view.running || !all.length;
+  const label = `${more ? "Turn on" : "Turn off"} ${$("filter").value.trim() ? "every mod listed" : "all mods"}`;
+  box.setAttribute("aria-label", label);
+  box.parentElement.title = label;
+  $("chosen").hidden = !mods.length;
+  $("chosen-count").textContent = mods.length ? `${count(mods.length, "mod")} selected` : "";
+  $("chosen-on").disabled = view.running || !canTurnOn(mods).length;
+  $("chosen-off").disabled = view.running || !mods.some((m) => m.enabled);
+}
+
 function status(mod) {
   if (mod.problem) return el("span", "warn", icon("warn"), "Won't load");
   if (!mod.enabled) return "Off";
@@ -409,6 +491,8 @@ function row(mod) {
   const open = pickedMod() === mod;
   tr.classList.toggle("off", !mod.enabled);
   tr.classList.toggle("picked", open);
+  const selected = !mod.problem && chosen.has(placeOf(mod));
+  tr.classList.toggle("chosen", selected);
   const place = loadable().indexOf(mod);
   const id = `${mod.root}/${mod.entry}`;
 
@@ -430,6 +514,12 @@ function row(mod) {
   const name = button(`name ${id}`, "name", null, mod.name);
   name.setAttribute("aria-expanded", open);
   name.title = mod.name;
+  if (selected) name.setAttribute("aria-description", "Selected");
+  name.onkeydown = (e) => {
+    if (![" ", "Enter"].includes(e.key) || !(e.shiftKey || e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    chooseWith(e, mod);
+  };
   tr.append(
     cell("td", "c-on", el("label", "", toggle)),
     cell("td", "c-order", el("span", "", grip, place < 0 ? "–" : String(place + 1))),
@@ -440,10 +530,17 @@ function row(mod) {
   );
   // Clicking the name button lands here too.
   tr.onclick = (e) => {
-    if (e.target.closest("label, .grip")) return;
+    if (e.target.closest(".grip")) return;
+    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      e.preventDefault(); // Keeps the box in this row as it was.
+      return chooseWith(e, mod);
+    }
+    if (e.target.closest("label")) return;
+    anchor = placeOf(mod);
+    chosen.clear();
     picked = open ? null : keyOf(mod);
     draw();
-    document.querySelector(`[data-focus="${CSS.escape(`name ${id}`)}"]`)?.focus();
+    focusName(mod);
   };
   return tr;
 }
@@ -510,15 +607,13 @@ function drag(start, mod, tr) {
 }
 
 function drawTable() {
-  const words = $("filter").value.trim().toLowerCase();
   const rows = [];
-  const add = (text, make) => text.toLowerCase().includes(words) && rows.push(make());
   // Each missing mod goes where it will load.
-  const addGone = (after) => gone().filter((g) => g.after === after).forEach((g) => add(g.name, () => goneRow(g)));
+  const addGone = (after) => gone().filter((g) => g.after === after).filter((g) => matches(g.name)).forEach((g) => rows.push(goneRow(g)));
   addGone(null);
   const seen = new Set();
   for (const m of view.mods) {
-    add(`${m.name} ${authorOf(m)}`, () => row(m));
+    if (inList(m)) rows.push(row(m));
     if (!m.problem && !seen.has(m.id)) addGone(m.id);
     seen.add(m.id);
   }
@@ -527,6 +622,7 @@ function drawTable() {
   $("scroll").scrollTop = scroll;
   $("table").classList.toggle("narrow", isOpen());
   $("table").hidden = rows.length === 0;
+  drawChosen();
   $("empty").hidden = rows.length > 0;
   $("empty-choose").hidden = Boolean(view.game);
   $("empty-text").textContent = !view.game
@@ -784,10 +880,7 @@ const withoutNewest = () => button("play-without", "link", async () => {
   $("report").close();
   const off = named(newest.map((n) => n.name));
   if (!(await ask(`This turns off ${off} and starts Defilade. You can turn ${newest.length === 1 ? "it" : "them"} back on in the list later.`, "Turn off and play"))) return;
-  start(async () => {
-    for (const { root, entry, active_folder } of newest)
-      await invoke("set_enabled", { key: { root, entry, active_folder }, enabled: false });
-  });
+  start(() => invoke("set_all_enabled", { keys: newest.map(keyOf), enabled: false }));
 }, view.report.newest.length === 1 ? "Play without it" : "Play without them");
 
 function openReport() {
@@ -1235,6 +1328,8 @@ document.addEventListener("keydown", (e) => {
   if (opener) {
     closeMenus();
     opener.focus();
+  } else if (chosenMods().length && !e.target.matches("input[type=search]")) {
+    choose([]);
   } else if (clashes.open && !e.target.matches("input[type=search]")) {
     toggleClashes(false);
   } else if (picked && !e.target.matches("input[type=search]")) {
@@ -1243,9 +1338,20 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+document.addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() !== "a" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || occupied()) return;
+  // Where there is text to select, it keeps its usual meaning.
+  if (e.target.closest("#dev-log, select, textarea") || (e.target.matches("input:not([type=checkbox])") && e.target.value)) return;
+  e.preventDefault();
+  closeMenus();
+  choose(listedMods().map(placeOf));
+});
+
 // ---- Everything ----
 
 function draw() {
+  // Opening a mod's details ends a selection, wherever that was done.
+  if (picked) chosen.clear();
   const { game, extender, mods, running } = view;
   const on = mods.filter((m) => m.enabled).length;
   const modded = extender === "installed" && game.build === "windows";
@@ -1322,6 +1428,19 @@ $("check-all").onclick = () => {
 $("check-updates").onchange = (e) => run(() => invoke("set_check_updates", { on: e.target.checked }));
 $("open").onclick = () => run(() => invoke("open_mods"));
 $("filter").oninput = drawTable;
+$("all-on").onchange = async () => {
+  const mods = listedMods();
+  const changed = await setMany(mods, canTurnOn(mods).length > 0);
+  // Exactly these stay selected, so one more click takes it back.
+  choose(changed.map(placeOf));
+};
+for (const [id, other, enabled] of [["chosen-on", "chosen-off", true], ["chosen-off", "chosen-on", false]])
+  $(id).onclick = async () => {
+    await setMany(chosenMods(), enabled);
+    // The button that was used has nothing left to do, so the focus moves on.
+    if (document.activeElement === document.body) $(other).focus();
+  };
+$("chosen-clear").onclick = () => choose([]);
 $("message-close").onclick = () => say("");
 async function start(first = async () => {}) {
   if (!(await checkedToPlay())) return;

@@ -4,6 +4,8 @@ Only versions that players could download are listed, newest first. The manager 
 
 ## 0.7.0
 
+- New mods start turned off, so you choose when to turn them on. Updating a mod leaves it on or off as it was.
+- Select several mods with Ctrl+click, Shift+click or Ctrl+A, and turn them on or off together. The box at the top of the list does it for all of them.
 - Stop a frozen game from the manager. After a crash or a stop, see which mods are new since your last good game, and play without them.
 - The report on your last game with mods tells you when new program files turned up next to Defilade, and can move them out.
 

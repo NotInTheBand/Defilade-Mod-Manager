@@ -195,10 +195,10 @@ const commands = {
   }),
   install_mods: change(({ items }) => {
     const ids = items.flatMap((i) => i.ids);
-    for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, id === "smoke" ? "Better Smoke" : "Input Helper", "1.0.0", "Osprey9", ""));
+    for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, id === "smoke" ? "Better Smoke" : "Input Helper", "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
-  set_enabled: change((a) => { find(a).active_folder = a.enabled; }),
+  set_all_enabled: change((a) => { for (const m of a.keys.map((key) => find({ key }))) m.active_folder = a.enabled; }),
   remove: change((a) => { const m = find(a); mods = mods.filter((x) => x !== m); }),
   mod_settings: (a) => find(a).settings,
   change_setting: change((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),
