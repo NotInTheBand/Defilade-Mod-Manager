@@ -23,6 +23,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Fixed: switching presets no longer stops halfway when you have two copies of a mod.
 - Going back to vanilla after a game with mods is more reliable, also when the disk is full or files were moved or deleted. The manager checks the game's files before putting them back.
 - Fixed: with the Windows download from Nexus Mods, Play could start the game without your mods.
+- A new app icon that matches the picture on Nexus Mods.
 - Developer mode, for people who make mods: a live log, a check for mistakes in scripts, and mods that reload when you save. Turn it on in Options.
 
 ## 0.5.0 (2026-12-21)
