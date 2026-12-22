@@ -8,6 +8,8 @@ Only versions that players could download are listed, newest first. The manager 
 - Select several mods with Ctrl+click, Shift+click or Ctrl+A, and turn them on or off together. The box at the top of the list does it for all of them.
 - Get told when Nexus Mods staff remove a mod you have, or when its virus scan flags the file you installed.
 - See what an update changes before it replaces your copy, and get a warning if it comes from another Nexus Mods page.
+- Stop a frozen game from the manager. After a crash or a stop, see which mods are new since your last good game, and play without them.
+- The report on your last game with mods tells you when new program files turned up next to Defilade, and can move them out.
 - Save a battle as a snapshot and start Defilade straight into it, to test a mod (developer mode). It can also start a battle of the size you choose and save that.
 - Take and start snapshots from a script or an AI assistant.
 

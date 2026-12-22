@@ -91,6 +91,12 @@ pub(crate) fn library(build: Build) -> &'static str {
     }
 }
 
+/// Whether a file is that library or its kept original. Those change with every modded game.
+pub(crate) fn is_library_name(name: &str) -> bool {
+    let names = [DLL, DLL_ORIGINAL, MAC_DYLIB, MAC_ORIGINAL];
+    names.iter().any(|n| n.eq_ignore_ascii_case(name))
+}
+
 /// Where the game loads that library from, and where the loader looks for the original.
 fn places(game: &Game) -> (PathBuf, PathBuf) {
     let (dir, original) = match game.build {
