@@ -2,7 +2,7 @@
 
 Only versions that players could download are listed, newest first. The manager shows this file under **Options**, **What's new**. A version starts with `## 1.2.3`, with `(2026-12-31)` after it once it is out, and each change is one line.
 
-## 0.6.0
+## 0.6.0 (2026-12-22)
 
 - Mac and Linux versions to download, including Steam Deck. Nobody has tried them with the real game yet, so please report how it goes.
 - Add a whole folder of mods at once, or drag files and folders onto the window.
