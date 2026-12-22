@@ -44,6 +44,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test -p dmm-core
+      - run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
       - run: npx tauri build ${{ matrix.args }}
       # Install what people will download, and check that it opens and stays open.
       - name: Try the Windows installer

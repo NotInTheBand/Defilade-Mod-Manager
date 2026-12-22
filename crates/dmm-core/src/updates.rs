@@ -13,8 +13,13 @@ use crate::{
     Result,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+#[cfg(feature = "online")]
 use std::time::Duration;
 
+/// False in a build that never goes online.
+pub const ONLINE: bool = cfg!(feature = "online");
+
+#[cfg(feature = "online")]
 const API: &str = "https://api.nexusmods.com/v2/graphql";
 const QUERY: &str =
     "{ modFiles(modId: 3, gameId: 11349) { name version category date sizeInBytes } }";
@@ -35,6 +40,7 @@ pub enum Check {
     Unknown,
 }
 
+#[cfg(feature = "online")]
 #[derive(Deserialize)]
 struct Reply<T> {
     data: T,
@@ -67,7 +73,13 @@ impl Upload {
     }
 }
 
+#[cfg(not(feature = "online"))]
+pub(crate) fn ask<T: DeserializeOwned>(_query: &str, _app_version: &str) -> Result<T> {
+    Err("This version doesn't go online".into())
+}
+
 /// Sends one public query to Nexus Mods.
+#[cfg(feature = "online")]
 pub(crate) fn ask<T: DeserializeOwned>(query: &str, app_version: &str) -> Result<T> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))

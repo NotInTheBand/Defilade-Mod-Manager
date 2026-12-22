@@ -76,7 +76,7 @@ function onNexus(mod) {
   return known && known.size === mod.source.size && known.mod_id === mod.source.mod_id ? known.details : undefined;
 }
 // Nexus knows the real author. Some mods say "you" or "Local" in their own files.
-const authorOf = (mod) => onNexus(mod)?.author || mod.author;
+const authorOf = (mod) => onNexus(mod)?.author || (["you", "local"].includes(mod.author.toLowerCase()) ? "" : mod.author);
 const versionOf = (mod) => mod.version || onNexus(mod)?.version || "";
 const dateOf = (seconds) => new Date(seconds * 1000).toLocaleDateString(undefined, { dateStyle: "long" });
 
@@ -347,6 +347,10 @@ const unsaved = (input) => Boolean(input?.matches(".setting input:not([type=chec
 
 function nexusRow(mod) {
   const known = onNexus(mod);
+  if (!view.online) {
+    if (!mod.source) return el("p", "muted", "Page unknown. To fix it, add the mod again from the file you got from Nexus Mods, without renaming it.");
+    return el("div", "order", el("span", "", "See the page for newer versions."), button("page", "link", () => openModPage(mod), "Open mod page"));
+  }
   if (!known) {
     const text = !mod.source ? "Page unknown, so updates can't be checked. To fix it, add the mod again from the file you got from Nexus Mods, without renaming it."
       : nexus.state === "checking" ? "Checking for updates…"
@@ -500,6 +504,7 @@ async function checkExtender() {
 
 // Asks again only when a mod was added, updated or removed, or when `again` is set.
 async function checkMods(again = false) {
+  if (!view.online) return;
   const sources = view.mods.filter((m) => m.source).map((m) => [placeOf(m), m.source]);
   const asked = JSON.stringify(sources.sort());
   if (asked === nexus.asked && !again) return;
@@ -575,8 +580,8 @@ function drawOptions() {
   $("path").textContent = game?.dir ?? "Defilade wasn't found.";
   $("choose").textContent = game ? "Change folder" : "Choose folder";
   const states = { checking: "Checking for updates…", current: "Up to date.", outdated: "An update is available.", unknown: "Can't tell if it's up to date, because its files don't match a published version.", failed: "Couldn't check for updates." };
-  $("se-text").textContent = !game || extender === "missing" ? "Not installed." : `Version ${version ?? "unknown"}. ${states[update.state]}`;
-  $("se-check").hidden = !game || extender === "missing";
+  $("se-text").textContent = !game || extender === "missing" ? "Not installed." : `Version ${version ?? "unknown"}. ${view.online ? states[update.state] : "See its page for newer versions."}`;
+  $("se-check").hidden = !view.online || !game || extender === "missing";
 }
 
 function closeMenus() {
@@ -643,7 +648,7 @@ async function refresh() {
   view = next;
   draw();
   checkMods();
-  if (view.game && view.extender !== "missing" && checkedVersion !== (view.extender_version ?? "")) checkExtender();
+  if (view.online && view.game && view.extender !== "missing" && checkedVersion !== (view.extender_version ?? "")) checkExtender();
 }
 
 $("save").onclick = () => run(() => invoke("preset_save"), `Saved ${$("preset-name").textContent}`);

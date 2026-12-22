@@ -1,0 +1,29 @@
+DEFILADE MOD MANAGEMENT {{version}}
+
+Installs and manages mods for Defilade. Unofficial community project.
+
+WINDOWS
+  1. Unpack this .zip into a folder of your choice, not the game folder.
+  2. Open "Defilade Mod Management.exe". There is nothing to install.
+     Windows may warn you, because the program isn't signed with a paid
+     certificate: choose More info, then Run anyway.
+     If no window opens, install Microsoft's WebView2 Runtime. Windows 11
+     has it already.
+
+FIRST USE
+  1. Start Defilade once, then quit it.
+  2. Download DefiladeSE from Nexus Mods (Defilade, mod 3) as a .zip.
+  3. Choose Add mods and pick that file. Add other mods the same way.
+     Don't rename the files, because the name tells which page a mod is from.
+  4. Choose Play with mods, then press F9 in the game to see your mods.
+     Starting Defilade from Steam still plays without mods.
+
+This version has no update check. To see if a mod has an update,
+open its page from the manager.
+
+To update, replace the program with the newer one. Your presets and
+settings stay. To remove it, delete the folder.
+
+LICENCE AND SOURCE
+  GNU General Public License 3.0, see LICENSE.txt.
+  https://github.com/NotInTheBand/Defilade-Mod-Manager

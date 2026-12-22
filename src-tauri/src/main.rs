@@ -41,6 +41,8 @@ struct Settings {
 
 #[derive(Serialize)]
 struct View {
+    /// False in the Nexus Mods build, which leaves out update checks.
+    online: bool,
     game: Option<Game>,
     extender: Option<Status>,
     extender_version: Option<String>,
@@ -94,6 +96,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         None => None,
     };
     View {
+        online: updates::ONLINE,
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
         running: game
