@@ -101,13 +101,24 @@ pub fn guarded(game: &Game) -> bool {
     system.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[pid]),
         true,
-        ProcessRefreshKind::nothing(),
+        ProcessRefreshKind::nothing().with_exe(UpdateKind::Always),
     );
-    // The id may have been reused by some other program. Linux cuts names to 15 letters.
+    // The id may have been reused by some other program.
+    let own = std::env::current_exe().ok();
+    let own = own.as_deref().and_then(Path::file_name);
     system.process(pid).is_some_and(|p| {
-        let name = p.name().to_string_lossy().to_lowercase();
-        name.starts_with("defilade-mod") || pid.as_u32() == std::process::id()
+        // The name alone can be cut short, or be that of what started an AppImage.
+        let program = p.exe().and_then(Path::file_name).unwrap_or(p.name());
+        pid.as_u32() == std::process::id() || is_manager(program, own)
     })
+}
+
+/// Whether a program is this app. Its file name differs between the downloads, and people
+/// can rename it, so `own`, the name this copy runs under, counts too.
+fn is_manager(program: &OsStr, own: Option<&OsStr>) -> bool {
+    let name = program.to_string_lossy().to_lowercase();
+    let letters: String = name.chars().filter(|c| c.is_alphanumeric()).collect();
+    letters.starts_with("defilademodmanage") || own == Some(program)
 }
 
 pub fn active(game: &Game) -> bool {
@@ -320,6 +331,57 @@ mod tests {
         assert!(!guarded(&g));
         restore(&g).unwrap();
         assert_eq!(live(&g), "game");
+    }
+
+    /// The program's file name in every download: from the installer and the .deb, and in the
+    /// AppImage and the Mac app, then from the Windows .zip that `.github/nexus-zip.py` packs.
+    const PROGRAMS: [&str; 2] = ["defilade-mod-manager", "Defilade Mod Management"];
+
+    #[test]
+    fn the_guard_counts_under_every_name_the_app_has() {
+        let t = tempfile::tempdir().unwrap();
+        for (name, ours) in PROGRAMS
+            .map(|n| (n, true))
+            .into_iter()
+            .chain([("Steam", false)])
+        {
+            let g = by_hand(&t.path().join(name).join("game"));
+            restore(&g).unwrap();
+            play(&g, || Ok(()), || Ok(())).unwrap();
+            // A real process, because each system has its own way of naming them.
+            let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+            let program = t.path().join(name).join(file);
+            fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+            let mut guard = std::process::Command::new(&program)
+                .args(["--ignored", "--exact", "session::tests::stays_open"])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            fs::write(marker(&g).unwrap(), guard.id().to_string()).unwrap();
+            let counted = guarded(&g);
+            // What the window does while the game is still starting.
+            let tidied = tidy_when(&g, false, || panic!("nothing to look after"));
+            let now = live(&g);
+            guard.kill().unwrap();
+            guard.wait().unwrap();
+            tidied.unwrap();
+            assert_eq!((counted, now == LOADER), (ours, ours), "{name}");
+        }
+    }
+
+    #[test]
+    #[ignore = "stands in for the guard in another test"]
+    fn stays_open() {
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+
+    #[test]
+    fn knows_a_renamed_copy_of_itself() {
+        let is = |name: &str, own: &str| is_manager(OsStr::new(name), Some(OsStr::new(own)));
+        assert!(is("Defilade Mod Management (1).exe", "x.exe"));
+        assert!(is("mods.exe", "mods.exe"));
+        assert!(!is("mods.exe", "x.exe") && !is("Defilade.exe", "x.exe"));
     }
 
     #[test]
