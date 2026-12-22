@@ -7,6 +7,10 @@ working and without administrator rights? This is an experiment. The app doesn't
   the library the loader replaces: the game Steam started starts itself again inside the fence and waits.
 - `src/bin/probe.rs`: tries what a hostile mod might, and what the game needs.
 - `src/ask.rs`: how the fenced game asks for the mods folder to be opened from outside.
+- `src/overlay.rs`: opens the Steam overlay's own shared memory to the fenced game, from outside.
+- `src/crash.rs`, `src/certificates.rs`, `src/sound.rs`: small stand-ins inside the game for calls the
+  fence refuses: the crash reporter's pipe, reading trusted web certificates, news of sound devices.
+- `src/watch.rs`: notes what the overlay asks for, to explain failures.
 - `mac.c`, `mac.sh`: the same for Mac. `linux.sh`: for Linux, with a stand-in for Proton.
 - `godot`: a small game for the engine version Defilade uses.
 - `windows.ps1` and `.github/workflows/containment.yml`: run it all on GitHub's machines, on this branch only.
@@ -17,7 +21,9 @@ In the reports, every `need` should say YES and every `stop` should say no.
 
 `src/bin/trial.rs` is a program for one person to play Defilade in the fence and report back. `STEPS.txt`
 is their guide. It works on copies in its own folder, links the game's big file there only while the game
-runs, and changes no permissions anywhere else. `guard.sh` adds the script guard from the branch
+runs, and changes no file permissions anywhere else. The overlay's shared memory is opened only while
+the game runs. `guard.sh` adds the script guard from the branch
 `claude/project-thread-whv0n6`, set to only watch. `trial.ps1` checks on GitHub that nothing outside the
 folder changes, also when it is stopped halfway. DefiladeSE itself was only tried by hand, under Wine.
-The other tests run when a commit message contains `[all]`.
+`overlay.ps1` checks the overlay and
+the game's real crash reporter. The other tests run when a commit message contains `[all]`.

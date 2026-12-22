@@ -63,3 +63,35 @@ unsafe extern "system" fn create_pipe(
     LocalFree(sd);
     pipe
 }
+
+type OpenWeb = unsafe extern "system" fn(*const u16, u32, *const u16, *const u16, u32) -> *mut c_void;
+static WEB_BEFORE: OnceLock<OpenWeb> = OnceLock::new();
+
+/// Lets the reports be sent. The library has Windows find a proxy by asking a service that
+/// doesn't answer fenced programs. This uses the proxy set for the computer, if any, instead.
+///
+/// # Safety
+/// `sentry` must be the game's own Sentry library, loaded.
+pub unsafe fn install_sending(sentry: *mut c_void) -> Result<()> {
+    let slot = import(sentry, "WinHttpOpen").ok_or_else(|| Error::other("no such import"))?;
+    let mut old = 0;
+    if VirtualProtect(slot.cast(), 8, PAGE_READWRITE, &mut old) == 0 {
+        return Err(Error::last_os_error());
+    }
+    let _ = WEB_BEFORE.set(std::mem::transmute::<*mut c_void, OpenWeb>(*slot));
+    *slot = open_web as *mut c_void;
+    VirtualProtect(slot.cast(), 8, old, &mut old);
+    Ok(())
+}
+
+unsafe extern "system" fn open_web(
+    agent: *const u16,
+    how: u32,
+    proxy: *const u16,
+    around: *const u16,
+    flags: u32,
+) -> *mut c_void {
+    // 4: find a proxy automatically. 0: use the computer's setting.
+    let how = if how == 4 { 0 } else { how };
+    WEB_BEFORE.get().unwrap()(agent, how, proxy, around, flags)
+}

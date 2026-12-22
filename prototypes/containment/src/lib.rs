@@ -505,6 +505,7 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
         let sentry = load(&sentry.to_string_lossy());
         if !sentry.is_null() && std::env::var_os("DMM_TRIAL_NO_FIX").is_none() {
             log(format!("crash reporting: {:?}", crash::install(sentry)));
+            log(format!("sending reports: {:?}", crash::install_sending(sentry)));
             log(format!("web certificates: {:?}", certificates::install()));
             log(format!("sound device changes: {:?}", sound::install()));
         }
