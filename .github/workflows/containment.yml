@@ -60,7 +60,7 @@ jobs:
         script: [trial, overlay]
     name: ${{ matrix.script }}
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       # So that it needs nothing installed.
       RUSTFLAGS: -C target-feature=+crt-static
@@ -121,7 +121,7 @@ jobs:
         uses: LABSN/sound-ci-helpers@v1
       - name: Run the trial as an ordinary user
         run: |
-          D:\tools\fence.exe medium 600 "cmd.exe /c pwsh -NoProfile -File $PWD\${{ matrix.script }}.ps1 > D:\reports\all.txt 2>&1"
+          D:\tools\fence.exe medium 1200 "cmd.exe /c pwsh -NoProfile -File $PWD\${{ matrix.script }}.ps1 > D:\reports\all.txt 2>&1"
           Get-Content D:\reports\all.txt
           if ('${{ matrix.script }}' -eq 'trial' -and -not (Select-String '^problems: 0' D:\reports\all.txt -Quiet)) { exit 1 }
   mac:

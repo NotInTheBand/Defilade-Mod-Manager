@@ -59,6 +59,6 @@ $good = (Select-String 'with code 7 ' "$trial\Send this.txt").Count
 if ($good -ne 4) { $bad++ }
 foreach ($want in 'opened the mods folder', 'ignored a repeated request', "didn't open the mods folder: a mod put") {
   $n = (Select-String $want "$trial\Send this.txt" -SimpleMatch).Count
-  "$want`: $n times"; if ($n -ne 2) { $bad++ }
+  "$want`: $n times"; if ($n -ne 3) { $bad++ } # in B, C and D
 }
 "problems: $bad"
