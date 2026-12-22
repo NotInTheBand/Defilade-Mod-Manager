@@ -63,6 +63,13 @@ impl Game {
         vdf_values(&acf, "buildid").into_iter().next()
     }
 
+    /// When Steam last updated the game, in seconds since 1970.
+    pub fn steam_updated(&self) -> Option<u64> {
+        let apps = self.dir.parent()?.parent()?;
+        let acf = std::fs::read_to_string(manifest(apps)).ok()?;
+        vdf_values(&acf, "LastUpdated").first()?.parse().ok()
+    }
+
     pub fn detect() -> Option<Game> {
         steam_roots().iter().find_map(|r| find_in_steam(r))
     }

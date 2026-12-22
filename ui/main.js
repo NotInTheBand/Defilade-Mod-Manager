@@ -782,6 +782,50 @@ async function copyReport() {
   }
 }
 
+// ---- What an update of Defilade changed for the mods ----
+
+let affected = [];
+
+async function checkAffected() {
+  let next = [];
+  try {
+    if (view.game) next = await invoke("affected_mods");
+  } catch (e) {
+    console.warn(e);
+  }
+  if (JSON.stringify(next) === JSON.stringify(affected)) return;
+  affected = next;
+  keepFocus(drawIssues);
+}
+
+const shortScript = (path) => path.replace("res://scripts/", "");
+
+function changeText({ what, script, name }) {
+  if (!name) return `${shortScript(script)} is gone`;
+  return `${name} in ${shortScript(script)} ${what === "gone" ? "is gone" : "works differently"}`;
+}
+
+function openAffected() {
+  const part = (u) => el("li", "", changeText(u),
+    u.what === "changed" && el("code", "", `Was ${u.before}`), u.what === "changed" && el("code", "", `Now ${u.after}`),
+    el("small", "", `Used in ${u.file}, line ${u.line}`));
+  $("affected-list").replaceChildren(...affected.flatMap((m) => [el("h3", "", m.name), el("ul", "", ...m.uses.map(part))]));
+  $("affected-copied").textContent = "";
+  $("affected").showModal();
+  $("affected-list").scrollTop = 0;
+}
+$("affected-close").onclick = () => $("affected").close();
+$("affected-copy").onclick = async () => {
+  const line = (u) => `- ${changeText(u)} (${u.file}, line ${u.line})${u.what === "changed" ? `\n  was: ${u.before}\n  now: ${u.after}` : ""}`;
+  const text = affected.map((m) => `${m.name}, after the last Defilade update:\n${m.uses.map(line).join("\n")}`).join("\n\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    $("affected-copied").textContent = "Copied";
+  } catch (e) {
+    $("affected-copied").textContent = `Couldn't copy it: ${e.message ?? e}`;
+  }
+};
+
 const openPage = (page) => run(() => invoke("open_page", { page }));
 
 const showButton = (mod) => button(`show ${mod.root}/${mod.active_folder}/${mod.entry}`, "link", () => {
@@ -807,6 +851,10 @@ function drawIssues() {
   if (view.report?.game_updated && extender === "installed" && view.mods.some((m) => m.enabled))
     add(false, "Defilade was updated since your last game with mods. If a mod stops working, look for a newer version of it.",
       button("game-update-hide", "link", () => run(() => invoke("hide_game_update")), "Hide"));
+  if (affected.length && !view.running)
+    add(true, `Defilade was updated, and ${affected.length === 1 ? `${affected[0].name} uses` : `${affected.length} mods use`} something it removed or changed.`,
+      button("affected", "link", openAffected, "See what"),
+      button("affected-hide", "link", () => run(() => invoke("hide_affected")), "Hide"));
   if (game && extender !== "installed")
     add(true, game.build === "mac" ? EXTENDER_MAC : EXTENDER[extender], button("extender", "link", () => openPage("extender"), "Get DefiladeSE"));
   for (const mod of view.mods.filter((m) => m.enabled))
@@ -1227,6 +1275,7 @@ async function refresh() {
   draw();
   checkFiles();
   checkClashes();
+  checkAffected();
   // What was found out about another version no longer counts.
   if (checkedVersion !== (view.extender_version ?? "")) update = { state: "none" };
   if (!view.check_updates) return drawOptions();

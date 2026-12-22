@@ -11,6 +11,7 @@ use dmm_core::{
     game::{Game, APP_ID},
     install, keys, manager, mistakes,
     mods::{self, Mod},
+    names::{self, Affected, Hits, Reference, Show},
     nexus,
     order::{self, Key},
     presets::{self, Presets},
@@ -39,6 +40,8 @@ const PRESETS: &str = "presets.json";
 const CLASHES: &str = "clashes.json";
 const DEVELOPER: &str = "developer.json";
 const GODOT_PAGE: &str = "https://godotengine.org/download/archive/4.7.1-stable/";
+/// The folder with the lists of names in the game.
+const NAMES: &str = "names";
 const TRUSTED: &str = "trusted.json";
 /// Set this to test without touching the person's own settings and presets.
 const CONFIG_DIR: &str = "DMM_CONFIG_DIR";
@@ -46,6 +49,10 @@ const CONFIG_DIR: &str = "DMM_CONFIG_DIR";
 /// Held for every change, so two clicks can't move the same files at once.
 #[derive(Default)]
 struct Busy(Mutex<()>);
+
+/// The list of the game's names, once someone has searched it.
+#[derive(Default)]
+struct Names(Mutex<Reference>);
 
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
@@ -153,6 +160,14 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
     if let Some(g) = &game {
         problems.extend(session::tidy(g, || spawn_guard(g)).err());
     }
+    let running = game
+        .as_ref()
+        .is_some_and(|g| session::game_running(g.build));
+    let guarded = game.as_ref().is_some_and(session::guarded);
+    if let (Some(g), Ok(dir), false) = (&game, config_dir(&app), running || guarded) {
+        // Only extra information, so a failure isn't worth a message.
+        let _ = names::collect(g, &dir.join(NAMES));
+    }
     let mods = game.as_ref().map(mods::list).unwrap_or_default();
     let presets = match game.as_ref().map(|_| view_presets(&app, &mods)) {
         Some(Ok(view)) => Some(view),
@@ -168,10 +183,8 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         check_updates: read_settings(&app).check_updates,
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
-        running: game
-            .as_ref()
-            .is_some_and(|g| session::game_running(g.build)),
-        guarded: game.as_ref().is_some_and(session::guarded),
+        running,
+        guarded,
         report: game.as_ref().and_then(|g| report::last(g, &mods)),
         switches: game.as_ref().map(settings::switches).unwrap_or_default(),
         problem: (!problems.is_empty()).then(|| problems.join("\n")),
@@ -511,6 +524,27 @@ fn hide_game_update(app: AppHandle, busy: State<Busy>) -> Result<()> {
     report::hide_update(&game(&app)?)
 }
 
+/// The mods that use something the last updates of Defilade removed or changed. Empty also if
+/// the person has hidden them.
+#[tauri::command(async)]
+fn affected_mods(app: AppHandle) -> Result<Vec<Affected>> {
+    let found = names::affected(&game(&app)?, &config_dir(&app)?.join(NAMES));
+    Ok(if found.hidden { vec![] } else { found.mods })
+}
+
+#[tauri::command(async)]
+fn hide_affected(app: AppHandle, busy: State<Busy>) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    names::hide(&config_dir(&app)?.join(NAMES))
+}
+
+/// Looks up what mods can use in the game.
+#[tauri::command(async)]
+fn developer_names(app: AppHandle, names: State<Names>, query: String, show: Show) -> Result<Hits> {
+    let mut reference = names.0.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(reference.search(&config_dir(&app)?.join(NAMES), &query, show))
+}
+
 /// Saves a change to the developer settings, and tells a running game about it.
 fn change_developer(app: &AppHandle, action: impl FnOnce(&mut Config)) -> Result<()> {
     let file = developer_file(app)?;
@@ -803,6 +837,8 @@ fn play(app: AppHandle, busy: State<Busy>) -> Result<usize> {
     let game = game(&app)?;
     if !session::active(&game) {
         developer::prepare(&game, &Config::read(&developer_file(&app)?))?;
+        // Playing matters more than this list.
+        let _ = names::prepare(&game, &config_dir(&app)?.join(NAMES));
     }
     session::play(
         &game,
@@ -887,6 +923,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Busy::default())
+        .manage(Names::default())
         .invoke_handler(tauri::generate_handler![
             load,
             check_extender,
@@ -914,6 +951,9 @@ fn main() {
             set_switch,
             hide_problems,
             hide_game_update,
+            affected_mods,
+            hide_affected,
+            developer_names,
             developer_mode,
             developer_reload_on_save,
             developer_work_on,

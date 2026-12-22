@@ -16,6 +16,7 @@ mod mac;
 pub mod manager;
 pub mod mistakes;
 pub mod mods;
+pub mod names;
 pub mod nexus;
 pub mod order;
 pub mod presets;

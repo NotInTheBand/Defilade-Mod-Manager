@@ -5,8 +5,8 @@
 //! when a mod is turned on, so both agree.
 
 use crate::{
-    ctx, developer, extender::EXTENDER_FOLDER, game::Game, keys, nexus::Source, order, write_json,
-    Result,
+    ctx, developer, extender::EXTENDER_FOLDER, game::Game, keys, names, nexus::Source, order,
+    write_json, Result,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -181,6 +181,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             || !path.is_dir()
             || keys::is_ours(&path)
             || developer::is_ours(&path)
+            || names::is_ours(&path)
         {
             continue;
         }

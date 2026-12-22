@@ -1,7 +1,7 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
 // githubonly, apart, badzip, twice, shared, risky, clash,
-// clashrunning, clashused, crash, quiet, updated, developer, devgame (running, with a log) or
+// clashrunning, clashused, crash, quiet, updated, broken (by an update), developer, devgame (running, with a log) or
 // problem to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
@@ -92,6 +92,20 @@ let report = {
     wrong("The graphics card stopped answering", "This can also happen without mods. Update the graphics driver, and try once with your mods off."),
   ] : state === "quiet" ? [wrong("Quiet Radio Chatter reported a problem", "no radio found on this map", false)] : [],
 };
+// Made-up names, not the game's.
+const rowed = { what: "changed", script: "res://scripts/units/boat.gd", name: "row_to", before: "func row_to(place: Vector2)", after: "func row_to(place: Vector2, speed: float)" };
+let broken = state !== "broken" ? [] : [
+  { root: 0, entry: "drone", active_folder: true, name: "Drone Controls Plus", uses: [{ what: "gone", script: "res://scripts/units/kite.gd", name: "string_length", before: "var string_length: float", after: "", file: "path.gd", line: 88 }, { ...rowed, file: "main.gd", line: 140 }] },
+  { root: 0, entry: "names", active_folder: true, name: "Squad Names", uses: [{ what: "gone", script: "res://scripts/ui/<b>old</b>_list.gd", name: "", before: "", after: "", file: "list.gd", line: 12 }] },
+];
+const names = [
+  { script: "res://scripts/units/boat.gd", class: "", text: "func row_to(place: Vector2, speed: float)", what: "changed", before: rowed.before },
+  { script: "res://scripts/units/boat.gd", class: "", text: "var oars: int", what: null, before: "" },
+  { script: "res://scripts/units/boat.gd", class: "Crew", text: "func count(asleep: bool = false) -> int", what: "new", before: "" },
+  { script: "res://scripts/units/kite.gd", class: "", text: "var string_length: float", what: "gone", before: "" },
+  { script: "res://scripts/units/kite.gd", class: "", text: `const COLOURS = ${JSON.stringify(Array(12).fill("<b>red</b>"))}`, what: null, before: "" },
+  { script: "res://scripts/units/kite.gd", class: "", text: "signal string_cut(by: Node)", what: null, before: "" },
+];
 let switches = ["single_process_sp", "show_corner_badge"];
 const link = { root: 0, entry: "drone", active_folder: true, folder: "D:\\Projects\\drone-controls" };
 const developer = { on: ["developer", "devgame"].includes(state), reload: true, mods: ["names", "drone"], godot: state === "devgame" ? "C:\\Tools\\Godot_v4.7.1-stable_win64.exe" : null, links: [link] };
@@ -243,6 +257,14 @@ const commands = {
   }),
   set_switch: change((a) => { switches = switches.filter((s) => s !== a.switch).concat(a.on ? a.switch : []); }),
   hide_problems: () => { report.hidden = true; },
+  affected_mods: () => broken,
+  hide_affected: () => { broken = []; },
+  developer_names: ({ query, show }) => {
+    if (state === "developer") return { made: null, updated: null, total: 0, hits: [] };
+    const found = names.filter((n) => (show === "all" || (show === "update" ? n.what : n.text.includes({ functions: "func ", variables: "var ", signals: "signal ", constants: "const " }[show])))
+      && query.toLowerCase().split(/\s+/).every((w) => `${n.script} ${n.text}`.toLowerCase().includes(w)));
+    return { made: today - 86400, updated: today - 90000, total: found.length === names.length ? 4210 : found.length, hits: found.map((n) => ({ ...n, what: show === "update" ? n.what : null, before: show === "update" ? n.before : "" })) };
+  },
   hide_game_update: () => { report.game_updated = false; },
   reorder: change(({ keys }) => { mods = [...keys.map((k) => find({ key: k })), ...mods.filter((m) => m.problem)]; }),
   preset_switch: change(({ name }) => {

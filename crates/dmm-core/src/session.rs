@@ -9,7 +9,7 @@ use crate::{
     ctx, exits,
     extender::{self, Status},
     game::{Build, Game},
-    report, saves, Result,
+    names, report, saves, Result,
 };
 use std::cell::{OnceCell, RefCell};
 use std::ffi::OsStr;
@@ -211,6 +211,7 @@ pub fn guard(dir: &Path) -> Result<()> {
     wait_for_end(running, Duration::from_secs(300), Duration::from_secs(2));
     // Before restoring, because the window stops watching once that is done.
     if let Some((since, build)) = first.into_inner() {
+        let _ = names::played(&game, build.as_deref());
         let _ = report::record(&game, since, build, &watcher.into_inner().exits(game.build));
     }
     let mut result = restore(&game);

@@ -1,3 +1,4 @@
+class_name FakeUnit
 extends "res://scripts/units/man.gd"
 static var made: Array = []
 var hp := 100.0
