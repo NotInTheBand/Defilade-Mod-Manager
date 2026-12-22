@@ -5,6 +5,7 @@ use crate::{
     extender::EXTENDER_FOLDER,
     game::Game,
     mods::{self, is_plain_name, Manifest},
+    order,
     unpack::unpack,
     Result,
 };
@@ -93,6 +94,7 @@ pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
         }
         if let Some(kept) = &kept {
             keep_settings(kept, &target)?;
+            order::carry_over(kept, &target)?;
         }
         done.push(if m.name.is_empty() { m.id } else { m.name });
     }

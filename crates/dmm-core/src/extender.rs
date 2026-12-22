@@ -132,6 +132,17 @@ pub(crate) fn disarm(game: &Game, adopt: bool) -> Result<()> {
     put(&original, &live)
 }
 
+/// The loader is in the game folder, so the game loads mods however it is started.
+pub(crate) fn is_live(game: &Game) -> bool {
+    game.build == Build::Windows && is_ours(&game.dir.join(DLL))
+}
+
+/// Parks a copy of a loader that was installed by hand. Safe while the game uses it.
+pub(crate) fn adopt(game: &Game) -> Result<()> {
+    let folder = folder(game).ok_or("DefiladeSE isn't installed")?;
+    put(&game.dir.join(DLL), &folder.join(PARKED))
+}
+
 /// Puts the loader in place for a modded game.
 pub(crate) fn arm(game: &Game) -> Result<()> {
     let folder = folder(game).ok_or("DefiladeSE isn't installed")?;
