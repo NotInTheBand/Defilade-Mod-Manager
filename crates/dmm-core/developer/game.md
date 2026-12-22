@@ -37,7 +37,8 @@ to what you need:
 | Give money or men, or change limits and buildings | [Sides, armies and money](#sides-armies-and-money) |
 | Make the computer play differently | [The computer's side](#the-computers-side) |
 | Bring in new units | [Adding units](#adding-units) |
-| Change the ground, houses or trenches | [The world](#the-world) |
+| Change the ground or houses | [The world](#the-world) |
+| Change trenches | [Trenches](#trenches) |
 | Change smoke, flashes or sounds | [Effects and sound](#effects-and-sound) |
 | Change panels, marks, keys or the camera | [Camera and panels](#camera-and-panels) |
 | Change how soldiers look or move | [How soldiers are animated](#how-soldiers-are-animated) |
@@ -53,7 +54,7 @@ Everything in order: [The short version](#the-short-version), [The engine](#the-
 [Shooting and explosions](#shooting-and-explosions), [Soldiers](#soldiers),
 [How soldiers are animated](#how-soldiers-are-animated), [Minds](#minds), [Squads](#squads), [Vehicles](#vehicles),
 [Sides, armies and money](#sides-armies-and-money), [The computer's side](#the-computers-side),
-[Adding units](#adding-units), [The world](#the-world), [Cover and routes](#cover-and-routes),
+[Adding units](#adding-units), [The world](#the-world), [Trenches](#trenches), [Cover and routes](#cover-and-routes),
 [Effects and sound](#effects-and-sound), [Camera and panels](#camera-and-panels), [Threads](#threads),
 [Big battles](#big-battles), [A battle can run in a second process](#a-battle-can-run-in-a-second-process), [Online games](#online-games),
 [Ways to change the game, safest first](#ways-to-change-the-game-safest-first), [Saved battles](#saved-battles),
@@ -224,8 +225,9 @@ So in a mod's `_process` you see soldiers after their step and before or after t
 - A bullet is a straight line checked at the moment of firing, and the tracer is only a picture. A shot also scares soldiers
   close to its line, and everyone in earshot works out its sound. **[code]** Rockets, shells, grenades and bombs are objects
   that fly. **[names]**
-- An explosion does many jobs: harm, throwing people, craters, breaking walls, then new cover and routes around the
-  damage. Many at once are costly. **[names]**
+- An explosion does many jobs: effects and sound, a crater, damage to everything near, and then new cover and routes around
+  what broke. From 80 soldiers on, that last part waits for the next frame and all blasts of one frame share it. With fewer
+  it happens at once. **[code]** So the same blast can behave differently in a small test and a big battle.
 - Cast your own rays in `_physics_process`, not from threads. Four threads asking at once got a few wrong answers from
   Godot's older physics engine, and none from Jolt, which the game uses. **[tested]** Rays from threads haven't been
   checked well enough in the game itself.
@@ -401,6 +403,31 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
   Use them instead of going through all soldiers for each soldier: with 300 soldiers that took 14 ms in our stand-in, and
   1.3 ms with a grid. **[tested]**
 - Trees, grass and many props are drawn in batches (`MultiMeshInstance3D`). There is no node for one tree. **[seen]**
+- **Some work waits.** The game gives about 8 ms a frame to what can be done later. After digging, the soldiers' routes are
+  right at once, but cover, vehicles' routes and marks still show the old trench for some frames. **[code]** So don't check
+  the result in the same frame.
+- A panel house is made of pieces. Each storey carries a share of the walls, and when too few are left it falls and can take
+  storeys below with it. **[code]**
+
+## Trenches
+
+- `world/trench.gd` holds the plan, with wire, mines and posts. `world/trench_runs.gd` holds the shape, which decides where the
+  ground is, what is drawn and where a soldier can stand. **[code]**
+- **After any cut, all places to stand in trenches on the map are made anew.** So keep a position and never a place. A soldier
+  gets the nearest new place within 45 cm, and otherwise looks for cover again. **[code]**
+- Places in trenches lie lower than 0.5 m below ground, and several functions tell them from other cover by just that.
+  **[code]**
+- Shell hits add up along each stretch of about 3.6 m. It is battered first and caves in later, after a pause in the
+  shelling. Timber holds longer. **[code]**
+
+| For | Look in |
+| --- | --- |
+| Walls and boxes, craters, broken ground | `world/arena.gd`, `world/crater_field.gd`, `world/destruction.gd` |
+| Panel houses, frames of other houses, their rubble | `world/panel_damage.gd`, `world/building_frame.gd`, `world/house_rubble.gd` |
+| Trees and plants, lamps and street things | `world/terrain_props.gd`, `world/city_props.gd` |
+| Trenches under fire, filled barriers | `world/trench_damage.gd`, `world/hesco_line.gd` |
+| Digging by vehicles and by soldiers | `vehicles/digger_work.gd`, `ai/dig_party.gd` |
+| Finding cover, one place, routes | `ai/cover_system.gd`, `ai/cover_point.gd`, `ai/tactical_map.gd` |
 
 ## Cover and routes
 
@@ -410,7 +437,9 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
   distance yourself. **[code]**
 - Choosing isn't only reading: places at trees turn towards the enemy of whoever is choosing. And a place is taken by a
   separate function, so don't choose for several soldiers at once. **[code]**
-- A choice compares every near place with every enemy the squad knows, so it costs most in towns and trenches. **[code]**
+- The order of places decides between two that are equally good, so adding or sorting places changes the battle. **[code]**
+- A choice compares every near place with every enemy the squad knows, so it costs most in towns and trenches. **[code]** In a
+  made-up town with the game's functions one choice took 2 to 6 ms. **[tested]**
 - `map.find_path(from, to)` and `map.find_vehicle_path(from, to)` are costly searches. The game limits how much time it
   gives them, so don't call them for many units in one frame. **[names]**
 - `map.sight_clear(a, b)` and `map.walk_clear(a, b)` answer simple questions. **[names]**
@@ -485,6 +514,8 @@ with something else, so take the pattern from this and not exact numbers.
 - When turns take too long, the game allows two physics steps in each (`core/catch_up.gd`) and **the battle goes into
   slow motion**. So take times that should follow the battle from the game's clock, `game.sim_time`, and not from the
   real one.
+- Explosions, broken houses and digging cost nothing until they happen, and then come in bursts. To test a mod, use a battle
+  with artillery and trenches too, and look at the worst moments and not only at the average. **[code]**
 - The biggest parts were animation, the decisions of squads (above all rescuing the wounded), and moving soldiers.
 - The nodes of dead soldiers stay in the scene, so count the living.
 
@@ -541,8 +572,8 @@ So `role` alone doesn't say whether a game is online.
   player has is either invisible to the others or makes the games differ. **[names]**
 - Ask `api.is_online_mp()` before you change anything, **each time** and not just once at the start, because someone can
   join later. A mod for looks or panels can stay on. A mod that changes the battle should do nothing.
-- In DefiladeSE 1.1.3 and 1.2.1 that answer can wrongly be no after a battle for one player that ran in two processes.
-  **[mods]** So if `role` isn't off and `is_child` and `joined()` are both no, treat the game as online too.
+- To be sure, ask the game as well: if `role` isn't off, and `is_child` and `joined()` are both no, treat the game as
+  online. The table in [A battle can run in a second process](#a-battle-can-run-in-a-second-process) shows why.
 
 ## Ways to change the game, safest first
 
