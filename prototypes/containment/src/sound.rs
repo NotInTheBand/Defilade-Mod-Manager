@@ -124,8 +124,11 @@ fn watch() {
         let Ok(list) = devices() else { return };
         // 0 is for playing and 1 for recording.
         let mut last = [0, 1].map(|flow| chosen(list, flow));
+        // The test asks far more often, so that this is sure to run while the game closes.
+        let often = std::env::var_os("DMM_TRIAL_OFTEN").is_some();
+        let pause = Duration::from_millis(if often { 5 } else { 1000 });
         loop {
-            std::thread::sleep(Duration::from_secs(1));
+            std::thread::sleep(pause);
             for (flow, last) in last.iter_mut().enumerate() {
                 let now = chosen(list, flow as i32);
                 if now == *last {
