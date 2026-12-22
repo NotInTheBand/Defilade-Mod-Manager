@@ -178,7 +178,7 @@ fn log(call: &str, name: &str, failed: bool) {
         if let Some(path) = std::env::var_os("DMM_TRIAL_LOG") {
             if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) {
                 let how = if failed { format!("FAILED {error}") } else { "ok".into() };
-                let _ = writeln!(f, "[{}] overlay {call} {name}: {how}", std::process::id());
+                let _ = writeln!(f, "{} [{}] overlay {call} {name}: {how}", crate::clock(), std::process::id());
             }
         }
     }

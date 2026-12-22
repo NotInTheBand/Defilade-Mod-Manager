@@ -256,7 +256,9 @@ mod trial {
 
             let data = self.at("data/Godot/app_userdata/Defilade");
             let mut report = format!("######## {name}\n{how}\n\n{answers}");
+            let crashes = self.keep_crash_reports(&data.join("sentry"));
             for (title, body) in [
+                ("crash reports", crashes),
                 ("fence check", check),
                 ("start", read(&logs[0])),
                 ("script guard", counted(&read(&logs[1]))),
@@ -271,6 +273,22 @@ mod trial {
             file.write_all(without_names(&report).as_bytes())?;
             println!("\nSaved to \"Send this.txt\".");
             Ok(())
+        }
+
+        /// Copies the game's new crash reports next to the program, because "X" deletes the
+        /// trial's own folder. Says which they are.
+        fn keep_crash_reports(&self, sentry: &Path) -> String {
+            let kept = self.home.join("Crash reports");
+            let mut said = Vec::new();
+            for entry in fs::read_dir(sentry.join("reports")).into_iter().flatten().flatten() {
+                let to = kept.join(entry.file_name());
+                if entry.path().extension().is_none_or(|e| e != "dmp") || to.exists() {
+                    continue;
+                }
+                let copied = fs::create_dir_all(&kept).and_then(|()| fs::copy(entry.path(), &to));
+                said.push(format!("{}: {copied:?}", entry.file_name().to_string_lossy()));
+            }
+            said.join("\n")
         }
 
         /// Returns what the check said, and how the game ended.

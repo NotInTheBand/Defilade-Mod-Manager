@@ -16,12 +16,20 @@ Type a letter and press Enter. Play, close the game, then answer the questions.
    B  The fence. This is the important one.
    C  The script guard, which only writes down what it would block.
    D  Both together.
-If you only have time for two, do B twice. The overlay and lobbies matter most.
+For the multiplayer test with a friend, do C and then D.
+
+EXTRA ROUNDS FOR TWO OPEN QUESTIONS
+   A slow, then B slow   Type the word too. The start then takes 40 seconds longer, on
+      purpose. Once the main menu is there, press Shift+Tab every 20 seconds until the
+      overlay opens. Steam's overlay came late when a fenced start took over a minute.
+   A, then B, with The Undead added   Start a battle against zombies, choose Reload Mods in
+      the F9 menu, play half a minute and close the game. Do this twice each. Such a round
+      crashed once while closing, and this shows whether it needs the fence to happen.
 
 IN EACH ROUND
 1. Wait for the main menu. Is there picture and sound?
 2. Press F9. Does the mod menu open? Does "Open mods/ Folder" show the folder? It is
-   the copy's folder. In B and D this program opens it for the game.
+   the copy's folder. In B, C and D this program opens it for the game.
 3. Start a game, save it, and load the save.
 4. Press Shift+Tab. Does the Steam overlay open?
 5. Open or join a lobby, and send or accept an invite if a friend is around.
@@ -49,6 +57,9 @@ logs. Your Windows name and Steam number are taken out, but have a quick look fi
 If something fails, also say which round, what you were doing and what you saw. A
 screenshot helps.
 If the game never opens, close it in Task Manager. The trial then asks its questions.
+
+If the game crashed, a "Crash reports" folder appears too. Those files hold pieces of the
+game's memory, so send them only to people you trust with that.
 
 WHEN YOU'RE DONE
 Type X to delete the copy, then delete this folder. Please use X first and don't drag the

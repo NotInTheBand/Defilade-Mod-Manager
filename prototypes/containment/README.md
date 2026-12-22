@@ -10,7 +10,7 @@ working and without administrator rights? This is an experiment. The app doesn't
 - `src/overlay.rs`: opens the Steam overlay's own shared memory to the fenced game, from outside.
 - `src/crash.rs`, `src/certificates.rs`, `src/sound.rs`: small stand-ins inside the game for calls the
   fence refuses: the crash reporter's pipe, reading trusted web certificates, news of sound devices.
-- `src/watch.rs`: notes what the overlay asks for, to explain failures.
+- `src/watch.rs`: notes what the overlay asks for, to explain failures, and can hold up a start to test slow ones.
 - `mac.c`, `mac.sh`: the same for Mac. `linux.sh`: for Linux, with a stand-in for Proton.
 - `godot`: a small game for the engine version Defilade uses.
 - `windows.ps1` and `.github/workflows/containment.yml`: run it all on GitHub's machines, on this branch only.

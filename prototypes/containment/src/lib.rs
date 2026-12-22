@@ -5,7 +5,6 @@
 pub mod ask;
 pub mod certificates;
 pub mod crash;
-pub mod damage;
 pub mod overlay;
 pub mod sound;
 pub mod watch;
@@ -463,6 +462,25 @@ pub unsafe extern "C" fn sentry_gdextension_init(
     1
 }
 
+/// The time as Steam's own logs give it (UTC).
+pub(crate) fn clock() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let s = now.unwrap_or_default().as_secs();
+    format!("{:02}:{:02}:{:02}", s / 3600 % 24, s / 60 % 60, s % 60)
+}
+
+/// Damages the memory on purpose after a while, to test whether that leaves a crash report.
+fn damage_memory() {
+    use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapAlloc, HeapFree};
+    std::thread::spawn(|| unsafe {
+        std::thread::sleep(std::time::Duration::from_secs(8));
+        let heap = GetProcessHeap();
+        let p = HeapAlloc(heap, 0, 100_000);
+        HeapFree(heap, 0, p);
+        HeapFree(heap, 0, p);
+    });
+}
+
 type EntryPoint = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut GdInit) -> u8;
 
 /// In the trial: loads the Steam overlay and the script guard if asked to, then hands over to
@@ -472,7 +490,7 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
         use std::io::Write;
         let Some(path) = std::env::var_os("DMM_TRIAL_LOG") else { return };
         if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(path) {
-            let _ = writeln!(f, "[{}] {text}", std::process::id());
+            let _ = writeln!(f, "{} [{}] {text}", clock(), std::process::id());
         }
     };
     let load = |path: &str| {
@@ -488,9 +506,6 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
             .flatten()
             .map(|f| std::mem::transmute::<_, EntryPoint>(f))
     };
-    if let Some(path) = std::env::var_os("DMM_TRIAL_LOG") {
-        log(format!("watching for damaged memory: {:?}", damage::watch(path.as_ref())));
-    }
     if let Ok(path) = std::env::var("DMM_TRIAL_OVERLAY") {
         let overlay = load(&path);
         if !overlay.is_null() {
@@ -522,7 +537,7 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
     let said = f(get, library, init);
     log(format!("DefiladeSE said {said}"));
     if std::env::var_os("DMM_TRIAL_BREAK").is_some() {
-        damage::cause();
+        damage_memory();
     }
     said
 }
