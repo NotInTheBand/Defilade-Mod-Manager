@@ -20,11 +20,15 @@ let checkedVersion;
 let checks = { mods: new Map(), asked: "" }; // What the files of the installed mods can do.
 let nexus = { state: "none", mods: new Map(), asked: "" }; // What Nexus Mods says about the installed mods.
 
+// Without the characters that turn the text after them back to front. A mod could use one to
+// change how a warning reads.
+const plain = (text) => String(text).replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+
 // Mod details come from other people's files, so they are only ever set as text.
 function el(tag, className, ...children) {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  node.append(...children.filter((c) => c !== "" && c != null && c !== false));
+  node.append(...children.filter((c) => c !== "" && c != null && c !== false).map((c) => (c instanceof Node ? c : plain(c))));
   return node;
 }
 
@@ -55,14 +59,14 @@ function iconButton(id, name, label, onclick) {
 }
 
 function say(text, error = false) {
-  $("message-text").textContent = text;
+  $("message-text").textContent = plain(text);
   $("message").hidden = !text;
   $("message").classList.toggle("error", error);
 }
 
 function ask(text, yes) {
   const dialog = $("confirm");
-  $("confirm-text").textContent = text;
+  $("confirm-text").textContent = plain(text);
   $("confirm-yes").textContent = yes;
   dialog.returnValue = "no";
   dialog.showModal();
@@ -704,7 +708,7 @@ function settingRow(mod, setting, box) {
     input.type = "checkbox";
     input.checked = setting.value;
   } else if (setting.kind === "choice") {
-    input.append(...setting.options.map((o) => new Option(o, o)));
+    input.append(...setting.options.map((o) => new Option(plain(o), o)));
     input.value = setting.value ?? "";
   } else {
     input.type = number ? "number" : "text";
@@ -1031,6 +1035,11 @@ async function readList() {
   }));
   const current = view.presets.list.find((p) => p.current);
   const notes = [];
+  // A list from a stranger must not turn on what the person never accepted.
+  const ids = new Set(list.mods.map((m) => m.id));
+  const risky = view.mods.filter((m) => !m.enabled && !m.problem && ids.has(m.id) && unasked(checkOf(m)).length);
+  if (risky.length) notes.push(el("li", "warn", `This turns on ${risky.map((m) => m.name).join(", ")}, which can do things outside the game. Open ${risky.length === 1 ? "it" : "them"} in the list of mods first to see what.`));
+  $("paste-use").textContent = risky.length ? "Make preset anyway" : "Make preset";
   if (list.lost) notes.push(note(`${count(list.lost, "mod")} from this list ${list.lost === 1 ? "is" : "are"} missing in the text. Try copying the whole message again.`));
   if (view.presets.edited) notes.push(note(`Your changes to ${current.name} aren't saved. Making this preset loses them.`));
   notes.push(note("The new preset turns off every mod that isn't on the list. Nothing is downloaded for you."));

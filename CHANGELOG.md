@@ -19,6 +19,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Fixed: damaged presets no longer leave you stuck. The manager offers to start over and keeps the old file.
 - Fixed: a mod that asks to load last of all can now be moved up in the load order.
 - Fixed: switching presets no longer stops halfway when you have two copies of a mod.
+- A mod with an odd or endless name or description can no longer garble or freeze the window.
 - Fixed: with the Windows download from Nexus Mods, Play could start the game without your mods.
 - Developer mode, for people who make mods: a live log, a check for mistakes in scripts, and mods that reload when you save. Turn it on in Options.
 

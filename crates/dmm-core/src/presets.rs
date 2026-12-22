@@ -95,6 +95,8 @@ pub struct Preview {
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct PreviewMod {
+    pub id: String,
+    /// The mod's own name if it is installed, because a list can call it anything.
     pub name: String,
     pub version: String,
     pub mod_id: Option<u32>,
@@ -305,7 +307,8 @@ impl Presets {
                 have: m
                     .filter(|m| differs(m, &i.version))
                     .map(|m| m.version.clone()),
-                name: i.name,
+                name: m.map_or(i.name, |m| m.name.clone()),
+                id: i.id,
                 version: i.version,
                 mod_id: i.mod_id,
             }
