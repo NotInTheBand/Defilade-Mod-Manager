@@ -70,7 +70,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      online: state !== "nexus", running: state === "running", problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      online: state !== "nexus", version: "0.6.0-test.3", running: state === "running", problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       guarded: state === "running", report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",

@@ -46,6 +46,7 @@ struct Settings {
 struct View {
     /// False in the Nexus Mods build, which leaves out update checks.
     online: bool,
+    version: &'static str,
     game: Option<Game>,
     extender: Option<Status>,
     extender_version: Option<String>,
@@ -106,6 +107,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
     };
     View {
         online: updates::ONLINE,
+        version: env!("CARGO_PKG_VERSION"),
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
         running: game
