@@ -455,7 +455,7 @@ mod tests {
             add(&g, &m.path, Some(std::slice::from_ref(&m.id))).unwrap();
         }
         assert_eq!(mods::list(&g).len(), 5);
-        assert!(g.mod_roots[0].join("c/big.pck").is_file());
+        assert!(g.dir.join("mods_disabled/c/big.pck").is_file());
         assert!(d.join("unpacked/e/mod.json").is_file());
     }
 

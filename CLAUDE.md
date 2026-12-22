@@ -100,7 +100,7 @@ The game starts extra `Defilade.exe` processes for battles, so the loader has to
 
 ## Version numbers
 
-The user asked for a calm pace (December 2026). 0.5.0 is the only version published so far.
+The user asked for a calm pace (December 2026). Published so far: 0.5.0 and 0.6.0, both on Nexus Mods on December 21 and 22.
 
 - A number is used up only when a version is published for players, on Nexus Mods or as a GitHub release. Merging a feature or making a test build doesn't use one.
 - Only fixes: raise the last number (0.6.1). New features, published together: raise the middle one (0.7.0). 0.10 can follow 0.9. Only the user decides when it is 1.0.
@@ -122,6 +122,7 @@ The user asked for a calm pace (December 2026). 0.5.0 is the only version publis
 ## Rules
 
 - Never modify `Defilade.exe` or `Defilade.pck`.
+- A new mod is installed into `mods_disabled`, so it starts off (the user asked for this). An update stays where the old version was. Making or linking a mod in developer mode still puts it in `mods`.
 - Never delete a mod: move it to `mods_removed`.
 - Unpack and check an archive fully before changing anything in the game folder. Treat every archive as hostile (path escapes, links, huge files): every entry name goes through `safe_path` in `unpack.rs`, and a mod's id through `is_safe_name`. The archive libraries are pure Rust so that a hostile file can't exploit C code, and `rars` is built without its encryption and writing features.
 - Linux means the Windows build under Proton. There is no native Linux build of the game that we know of.

@@ -10,7 +10,8 @@ use crate::{
     game::Game,
     keys,
     nexus::Source,
-    order, snapshots,
+    order::{self, Key},
+    snapshots,
     text::{one_line, paragraphs},
     write_json, Result,
 };
@@ -206,7 +207,7 @@ pub(crate) fn sibling(root: &Path, name: &str) -> PathBuf {
     root.with_file_name(name)
 }
 
-fn disabled_dir(root: &Path) -> PathBuf {
+pub(crate) fn disabled_dir(root: &Path) -> PathBuf {
     sibling(root, "mods_disabled")
 }
 
@@ -317,9 +318,30 @@ pub fn set_enabled(
     active_folder: bool,
     enabled: bool,
 ) -> Result<()> {
-    let m = find(game, root, entry, active_folder)?;
-    if enabled != active_folder {
-        let root = &game.mod_roots[root];
+    switch(game, &find(game, root, entry, active_folder)?, enabled)
+}
+
+/// Turns several mods on or off. One that can't be changed doesn't stop the others.
+pub fn set_all_enabled(game: &Game, keys: &[Key], enabled: bool) -> Result<()> {
+    let mods = list(game);
+    let mut failed = Vec::new();
+    for key in keys {
+        let done = match mods.iter().find(|m| Key::of(m) == *key) {
+            Some(m) => switch(game, m, enabled),
+            None => Err(format!("\"{}\" is no longer there", key.entry)),
+        };
+        failed.extend(done.err());
+    }
+    if failed.is_empty() {
+        return Ok(());
+    }
+    Err(failed.join("\n"))
+}
+
+fn switch(game: &Game, m: &Mod, enabled: bool) -> Result<()> {
+    let entry = &m.entry;
+    if enabled != m.active_folder {
+        let root = &game.mod_roots[m.root];
         let to = if enabled {
             root.clone()
         } else {
@@ -330,7 +352,7 @@ pub fn set_enabled(
         }
         ctx(fs::create_dir_all(&to), "Could not create the mod folder")?;
         ctx(
-            fs::rename(path_of(game, &m), to.join(entry)),
+            fs::rename(path_of(game, m), to.join(entry)),
             format!("Could not move \"{entry}\" (is the game running?)"),
         )?;
     }
@@ -396,6 +418,37 @@ pub(crate) mod tests {
         fs::create_dir_all(&d).unwrap();
         let json = format!("\u{feff}{{\"id\":\"{id}\",\"name\":\"{id}\",\"depends\":[{depends}]}}");
         fs::write(d.join("mod.json"), json).unwrap();
+    }
+
+    #[test]
+    fn switches_many_and_goes_on_after_one_that_fails() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b", "c"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        // Turning this one off would put it in the way of its other copy.
+        add(&t.path().join("mods_disabled"), "b", "");
+        let on = |g: &Game| -> Vec<String> {
+            let mods = list(g).into_iter().filter(|m| m.enabled);
+            mods.map(|m| m.id).collect()
+        };
+        let keys = |g: &Game, active: bool| -> Vec<Key> {
+            let mods = list(g);
+            let mods = mods.iter().filter(|m| m.active_folder == active);
+            mods.map(Key::of).collect()
+        };
+        let mut all = keys(&g, true);
+        all[0].entry = "../a".into();
+        let error = set_all_enabled(&g, &all, false).unwrap_err();
+        assert!(error.contains("../a") && error.contains("\"b\""));
+        assert_eq!(on(&g), ["a", "b"]);
+
+        remove(&g, 0, "b", false).unwrap();
+        set_all_enabled(&g, &keys(&g, true), false).unwrap();
+        assert!(on(&g).is_empty());
+        set_all_enabled(&g, &keys(&g, false), true).unwrap();
+        assert_eq!(on(&g), ["a", "b", "c"]);
     }
 
     #[test]
