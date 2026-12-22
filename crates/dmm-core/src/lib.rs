@@ -2,6 +2,7 @@
 //!
 //! Everything here is plain file work, so it can be tested without the game or a window.
 
+pub mod check;
 pub mod extender;
 pub mod game;
 pub mod install;
