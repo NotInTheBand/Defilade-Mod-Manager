@@ -25,10 +25,10 @@ function clashTitle(clash) {
     if (what.startsWith("key ")) return `${clash.parts.find((p) => p.hotkey)?.hotkey.now ?? what.slice(4)} key`;
     const [owner, ...rest] = what.split(".");
     const value = rest.pop() ?? "";
-    return `${owner} ${VALUES[value] ?? value.replace(/^shader:/, "")}`.replaceAll("_", " ").trim();
+    return `${owner} ${(Object.hasOwn(VALUES, value) ? VALUES[value] : value).replace(/^shader:/, "")}`.replaceAll("_", " ").trim();
   });
   const shown = names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", ");
-  return shown[0].toUpperCase() + shown.slice(1);
+  return shown ? shown[0].toUpperCase() + shown.slice(1) : "One value";
 }
 
 function clashText({ level, winner, order_decides: byOrder, parts, what }) {
@@ -44,7 +44,7 @@ function clashText({ level, winner, order_decides: byOrder, parts, what }) {
 function hotkeyRow({ key, name, hotkey }) {
   const id = JSON.stringify(hotkey.by);
   const select = el("select");
-  select.append(...[hotkey.now, ...hotkey.free.filter((k) => k !== hotkey.now)].map((k) => new Option(k, k)));
+  select.append(...[hotkey.now, ...hotkey.free.filter((k) => k !== hotkey.now)].map((k) => new Option(plain(k), k)));
   select.value = hotkey.now;
   select.disabled = view.running || select.options.length === 1;
   select.dataset.focus = `hotkey ${key.entry} ${id}`;

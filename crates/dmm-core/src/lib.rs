@@ -29,6 +29,7 @@ mod script;
 pub mod session;
 pub mod settings;
 pub mod share;
+mod text;
 mod unpack;
 pub mod updates;
 
@@ -40,7 +41,7 @@ pub(crate) fn ctx<T>(r: std::io::Result<T>, what: impl std::fmt::Display) -> Res
 }
 
 /// Replaces a JSON file in one step, so a crash can't leave half of it.
-pub(crate) fn write_json(
+pub fn write_json(
     path: &std::path::Path,
     json: &serde_json::Value,
     what: impl std::fmt::Display,
