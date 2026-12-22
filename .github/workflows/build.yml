@@ -14,6 +14,8 @@ on:
 permissions:
   contents: read
 
+# Actions are named by commit, because a tag can be moved to other code. To update one, look up
+# the commit of its newest tag.
 jobs:
   build:
     strategy:
@@ -27,12 +29,18 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # A test version, such as 0.6.0-test.1, must never reach the Releases page.
       - name: Check that this version can be released
         if: github.event_name == 'workflow_dispatch' && inputs.draft_release
         shell: bash
         run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Releases are made from main, not from $GITHUB_REF_NAME."
+            exit 1
+          fi
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | tr -d '\r')
           if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::$version is a test version. Take the label off in Cargo.toml when it is ready for players."
@@ -42,20 +50,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: lts/*
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable, December 2026
         with:
           components: clippy, rustfmt
           targets: ${{ matrix.name == 'mac' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        # What people download is built from the source alone.
+        if: ${{ !inputs.draft_release }}
       - run: npm ci
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test -p dmm-core
-      - run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
-      - run: npx tauri build ${{ matrix.args }}
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked -p dmm-core
+      - run: cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
+      - run: npx tauri build ${{ matrix.args }} -- --locked
       # Debian would see 0.6.0-test.3 as newer than 0.6.0, but not 0.6.0~test.3.
       - name: Mark a test version in the .deb
         if: matrix.name == 'linux'
@@ -108,7 +118,7 @@ jobs:
           try() { code=0; timeout 15 xvfb-run -a "$@" || code=$?; test $code -eq 124; }
           try "$(dpkg-deb -c target/release/bundle/deb/*.deb | sed -n 's|.* \(\./\)\?usr/bin/\(..*\)|\2|p')"
           APPIMAGE_EXTRACT_AND_RUN=1 try target/release/bundle/appimage/*.AppImage
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: defilade-mod-manager-${{ matrix.name }}
           if-no-files-found: error
@@ -124,12 +134,12 @@ jobs:
         run: |
           rm -rf target/release/bundle target/universal-apple-darwin/release/bundle
           case ${{ matrix.name }} in
-            windows) npx tauri build --no-bundle -- --no-default-features; file=target/release/defilade-mod-manager.exe ;;
-            mac) npx tauri build ${{ matrix.args }} --bundles dmg -- --no-default-features; file=target/universal-apple-darwin/release/bundle/dmg/*.dmg ;;
-            linux) npx tauri build --bundles appimage -- --no-default-features; file=target/release/bundle/appimage/*.AppImage ;;
+            windows) npx tauri build --no-bundle -- --locked --no-default-features; file=target/release/defilade-mod-manager.exe ;;
+            mac) npx tauri build ${{ matrix.args }} --bundles dmg -- --locked --no-default-features; file=target/universal-apple-darwin/release/bundle/dmg/*.dmg ;;
+            linux) npx tauri build --bundles appimage -- --locked --no-default-features; file=target/release/bundle/appimage/*.AppImage ;;
           esac
           $(command -v python3 || command -v python) .github/nexus-zip.py ${{ matrix.name }} $file nexus
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nexus-${{ matrix.name }}
           if-no-files-found: error
@@ -146,8 +156,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: built
           merge-multiple: true

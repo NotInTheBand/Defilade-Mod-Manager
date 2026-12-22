@@ -16,6 +16,9 @@ Only versions that players could download are listed, newest first. The manager 
 - Read what changed in each version of the manager.
 - See why a mod didn't load or the game crashed, copy a report for the mod's author, and get told when Defilade was updated.
 - That report also catches crashes that leave nothing in the game's logs, such as one while the game is closing.
+- Fixed: damaged presets no longer leave you stuck. The manager offers to start over and keeps the old file.
+- Fixed: a mod that asks to load last of all can now be moved up in the load order.
+- Fixed: switching presets no longer stops halfway when you have two copies of a mod.
 - Fixed: with the Windows download from Nexus Mods, Play could start the game without your mods.
 - Developer mode, for people who make mods: a live log, a check for mistakes in scripts, and mods that reload when you save. Turn it on in Options.
 

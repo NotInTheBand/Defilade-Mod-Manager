@@ -14,7 +14,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 - `dev/layers`: a prototype helper mod that stacks the scripts of two mods that replace the same game script. `dev/layers/test/run.sh` tries it in a real Godot with DefiladeSE. Not shipped or written by the app yet.
 - `src-tauri`: thin Tauri commands over the core.
 - `ui`: the page. Mod text is untrusted, so set it with `textContent`, never `innerHTML`.
-- `.github/workflows/build.yml`: lints, tests, builds and test-installs on all three systems. Run by hand with `draft_release` ticked, it also makes a draft GitHub release with the text in `.github/release-notes.md`. Only the user publishes it.
+- `.github/workflows/build.yml`: lints, tests, builds and test-installs on all three systems. Run by hand with `draft_release` ticked, it also makes a draft GitHub release with the text in `.github/release-notes.md`. Only the user publishes it. Actions are named by commit, a draft release is built only from `main` and without the build cache, and Cargo runs with `--locked`.
 - Mac builds are signed ad hoc (`signingIdentity: "-"`). Without that, macOS calls a downloaded app damaged and offers no way to open it.
 
 ## Commands

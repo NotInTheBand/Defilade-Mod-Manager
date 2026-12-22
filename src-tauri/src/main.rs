@@ -75,6 +75,8 @@ struct View {
     /// In load order.
     mods: Vec<Mod>,
     problem: Option<String>,
+    /// Our own files that can't be read any more, by what is in them.
+    damaged: Vec<&'static str>,
     /// The game is open, so mods can't be changed now.
     running: bool,
     /// A game with mods is starting, running or being cleaned up after.
@@ -130,8 +132,9 @@ fn change_settings(app: &AppHandle, action: impl FnOnce(&mut Settings)) -> Resul
     action(&mut settings);
     file.parent()
         .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&file, serde_json::to_vec_pretty(&settings)?))
-        .map_err(|e| format!("Could not save settings: {e}"))
+        .map_err(|e| format!("Could not save settings: {e}"))?;
+    let json = serde_json::to_value(&settings).map_err(|e| e.to_string())?;
+    dmm_core::write_json(&file, &json, "Could not save settings")
 }
 
 fn find_game(app: &AppHandle) -> Option<Game> {
@@ -154,7 +157,9 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         problems.extend(session::tidy(g, || spawn_guard(g)).err());
     }
     let mods = game.as_ref().map(mods::list).unwrap_or_default();
-    let presets = match game.as_ref().map(|_| view_presets(&app, &mods)) {
+    let damaged = damaged(&app);
+    let usable = game.as_ref().filter(|_| !damaged.contains(&"presets"));
+    let presets = match usable.map(|_| view_presets(&app, &mods)) {
         Some(Ok(view)) => Some(view),
         Some(Err(e)) => {
             problems.push(e);
@@ -175,10 +180,33 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         report: game.as_ref().and_then(|g| report::last(g, &mods)),
         switches: game.as_ref().map(settings::switches).unwrap_or_default(),
         problem: (!problems.is_empty()).then(|| problems.join("\n")),
+        damaged,
         mods,
         presets,
         game,
     }
+}
+
+fn damaged(app: &AppHandle) -> Vec<&'static str> {
+    let Ok(dir) = config_dir(app) else {
+        return vec![];
+    };
+    let presets = Presets::is_damaged(&dir.join(PRESETS)).then_some("presets");
+    let clashes = choices::is_damaged(&dir.join(CLASHES)).then_some("clash choices");
+    presets.into_iter().chain(clashes).collect()
+}
+
+/// Puts damaged files of ours aside, so that new ones can be made. Returns their new names.
+#[tauri::command(async)]
+fn start_over(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = config_dir(&app)?;
+    let file = |what: &str| match what {
+        "presets" => dir.join(PRESETS),
+        _ => dir.join(CLASHES),
+    };
+    let files = damaged(&app).into_iter().map(file);
+    files.map(|f| dmm_core::set_aside(&f)).collect()
 }
 
 /// The first time there are mods, they become the first preset.
@@ -934,6 +962,7 @@ fn main() {
             restore_saves,
             preset_add_list,
             preset_forget,
+            start_over,
             share_list,
             read_list,
             open_gone_page,

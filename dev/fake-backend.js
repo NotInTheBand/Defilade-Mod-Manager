@@ -2,7 +2,7 @@
 // Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
 // githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, crash, quiet, updated, developer, devgame (running, with a log) or
-// problem to the address for other situations.
+// problem, damaged to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -115,7 +115,9 @@ const locked = finding("packed", "Contains files this check can't look inside", 
 const deletes = finding("deletes", "Can delete or rename files. Many mods do this with their own saves", false, "save.gd, line 88");
 const findings = { names: [deletes], ...(state === "risky" && { drone: [online, locked], night: [online] }) };
 const trusted = new Set();
+let damaged = state === "damaged";
 const commands = {
+  start_over: () => { damaged = false; return ["presets.damaged.json"]; },
   check_files: () => mods.map((m) => ({ root: m.root, entry: m.entry, active_folder: m.active_folder, findings: findings[m.entry] ?? [], trusted: trusted.has(m.entry) || !(findings[m.entry] ?? []).some((f) => f.asks) })),
   trust_mod: ({ key }) => { trusted.add(key.entry); },
   load: () => {
@@ -126,11 +128,12 @@ const commands = {
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
       version: "0.6.0-test.3", check_updates: checkUpdates, running, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      damaged: damaged ? ["presets"] : [],
       guarded: running, report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), missing: needs.filter((n) => !on.has(n)) })),
-      presets: ["nogame", "problem"].includes(state) ? null : {
+      presets: damaged || ["nogame", "problem"].includes(state) ? null : {
         list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset })),
         edited: !same, gone: notInstalled(),
         other_versions: mods.filter((m) => listed[m.id] && listed[m.id].version !== m.version).map((m) => ({ id: m.id, wants: listed[m.id].version })),
