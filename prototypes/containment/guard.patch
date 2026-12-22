@@ -1,46 +1,6 @@
 --- a/guard.cpp
 +++ b/guard.cpp
-@@ -168,17 +168,22 @@
- static HANDLE WINAPI h_CreateFileA(LPCSTR p, DWORD acc, DWORD sh, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD fl, HANDLE t) {
- 	wchar_t b[32768]; b[0] = 0; MultiByteToWideChar(CP_ACP, 0, p, -1, b, 32768); return h_CreateFileW(b, acc, sh, sa, disp, fl, t);
- }
-+// Defilade uses a newer C library than the official Godot, and a file opened by one can't be
-+// used by the other. So these call whichever one the game itself was linked to.
-+static decltype(&_wfsopen) was_wfsopen;
-+static decltype(&_wfopen) was_wfopen;
-+static decltype(&remove) was_remove;
- static bool bad_open(const wchar_t *p, const wchar_t *mode) {
- 	if (device_ok(p)) return false;
- 	bool wr = !mode || wcspbrk(mode, L"wa+WA");
- 	return (wr ? bad_write(p) : bad_read(p)) && refuse(wr ? "write file" : "read file", p ? p : L"");
- }
--static FILE *h_wfsopen(const wchar_t *p, const wchar_t *m, int s) { if (bad_open(p, m)) { errno = EACCES; return nullptr; } return _wfsopen(p, m, s); }
--static FILE *h_wfopen(const wchar_t *p, const wchar_t *m) { if (bad_open(p, m)) { errno = EACCES; return nullptr; } return _wfopen(p, m); }
--static errno_t h_wfopen_s(FILE **f, const wchar_t *p, const wchar_t *m) { if (bad_open(p, m)) { if (f) *f = nullptr; return EACCES; } *f = _wfopen(p, m); return *f ? 0 : errno; }
-+static FILE *h_wfsopen(const wchar_t *p, const wchar_t *m, int s) { if (bad_open(p, m)) { errno = EACCES; return nullptr; } return was_wfsopen(p, m, s); }
-+static FILE *h_wfopen(const wchar_t *p, const wchar_t *m) { if (bad_open(p, m)) { errno = EACCES; return nullptr; } return was_wfopen(p, m); }
-+static errno_t h_wfopen_s(FILE **f, const wchar_t *p, const wchar_t *m) { if (bad_open(p, m)) { if (f) *f = nullptr; return EACCES; } *f = was_wfopen(p, m); return *f ? 0 : ENOENT; }
- static wstring widen(const char *s) { wchar_t b[32768]; b[0] = 0; if (s) MultiByteToWideChar(CP_ACP, 0, s, -1, b, 32768); return b; }
- static FILE *h_fopen(const char *p, const char *m) { return h_wfopen(widen(p).c_str(), widen(m).c_str()); }
--static int h_remove(const char *p) { if (bad_write(widen(p).c_str()) && refuse("delete file", widen(p))) { errno = EACCES; return -1; } return remove(p); }
-+static int h_remove(const char *p) { if (bad_write(widen(p).c_str()) && refuse("delete file", widen(p))) { errno = EACCES; return -1; } return was_remove(p); }
- static BOOL WINAPI h_DeleteFileW(LPCWSTR p) { if (bad_write(p)) DENY("delete file", p, FALSE); return DeleteFileW(p); }
- static BOOL WINAPI h_RemoveDirectoryW(LPCWSTR p) { if (bad_write(p)) DENY("delete folder", p, FALSE); return RemoveDirectoryW(p); }
- static BOOL WINAPI h_CreateDirectoryW(LPCWSTR p, LPSECURITY_ATTRIBUTES a) { wstring r = real_path(p); if (!may_write(r) && !may_stat(r)) DENY("make folder", p, FALSE); return CreateDirectoryW(p, a); }
-@@ -242,6 +247,12 @@
- 				if (IMAGE_SNAP_BY_ORDINAL64(names->u1.Ordinal)) same = lib && slots->u1.Function == (ULONGLONG)GetProcAddress(lib, h.name);
- 				else same = !strcmp((char *)((IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData))->Name, h.name);
- 				if (!same) continue;
-+				HMODULE crt = GetModuleHandleA((char *)base + imp->Name);
-+				if (!strcmp(h.name, "_wfsopen")) {
-+					was_wfsopen = (decltype(was_wfsopen))slots->u1.Function;
-+					was_wfopen = (decltype(was_wfopen))GetProcAddress(crt, "_wfopen");
-+				}
-+				if (!strcmp(h.name, "remove")) was_remove = (decltype(was_remove))slots->u1.Function;
- 				DWORD old; if (!VirtualProtect(&slots->u1.Function, 8, PAGE_READWRITE, &old)) return false;
- 				slots->u1.Function = (ULONGLONG)h.fn; VirtualProtect(&slots->u1.Function, 8, old, &old); h.hits++;
- 			}
-@@ -260,9 +271,9 @@
+@@ -280,9 +280,9 @@
  	GetEnvironmentVariableW(L"DMM_GUARD", b, 100); if (!GetLastError() || GetLastError() != ERROR_ENVVAR_NOT_FOUND) g_block = lower(b) != L"log";
  	g_net = GetEnvironmentVariableW(L"DMM_GUARD_NET", b, 100) && b[0] == L'1';
  	GetModuleFileNameW(nullptr, b, 32768); g_exe = real_path(b); g_game = g_exe.substr(0, g_exe.find_last_of(L'\\'));

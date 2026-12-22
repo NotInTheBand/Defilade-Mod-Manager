@@ -1,9 +1,8 @@
 #!/bin/bash
 # guard.sh <output.dll>: builds the other experiment's script guard for the trial.
-# guard.patch sets the game's save folder and where the log goes, and makes it open files with
-# the C library the game itself uses.
+# guard.patch only sets the game's save folder and where the log goes.
 set -e
-commit=ba2dff94f467112a497628b2b7395d0f947a1685
+commit=ae5dd6cee3c5b353f8c0cd29ee47e5c6f688bd46
 dir=$(mktemp -d)
 git fetch -q --depth 1 origin $commit
 git show $commit:prototypes/script-guard/guard.cpp > "$dir/guard.cpp"
