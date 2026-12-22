@@ -1,7 +1,7 @@
 // The panel with mods that change the same thing. Loaded after main.js, which it builds on.
 
 let clashes = { open: false, found: null, error: "" };
-let clashChecks = 0;
+let clashCheck = "none"; // Or "running", or "again" if something changed since it started.
 
 // The rest are values two mods both set, which is often fine.
 const isLoud = (clash) => clash.level !== "order";
@@ -139,14 +139,18 @@ function toggleClashes(open) {
 
 // Runs in the background, because reading every script takes a moment.
 async function checkClashes() {
-  const turn = ++clashChecks;
+  // One at a time, because with many mods it can take longer than the time between two refreshes.
+  if (clashCheck !== "none") return void (clashCheck = "again");
+  clashCheck = "running";
   let next;
   try {
     next = { found: view.game && (await invoke("find_clashes")), error: "" };
   } catch (e) {
     next = { found: null, error: String(e) };
   }
-  if (turn !== clashChecks) return; // Replaced by a newer check.
+  const again = clashCheck === "again";
+  clashCheck = "none";
+  if (again) return checkClashes();
   const same = JSON.stringify([clashes.found, clashes.error]) === JSON.stringify([next.found, next.error]);
   Object.assign(clashes, next);
   if (same || document.body.classList.contains("dragging")) return;

@@ -844,6 +844,9 @@ function drawIssues() {
   };
   if (view.running) add(false, "Defilade is running. Close it to change mods.");
   if (view.problem) add(true, view.problem);
+  if (view.damaged?.length)
+    add(true, `The file with your ${view.damaged.join(" and the one with your ")} is damaged. Starting over makes a new one and keeps the damaged one beside it.`,
+      button("start-over", "link", () => run(() => invoke("start_over"), (names) => `The damaged file is kept as ${names.join(" and ")}`), "Start over"));
   const wrong = serious();
   if (wrong.length && !view.running && !view.report.hidden)
     add(true, wrong.length === 1 ? `Last game with mods: ${wrong[0].title}.` : `${wrong.length} things went wrong in your last game with mods.`,
@@ -1110,6 +1113,8 @@ $("paste-form").onsubmit = async (e) => {
   } catch (error) {
     $("paste-problem").textContent = String(error);
     $("paste-problem").hidden = false;
+    // Some mods can have been switched before it went wrong.
+    refresh().catch((e) => say(String(e), true));
     return;
   }
   $("paste").close();
@@ -1278,7 +1283,8 @@ async function refresh() {
   view = next;
   draw();
   checkFiles();
-  checkClashes();
+  // Reading every script takes a while, and nothing here can change while the game runs.
+  if (!clashes.found || !(view.running || view.guarded)) checkClashes();
   // What was found out about another version no longer counts.
   if (checkedVersion !== (view.extender_version ?? "")) update = { state: "none" };
   if (!view.check_updates) return drawOptions();

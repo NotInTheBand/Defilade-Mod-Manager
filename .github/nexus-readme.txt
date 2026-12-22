@@ -40,5 +40,6 @@ settings stay. To remove it, delete the
 program.
 
 LICENCE AND SOURCE
-  GNU General Public License 3.0, see LICENSE.txt.
+  GNU General Public License 3.0, see LICENSE.txt. The licences of the
+  software it is built from are in THIRD-PARTY-LICENSES.txt.
   https://github.com/NotInTheBand/Defilade-Mod-Manager
