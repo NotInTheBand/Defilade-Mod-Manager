@@ -19,6 +19,7 @@ Only versions that players could download are listed, newest first. The manager 
 - See why a mod didn't load or the game crashed, copy a report for the mod's author, and get told when Defilade was updated.
 - That report also catches crashes that leave nothing in the game's logs, such as one while the game is closing.
 - Developer mode, for people who make mods: a live log, a check for mistakes in scripts, and mods that reload when you save. Turn it on in Options.
+- A new app icon that matches the picture on Nexus Mods.
 - Fixed: with 0.5.0 on Windows, the game could start without your mods after you pressed Play.
 - Going back to vanilla after a game with mods is more reliable, also when the disk is full or files were moved or deleted. The manager checks the game's files before putting them back.
 - Fixed: damaged presets no longer leave you stuck. The manager offers to start over and keeps the old file.
