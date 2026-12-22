@@ -273,6 +273,11 @@ fn calls(text: &str) -> Vec<Call> {
         let Lit::List(args) = Parser::new(after).list(b')') else {
             continue;
         };
+        let named = |arg| match arg {
+            Lit::Name(name) => constant(text, &name).unwrap_or(Lit::Name(name)),
+            other => other,
+        };
+        let args: Vec<Lit> = args.into_iter().map(named).collect();
         // Mods call the API as (key, details). DefiladeSE itself takes the mod's id first.
         out.push(match args.as_slice() {
             [Lit::Str(key), Lit::Dict(d)] | [_, Lit::Str(key), Lit::Dict(d)] => {
@@ -537,6 +542,7 @@ const MODES: Array[String] = [
 	"Fast (it's \"quick\")",
 ]
 const MODES_2 := make()
+const FLAG := "plain_flag"
 func register_setting(key, spec): pass
 	# _api.register_setting("old", {})
 	_api.register_setting("pitch", {
@@ -550,7 +556,7 @@ func register_setting(key, spec): pass
 	_api.register_setting("late", { "type": "choice", "options": MODES_2 })
 	_api.register_setting('go', { "type": "action", "label": "Go" })
 	se.register_setting("me", "count", { "type": "int", "default": BASE + 1, "max": 9, })
-	_api.register_setting("plain_flag", {})
+	_api.register_setting(FLAG, {})
 "##;
 
     #[test]

@@ -329,7 +329,7 @@ async function drawSettings(mod, box) {
   const focus = box.contains(document.activeElement) && document.activeElement.dataset.focus;
   const note = view.running ? "Close Defilade to change these." : "The same settings as the F9 menu in the game.";
   box.replaceChildren(...list.map((s) => settingRow(mod, s, box)),
-    list.length ? el("p", "note", note) : el("p", "muted", "No settings found for this mod."));
+    list.length ? el("p", "note", note) : el("p", "muted", "No settings found for this mod. Some only show up here after you change them in the F9 menu."));
   if (focus) box.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus();
 }
 
