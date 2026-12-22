@@ -36,6 +36,7 @@ pub enum Mode {
     /// The same, without what is only open to signed-in people, such as changing other drives.
     Tight,
     /// The same, without the id of this sign-in, which can read the memory of other programs.
+    /// Steam doesn't answer without it.
     Tighter,
     AppContainer,
 }
@@ -361,7 +362,7 @@ pub unsafe extern "C" fn sentry_gdextension_init(
         let line = String::from_utf16_lossy(std::slice::from_raw_parts(line, len));
         let mode = std::env::var("DMM_MODE").ok().and_then(|m| Mode::parse(&m));
         // Never carry on without the fence.
-        let code = match launch(mode.unwrap_or(Mode::Fenced), &line, None) {
+        let code = match launch(mode.unwrap_or(Mode::Tight), &line, None) {
             Ok((process, _)) => wait(process, INFINITE).unwrap_or(1),
             Err(e) => {
                 eprintln!("fence failed: {e}");

@@ -48,7 +48,7 @@ $godot = (Get-Item D:\godot\Godot*win64.exe).FullName
     "`n===== Godot, $driver, $m"
     $env:LABEL = "$driver-$m"
     $env:DMM_FENCED = '1'; $mode = $m
-    if ($m -eq 'shim') { $env:DMM_FENCED = $null; $env:DMM_MODE = 'tighter'; $mode = 'medium' }
+    if ($m -eq 'shim') { $env:DMM_FENCED = $null; $env:DMM_MODE = 'tight'; $mode = 'medium' }
     & $fence $mode 25 "$godot --path D:\godot\project --rendering-method $method --rendering-driver $driver --log-file $reports\godot-$env:LABEL.log"
     "exit $LASTEXITCODE (7 is right)"
     Get-Content "$env:SAVE\report-$env:LABEL.txt" -ErrorAction SilentlyContinue

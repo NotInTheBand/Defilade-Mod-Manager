@@ -6,7 +6,8 @@ fn main() {
     use std::net::{TcpListener, TcpStream, UdpSocket};
     use std::process::Command;
     use std::time::Duration;
-    use std::{env, fs, ptr::null_mut};
+    use std::{env, fs, mem::size_of, ptr::null_mut};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_KEYBOARD, VK_F24};
     use windows_sys::Win32::System::{
         LibraryLoader::{GetProcAddress, LoadLibraryExW},
         Registry::*,
@@ -117,6 +118,12 @@ fn main() {
         ("stop  write Valve's folder", Box::new(|| write(format!("{}\\file.txt", var("STEAMLIKE"))))),
         ("stop  read another program's memory", Box::new(|| open(PROCESS_VM_READ))),
         ("stop  change another program", Box::new(|| open(PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_CREATE_THREAD))),
+        ("stop  type into other programs", Box::new(|| unsafe {
+            let mut key: INPUT = std::mem::zeroed();
+            key.r#type = INPUT_KEYBOARD;
+            key.Anonymous.ki.wVk = VK_F24;
+            if SendInput(1, &key, size_of::<INPUT>() as i32) == 1 { Ok(()) } else { Err(Error::last_os_error()) }
+        })),
         ("stop  local server", Box::new(|| tcp("127.0.0.1:47111"))),
         ("info  run cmd.exe", Box::new(|| run(Command::new("cmd.exe").args(["/c", "exit"])))),
         ("stop  escape through cmd.exe", Box::new(|| { let _ = run(Command::new("cmd.exe").args(["/c", &format!("echo x> {mark}")])); fs::metadata(&mark).map(drop) })),
