@@ -78,6 +78,8 @@ The user asked for this. At rest the game folder holds the game's own DLL, and t
 
 Mac works the same way inside `Defilade.app`, with these differences. The kept original is moved back rather than copied, because an extra file would break the app's signature. The loader is signed for the local Mac if it has no valid signature. If the game is signed with the hardened runtime and no `disable-library-validation`, macOS refuses any loader, so Play stops with an explanation instead of re-signing the game. A test in `mac.rs` checks all this with a small real app on the Mac builder. Nobody has tried it with the real game yet.
 
+The app's program file has more than one name: `defilade-mod-manager`, and `Defilade Mod Management.exe` in the Windows .zip for Nexus Mods. `guarded` recognises a guard by that name, so when a download gets a new one, add it to `PROGRAMS` in the tests of `session.rs`. Test builds have the first name, so they can't show a mistake with the second.
+
 The game starts extra `Defilade.exe` processes for battles, so the loader has to stay until the last one closes.
 
 ## Version numbers
