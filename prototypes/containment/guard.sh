@@ -1,7 +1,7 @@
 #!/bin/bash
 # guard.sh <output.dll>: builds the other experiment's script guard for the trial.
 set -e
-commit=def9b1179eda83b7d4f35b9fa6b7b3dbc7c477b9
+commit=9ca2deffb202d43c39d5b0ce1695da0a73926064
 dir=$(mktemp -d)
 git fetch -q --depth 1 origin $commit
 git show $commit:prototypes/script-guard/guard.cpp > "$dir/guard.cpp"
