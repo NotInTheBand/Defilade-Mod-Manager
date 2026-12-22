@@ -6,6 +6,8 @@ Only versions that players could download are listed, newest first. The manager 
 
 - New mods start turned off, so you choose when to turn them on. Updating a mod leaves it on or off as it was.
 - Select several mods with Ctrl+click, Shift+click or Ctrl+A, and turn them on or off together. The box at the top of the list does it for all of them.
+- Get told when Nexus Mods staff remove a mod you have, or when its virus scan flags the file you installed.
+- See what an update changes before it replaces your copy, and get a warning if it comes from another Nexus Mods page.
 - Developer mode can find mistakes that Defilade itself never reports. Turn on "Find hidden mistakes" in the log's options, play with your mod, and the log names the file and line.
 - Developer mode can write notes for an AI assistant into your mod's folder, with what works in DefiladeSE and what to avoid.
 - Those notes come with a guide to how Defilade is built, for AI assistants and for people. You can also copy it from the log's options and paste it into a chat.

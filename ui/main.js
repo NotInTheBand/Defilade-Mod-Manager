@@ -86,6 +86,21 @@ function onNexus(mod) {
   const known = mod.source && nexus.mods.get(placeOf(mod));
   return known && known.size === mod.source.size && known.mod_id === mod.source.mod_id ? known.details : undefined;
 }
+// Why a mod's file can't be downloaded any more. An author can take a mod down too, and a virus
+// scan can be wrong, so none of this may say that a mod is harmful.
+const TROUBLE = {
+  staff: { flag: "Removed by staff", said: "Nexus Mods staff removed", more: "The manager can't see why. Staff remove mods that break a rule, and mods that are harmful. If this one was harmful, turning it off doesn't undo what it already did, so also scan your computer." },
+  quarantined: { flag: "Flagged by scan", said: "Nexus Mods' virus scan flagged your copy of", more: "Downloads of that file are stopped. This happens to harmless mods too, and staff may still clear it. The mod's page may say more." },
+  review: { flag: "Under review", said: "Nexus Mods staff are looking into", more: "Its page is closed until they are done. That doesn't mean something is wrong with it." },
+  gone: { said: "The author removed or hid", more: "It won't get updates while its page is closed. Authors do this for all kinds of reasons." },
+};
+const keptName = (mod, trouble) => `${mod.source.mod_id}/${mod.source.size}/${trouble}`;
+// What to warn about: not when only the author took it down, or when the person keeps it anyway.
+function takenDown(mod) {
+  const trouble = onNexus(mod)?.trouble;
+  return TROUBLE[trouble]?.flag && !view.kept.includes(keptName(mod, trouble)) ? TROUBLE[trouble] : null;
+}
+
 // Nexus knows the real author. Some mods say "you" or "Local" in their own files.
 const authorOf = (mod) => onNexus(mod)?.author || (["you", "local"].includes(mod.author.toLowerCase()) ? "" : mod.author);
 const versionOf = (mod) => mod.version || onNexus(mod)?.version || "";
@@ -146,11 +161,18 @@ const setEnabled = (mod, enabled) => setAllEnabled([mod], enabled);
 
 async function setAllEnabled(mods, enabled, done) {
   const risky = enabled ? mods.filter((m) => unasked(checkOf(m)).length) : [];
-  if (risky.length) {
+  const down = enabled ? mods.filter(takenDown) : [];
+  const doubtful = mods.filter((m) => risky.includes(m) || down.includes(m));
+  if (doubtful.length) {
     const what = (mod) => unasked(checkOf(mod)).map((f) => `it ${lowerFirst(f.text)}`).join("; ");
+    const why = (mod) => {
+      const { said, more } = takenDown(mod) ?? {};
+      const nexus = said && (mods.length === 1 ? `${said} this mod. ${more}` : `${said} it.`);
+      return [nexus, risky.includes(mod) && `The check found that ${what(mod)}.`].filter(Boolean).join(" ");
+    };
     const question = mods.length === 1
-      ? `Turn on ${mods[0].name}? The check found that ${what(mods[0])}. Only turn it on if you trust whoever made it.`
-      : `Turn on ${count(mods.length, "mod")}? The check found something in ${risky.length === 1 ? "one" : risky.length} of them:\n\n${risky.map((m) => `${m.name}: ${what(m)}.`).join("\n")}\n\nOnly turn them on if you trust whoever made them.`;
+      ? `Turn on ${mods[0].name}? ${why(mods[0])}${risky.length ? " Only turn it on if you trust whoever made it." : ""}`
+      : `Turn on ${count(mods.length, "mod")}? ${doubtful.length === 1 ? "One needs" : `${doubtful.length} need`} a closer look:\n\n${doubtful.map((m) => `${m.name}: ${why(m)}`).join("\n")}\n\nOnly turn them on if you trust whoever made them.`;
     if (!(await ask(question, "Turn on"))) return void drawTable();
   }
   await run(async () => {
@@ -293,7 +315,7 @@ async function addMods(getPaths) {
   if (!found) return;
   const { mods, failed, other } = found;
   if (!mods.length) return say(nothingFound(failed, other), true);
-  const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && !unasked(mods[0]).length;
+  const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && !unasked(mods[0]).length && !mods[0].changes?.pages;
   const picks = simple ? mods : await review(found);
   if (!picks.length) return;
   // One archive can hold several mods.
@@ -307,7 +329,7 @@ async function addMods(getPaths) {
   await run(() => {
     say(`Adding ${count(picks.length, "mod")}…`);
     return invoke("install_mods", { items: [...items.values()] });
-  }, (names) => `Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`);
+  }, (names) => [`Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`, picks.length === 1 && changesOf(picks[0])].filter(Boolean).join(". "));
   // New mods start off. Selecting them makes turning them on one click.
   const added = view.mods.filter((m) => !m.problem && !m.enabled && !before.has(placeOf(m)));
   if (!added.length) return;
@@ -337,6 +359,15 @@ function stateOf(mod) {
   }
 }
 
+// What an update does to the installed copy. Empty for a new mod.
+function changesOf({ changes }) {
+  if (!changes) return "";
+  const { changed, added, gone } = changes;
+  const parts = [changed && `${count(changed, "file")} changed`, added && `${added} new`, gone && `${gone} gone`].filter(Boolean);
+  if (!changed && parts.length) parts[0] = parts[0].replace(" ", (added || gone) === 1 ? " file " : " files ");
+  return parts.length ? `Since your copy: ${parts.join(", ")}` : "The same files as your copy, apart from pictures, sounds, settings and notes";
+}
+
 // Shows what was found and resolves to the mods to install.
 function review({ mods, failed, other }) {
   const boxes = new Map();
@@ -353,7 +384,8 @@ function review({ mods, failed, other }) {
     box.type = "checkbox";
     // Left for the person to tick, so that it is a choice.
     const found = unasked(mod);
-    box.checked = mod.pick && !found.length;
+    const pages = mod.changes?.pages;
+    box.checked = mod.pick && !found.length && !pages;
     box.onchange = () => {
       // Only one copy of a mod can be installed.
       if (box.checked) for (const m of copies(mod)) boxes.get(m).checked = m === mod;
@@ -366,7 +398,9 @@ function review({ mods, failed, other }) {
     const li = el("li", mod.repeated && !first ? "copy" : "",
       el("label", "", box,
         el("span", "what", el("b", "", mod.name, mod.version && el("span", "muted", ` ${mod.version}`)), el("small", "", mod.file),
-          ...found.map((f) => el("small", "warn", icon("warn"), el("span", "", `${f.text} (${f.places.join("; ")})`)))),
+          mod.changes && el("small", "", changesOf(mod)),
+          pages && el("small", "warn", icon("warn"), el("span", "", `Your copy is from Nexus Mods page ${pages[0]}, and this one is from page ${pages[1]}. Check that it is the mod you want.`)),
+          ...found.map((f) => el("small", "warn", icon("warn"), el("span", "", `${mod.changes?.new_kinds.includes(f.kind) ? "New in this version: " : ""}${f.text} (${f.places.join("; ")})`)))),
         el("span", "flags", repeat, known, !repeat && !known && el("span", "muted", "New"))));
     li.title = mod.path;
     return li;
@@ -473,6 +507,8 @@ function status(mod) {
   if (mod.problem) return el("span", "warn", icon("warn"), "Won't load");
   if (!mod.enabled) return "Off";
   if (mod.missing.length) return el("span", "warn", icon("warn"), isOpen() ? "Missing" : "Missing a mod");
+  const down = takenDown(mod);
+  if (down) return el("span", "warn", icon("warn"), isOpen() ? "Check this" : down.flag);
   if (unasked(checkOf(mod)).length) return el("span", "warn", icon("warn"), "Check this");
   if (hasClash(mod)) return el("span", "warn", icon("warn"), "Clash");
   if (mod.enabled && otherVersion(mod)) return el("span", "new", icon("info"), "Other version");
@@ -672,7 +708,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, view.developer, onNexus(mod), checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -768,6 +804,16 @@ function nexusRow(mod) {
     return el("p", "muted", text);
   }
   const { update } = known;
+  const trouble = TROUBLE[known.trouble];
+  if (trouble) {
+    const row = el("div", takenDown(mod) ? "alert" : "alert info", icon(takenDown(mod) ? "warn" : "info"),
+      el("span", "", `${trouble.said} this mod. ${trouble.more}`));
+    if (takenDown(mod)) row.append(button("keep", "link", () => run(() => invoke("keep_mod", { key: keyOf(mod), trouble: known.trouble })), "Hide warning"));
+    // Only a flagged file still has a page to look at.
+    if (known.trouble !== "quarantined") return row;
+    return el("div", "", row, el("div", update ? "order new" : "order", el("span", "", update ? `Update available, from ${dateOf(update.published)}` : "No newer file yet"),
+      button("page", "link", () => openModPage(mod), update ? "Get update" : "Open mod page")));
+  }
   // The file's number on Nexus often differs from the version the mod gives itself.
   const text = update ? `Update available, from ${dateOf(update.published)}` : "Up to date";
   return el("div", update ? "order new" : "order", el("span", "", text),
@@ -912,6 +958,8 @@ function drawIssues() {
       button("game-update-hide", "link", () => run(() => invoke("hide_game_update")), "Hide"));
   if (game && extender !== "installed")
     add(true, game.build === "mac" ? EXTENDER_MAC : EXTENDER[extender], button("extender", "link", () => openPage("extender"), "Get DefiladeSE"));
+  for (const mod of view.mods.filter((m) => m.enabled && takenDown(m)))
+    add(true, `${takenDown(mod).said} ${mod.name}.`, showButton(mod), !view.running && button(`off ${placeOf(mod)}`, "link", () => setEnabled(mod, false), "Turn off"));
   for (const mod of view.mods.filter((m) => m.enabled))
     for (const id of mod.missing) {
       const { text, action } = need(id, `${mod.name} needs`);
