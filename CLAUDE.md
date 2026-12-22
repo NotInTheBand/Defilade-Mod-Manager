@@ -108,4 +108,5 @@ The user asked for a calm pace (December 2026). 0.5.0 is the only version publis
 - Never delete a mod: move it to `mods_removed`.
 - Unpack and check an archive fully before changing anything in the game folder. Treat every archive as hostile (path escapes, links, huge files): every entry name goes through `safe_path` in `unpack.rs`, and a mod's id through `is_safe_name`. The archive libraries are pure Rust so that a hostile file can't exploit C code, and `rars` is built without its encryption and writing features.
 - Linux means the Windows build under Proton. There is no native Linux build of the game that we know of.
+- After any change to `Cargo.lock`, run `python .github/licences.py` and commit `THIRD-PARTY-LICENSES.txt`, which ships with the app. CI checks it.
 - Update `README.md` when behaviour changes.

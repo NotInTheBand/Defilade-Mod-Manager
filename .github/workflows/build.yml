@@ -62,6 +62,9 @@ jobs:
         if: ${{ !inputs.draft_release }}
       - run: npm ci
       - run: cargo fmt --all --check
+      # The licence texts that come with the app have to match what it is built from.
+      - if: matrix.name == 'linux'
+        run: python3 .github/licences.py --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked -p dmm-core
       - run: cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings

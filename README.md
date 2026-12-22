@@ -245,4 +245,4 @@ npm run build   # make an installer for your system
 
 ## Licence
 
-Copyright (C) 2026 NotInTheBand. This program is free software under the [GNU General Public License, version 3](LICENSE). You can use, change and share it, as long as versions you share stay under the same licence and come with their source. It comes without any warranty.
+Copyright (C) 2026 NotInTheBand. This program is free software under the [GNU General Public License, version 3](LICENSE). You can use, change and share it, as long as versions you share stay under the same licence and come with their source. It comes without any warranty. The licences of the software it is built from are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt), which comes with every download.

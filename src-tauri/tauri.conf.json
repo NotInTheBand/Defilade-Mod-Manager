@@ -25,7 +25,7 @@
     "targets": ["nsis", "dmg", "appimage", "deb"],
     "publisher": "NotInTheBand",
     "license": "GPL-3.0-only",
-    "resources": { "../LICENSE": "LICENSE" },
+    "resources": { "../LICENSE": "LICENSE", "../THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt" },
     "homepage": "https://github.com/NotInTheBand/Defilade-Mod-Manager",
     "category": "Utility",
     "shortDescription": "A mod manager for Defilade",
