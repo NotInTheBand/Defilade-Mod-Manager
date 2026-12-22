@@ -875,6 +875,7 @@ name = "dmm-core"
 version = "0.6.0-test.5"
 dependencies = [
  "junction",
+ "libc",
  "memchr",
  "rars",
  "regex",
@@ -886,6 +887,7 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "ureq",
+ "windows-sys 0.61.2",
  "winreg 0.55.0",
  "zip",
 ]

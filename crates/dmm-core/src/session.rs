@@ -6,12 +6,12 @@
 //! it the next time the app opens.
 
 use crate::{
-    ctx,
+    ctx, exits,
     extender::{self, Status},
     game::{Build, Game},
     report, saves, Result,
 };
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,12 +48,22 @@ fn is_game(arg: &OsStr, build: Build) -> bool {
 }
 
 pub fn game_running(build: Build) -> bool {
-    running_since(build).is_some()
+    !processes(build).is_empty()
 }
 
-/// When the game's oldest process started, in seconds since 1970.
-fn running_since(build: Build) -> Option<u64> {
-    let mut system = System::new().ok()?;
+struct Process {
+    pid: u32,
+    /// In seconds since 1970, or zero if the system won't tell.
+    started: u64,
+    /// Not one of Steam's wrappers around it.
+    itself: bool,
+}
+
+/// Everything that means the game is running.
+fn processes(build: Build) -> Vec<Process> {
+    let Ok(mut system) = System::new() else {
+        return Vec::new();
+    };
     let what = ProcessRefreshKind::nothing()
         .with_cmd(UpdateKind::Always)
         .with_exe(UpdateKind::Always);
@@ -68,7 +78,12 @@ fn running_since(build: Build) -> Option<u64> {
             || p.exe().is_some_and(|e| is_game(e.as_os_str(), build))
             || p.cmd().iter().take(args).any(|a| is_game(a, build))
     });
-    game.map(|p| p.start_time()).min()
+    game.map(|p| Process {
+        pid: p.pid().as_u32(),
+        started: p.start_time(),
+        itself: build == Build::Mac || is_game(p.name(), build),
+    })
+    .collect()
 }
 
 /// True while a guard, or an app about to start one, is looking after a modded game.
@@ -170,10 +185,13 @@ pub fn guard(dir: &Path) -> Result<()> {
     mark(&game)?;
     // When the game started, and which version of it. Steam may update it before that.
     let first = OnceCell::new();
+    let watcher = RefCell::new(exits::Watcher::default());
     let running = || {
-        let since = running_since(game.build);
+        let mut found = processes(game.build);
+        let mut watcher = watcher.borrow_mut();
+        found.retain(|p| !p.itself || watcher.see(p.pid, p.started));
+        let since = found.iter().map(|p| p.started).min();
         if let Some(since) = since {
-            // Zero if the system won't tell.
             let since = if since > 0 { since } else { report::now() };
             first.get_or_init(|| (since, game.steam_build()));
         }
@@ -182,7 +200,7 @@ pub fn guard(dir: &Path) -> Result<()> {
     wait_for_end(running, Duration::from_secs(300), Duration::from_secs(2));
     // Before restoring, because the window stops watching once that is done.
     if let Some((since, build)) = first.into_inner() {
-        let _ = report::record(&game, since, build);
+        let _ = report::record(&game, since, build, &watcher.into_inner().exits(game.build));
     }
     let mut result = restore(&game);
     for _ in 0..15 {
