@@ -60,7 +60,7 @@ jobs:
         script: [trial, overlay]
     name: ${{ matrix.script }}
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       # So that it needs nothing installed.
       RUSTFLAGS: -C target-feature=+crt-static

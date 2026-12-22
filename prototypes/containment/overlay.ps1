@@ -67,7 +67,7 @@ function Round($label, $letter, $most = 60) {
   "overlay programs Steam started: $($seen -join '; ')"
   if ($ui) { "overlay program ended: $($ui.HasExited)"; $ui | Stop-Process -Force -ErrorAction SilentlyContinue }
   if (-not $p.HasExited) { 'STILL RUNNING'; Get-Process Defilade, trial, 'Fence trial', crashpad_handler -ErrorAction SilentlyContinue | Stop-Process -Force; $p | Stop-Process -Force }
-  Get-Content "$trial\Send this.txt" | Where-Object { $_ -and $_ -notmatch '^Did|^(need|stop|info) ' } | Select-Object -First 420
+  Get-Content "$trial\Send this.txt" | Where-Object { $_ -and $_ -notmatch '^Did|^(need|stop|info) ' } | Select-Object -First 700
   Steam-Mutex
   "crash dumps: $((Get-ChildItem "$trial\trial\data" -Recurse -Include *.dmp -ErrorAction SilentlyContinue).FullName)"
   Get-ChildItem "$trial\trial\data" -Recurse -Filter *.dmp -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction Continue
