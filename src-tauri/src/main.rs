@@ -14,6 +14,7 @@ use dmm_core::{
     scan::{self, Scan},
     session,
     settings::{self, Setting},
+    share::{self, Shared},
     updates::{self, Check},
     Result,
 };
@@ -192,6 +193,7 @@ struct Item {
 fn install_mods(app: AppHandle, busy: State<Busy>, items: Vec<Item>) -> Result<Vec<String>> {
     change(&app, &busy, |game| {
         let (mut done, mut failed) = (vec![], vec![]);
+        let before = mods::list(game);
         for Item { path, ids } in items {
             match install::add(game, &path, Some(&ids)) {
                 Ok(names) => done.extend(names),
@@ -200,6 +202,12 @@ fn install_mods(app: AppHandle, busy: State<Busy>, items: Vec<Item>) -> Result<V
                     failed.push(format!("{name}: {e}"));
                 }
             }
+        }
+        if !done.is_empty() {
+            let placed = config_dir(&app)
+                .and_then(|dir| Presets::read(&dir.join(PRESETS), &before))
+                .and_then(|p| p.place_new(&before, game));
+            failed.extend(placed.err());
         }
         if failed.is_empty() {
             return Ok(done);
@@ -240,7 +248,12 @@ fn set_enabled(app: AppHandle, busy: State<Busy>, key: Key, enabled: bool) -> Re
 #[tauri::command(async)]
 fn remove(app: AppHandle, busy: State<Busy>, key: Key) -> Result<()> {
     change(&app, &busy, |game| {
-        mods::remove(game, key.root, &key.entry, key.active_folder).map(|_| ())
+        let gone = find_mod(game, &key)?;
+        mods::remove(game, key.root, &key.entry, key.active_folder)?;
+        change_presets(&app, game, |p, mods| {
+            p.removed(&gone, mods);
+            Ok(())
+        })
     })
 }
 
@@ -365,6 +378,56 @@ fn preset_add(app: AppHandle, busy: State<Busy>, name: String) -> Result<()> {
 fn preset_rename(app: AppHandle, busy: State<Busy>, from: String, to: String) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     change_presets(&app, &game(&app)?, |p, _| p.rename(&from, &to))
+}
+
+/// The current mods as text to paste in Discord.
+#[tauri::command(async)]
+fn share_list(app: AppHandle, busy: State<Busy>) -> Result<Shared> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    let mods = mods::list(&game);
+    let presets = Presets::read(&config_dir(&app)?.join(PRESETS), &mods)?;
+    let version = extender::version(&game);
+    Ok(presets.share(&mods, version.as_deref()))
+}
+
+/// Shows what a pasted list holds. Changes nothing.
+#[tauri::command(async)]
+fn read_list(app: AppHandle, busy: State<Busy>, text: String) -> Result<presets::Preview> {
+    let list = share::read(&text)?;
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mods = mods::list(&game(&app)?);
+    let presets = Presets::read(&config_dir(&app)?.join(PRESETS), &mods)?;
+    Ok(presets.preview(list, &mods))
+}
+
+#[tauri::command(async)]
+fn preset_add_list(app: AppHandle, busy: State<Busy>, text: String, name: String) -> Result<()> {
+    let list = share::read(&text)?;
+    change(&app, &busy, |game| {
+        change_presets(&app, game, |p, _| p.add_list(&name, list, game))
+    })
+}
+
+/// Takes a mod that isn't installed out of the current preset.
+#[tauri::command(async)]
+fn preset_forget(app: AppHandle, busy: State<Busy>, id: String) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    change_presets(&app, &game(&app)?, |p, mods| {
+        p.forget(&id, mods);
+        Ok(())
+    })
+}
+
+/// Opens the page of a mod that the current preset uses but that isn't installed.
+#[tauri::command(async)]
+fn open_gone_page(app: AppHandle, id: String) -> Result<()> {
+    let presets = Presets::read(&config_dir(&app)?.join(PRESETS), &[])?;
+    let page = presets.page_of(&id);
+    let page = page.ok_or("This mod's Nexus Mods page isn't known")?;
+    app.opener()
+        .open_url(page, None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -507,6 +570,11 @@ fn main() {
             preset_add,
             preset_rename,
             preset_delete,
+            preset_add_list,
+            preset_forget,
+            share_list,
+            read_list,
+            open_gone_page,
             open_mod,
             open_mods,
             open_page,
