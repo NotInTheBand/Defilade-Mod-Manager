@@ -1,6 +1,6 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, offline, checksoff,
-// githubonly, apart, badzip, twice, shared, developer, devgame (running, with a log) or
+// githubonly, apart, badzip, twice, shared, risky, developer, devgame (running, with a log) or
 // problem to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
@@ -67,7 +67,15 @@ const gameLog = state !== "devgame" ? [] : [
 ];
 let checkUpdates = state !== "checksoff";
 const none = ["nogame", "noextender"].includes(state);
+const finding = (kind, text, asks, ...places) => ({ kind, text, asks, places });
+const online = finding("internet", "Can connect to the internet", true, "main.gd, line 12", "net/client.gd, line 3");
+const locked = finding("packed", "Contains files this check can't look inside", true, "drone.pck");
+const deletes = finding("deletes", "Can delete or rename files. Many mods do this with their own saves", false, "save.gd, line 88");
+const findings = { names: [deletes], ...(state === "risky" && { drone: [online, locked], night: [online] }) };
+const trusted = new Set();
 const commands = {
+  check_files: () => mods.map((m) => ({ root: m.root, entry: m.entry, active_folder: m.active_folder, findings: findings[m.entry] ?? [], trusted: trusted.has(m.entry) || !(findings[m.entry] ?? []).some((f) => f.asks) })),
+  trust_mod: ({ key }) => { trusted.add(key.entry); },
   load: () => {
     const on = new Set(mods.filter((m) => m.active_folder && !m.problem).map((m) => m.id));
     const now = snapshot();
@@ -116,7 +124,7 @@ const commands = {
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: change(({ paths }) => {
-    const found = (file, id, name, version, state = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state, installed, repeated, pick });
+    const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "smoke" || (id === "input_helper" && state === "risky") ? [online, deletes] : [], trusted: false });
     if (paths[0].endsWith(".zip")) return { mods: [found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0")], failed: [], other: [] };
     if (state === "badzip") return { mods: [], failed: [{ file: "broken.zip", problem: "Could not read the file as a .zip, .7z or .rar archive" }], other: [] };
     return {
@@ -154,7 +162,14 @@ const commands = {
     developer.mods.push(id);
     return id;
   }),
-  developer_link: change(() => null),
+  developer_look: change(() => ({ path: "D:\\Projects\\my-radio", id: "my_radio", name: "My Radio", findings: [online] })),
+  developer_link: change(({ path }) => {
+    mods.push(mod("my_radio", "My Radio", "0.2.0", "Osprey9", "", [], { source: null }));
+    developer.mods.push("my_radio");
+    developer.links.push({ root: 0, entry: "my_radio", active_folder: true, folder: path });
+    findings.my_radio = [online];
+    trusted.add("my_radio");
+  }),
   developer_choose_godot: () => { developer.godot = "C:\\Tools\\Godot_v4.7.1-stable_win64.exe"; return true; },
   developer_check: () => ({ scripts: 6, with_godot: Boolean(developer.godot), note: null, mistakes: [
     { mod: "names", file: "list.gd", line: 52, text: "DefiladeSE has no get_squad(). The game skips it without a word. Did you mean get_squads()?", sure: true },

@@ -6,9 +6,12 @@
 //! mode is on, and `mods::list` leaves it out.
 
 use crate::{
+    check::{self, Finding, Trusted},
     ctx, extender,
     game::Game,
+    install,
     mods::{self, is_plain_name, read_json, Manifest, Mod},
+    unpack::is_safe_name,
     write_json, Result,
 };
 use serde::{Deserialize, Serialize};
@@ -325,33 +328,63 @@ pub fn new_mod(game: &Game, name: &str, author: &str) -> Result<String> {
     made.map(|()| id)
 }
 
-/// Lets the game load a mod from the folder it is made in, through a link in the mods
-/// folder. Returns its id.
-pub fn link(game: &Game, dir: &Path) -> Result<String> {
-    let dir = ctx(dir.canonicalize(), "Could not open that folder")?;
-    let dir = plain(&dir);
-    if !dir.join("mod.json").is_file() {
+/// A mod's own folder that could be linked.
+#[derive(Debug, Serialize)]
+pub struct Linkable {
+    pub path: PathBuf,
+    pub id: String,
+    pub name: String,
+    /// What it can do beyond the game.
+    pub findings: Vec<Finding>,
+}
+
+/// Looks at a folder before it is linked. Changes nothing.
+pub fn look(game: &Game, dir: &Path) -> Result<Linkable> {
+    let path = plain(&ctx(dir.canonicalize(), "Could not open that folder")?);
+    if !path.join("mod.json").is_file() {
         return Err(
             "There is no mod.json in that folder. Choose the folder of the mod itself.".into(),
         );
     }
-    let mut id = Manifest::read(&dir)?.id;
+    let Manifest { mut id, name, .. } = Manifest::read(&path)?;
     if id.is_empty() {
-        id = dir.file_name().unwrap_or_default().to_string_lossy().into();
+        id = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into();
     }
     let reserved = [extender::EXTENDER_FOLDER, FOLDER];
-    if !is_plain_name(&id) || reserved.iter().any(|r| id.eq_ignore_ascii_case(r)) {
+    if !is_plain_name(&id)
+        || !is_safe_name(&id)
+        || reserved.iter().any(|r| id.eq_ignore_ascii_case(r))
+    {
         return Err(format!("mod.json has an unusable id: \"{id}\""));
     }
     let places = game.mod_roots.iter().filter_map(|r| r.canonicalize().ok());
     for root in places.map(|r| plain(&r)) {
-        if dir.starts_with(&root) || root.starts_with(&dir) {
+        if path.starts_with(&root) || root.starts_with(&path) {
             return Err("That folder is already part of the game's mods folder".into());
         }
     }
-    let place = free_place(game, &id)?;
-    ctx(make_link(&dir, &place), "Could not link that folder")?;
-    Ok(id)
+    free_place(game, &id)?;
+    Ok(Linkable {
+        findings: check::folder(&path),
+        name: if name.is_empty() { id.clone() } else { name },
+        path,
+        id,
+    })
+}
+
+/// Lets the game load a mod from the folder it is made in, through a link in the mods
+/// folder. `trusted` is what the person has approved, because the folder may well hold
+/// someone else's mod. Returns its id.
+pub fn link(game: &Game, dir: &Path, trusted: &Trusted) -> Result<String> {
+    let found = look(game, dir)?;
+    install::refuse_unless(trusted, &found.id, &found.name, &found.findings)?;
+    let place = free_place(game, &found.id)?;
+    ctx(make_link(&found.path, &place), "Could not link that folder")?;
+    Ok(found.id)
 }
 
 /// Windows writes a full path in a form (`\\?\C:\…`) that other programs don't expect.
@@ -497,17 +530,20 @@ mod tests {
     fn links_a_folder_and_leaves_it_alone() {
         let t = tempfile::tempdir().unwrap();
         let g = game(&t.path().join("game"));
+        let none = Trusted::default();
         let own = t.path().join("work");
         add(&own, "mine", "");
         fs::write(own.join("mine/main.gd"), "extends Node").unwrap();
-        assert!(link(&g, &own).unwrap_err().contains("mod.json"));
-        assert_eq!(link(&g, &own.join("mine")).unwrap(), "mine");
+        assert!(link(&g, &own, &none).unwrap_err().contains("mod.json"));
+        assert_eq!(link(&g, &own.join("mine"), &none).unwrap(), "mine");
         let m = mods::list(&g).remove(0);
         assert!(m.enabled);
         let to = linked_to(&mods::path_of(&g, &m)).unwrap();
         assert_eq!(to, plain(&own.join("mine").canonicalize().unwrap()));
-        assert!(link(&g, &own.join("mine")).unwrap_err().contains("already"));
-        assert!(link(&g, &g.mod_roots[0].join("mine")).is_err());
+        assert!(link(&g, &own.join("mine"), &none)
+            .unwrap_err()
+            .contains("already"));
+        assert!(link(&g, &g.mod_roots[0].join("mine"), &none).is_err());
 
         // Changes show through, and turning it off and removing it only move the link.
         fs::write(own.join("mine/other.gd"), "").unwrap();
@@ -517,6 +553,22 @@ mod tests {
         mods::remove(&g, 0, "mine", true).unwrap();
         assert!(mods::list(&g).is_empty());
         assert!(own.join("mine/main.gd").is_file());
+    }
+
+    #[test]
+    fn links_nothing_the_person_was_not_told_about() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        add(t.path(), "net", "");
+        let own = t.path().join("net");
+        fs::write(own.join("main.gd"), "var h = HTTPRequest.new()").unwrap();
+        let mut trusted = Trusted::default();
+        assert!(link(&g, &own, &trusted).unwrap_err().contains("main.gd"));
+        assert!(mods::list(&g).is_empty());
+        trusted.trust("net", &look(&g, &own).unwrap().findings);
+        assert_eq!(link(&g, &own, &trusted).unwrap(), "net");
+        // The check of installed mods sees through the link.
+        assert_eq!(check::folder(&g.mod_roots[0].join("net")).len(), 1);
     }
 
     #[test]

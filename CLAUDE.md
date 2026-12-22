@@ -8,7 +8,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 
 ## Layout
 
-- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `share.rs` turns one into text for Discord and back, `settings.rs` mod settings, `scan.rs` looks through files and folders for mods and flags duplicates before anything is installed, `install.rs` installs what an archive or unpacked folder holds, `unpack.rs` safely unpacks `.zip`, `.7z` and `.rar`, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `nexus.rs` does the same for mods and finds their author and page, `manager.rs` looks for a newer version of this app, `changelog.rs` reads `CHANGELOG.md`, `developer.rs` is developer mode (the helper mod and its log, new and linked mods), `mistakes.rs` checks scripts, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
+- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `share.rs` turns one into text for Discord and back, `settings.rs` mod settings, `scan.rs` looks through files and folders for mods and flags duplicates before anything is installed, `install.rs` installs what an archive or unpacked folder holds, `check.rs` reads a mod's files for things that reach beyond the game, `unpack.rs` safely unpacks `.zip`, `.7z` and `.rar`, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `nexus.rs` does the same for mods and finds their author and page, `manager.rs` looks for a newer version of this app, `changelog.rs` reads `CHANGELOG.md`, `developer.rs` is developer mode (the helper mod and its log, new and linked mods), `mistakes.rs` checks scripts, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
 - `src-tauri`: thin Tauri commands over the core.
 - `ui`: the page. Mod text is untrusted, so set it with `textContent`, never `innerHTML`.
 - `.github/workflows/build.yml`: lints, tests, builds and test-installs on all three systems. Run by hand with `draft_release` ticked, it also makes a draft GitHub release with the text in `.github/release-notes.md`. Only the user publishes it.
@@ -47,6 +47,8 @@ Shared lists: a line is `1. name | version | id | page`, inside a code block bec
 
 Settings: the config holds only values. Types and labels exist only in `register_setting(...)` calls in the mods' scripts, so `settings.rs` parses those as text and never runs them. Choices built at run time come back as `in_game`.
 
+The check (`check.rs`): DefiladeSE compiles any path in `entry`, `packs` and `load_script` and gives mods all of Godot, so nothing is contained. The check only informs. Never word a clean result as "safe". `install::add` refuses whatever isn't in the `Trusted` it is given, so a new way to add mods has to show the findings first. What the person accepted is in `trusted.json` beside `presets.json`. Many good mods build scripts at run time (`GDScript.new`), so that alone isn't flagged. Try changes against real mods with `cargo run -p dmm-core --example check_mods -- <mod folder>...`: of 12 downloads in December 2026, only Foot Soldier (an unreadable `.pck`) should ask. When a new DefiladeSE has been read through, add its fingerprint to `KNOWN` in `extender.rs`.
+
 ## Developer mode
 
 Tested in December 2026 with DefiladeSE 1.1.3 in the official 4.7.1 release template, not yet in the real game.
@@ -56,7 +58,7 @@ Tested in December 2026 with DefiladeSE 1.1.3 in the official 4.7.1 release temp
 - The helper is `mods/dmm_developer`, put in place by Play and hidden from the list by `is_ours`. It never reloads in an online game or in a headless process, where online battles run.
 - The check runs the person's own Godot on `developer/check.gd`. It adds a last line that can't compile, so Godot reports every mistake and never runs the script, not even its static variables. Of 82 scripts in 14 real mods, none got a false alarm from Godot. Repeat that with the `find_mistakes` example after changing it.
 - `DMM_TEST_GODOT=<Godot> cargo test -p dmm-core` includes the test that needs Godot. `developer_log` is an example for trying the helper outside the game.
-- A linked mod is a junction on Windows and a symbolic link elsewhere. Removing it moves only the link.
+- A linked mod is a junction on Windows and a symbolic link elsewhere. Removing it moves only the link. Linking refuses what the person hasn't approved, like `install::add`.
 
 ## Vanilla from Steam, modded from the manager
 
@@ -91,6 +93,6 @@ The user asked for a calm pace (December 2026). 0.5.0 is the only version publis
 
 - Never modify `Defilade.exe` or `Defilade.pck`.
 - Never delete a mod: move it to `mods_removed`.
-- Unpack and check an archive fully before changing anything in the game folder. Treat every archive as hostile (path escapes, links, huge files): every entry name goes through `safe_path` in `unpack.rs`. The archive libraries are pure Rust so that a hostile file can't exploit C code, and `rars` is built without its encryption and writing features.
+- Unpack and check an archive fully before changing anything in the game folder. Treat every archive as hostile (path escapes, links, huge files): every entry name goes through `safe_path` in `unpack.rs`, and a mod's id through `is_safe_name`. The archive libraries are pure Rust so that a hostile file can't exploit C code, and `rars` is built without its encryption and writing features.
 - Linux means the Windows build under Proton. There is no native Linux build of the game that we know of.
 - Update `README.md` when behaviour changes.

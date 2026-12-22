@@ -197,9 +197,20 @@ $("new-mod-form").onsubmit = async (e) => {
 
 $("link-mod").onclick = async () => {
   closeMenus();
-  let id;
-  await run(async () => (id = await invoke("developer_link")), () => (id ? "Linked. The game now loads this mod from your own folder." : ""));
-  if (id) showNew(id);
+  let found;
+  await run(async () => (found = await invoke("developer_look")));
+  if (!found) return;
+  const asks = found.findings.filter((f) => f.asks);
+  if (asks.length) {
+    const what = asks.map((f) => `it ${lowerFirst(f.text)} (${f.places.join("; ")})`).join("; ");
+    if (!(await ask(`Link ${found.name}? The check found that ${what}. Only link it if you wrote it or trust whoever did.`, "Link"))) return;
+  }
+  let linked = false;
+  await run(async () => {
+    await invoke("developer_link", { path: found.path, accepted: { [found.id]: asks.map((f) => f.kind) } });
+    linked = true;
+  }, "Linked. The game now loads this mod from your own folder.");
+  if (linked) showNew(found.id);
 };
 
 // In the details of a mod.

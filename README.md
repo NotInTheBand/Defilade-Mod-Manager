@@ -15,6 +15,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Changes the order mods load in, and the mods' own settings.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
+- Looks through each mod's files, and warns you before you add one that can do things outside the game.
 - Shows when a mod needs another mod that is missing or off.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Tells you when a newer version of the manager is out, and shows what changed in each version.
@@ -53,7 +54,24 @@ For a test build of the newest code, open the latest successful run on the [Acti
 
 Close the game before you change mods. The game reads them when it starts, and DefiladeSE can overwrite changes made while it is running.
 
-Mods are scripts that run with the same access to your computer as the game. Only install ones you trust.
+Mods are scripts that run with the same access to your computer as the game. Only install ones you trust, and see [what the check tells you](#what-a-mod-can-do).
+
+### What a mod can do
+
+DefiladeSE runs mods inside the game without limits, so a mod could read your files, start programs or go online. The manager can't prevent that. What it does is read a mod's files before adding it, without running them, and warn you if it finds something that:
+
+- starts programs, or opens files on your computer
+- connects to the internet
+- uses files outside the game's folders
+- changes how the game starts
+- hides what it does
+- can't be checked, such as program files and most `.pck` files with scripts in them
+
+A mod with a warning isn't ticked in the list, so it is only added if you choose it. A warning doesn't mean that the mod is harmful. The author's page may explain it. Mods you put in the folder yourself are checked too: open one to see **What it can do**, and choose **I trust this mod** to stop the warning. You are asked again if an update can do something new.
+
+A version of DefiladeSE that the manager doesn't know gives a warning as well, because it is program code. Check that you downloaded it from its [Nexus Mods page](https://www.nexusmods.com/defilade/mods/3).
+
+**No warning doesn't mean a mod is safe.** Someone who wants to hide something from the check can. It mostly helps against careless mods and simple malware, so keep your antivirus on and prefer mods whose authors you know.
 
 ### Add many mods at once
 
@@ -63,6 +81,7 @@ If there is more than one mod, or something to point out, you see a list first a
 
 - If the same mod is in there more than once, the one that looks newest is ticked. That goes by the mod's version, then by the upload time in the name Nexus Mods gave the file, then by the file's date.
 - Mods you already have are marked as an update, older, or already installed. Older and already installed ones aren't ticked.
+- Mods that can do things outside the game are marked, and aren't ticked.
 - Files that can't be installed are listed with the reason, and don't stop the rest.
 
 The manager also tells you if a mod is already installed twice.
@@ -115,7 +134,7 @@ To stop all of this, open **Options** and untick **Look for updates by itself**.
 
 Open the options and tick **Show tools for making mods**. It is off unless you turn it on.
 
-- **Start a mod:** **Add mods**, then **Make a new mod** puts a small working mod in your mods folder. If you keep your mod somewhere else, such as a Git folder, choose **Link my mod's folder**. The game then loads it from there. If you change its place in the load order, that is saved in your own `mod.json`.
+- **Start a mod:** **Add mods**, then **Make a new mod** puts a small working mod in your mods folder. If you keep your mod somewhere else, such as a Git folder, choose **Link my mod's folder**. The game then loads it from there, after the same [check](#what-a-mod-can-do) as any other mod. If you change its place in the load order, that is saved in your own `mod.json`.
 - **Log:** press Play in the manager, and everything mods log shows up at the bottom while you play, with the script and line it came from. That includes `print`, `push_error` and mistakes that keep a script from loading. If the game crashes, the last message shows how far your mod got. The log also names the scripts that called the one with the error.
 - **Reload:** when you save a `.gd` file of a mod you're working on, the game reloads its mods. **Reload in game** does it by hand, for example after changing a picture. Both do the same as **Reload Mods** in the F9 menu, so other mods reload too. Neither works during an online game.
 - **Check:** **Check my mods** looks for mistakes without running anything, and pressing Play does so too. It finds things like a misspelled DefiladeSE function or a missing file. Choose your own copy of [Godot 4.7.1](https://godotengine.org/download/archive/4.7.1-stable/) in the log's own options, and it also finds whatever would stop Godot from loading a script.

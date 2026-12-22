@@ -3,11 +3,11 @@
 
 use dmm_core::{
     changelog,
-    developer::{self, Config, Log, Position},
+    check::{self, Finding, Trusted},
+    developer::{self, Config, Linkable, Log, Position},
     extender::{self, Status},
     game::{Game, APP_ID},
-    install, manager,
-    mistakes::{self, Checked},
+    install, manager, mistakes,
     mods::{self, Mod},
     nexus,
     order::{self, Key},
@@ -33,6 +33,7 @@ const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
 const PRESETS: &str = "presets.json";
 const DEVELOPER: &str = "developer.json";
 const GODOT_PAGE: &str = "https://godotengine.org/download/archive/4.7.1-stable/";
+const TRUSTED: &str = "trusted.json";
 /// Set this to test without touching the person's own settings and presets.
 const CONFIG_DIR: &str = "DMM_CONFIG_DIR";
 
@@ -259,7 +260,15 @@ fn choose_mods(app: AppHandle, folder: bool) -> Result<Vec<PathBuf>> {
 /// Looks for mods in files and folders. Installs nothing.
 #[tauri::command(async)]
 fn scan_mods(app: AppHandle, busy: State<Busy>, paths: Vec<PathBuf>) -> Result<Scan> {
-    change(&app, &busy, |game| scan::scan(game, &paths))
+    let trusted = Trusted::read(&config_dir(&app)?.join(TRUSTED));
+    change(&app, &busy, |game| {
+        let mut scan = scan::scan(game, &paths)?;
+        for m in &mut scan.mods {
+            // Only for an update. Someone else's mod could use the same id.
+            m.trusted = m.installed.is_some() && trusted.covers(&m.id, &m.findings);
+        }
+        Ok(scan)
+    })
 }
 
 /// An archive or folder that `scan_mods` found, and which mods to install from it.
@@ -267,21 +276,36 @@ fn scan_mods(app: AppHandle, busy: State<Busy>, paths: Vec<PathBuf>) -> Result<S
 struct Item {
     path: PathBuf,
     ids: Vec<String>,
+    /// What the person was told these mods can do.
+    accepted: Trusted,
 }
 
 #[tauri::command(async)]
 fn install_mods(app: AppHandle, busy: State<Busy>, items: Vec<Item>) -> Result<Vec<String>> {
+    let file = config_dir(&app)?.join(TRUSTED);
     change(&app, &busy, |game| {
         let (mut done, mut failed) = (vec![], vec![]);
         let before = mods::list(game);
-        for Item { path, ids } in items {
-            match install::add(game, &path, Some(&ids)) {
-                Ok(names) => done.extend(names),
+        let mut trusted = Trusted::read(&file);
+        for Item {
+            path,
+            ids,
+            accepted,
+        } in items
+        {
+            match install::add(game, &path, Some(&ids), &accepted) {
+                Ok(names) => {
+                    done.extend(names);
+                    trusted.extend(accepted);
+                }
                 Err(e) => {
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
                     failed.push(format!("{name}: {e}"));
                 }
             }
+        }
+        if let Err(e) = trusted.write(&file) {
+            failed.push(e);
         }
         if !done.is_empty() {
             let placed = config_dir(&app)
@@ -327,14 +351,56 @@ fn set_enabled(app: AppHandle, busy: State<Busy>, key: Key, enabled: bool) -> Re
 
 #[tauri::command(async)]
 fn remove(app: AppHandle, busy: State<Busy>, key: Key) -> Result<()> {
+    let file = config_dir(&app)?.join(TRUSTED);
     change(&app, &busy, |game| {
         let gone = find_mod(game, &key)?;
         mods::remove(game, key.root, &key.entry, key.active_folder)?;
+        let mut trusted = Trusted::read(&file);
+        if trusted.forget(&gone.id) {
+            trusted.write(&file)?;
+        }
         change_presets(&app, game, |p, mods| {
             p.removed(&gone, mods);
             Ok(())
         })
     })
+}
+
+/// What an installed mod can do beyond the game.
+#[derive(Serialize)]
+struct Checked {
+    #[serde(flatten)]
+    key: Key,
+    findings: Vec<Finding>,
+    trusted: bool,
+}
+
+/// Looks through every installed mod, also ones that were put there by hand.
+#[tauri::command(async)]
+fn check_files(app: AppHandle) -> Result<Vec<Checked>> {
+    let game = game(&app)?;
+    let trusted = Trusted::read(&config_dir(&app)?.join(TRUSTED));
+    let checked = mods::list(&game).into_iter().map(|m| {
+        let findings = check::folder(&mods::path_of(&game, &m));
+        Checked {
+            key: Key::of(&m),
+            trusted: trusted.covers(&m.id, &findings),
+            findings,
+        }
+    });
+    Ok(checked.collect())
+}
+
+/// The person accepts what was found in a mod.
+#[tauri::command(async)]
+fn trust_mod(app: AppHandle, busy: State<Busy>, key: Key) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    let m = find_mod(&game, &key)?;
+    let file = config_dir(&app)?.join(TRUSTED);
+    let mut trusted = Trusted::read(&file);
+    trusted.trust(&m.id, &check::folder(&mods::path_of(&game, &m)));
+    trusted.write(&file)
 }
 
 /// `keys` names every readable mod, in the order they should load.
@@ -410,9 +476,9 @@ fn developer_new_mod(
     })
 }
 
-/// Returns the linked mod's id, or nothing if the person closed the picker.
+/// Asks for the folder of a mod and looks at it. Nothing if the person closed the picker.
 #[tauri::command(async)]
-fn developer_link(app: AppHandle, busy: State<Busy>) -> Result<Option<String>> {
+fn developer_look(app: AppHandle, busy: State<Busy>) -> Result<Option<Linkable>> {
     let picker = app
         .dialog()
         .file()
@@ -421,10 +487,24 @@ fn developer_link(app: AppHandle, busy: State<Busy>) -> Result<Option<String>> {
         return Ok(None);
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
+    change(&app, &busy, |game| developer::look(game, &path)).map(Some)
+}
+
+/// `accepted` is what the person was told this mod can do.
+#[tauri::command(async)]
+fn developer_link(
+    app: AppHandle,
+    busy: State<Busy>,
+    path: PathBuf,
+    accepted: Trusted,
+) -> Result<()> {
+    let file = config_dir(&app)?.join(TRUSTED);
     change(&app, &busy, |game| {
-        let id = developer::link(game, &path)?;
-        change_developer(&app, |c| c.work_on(&id, true))?;
-        Ok(Some(id))
+        let id = developer::link(game, &path, &accepted)?;
+        let mut trusted = Trusted::read(&file);
+        trusted.extend(accepted);
+        trusted.write(&file)?;
+        change_developer(&app, |c| c.work_on(&id, true))
     })
 }
 
@@ -444,7 +524,7 @@ fn developer_choose_godot(app: AppHandle, busy: State<Busy>) -> Result<bool> {
 
 /// Looks for mistakes in the mods being worked on. Runs none of them.
 #[tauri::command(async)]
-fn developer_check(app: AppHandle) -> Result<Checked> {
+fn developer_check(app: AppHandle) -> Result<mistakes::Checked> {
     // Without the lock, because Godot can take a moment.
     let config = Config::read(&developer_file(&app)?);
     Ok(mistakes::check(&game(&app)?, &config))
@@ -574,7 +654,15 @@ fn open_gone_page(app: AppHandle, id: String) -> Result<()> {
 #[tauri::command(async)]
 fn open_mod(app: AppHandle, key: Key) -> Result<()> {
     let game = game(&app)?;
-    open_folder(&app, &mods::path_of(&game, &find_mod(&game, &key)?))
+    let dir = mods::path_of(&game, &find_mod(&game, &key)?);
+    // macOS treats a folder called "x.app" as a program, so opening it would start it.
+    if cfg!(target_os = "macos") {
+        return app
+            .opener()
+            .reveal_item_in_dir(dir)
+            .map_err(|e| e.to_string());
+    }
+    open_folder(&app, &dir)
 }
 
 fn find_mod(game: &Game, key: &Key) -> Result<Mod> {
@@ -702,6 +790,8 @@ fn main() {
             load,
             check_extender,
             check_mods,
+            check_files,
+            trust_mod,
             check_manager,
             set_check_updates,
             changelog,
@@ -719,6 +809,7 @@ fn main() {
             developer_reload_on_save,
             developer_work_on,
             developer_new_mod,
+            developer_look,
             developer_link,
             developer_choose_godot,
             developer_check,

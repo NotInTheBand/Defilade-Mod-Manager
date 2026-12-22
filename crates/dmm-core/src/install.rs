@@ -1,13 +1,14 @@
 //! Installs mods, or DefiladeSE itself, from a .zip, .7z or .rar file or an unpacked folder.
 
 use crate::{
+    check::{self, Finding, Trusted},
     ctx, developer, extender,
     extender::EXTENDER_FOLDER,
     game::{Build, Game},
     mods::{self, is_plain_name, Manifest},
     nexus::{self, Source},
     order,
-    unpack::{copy_in, unpack, unpack_some},
+    unpack::{copy_in, is_safe_name, unpack, unpack_some},
     Result,
 };
 use std::fs;
@@ -54,11 +55,7 @@ pub(crate) fn look<T>(
         return then(&contents(game, item, None)?);
     }
     let staging = Staging::new(game)?;
-    unpack_some(item, &staging.0, &|path| {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let name = name.to_ascii_lowercase();
-        name == "mod.json" || name == "defiladese.gd" || name.starts_with("libsentry")
-    })?;
+    unpack_some(item, &staging.0, &|path| !check::is_media(path))?;
     then(&contents(game, &staging.0, Some(&staging.0))?)
 }
 
@@ -75,6 +72,7 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
             m.id = dir.file_name().unwrap_or_default().to_string_lossy().into();
         }
         if !is_plain_name(&m.id)
+            || !is_safe_name(&m.id)
             || m.id.eq_ignore_ascii_case(EXTENDER_FOLDER)
             || m.id.eq_ignore_ascii_case(developer::FOLDER)
         {
@@ -109,15 +107,62 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
     }
 }
 
-/// Takes any format `unpack` knows, not only .zip.
+impl Contents {
+    /// What there is to tell about DefiladeSE, if this is that.
+    pub fn check_extender(&self) -> Vec<Finding> {
+        match &self.extender {
+            Some((loader, folder)) if !extender::is_known(loader, folder) => {
+                let name = loader.file_name().unwrap_or_default();
+                check::unknown_loader(&name.to_string_lossy())
+            }
+            _ => vec![],
+        }
+    }
+}
+
+/// Stops anything that the person hasn't been told about.
+pub(crate) fn refuse_unless(
+    trusted: &Trusted,
+    id: &str,
+    name: &str,
+    findings: &[Finding],
+) -> Result<()> {
+    if trusted.covers(id, findings) {
+        return Ok(());
+    }
+    let asks = findings.iter().filter(|f| f.asks);
+    let asks: Vec<_> = asks
+        .map(|f| format!("{} ({})", f.text, f.places.join("; ")))
+        .collect();
+    Err(format!(
+        "\"{name}\" wasn't added, because you haven't approved this yet: {}",
+        asks.join(". ")
+    ))
+}
+
+/// For tests and trying things out: takes everything in any format `unpack` knows, and
+/// doesn't ask about what the check finds.
 pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
-    add(game, archive, None)
+    let trusted = look(game, archive, |found| {
+        let mut trusted = Trusted::default();
+        trusted.trust(EXTENDER_FOLDER, &found.check_extender());
+        for (dir, m) in &found.mods {
+            trusted.trust(&m.id, &check::folder(dir));
+        }
+        Ok(trusted)
+    })?;
+    add(game, archive, None, &trusted)
 }
 
 /// Installs from an archive or an unpacked mod. `only` picks mods in it by id. Returns the
-/// names of what was installed. Nothing in the game changes until everything has been
+/// names of what was installed. `trusted` is what the person has approved. Nothing in the game changes until everything has been
 /// unpacked and checked.
-pub fn add(game: &Game, item: &Path, only: Option<&[String]>) -> Result<Vec<String>> {
+pub fn add(
+    game: &Game,
+    item: &Path,
+    only: Option<&[String]>,
+    trusted: &Trusted,
+) -> Result<Vec<String>> {
     let root = game.mod_roots.first().ok_or("No mod folder found")?;
     let staging = Staging::new(game)?;
     let is_archive = !item.is_dir();
@@ -129,6 +174,13 @@ pub fn add(game: &Game, item: &Path, only: Option<&[String]>) -> Result<Vec<Stri
         copy_in(item, &staging.0.join(name))?;
     }
     let found = contents(game, &staging.0, Some(&staging.0))?;
+
+    refuse_unless(
+        trusted,
+        EXTENDER_FOLDER,
+        extender::NAME,
+        &found.check_extender(),
+    )?;
 
     let mut done = Vec::new();
     if let Some((loader, folder)) = found.extender {
@@ -143,6 +195,17 @@ pub fn add(game: &Game, item: &Path, only: Option<&[String]>) -> Result<Vec<Stri
     plan.retain(|(_, m)| only.is_none_or(|ids| ids.contains(&m.id)));
     if done.is_empty() && plan.is_empty() {
         return Err("The mods in it changed since you chose them. Add it again.".into());
+    }
+
+    let installed = mods::list(game);
+    let same = |id: &str, m: &Manifest| id.eq_ignore_ascii_case(&m.id);
+    for (dir, m) in &plan {
+        let name = if m.name.is_empty() { &m.id } else { &m.name };
+        refuse_unless(trusted, &m.id, name, &check::folder(dir))?;
+        // Two mods in one folder would both break.
+        if root.join(&m.id).exists() && !installed.iter().any(|o| same(&o.id, m)) {
+            return Err(format!("The folder \"{}\" in your mods folder belongs to another mod. Remove or rename that one first.", m.id));
+        }
     }
 
     ctx(fs::create_dir_all(root), "Could not create the mods folder")?;
@@ -352,6 +415,62 @@ pub(crate) mod tests {
         let json = g.mod_roots[0].join("cool/mod.json");
         fs::write(json, r#"{"id":"cool","version":"3"}"#).unwrap();
         assert_eq!(page(&g), None);
+    }
+
+    #[test]
+    fn adds_nothing_the_person_was_not_told_about() {
+        let t = tempfile::tempdir().unwrap();
+        let (g, z) = (game(t.path()), t.path().join("a.zip"));
+        let files = [
+            ("ok/mod.json", r#"{"id":"ok"}"#),
+            ("ok/main.gd", "extends Node"),
+            ("net/mod.json", r#"{"id":"net","name":"Net"}"#),
+            ("net/lib/a.gd", "\nvar h = HTTPRequest.new()"),
+        ];
+        make_zip(&z, &files);
+        let mut trusted = Trusted::default();
+        let refused = super::add(&g, &z, None, &trusted).unwrap_err();
+        assert!(refused.contains("\"Net\"") && refused.contains("lib/a.gd, line 2"));
+        assert!(mods::list(&g).is_empty());
+        // The harmless one can still be picked by itself.
+        assert_eq!(
+            super::add(&g, &z, Some(&["ok".into()]), &trusted).unwrap(),
+            ["ok"]
+        );
+        let found = look(&g, &z, |f| {
+            let net = f.mods.iter().find(|m| m.1.id == "net").unwrap();
+            Ok(check::folder(&net.0))
+        });
+        trusted.trust("net", &found.unwrap());
+        assert_eq!(super::add(&g, &z, None, &trusted).unwrap().len(), 2);
+
+        // Anything that says it is DefiladeSE brings program code.
+        fs::write(t.path().join(DLL), "game").unwrap();
+        make_zip(
+            &z,
+            &[(DLL, LOADER), ("mods/DefiladeSE/core/DefiladeSE.gd", "")],
+        );
+        assert!(super::add(&g, &z, None, &trusted)
+            .unwrap_err()
+            .contains(DLL));
+        assert_eq!(status(&g), Status::Missing);
+        assert_eq!(fs::read(t.path().join(DLL)).unwrap(), b"game");
+    }
+
+    #[test]
+    fn keeps_out_of_the_folders_of_other_mods() {
+        let t = tempfile::tempdir().unwrap();
+        let (g, z) = (game(t.path()), t.path().join("a.zip"));
+        for id in ["DefiladeSE.", "cool ", "nul", "a?b", "a/b", "x:y"] {
+            make_zip(&z, &[("a/mod.json", &format!(r#"{{"id":"{id}"}}"#))]);
+            assert!(from_zip(&g, &z).unwrap_err().contains("unusable"), "{id}");
+        }
+        let taken = g.mod_roots[0].join("cool");
+        fs::create_dir_all(&taken).unwrap();
+        fs::write(taken.join("mod.json"), r#"{"id":"other"}"#).unwrap();
+        make_zip(&z, &[("mod.json", r#"{"id":"cool"}"#), ("b.gd", "x")]);
+        assert!(from_zip(&g, &z).unwrap_err().contains("another mod"));
+        assert_eq!(fs::read_dir(&taken).unwrap().count(), 1);
     }
 
     #[test]
