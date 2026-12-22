@@ -15,7 +15,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 - `src-tauri`: thin Tauri commands over the core.
 - `ui`: the page. Mod text is untrusted, so set it with `textContent`, never `innerHTML`, and through `plain` where `el`, `say` or `ask` don't do that already. `stay_here` in `src-tauri` keeps the window from opening any other page.
 - A file name that comes from a mod goes through `holds` in `unpack.rs` before anything looks for it. On Windows, only checking whether `\\server\file` exists signs in to that server with the player's account.
-- `.github/workflows/build.yml`: lints, tests, builds and test-installs on all three systems. Run by hand with `draft_release` ticked, it also makes a draft GitHub release with the text in `.github/release-notes.md`. Only the user publishes it.
+- `.github/workflows/build.yml`: lints, tests, builds and test-installs on all three systems. Run by hand with `draft_release` ticked, it also makes a draft GitHub release with the text in `.github/release-notes.md`. Only the user publishes it. Actions are named by commit, a draft release is built only from `main` and without the build cache, and Cargo runs with `--locked`.
 - Mac builds are signed ad hoc (`signingIdentity: "-"`). Without that, macOS calls a downloaded app damaged and offers no way to open it.
 
 ## Commands
@@ -109,4 +109,5 @@ The user asked for a calm pace (December 2026). 0.5.0 is the only version publis
 - Never delete a mod: move it to `mods_removed`.
 - Unpack and check an archive fully before changing anything in the game folder. Treat every archive as hostile (path escapes, links, huge files): every entry name goes through `safe_path` in `unpack.rs`, and a mod's id through `is_safe_name`. The archive libraries are pure Rust so that a hostile file can't exploit C code, and `rars` is built without its encryption and writing features.
 - Linux means the Windows build under Proton. There is no native Linux build of the game that we know of.
+- After any change to `Cargo.lock`, run `python .github/licences.py` and commit `THIRD-PARTY-LICENSES.txt`, which ships with the app. CI checks it.
 - Update `README.md` when behaviour changes.
