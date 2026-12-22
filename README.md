@@ -137,6 +137,8 @@ The game only starts with mods once that background process is running. If a vir
 
 This also applies if you installed DefiladeSE by hand or with Vortex: once you open this manager, starting from Steam runs the game without mods.
 
+Until the game opens, a picture shows your preset and how long it has been starting. It closes by itself once Defilade's window is there, never takes the focus, and stays behind any window you put over it. **Hide** closes it for this start. If the game closes again before it opened, the picture says so and takes you to the report. On Mac and Linux it goes away a few seconds after Defilade starts running, which can be just before you see the game. To turn it off, open **Options** and untick **Show a picture while Defilade starts**.
+
 ### When something goes wrong
 
 After a game with mods, the manager reads DefiladeSE's and the game's logs. If a mod didn't load or the game crashed, it says so at the bottom of the window. **See report** explains each problem and what to try. **Copy report** gives you a text to send to the mod's author, with your mods, the problems and DefiladeSE's log. It leaves your user name out of folder names, but mods can write anything in that log, so look it over before you post it. Nothing is sent anywhere by itself.

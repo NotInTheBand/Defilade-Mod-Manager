@@ -1,6 +1,8 @@
 // No console window behind the app in Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod splash;
+
 use dmm_core::{
     changelog,
     check::{self, Finding, Trusted},
@@ -54,6 +56,8 @@ struct Settings {
     game_dir: Option<PathBuf>,
     /// Look for updates without being asked.
     check_updates: bool,
+    /// Show a picture until the game opens.
+    splash: bool,
 }
 
 impl Default for Settings {
@@ -61,6 +65,7 @@ impl Default for Settings {
         Settings {
             game_dir: None,
             check_updates: true,
+            splash: true,
         }
     }
 }
@@ -70,6 +75,7 @@ struct View {
     /// This app's own version.
     version: &'static str,
     check_updates: bool,
+    splash: bool,
     game: Option<Game>,
     extender: Option<Status>,
     extender_version: Option<String>,
@@ -127,6 +133,7 @@ fn read_settings(app: &AppHandle) -> Settings {
     serde_json::from_slice(&bytes).unwrap_or(Settings {
         game_dir: None,
         check_updates: false,
+        ..Settings::default()
     })
 }
 
@@ -157,6 +164,7 @@ fn game(app: &AppHandle) -> Result<Game> {
 fn load(app: AppHandle, busy: State<Busy>) -> View {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = find_game(&app);
+    let settings = read_settings(&app);
     let mut problems = Vec::new();
     if let Some(g) = &game {
         problems.extend(session::tidy(g, || spawn_guard(g)).err());
@@ -175,7 +183,8 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
     View {
         developer: game.as_ref().and_then(|g| view_developer(&app, g, &mods)),
         version: env!("CARGO_PKG_VERSION"),
-        check_updates: read_settings(&app).check_updates,
+        check_updates: settings.check_updates,
+        splash: settings.splash,
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
         running: game
@@ -265,6 +274,11 @@ fn check_manager() -> Result<manager::Answer> {
 #[tauri::command(async)]
 fn set_check_updates(app: AppHandle, on: bool) -> Result<()> {
     change_settings(&app, |s| s.check_updates = on)
+}
+
+#[tauri::command(async)]
+fn set_splash(app: AppHandle, on: bool) -> Result<()> {
+    change_settings(&app, |s| s.splash = on)
 }
 
 #[tauri::command]
@@ -837,7 +851,7 @@ fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
     if !session::active(&game) {
         developer::prepare(&game, &Config::read(&developer_file(&app)?))?;
     }
-    session::play(
+    let left_out = session::play(
         &game,
         || spawn_guard(&game),
         || {
@@ -845,7 +859,26 @@ fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
                 .open_url(format!("steam://rungameid/{APP_ID}"), None::<&str>)
                 .map_err(|e| e.to_string())
         },
-    )
+    )?;
+    if read_settings(&app).splash {
+        let (own, with) = (app.clone(), game.clone());
+        splash::show(&app, game, move || splash_mods(&own, &with));
+    }
+    Ok(left_out)
+}
+
+/// Nothing if this game runs without mods.
+fn splash_mods(app: &AppHandle, game: &Game) -> Option<splash::Mods> {
+    if !session::guarded(game) {
+        return None;
+    }
+    let mods = mods::list(game);
+    let presets = view_presets(app, &mods).ok().filter(|p| !p.edited);
+    let current = presets.and_then(|p| p.list.into_iter().find(|p| p.current));
+    Some(splash::Mods {
+        preset: current.map(|p| p.name),
+        on: mods.iter().filter(|m| m.enabled).count(),
+    })
 }
 
 /// How long the guard may take to start. Normally well under a second.
@@ -948,6 +981,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(stay_here())
         .manage(Busy::default())
+        .manage(splash::Splash::default())
         .invoke_handler(tauri::generate_handler![
             load,
             check_extender,
@@ -956,6 +990,7 @@ fn main() {
             trust_mod,
             check_manager,
             set_check_updates,
+            set_splash,
             changelog,
             open_mod_page,
             choose_game,
@@ -1002,7 +1037,10 @@ fn main() {
             open_mod,
             open_mods,
             open_page,
-            play
+            play,
+            splash::splash_state,
+            splash::splash_close,
+            splash::splash_report
         ])
         .run(context)
         .expect("could not start Defilade Mod Management");
