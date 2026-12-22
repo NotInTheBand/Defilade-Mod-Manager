@@ -15,6 +15,7 @@ use crate::{
     mac, session, Result,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -37,6 +38,40 @@ pub enum Status {
     /// replaced one that was installed by hand.
     NeedsReinstall,
     Missing,
+}
+
+/// Fingerprints of releases that were checked by hand, made by `fingerprint` from the
+/// download on Nexus Mods. The loader is program code, so any other one is asked about.
+const KNOWN: [&str; 1] = [
+    // 1.1.3 for Windows
+    "f77e6a176e18e666b6494981509d437a7e20b3779307a8d01e5e0679b4c9c00d",
+];
+
+pub(crate) fn is_known(loader: &Path, folder: &Path) -> bool {
+    fingerprint(loader, folder).is_ok_and(|f| KNOWN.contains(&f.as_str()))
+}
+
+/// Covers the loader, and the name and contents of every file in the DefiladeSE folder.
+fn fingerprint(loader: &Path, folder: &Path) -> std::io::Result<String> {
+    let mut files = vec![(String::new(), loader.to_path_buf())];
+    let mut dirs = vec![(String::new(), folder.to_path_buf())];
+    while let Some((name, dir)) = dirs.pop() {
+        for e in fs::read_dir(dir)? {
+            let e = e?;
+            let name = format!("{name}/{}", e.file_name().to_string_lossy());
+            match e.file_type()?.is_dir() {
+                true => dirs.push((name, e.path())),
+                false => files.push((name, e.path())),
+            }
+        }
+    }
+    files.sort();
+    let mut all = Sha256::new();
+    for (name, path) in files {
+        all.update(Sha256::digest(name));
+        all.update(Sha256::digest(fs::read(path)?));
+    }
+    Ok(all.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Which .zip the installed copy came from.

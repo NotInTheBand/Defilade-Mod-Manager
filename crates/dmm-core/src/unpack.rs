@@ -65,6 +65,13 @@ fn safe_path(name: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Whether every system can make a folder with exactly this name.
+pub(crate) fn is_safe_name(name: &str) -> bool {
+    safe_path(name).is_ok_and(|p| p == Path::new(name))
+        && !name.contains(['/', '\\', '<', '>', '"', '|', '?', '*'])
+        && !name.ends_with(['.', ' '])
+}
+
 /// Windows opens a device, not a file, for names like `NUL` or `com1.txt`.
 fn is_device(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or_default().trim_end();

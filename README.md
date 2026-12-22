@@ -15,6 +15,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Changes the order mods load in, and the mods' own settings.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
+- Looks through each mod's files, and warns you before you add one that can do things outside the game.
 - Shows when a mod needs another mod that is missing or off.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Copies your campaign and game settings before each game with mods, and puts them back if you ask.
@@ -53,7 +54,24 @@ For a test build of the newest code, open the latest successful run on the [Acti
 
 Close the game before you change mods. The game reads them when it starts, and DefiladeSE can overwrite changes made while it is running.
 
-Mods are scripts that run with the same access to your computer as the game. Only install ones you trust.
+Mods are scripts that run with the same access to your computer as the game. Only install ones you trust, and see [what the check tells you](#what-a-mod-can-do).
+
+### What a mod can do
+
+DefiladeSE runs mods inside the game without limits, so a mod could read your files, start programs or go online. The manager can't prevent that. What it does is read a mod's files before adding it, without running them, and warn you if it finds something that:
+
+- starts programs, or opens files on your computer
+- connects to the internet
+- uses files outside the game's folders
+- changes how the game starts
+- hides what it does
+- can't be checked, such as program files and most `.pck` files with scripts in them
+
+A mod with a warning isn't ticked in the list, so it is only added if you choose it. A warning doesn't mean that the mod is harmful. The author's page may explain it. Mods you put in the folder yourself are checked too: open one to see **What it can do**, and choose **I trust this mod** to stop the warning. You are asked again if an update can do something new.
+
+A version of DefiladeSE that the manager doesn't know gives a warning as well, because it is program code. Check that you downloaded it from its [Nexus Mods page](https://www.nexusmods.com/defilade/mods/3).
+
+**No warning doesn't mean a mod is safe.** Someone who wants to hide something from the check can. It mostly helps against careless mods and simple malware, so keep your antivirus on and prefer mods whose authors you know.
 
 ### Add many mods at once
 
@@ -63,6 +81,7 @@ If there is more than one mod, or something to point out, you see a list first a
 
 - If the same mod is in there more than once, the one that looks newest is ticked. That goes by the mod's version, then by the upload time in the name Nexus Mods gave the file, then by the file's date.
 - Mods you already have are marked as an update, older, or already installed. Older and already installed ones aren't ticked.
+- Mods that can do things outside the game are marked, and aren't ticked.
 - Files that can't be installed are listed with the reason, and don't stop the rest.
 
 The manager also tells you if a mod is already installed twice.

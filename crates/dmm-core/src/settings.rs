@@ -16,8 +16,10 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const MAX_SCRIPT: u64 = 4 * 1024 * 1024;
+const MAX_SCRIPT: u64 = 1024 * 1024;
 const MAX_SCRIPTS: usize = 500;
+/// Each one can mean a search through the whole script.
+const MAX_CALLS: usize = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -139,8 +141,11 @@ fn scripts(dir: &Path) -> Vec<String> {
 fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
     let (mut found, mut buttons) = (Vec::<Setting>::new(), Vec::new());
     let mut unclear = false;
+    let mut left = MAX_CALLS;
     for text in scripts {
-        for call in calls(text) {
+        let calls = calls(text, left);
+        left -= calls.len();
+        for call in calls {
             let Some((key, spec)) = call else {
                 unclear = true;
                 continue;
@@ -259,9 +264,9 @@ type Call = Option<(String, Vec<(String, Lit)>)>;
 
 /// Every `register_setting(...)` in a script. None for one whose key or details are not
 /// written out in place.
-fn calls(text: &str) -> Vec<Call> {
+fn calls(text: &str, most: usize) -> Vec<Call> {
     let mut out = Vec::new();
-    for (at, name) in text.match_indices("register_setting") {
+    for (at, name) in text.match_indices("register_setting").take(most) {
         let line = text[..at].rsplit('\n').next().unwrap_or_default();
         let after = &text[at + name.len()..];
         if line.trim_start().starts_with('#')

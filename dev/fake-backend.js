@@ -1,6 +1,6 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
-// githubonly, apart, badzip, twice, shared or problem to the address for other situations.
+// githubonly, apart, badzip, twice, shared, risky or problem to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -52,7 +52,15 @@ const change = (action) => (args) => {
 };
 let checkUpdates = state !== "checksoff";
 const none = ["nogame", "noextender"].includes(state);
+const finding = (kind, text, asks, ...places) => ({ kind, text, asks, places });
+const online = finding("internet", "Can connect to the internet", true, "main.gd, line 12", "net/client.gd, line 3");
+const locked = finding("packed", "Contains files this check can't look inside", true, "drone.pck");
+const deletes = finding("deletes", "Can delete or rename files. Many mods do this with their own saves", false, "save.gd, line 88");
+const findings = { names: [deletes], ...(state === "risky" && { drone: [online, locked], night: [online] }) };
+const trusted = new Set();
 const commands = {
+  check_files: () => mods.map((m) => ({ root: m.root, entry: m.entry, active_folder: m.active_folder, findings: findings[m.entry] ?? [], trusted: trusted.has(m.entry) || !(findings[m.entry] ?? []).some((f) => f.asks) })),
+  trust_mod: ({ key }) => { trusted.add(key.entry); },
   load: () => {
     const on = new Set(mods.filter((m) => m.active_folder && !m.problem).map((m) => m.id));
     const now = snapshot();
@@ -101,7 +109,7 @@ const commands = {
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: change(({ paths }) => {
-    const found = (file, id, name, version, state = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state, installed, repeated, pick });
+    const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "smoke" || (id === "input_helper" && state === "risky") ? [online, deletes] : [], trusted: false });
     if (paths[0].endsWith(".zip")) return { mods: [found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0")], failed: [], other: [] };
     if (state === "badzip") return { mods: [], failed: [{ file: "broken.zip", problem: "Could not read the file as a .zip, .7z or .rar archive" }], other: [] };
     return {
