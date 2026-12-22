@@ -11,7 +11,8 @@ use crate::{
     game::Game,
     install, keys,
     mods::{self, is_plain_name, read_json, Manifest, Mod},
-    text::without_user_name,
+    names,
+    text::{json_from_godot, without_user_name},
     unpack::{holds, is_safe_name},
     write_json, Result,
 };
@@ -25,6 +26,11 @@ use std::path::{Path, PathBuf};
 /// Also its id. `install` refuses a mod that calls itself this.
 pub(crate) const FOLDER: &str = "dmm_developer";
 const HELPER: &str = include_str!("../developer/helper.gd");
+/// What finds hidden mistakes, in the helper's folder too.
+const PARTS: [(&str, &str); 2] = [
+    ("watch.gd", include_str!("../developer/watch.gd")),
+    ("builtins.json", include_str!("../developer/builtins.json")),
+];
 const TEMPLATE: &str = include_str!("../developer/template.gd");
 const REQUEST: &str = "request.json";
 /// How much of a log is handed over at a time.
@@ -40,6 +46,8 @@ pub struct Config {
     pub on: bool,
     /// Reload mods in the running game when one of `mods` changes.
     pub reload: bool,
+    /// Load `mods` with checks for what the released game passes over without a word.
+    pub find_mistakes: bool,
     /// Ids of the mods the person is working on.
     pub mods: Vec<String>,
     /// The person's own Godot, for checking scripts.
@@ -51,6 +59,7 @@ impl Default for Config {
         Config {
             on: false,
             reload: true,
+            find_mistakes: false,
             mods: vec![],
             godot: None,
         }
@@ -116,6 +125,7 @@ fn looks_like_ours(dir: &Path) -> bool {
     let known = |e: fs::DirEntry| {
         let name = e.file_name().to_string_lossy().into_owned();
         ["mod.json", "main.gd", REQUEST, "request.json.tmp"].contains(&name.as_str())
+            || PARTS.iter().any(|(part, _)| *part == name)
             || is_log(&name)
     };
     dir.file_name().is_some_and(|n| n == FOLDER)
@@ -151,7 +161,9 @@ pub fn prepare(game: &Game, config: &Config) -> Result<()> {
     }
     ctx(fs::create_dir_all(&dir), what)?;
     write_json(&dir.join("mod.json"), &manifest(), what)?;
-    ctx(fs::write(dir.join("main.gd"), HELPER), what)?;
+    for (name, text) in PARTS.into_iter().chain([("main.gd", HELPER)]) {
+        ctx(fs::write(dir.join(name), text), what)?;
+    }
     // It can be switched off in the F9 menu like any mod, but here it was just asked for.
     mods::switch_on_in_game(game, FOLDER)?;
     request(game, config, false)
@@ -171,6 +183,7 @@ pub fn request(game: &Game, config: &Config, now: bool) -> Result<()> {
         "reload": last.unwrap_or(0) + u64::from(now),
         "auto": config.reload,
         "watch": config.mods,
+        "find_mistakes": config.find_mistakes,
     });
     write_json(&file, &request, "Could not reach the developer helper")
 }
@@ -262,7 +275,7 @@ pub fn log(game: &Game, position: &Position) -> Log {
         };
         if read.is_ok() {
             log.more |= full;
-            let text = String::from_utf8_lossy(&bytes[..whole]);
+            let text = json_from_godot(&bytes[..whole]);
             let entries = text.lines().filter_map(|l| serde_json::from_str(l).ok());
             log.entries.extend(entries.map(tidy));
         }
@@ -318,7 +331,12 @@ fn id_from(name: &str) -> String {
 /// Where a new mod can go, if nothing has that id yet.
 fn free_place(game: &Game, id: &str) -> Result<PathBuf> {
     let root = game.mod_roots.first().ok_or("No mod folder found")?;
-    let reserved = [extender::EXTENDER_FOLDER, keys::FOLDER, FOLDER];
+    let reserved = [
+        extender::EXTENDER_FOLDER,
+        keys::FOLDER,
+        names::FOLDER,
+        FOLDER,
+    ];
     if reserved.iter().any(|r| id.eq_ignore_ascii_case(r)) {
         return Err(format!("A mod can't use the id \"{id}\""));
     }
@@ -488,7 +506,7 @@ mod tests {
         request(&g, &on(), false).unwrap();
         assert_eq!(
             asked(),
-            json!({"reload": 1, "auto": true, "watch": ["mine"]})
+            json!({"reload": 1, "auto": true, "watch": ["mine"], "find_mistakes": false})
         );
 
         prepare(&g, &Config::default()).unwrap();
@@ -538,9 +556,11 @@ mod tests {
 
         // The next game starts a new log.
         prepare(&g, &on()).unwrap();
-        fs::write(file.with_file_name("log-13.jsonl"), "{\"text\":\"c\"}\n").unwrap();
+        // Godot leaves control characters as they are, such as those for coloured text.
+        let coloured = "{\"text\":\"c\u{1b}[0m\"}\n";
+        fs::write(file.with_file_name("log-13.jsonl"), coloured).unwrap();
         let third = log(&g, &second.position);
-        assert!(third.fresh && third.entries[0].text == "c");
+        assert!(third.fresh && third.entries[0].text == "c\u{1b}[0m");
     }
 
     #[test]

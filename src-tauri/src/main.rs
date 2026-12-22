@@ -13,7 +13,9 @@ use dmm_core::{
     game::{Game, APP_ID},
     install, keys, manager, mistakes,
     mods::{self, Mod},
-    nexus,
+    names::{self, Affected, Hits, Reference, Show},
+    nexus::{self, Source, Trouble},
+    notes,
     order::{self, Key},
     presets::{self, Presets},
     report::{self, LastGame},
@@ -42,6 +44,8 @@ const PRESETS: &str = "presets.json";
 const CLASHES: &str = "clashes.json";
 const DEVELOPER: &str = "developer.json";
 const GODOT_PAGE: &str = "https://godotengine.org/download/archive/4.7.1-stable/";
+/// The folder with the lists of names in the game.
+const NAMES: &str = "names";
 const TRUSTED: &str = "trusted.json";
 /// Set this to test without touching the person's own settings and presets.
 const CONFIG_DIR: &str = "DMM_CONFIG_DIR";
@@ -49,6 +53,10 @@ const CONFIG_DIR: &str = "DMM_CONFIG_DIR";
 /// Held for every change, so two clicks can't move the same files at once.
 #[derive(Default)]
 struct Busy(Mutex<()>);
+
+/// The list of the game's names, once someone has searched it.
+#[derive(Default)]
+struct Names(Mutex<Reference>);
 
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
@@ -58,6 +66,8 @@ struct Settings {
     check_updates: bool,
     /// Show a picture until the game opens.
     splash: bool,
+    /// Mods the person keeps although Nexus Mods took them down, as `kept_name` writes them.
+    kept: Vec<String>,
 }
 
 impl Default for Settings {
@@ -66,6 +76,7 @@ impl Default for Settings {
             game_dir: None,
             check_updates: true,
             splash: true,
+            kept: vec![],
         }
     }
 }
@@ -76,6 +87,7 @@ struct View {
     version: &'static str,
     check_updates: bool,
     splash: bool,
+    kept: Vec<String>,
     game: Option<Game>,
     extender: Option<Status>,
     extender_version: Option<String>,
@@ -100,6 +112,7 @@ struct View {
 #[derive(Serialize)]
 struct Developer {
     reload: bool,
+    find_mistakes: bool,
     /// Ids of the mods being worked on.
     mods: Vec<String>,
     godot: Option<PathBuf>,
@@ -133,6 +146,7 @@ fn read_settings(app: &AppHandle) -> Settings {
     serde_json::from_slice(&bytes).unwrap_or(Settings {
         game_dir: None,
         check_updates: false,
+        kept: vec![],
         ..Settings::default()
     })
 }
@@ -164,10 +178,17 @@ fn game(app: &AppHandle) -> Result<Game> {
 fn load(app: AppHandle, busy: State<Busy>) -> View {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = find_game(&app);
-    let settings = read_settings(&app);
     let mut problems = Vec::new();
     if let Some(g) = &game {
         problems.extend(session::tidy(g, || spawn_guard(g)).err());
+    }
+    let running = game
+        .as_ref()
+        .is_some_and(|g| session::game_running(g.build));
+    let guarded = game.as_ref().is_some_and(session::guarded);
+    if let (Some(g), Ok(dir), false) = (&game, config_dir(&app), running || guarded) {
+        // Only extra information, so a failure isn't worth a message.
+        let _ = names::collect(g, &dir.join(NAMES));
     }
     let mods = game.as_ref().map(mods::list).unwrap_or_default();
     let damaged = damaged(&app);
@@ -180,17 +201,17 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         }
         None => None,
     };
+    let settings = read_settings(&app);
     View {
         developer: game.as_ref().and_then(|g| view_developer(&app, g, &mods)),
         version: env!("CARGO_PKG_VERSION"),
         check_updates: settings.check_updates,
         splash: settings.splash,
+        kept: settings.kept,
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
-        running: game
-            .as_ref()
-            .is_some_and(|g| session::game_running(g.build)),
-        guarded: game.as_ref().is_some_and(session::guarded),
+        running,
+        guarded,
         report: game.as_ref().and_then(|g| report::last(g, &mods)),
         switches: game.as_ref().map(settings::switches).unwrap_or_default(),
         problem: (!problems.is_empty()).then(|| problems.join("\n")),
@@ -248,6 +269,7 @@ fn view_developer(app: &AppHandle, game: &Game, mods: &[Mod]) -> Option<Develope
     };
     config.on.then(|| Developer {
         reload: config.reload,
+        find_mistakes: config.find_mistakes,
         mods: config.mods,
         godot: config.godot,
         links: mods.iter().filter_map(link).collect(),
@@ -259,10 +281,32 @@ fn check_extender(app: AppHandle) -> Result<Check> {
     updates::check(&game(&app)?, env!("CARGO_PKG_VERSION"))
 }
 
-/// Author, version and update of each mod whose Nexus Mods page is known.
+/// Author, version, update and any trouble of each mod whose Nexus Mods page is known.
 #[tauri::command(async)]
 fn check_mods(app: AppHandle) -> Result<Vec<nexus::Found>> {
     nexus::check(&game(&app)?, env!("CARGO_PKG_VERSION"))
+}
+
+/// Hides the warning that Nexus Mods took this file down. Another file, or another reason,
+/// gives a new one.
+#[tauri::command(async)]
+fn keep_mod(app: AppHandle, busy: State<Busy>, key: Key, trouble: Trouble) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let source = find_mod(&game(&app)?, &key)?.source;
+    let source = source.ok_or("This mod's Nexus Mods page isn't known")?;
+    let name = kept_name(&source, trouble)?;
+    change_settings(&app, |s| {
+        if !s.kept.contains(&name) {
+            s.kept.push(name);
+        }
+    })
+}
+
+/// Such as "168/11931356/staff". The window writes it the same way.
+fn kept_name(source: &Source, trouble: Trouble) -> Result<String> {
+    let trouble = serde_json::to_value(trouble).map_err(|e| e.to_string())?;
+    let trouble = trouble.as_str().unwrap_or_default();
+    Ok(format!("{}/{}/{trouble}", source.mod_id, source.size))
 }
 
 /// Whether a newer version of this app is out.
@@ -405,9 +449,9 @@ fn refuse_while_running(game: &Game) -> Result<()> {
 }
 
 #[tauri::command(async)]
-fn set_enabled(app: AppHandle, busy: State<Busy>, key: Key, enabled: bool) -> Result<()> {
+fn set_all_enabled(app: AppHandle, busy: State<Busy>, keys: Vec<Key>, enabled: bool) -> Result<()> {
     change(&app, &busy, |game| {
-        mods::set_enabled(game, key.root, &key.entry, key.active_folder, enabled)
+        mods::set_all_enabled(game, &keys, enabled)
     })
 }
 
@@ -552,10 +596,37 @@ fn hide_problems(app: AppHandle, busy: State<Busy>) -> Result<()> {
     report::hide_problems(&game(&app)?)
 }
 
+/// Moves files that mods left beside the game out of its folder.
+#[tauri::command(async)]
+fn take_out_files(app: AppHandle, busy: State<Busy>) -> Result<()> {
+    change(&app, &busy, report::take_out_files)
+}
+
 #[tauri::command(async)]
 fn hide_game_update(app: AppHandle, busy: State<Busy>) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     report::hide_update(&game(&app)?)
+}
+
+/// The mods that use something the last updates of Defilade removed or changed. Empty also if
+/// the person has hidden them.
+#[tauri::command(async)]
+fn affected_mods(app: AppHandle) -> Result<Vec<Affected>> {
+    let found = names::affected(&game(&app)?, &config_dir(&app)?.join(NAMES));
+    Ok(if found.hidden { vec![] } else { found.mods })
+}
+
+#[tauri::command(async)]
+fn hide_affected(app: AppHandle, busy: State<Busy>) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    names::hide(&config_dir(&app)?.join(NAMES))
+}
+
+/// Looks up what mods can use in the game.
+#[tauri::command(async)]
+fn developer_names(app: AppHandle, names: State<Names>, query: String, show: Show) -> Result<Hits> {
+    let mut reference = names.0.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(reference.search(&config_dir(&app)?.join(NAMES), &query, show))
 }
 
 /// Saves a change to the developer settings, and tells a running game about it.
@@ -584,6 +655,13 @@ fn developer_reload_on_save(app: AppHandle, busy: State<Busy>, on: bool) -> Resu
     change_developer(&app, |c| c.reload = on)
 }
 
+/// Takes effect when the mods are loaded next.
+#[tauri::command(async)]
+fn developer_find_mistakes(app: AppHandle, busy: State<Busy>, on: bool) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    change_developer(&app, |c| c.find_mistakes = on)
+}
+
 #[tauri::command(async)]
 fn developer_work_on(app: AppHandle, busy: State<Busy>, key: Key, on: bool) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -598,12 +676,32 @@ fn developer_new_mod(
     busy: State<Busy>,
     name: String,
     author: String,
+    notes: bool,
 ) -> Result<String> {
     change(&app, &busy, |game| {
         let id = developer::new_mod(game, &name, &author)?;
+        if let Some(root) = game.mod_roots.first().filter(|_| notes) {
+            // The mod is there either way, and its details offer the notes again.
+            let _ = notes::write(game, &root.join(&id));
+        }
         change_developer(&app, |c| c.work_on(&id, true))?;
         Ok(id)
     })
+}
+
+/// Puts notes for AI assistants in the mod's own folder.
+#[tauri::command(async)]
+fn developer_notes(app: AppHandle, busy: State<Busy>, key: Key) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    let m = find_mod(&game, &key)?;
+    notes::write(&game, &mods::path_of(&game, &m))
+}
+
+/// How the game is built, to paste into an assistant that can't read files.
+#[tauri::command]
+fn developer_guide() -> &'static str {
+    notes::GUIDE
 }
 
 /// Asks for the folder of a mod and looks at it. Nothing if the person closed the picker.
@@ -850,6 +948,8 @@ fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
     let game = game(&app)?;
     if !session::active(&game) {
         developer::prepare(&game, &Config::read(&developer_file(&app)?))?;
+        // Playing matters more than this list.
+        let _ = names::prepare(&game, &config_dir(&app)?.join(NAMES));
     }
     let left_out = session::play(
         &game,
@@ -879,6 +979,15 @@ fn splash_mods(app: &AppHandle, game: &Game) -> Option<splash::Mods> {
         preset: current.map(|p| p.name),
         on: mods.iter().filter(|m| m.enabled).count(),
     })
+}
+
+/// Ends the running game at once. Not under the lock, because it can take a few seconds and
+/// changes no files that anything else here does.
+#[tauri::command(async)]
+fn stop_game(app: AppHandle) -> Result<()> {
+    // Or the picture would say that the game closed by itself.
+    splash::hide(&app);
+    session::stop(&game(&app)?)
 }
 
 /// How long the guard may take to start. Normally well under a second.
@@ -982,10 +1091,12 @@ fn main() {
         .plugin(stay_here())
         .manage(Busy::default())
         .manage(splash::Splash::default())
+        .manage(Names::default())
         .invoke_handler(tauri::generate_handler![
             load,
             check_extender,
             check_mods,
+            keep_mod,
             check_files,
             trust_mod,
             check_manager,
@@ -997,7 +1108,7 @@ fn main() {
             choose_mods,
             scan_mods,
             install_mods,
-            set_enabled,
+            set_all_enabled,
             remove,
             reorder,
             mod_settings,
@@ -1009,11 +1120,18 @@ fn main() {
             undo_key,
             set_switch,
             hide_problems,
+            take_out_files,
             hide_game_update,
+            affected_mods,
+            hide_affected,
+            developer_names,
             developer_mode,
             developer_reload_on_save,
+            developer_find_mistakes,
             developer_work_on,
             developer_new_mod,
+            developer_notes,
+            developer_guide,
             developer_look,
             developer_link,
             developer_choose_godot,
@@ -1038,6 +1156,7 @@ fn main() {
             open_mods,
             open_page,
             play,
+            stop_game,
             splash::splash_state,
             splash::splash_close,
             splash::splash_report

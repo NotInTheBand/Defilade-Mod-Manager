@@ -200,21 +200,27 @@ pub fn splash_state(app: AppHandle, splash: State<Splash>) -> Option<View> {
     })
 }
 
-#[tauri::command(async)]
-pub fn splash_close(app: AppHandle, splash: State<Splash>) {
+/// Closes the picture for this start.
+pub fn hide(app: &AppHandle) {
+    let splash = app.state::<Splash>();
     *splash.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    destroy(&app);
+    destroy(app);
+}
+
+#[tauri::command(async)]
+pub fn splash_close(app: AppHandle) {
+    hide(&app);
 }
 
 /// Shows the report of the game that didn't open, in the manager.
 #[tauri::command(async)]
-pub fn splash_report(app: AppHandle, splash: State<Splash>) -> Result<(), String> {
+pub fn splash_report(app: AppHandle) -> Result<(), String> {
     let main = app.get_webview_window("main");
     let main = main.ok_or("The manager is closed")?;
     let shown = main
         .unminimize()
         .and_then(|()| main.set_focus())
         .and_then(|()| app.emit_to("main", "show-report", ()));
-    splash_close(app.clone(), splash);
+    hide(&app);
     shown.map_err(|e| e.to_string())
 }
