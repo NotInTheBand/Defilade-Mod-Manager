@@ -1,13 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Defilade Mod Manager",
+  "productName": "Defilade Mod Management",
   "identifier": "io.github.notintheband.defilade-mod-manager",
   "build": { "frontendDist": "../ui" },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Defilade Mod Manager",
+        "title": "Defilade Mod Management",
         "width": 860,
         "height": 560,
         "minWidth": 720,

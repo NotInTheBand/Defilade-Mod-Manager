@@ -1,8 +1,8 @@
-# Defilade Mod Manager
+# Defilade Mod Management
 
 A small desktop app that installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/) on Windows, Mac and Linux. It is an unofficial community project.
 
-**Status: early (0.4.0).** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
+**Status: early (0.5.0).** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
 
 ## What it does
 
@@ -20,7 +20,7 @@ It never changes `Defilade.exe` or `Defilade.pck`.
 
 ## Get it
 
-Download the file for your system from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases).
+Download the file for your system from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases). Until the first release is out, use a test build, as described below.
 
 | System | File |
 | --- | --- |
@@ -91,7 +91,7 @@ The manager installs the Mac version of DefiladeSE. While you play with mods, it
 
 This hasn't been tried with the real game yet, so please report how it goes. macOS may get in the way:
 
-- If it stops the manager from changing Defilade, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Manager.
+- If it stops the manager from changing Defilade, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Management.
 - If it blocks Defilade itself, open Privacy & Security and choose Open Anyway.
 - If the manager says this copy of Defilade only loads files from its own developer, use the Terminal command in the Mac instructions on DefiladeSE's page. It signs the game again on your Mac. Steam's Verify integrity of game files undoes it.
 

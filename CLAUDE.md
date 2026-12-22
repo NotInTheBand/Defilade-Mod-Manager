@@ -1,4 +1,6 @@
-# Defilade Mod Manager
+# Defilade Mod Management
+
+The name people see. The repository, the program file (`defilade-mod-manager`) and the identifier in `tauri.conf.json` keep the older "mod manager" name. Don't change the identifier: saved presets and settings live in a folder named after it.
 
 Desktop mod manager for the Steam game Defilade. Rust with Tauri 2, plain HTML/CSS/JS interface, no bundler. Runs on Windows, Mac and Linux.
 

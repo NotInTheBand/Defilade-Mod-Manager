@@ -76,7 +76,7 @@ pub(crate) fn ask<T: DeserializeOwned>(query: &str, app_version: &str) -> Result
         .into();
     let reply: Reply<T> = agent
         .post(API)
-        .header("Application-Name", "Defilade Mod Manager")
+        .header("Application-Name", "Defilade Mod Management")
         .header("Application-Version", app_version)
         .send_json(serde_json::json!({ "query": query }))
         .and_then(|mut r| r.body_mut().read_json())

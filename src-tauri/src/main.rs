@@ -417,5 +417,5 @@ fn main() {
             play
         ])
         .run(tauri::generate_context!())
-        .expect("could not start Defilade Mod Manager");
+        .expect("could not start Defilade Mod Management");
 }

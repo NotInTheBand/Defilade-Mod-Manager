@@ -135,7 +135,7 @@ fn replaced(result: std::io::Result<()>, to: &Path) -> Result<()> {
         format!("Could not replace {name} (is the game running?)"),
     );
     if cfg!(target_os = "macos") && blocked {
-        return result.map_err(|e| format!("{e}. If macOS blocked it, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Manager."));
+        return result.map_err(|e| format!("{e}. If macOS blocked it, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Management."));
     }
     result
 }
