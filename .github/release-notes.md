@@ -1,13 +1,13 @@
-Defilade Mod Manager installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/). It is an unofficial community project, and this is an early version, so back up your saves before modding.
+Defilade Mod Management installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/). It is an unofficial community project, and this is an early version, so back up your saves before modding.
 
 ## Download
 
 | System | File |
 | --- | --- |
-| Windows | `Defilade-Mod-Manager-{{version}}-windows-setup.exe` |
-| Mac (Apple silicon and Intel) | `Defilade-Mod-Manager-{{version}}-mac.dmg` |
-| Steam Deck and most Linux systems | `Defilade-Mod-Manager-{{version}}-linux.AppImage` |
-| Ubuntu, Debian and similar | `Defilade-Mod-Manager-{{version}}-linux.deb` |
+| Windows | `Defilade-Mod-Management-{{version}}-windows-setup.exe` |
+| Mac (Apple silicon and Intel) | `Defilade-Mod-Management-{{version}}-mac.dmg` |
+| Steam Deck and most Linux systems | `Defilade-Mod-Management-{{version}}-linux.AppImage` |
+| Ubuntu, Debian and similar | `Defilade-Mod-Management-{{version}}-linux.deb` |
 
 These builds aren't signed with a paid certificate, so your system may warn you the first time:
 
@@ -20,7 +20,10 @@ These builds aren't signed with a paid certificate, so your system may warn you 
 - Finds Defilade in your Steam libraries.
 - Installs mods from the `.zip` files you download, and updates ones you already have.
 - Turns mods on and off, and removes them.
+- Saves presets, so you can switch between mod lists.
+- Changes the order mods load in, and the mods' own settings.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
+- Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
 - Shows when a mod needs another mod that is missing or off.
 - Starts the game with mods, while starting it from Steam stays vanilla (Windows and Linux).
 
@@ -30,7 +33,7 @@ It never changes `Defilade.exe` or `Defilade.pck`.
 
 1. Start Defilade once, then quit it.
 2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it.
-3. In the manager, choose **Install from .zip** and pick that file. Install other mods the same way.
+3. In the manager, choose **Add .zip** and pick that file. Install other mods the same way.
 4. Choose **Play with mods**, then press **F9** in the game to see your mods.
 
 Mods are scripts that run with the same access to your computer as the game. Only install ones you trust.
