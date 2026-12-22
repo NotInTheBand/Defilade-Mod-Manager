@@ -2,7 +2,7 @@
 
 A small desktop app that installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/) on Windows, Mac and Linux. It is an unofficial community project.
 
-**Status: early.** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
+**Status: early.** Back up your saves before modding. Only the Windows version has been used with the real game. The Mac and Linux versions install and open on test computers, but nobody has tried them with the game, or on a Steam Deck, yet.
 
 ## What it does
 
@@ -28,7 +28,7 @@ It never changes `Defilade.exe` or `Defilade.pck`.
 
 ## Get it
 
-Download the file for your system from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases). Until the first release is out, use a test build, as described below.
+Download the file for your system from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases), or get it from [Nexus Mods](https://www.nexusmods.com/defilade/mods/208). If the version you want isn't there yet, use a test build, as described below.
 
 | System | File |
 | --- | --- |
@@ -70,7 +70,7 @@ DefiladeSE runs mods inside the game without limits, so a mod could read your fi
 - hides what it does
 - can't be checked, such as program files and most `.pck` files with scripts in them
 
-A mod with a warning isn't ticked in the list, so it is only added if you choose it. A warning doesn't mean that the mod is harmful. The author's page may explain it. Mods you put in the folder yourself are checked too: open one to see **What it can do**, and choose **I trust this mod** to stop the warning. You are asked again if an update can do something new.
+A mod with a warning isn't ticked in the list, so it is only added if you choose it. A warning doesn't mean that the mod is harmful. The author's page may explain it. Mods you put in the folder yourself are checked too: open one to see **What it can do**, and choose **I trust this mod** to stop the warning. You are asked again if an update can do something new, and at every update of a mod that has parts the check can't read.
 
 A version of DefiladeSE that the manager doesn't know gives a warning as well, because it is program code. Check that you downloaded it from its [Nexus Mods page](https://www.nexusmods.com/defilade/mods/3).
 
@@ -92,6 +92,8 @@ The manager also tells you if a mod is already installed twice.
 ### Presets
 
 A preset remembers which mods are on and the order they load in. Your first one, **Default**, is made from the mods you have. When you change mods, **Save** appears next to the preset's name. Switching presets doesn't change any mod's settings. Mods the preset doesn't know are turned off.
+
+If the file with your presets ever gets damaged, the manager offers **Start over**. That makes a new one and keeps the damaged file beside it.
 
 A preset can hold mods you don't have, for example from a list someone shared. They show up as **Required download**. Once you add such a mod, it takes its place in the load order. If you don't want it, open its row and choose **Take out of preset**.
 
@@ -115,7 +117,7 @@ Open a mod to see the same settings as in the F9 menu. You can only change them 
 
 When two mods want the same key or replace the same game script, both are marked **Clash**. Choose the link at the bottom of the window to see why, and to settle it without giving up a whole mod:
 
-- **Same key:** pick another key for one of them. The manager uses the mod's own setting if it has one. Otherwise it adds a small helper mod, `mods/dmm_keys`, that changes the key while the game runs. The mod's own text can still name the old key. Keys that Defilade, DefiladeSE or Steam use by default, such as F11 for fullscreen, aren't offered. If you moved a mod to one of those with an earlier test build, the manager points it out and leaves the choice to you. It can't see keys you changed in the game's own options.
+- **Same key:** pick another key for one of them. The manager uses the mod's own setting if it has one. Otherwise it adds a small helper mod, `mods/dmm_keys`, that changes the key while the game runs. The mod's own text can still name the old key. Keys that Defilade, DefiladeSE or Steam use by default, such as F11 for fullscreen, aren't offered. It can't see keys you changed in the game's own options.
 - **Same value,** such as soldier health: turn off the part of a mod that changes it, if the mod has a setting for that. Many of these overlaps are fine as they are.
 - **Same game script:** the manager says so, but can't combine them yet.
 
@@ -128,6 +130,10 @@ This can miss clashes. The manager reads the scripts without running them, so it
 **Play with mods** turns mods on for that run only. Starting Defilade from Steam runs it without them.
 
 The manager does this by putting DefiladeSE's file in the game folder when you press Play, and putting the game's own file back when the game closes. It does the same if you open it while the game is already running with mods. A small background process handles this, so you can close the manager while you play. If the computer shuts down during a modded game, open the manager once before starting from Steam, so it can finish putting things back.
+
+It also checks a few files that decide what Defilade starts with, before and after each game with mods. If something else changed one while you played, the manager puts it back and says so in the report. Changes that come from a Steam update stay.
+
+The game only starts with mods once that background process is running. If a virus scanner blocks it, the manager says so, and you can still play without mods.
 
 This also applies if you installed DefiladeSE by hand or with Vortex: once you open this manager, starting from Steam runs the game without mods.
 
@@ -156,7 +162,7 @@ It shows when your campaign and battles were last saved and how far back you wou
 
 Files the manager doesn't know, such as those of a newer Defilade or of a mod, are copied too. They have their own box that names them, and are left alone unless you tick it.
 
-The last 20 different copies are kept, usually about 5 MB in all without saved battles. A saved battle takes about 20 MB, and one that hasn't changed is stored once for all copies. Battles and files the manager doesn't know can take up to 500 MB together. When that is full, the ones saved last are kept. The manager tells you when it leaves out a battle, and putting back a copy never removes or replaces a battle that was left out of it. Every stored file is checked before it is used. Recordings and logs aren't copied. If the copy can't be made, for example because the disk is full, the game doesn't start and the manager says why.
+The last 20 different copies are kept, usually about 5 MB in all without saved battles. A saved battle takes about 20 MB, and one that hasn't changed is stored once for all copies. Battles can take up to 500 MB together, and files the manager doesn't know up to 100 MB. When that is full, the ones saved last are kept. The manager tells you when it leaves out a battle, and putting back a copy never removes or replaces a battle that was left out of it. Every stored file is checked before it is used. Recordings and logs aren't copied. If the copy can't be made, for example because the disk is full, the game doesn't start and the manager says why. A file it doesn't know and can't read doesn't stop the game. The manager names it, and leaves it alone when you put back saves.
 
 This protects against mistakes, not against a mod that means harm. Such a mod could delete the copies too.
 
@@ -164,7 +170,7 @@ This protects against mistakes, not against a mod that means harm. Such a mod co
 
 When it opens, and when you add or remove a mod, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new file and add it the same way.
 
-The manager learns which page a mod is from by the name of the file you add, so don't rename downloads. For a mod it doesn't recognise, or one you added before version 0.4.0, add the file again. Everything else about the mod still works without this.
+The manager learns which page a mod is from by the name of the file you add, so don't rename downloads. For a mod it doesn't recognise, or one you put in the folder yourself, add the file again. Everything else about the mod still works without this.
 
 DefiladeSE works the same way, and keeps your settings.
 
@@ -246,4 +252,4 @@ npm run build   # make an installer for your system
 
 ## Licence
 
-Copyright (C) 2026 NotInTheBand. This program is free software under the [GNU General Public License, version 3](LICENSE). You can use, change and share it, as long as versions you share stay under the same licence and come with their source. It comes without any warranty.
+Copyright (C) 2026 NotInTheBand. This program is free software under the [GNU General Public License, version 3](LICENSE). You can use, change and share it, as long as versions you share stay under the same licence and come with their source. It comes without any warranty. The licences of the software it is built from are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt), which comes with every download.

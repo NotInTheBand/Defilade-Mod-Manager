@@ -35,6 +35,10 @@ fn read(file: &Path) -> Result<Vec<Choice>> {
     })
 }
 
+pub fn is_damaged(file: &Path) -> bool {
+    crate::is_damaged(file, |_: &Vec<Choice>| true)
+}
+
 fn write(file: &Path, list: &[Choice]) -> Result<()> {
     let what = "Could not save your choice";
     if let Some(dir) = file.parent() {

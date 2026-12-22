@@ -311,7 +311,12 @@ mod tests {
                         if exist go exit %1\r\n\
                         ping -n 2 127.0.0.1 >nul\r\n\
                         )\r\n";
-            std::fs::write(dir.join("wait.cmd"), wait).unwrap();
+            // Once, because the process started before this one may be reading it just now, and
+            // would end at once if it found the file empty.
+            let script = dir.join("wait.cmd");
+            if !script.exists() {
+                std::fs::write(script, wait).unwrap();
+            }
             let start = format!(
                 "(Start-Process cmd -WindowStyle Hidden -PassThru \
                  -ArgumentList '/c .\\wait.cmd {end}').Id"

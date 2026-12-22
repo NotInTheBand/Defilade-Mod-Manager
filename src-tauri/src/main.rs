@@ -26,6 +26,7 @@ use dmm_core::{
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -75,6 +76,8 @@ struct View {
     /// In load order.
     mods: Vec<Mod>,
     problem: Option<String>,
+    /// Our own files that can't be read any more, by what is in them.
+    damaged: Vec<&'static str>,
     /// The game is open, so mods can't be changed now.
     running: bool,
     /// A game with mods is starting, running or being cleaned up after.
@@ -160,7 +163,9 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         problems.extend(session::tidy(g, || spawn_guard(g)).err());
     }
     let mods = game.as_ref().map(mods::list).unwrap_or_default();
-    let presets = match game.as_ref().map(|_| view_presets(&app, &mods)) {
+    let damaged = damaged(&app);
+    let usable = game.as_ref().filter(|_| !damaged.contains(&"presets"));
+    let presets = match usable.map(|_| view_presets(&app, &mods)) {
         Some(Ok(view)) => Some(view),
         Some(Err(e)) => {
             problems.push(e);
@@ -181,10 +186,33 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         report: game.as_ref().and_then(|g| report::last(g, &mods)),
         switches: game.as_ref().map(settings::switches).unwrap_or_default(),
         problem: (!problems.is_empty()).then(|| problems.join("\n")),
+        damaged,
         mods,
         presets,
         game,
     }
+}
+
+fn damaged(app: &AppHandle) -> Vec<&'static str> {
+    let Ok(dir) = config_dir(app) else {
+        return vec![];
+    };
+    let presets = Presets::is_damaged(&dir.join(PRESETS)).then_some("presets");
+    let clashes = choices::is_damaged(&dir.join(CLASHES)).then_some("clash choices");
+    presets.into_iter().chain(clashes).collect()
+}
+
+/// Puts damaged files of ours aside, so that new ones can be made. Returns their new names.
+#[tauri::command(async)]
+fn start_over(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = config_dir(&app)?;
+    let file = |what: &str| match what {
+        "presets" => dir.join(PRESETS),
+        _ => dir.join(CLASHES),
+    };
+    let files = damaged(&app).into_iter().map(file);
+    files.map(|f| dmm_core::set_aside(&f)).collect()
 }
 
 /// The first time there are mods, they become the first preset.
@@ -287,7 +315,7 @@ fn scan_mods(app: AppHandle, busy: State<Busy>, paths: Vec<PathBuf>) -> Result<S
         let mut scan = scan::scan(game, &paths)?;
         for m in &mut scan.mods {
             // Only for an update. Someone else's mod could use the same id.
-            m.trusted = m.installed.is_some() && trusted.covers(&m.id, &m.findings);
+            m.trusted = m.installed.is_some() && trusted.covers_update(&m.id, &m.findings);
         }
         Ok(scan)
     })
@@ -824,9 +852,9 @@ fn open_mods(app: AppHandle) -> Result<()> {
 }
 
 /// Starts the game through Steam, which also applies Proton on Linux. With DefiladeSE
-/// installed, mods are on for this run only. Returns how many saved battles weren't copied.
+/// installed, mods are on for this run only. Returns what wasn't copied.
 #[tauri::command(async)]
-fn play(app: AppHandle, busy: State<Busy>) -> Result<usize> {
+fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
     if !session::active(&game) {
@@ -843,7 +871,11 @@ fn play(app: AppHandle, busy: State<Busy>) -> Result<usize> {
     )
 }
 
-/// Runs this program again without a window, to clean up when the game closes.
+/// How long the guard may take to start. Normally well under a second.
+const GUARD_TIME: Duration = Duration::from_secs(20);
+
+/// Runs this program again without a window, to clean up when the game closes. Returns once
+/// that is at work.
 fn spawn_guard(game: &Game) -> Result<()> {
     // An AppImage's own files disappear when it closes, so start the AppImage itself.
     let exe = match std::env::var_os("APPIMAGE") {
@@ -851,18 +883,30 @@ fn spawn_guard(game: &Game) -> Result<()> {
         None => std::env::current_exe().map_err(|e| e.to_string())?,
     };
     let mut command = std::process::Command::new(exe);
-    // In its own group, so macOS doesn't close it along with the app.
-    #[cfg(target_os = "macos")]
+    // In its own group, so it isn't closed along with the app or the terminal it's in.
+    #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    command
+    let mut guard = command
         .arg(GUARD)
         .arg(&game.dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Could not start a modded game: {e}"))
+        .map_err(|e| format!("Could not start a modded game: {e}"))?;
+    let begun = Instant::now();
+    while !session::taken_over(game) {
+        let ended = guard.try_wait().is_ok_and(|s| s.is_some());
+        if ended || begun.elapsed() > GUARD_TIME {
+            let _ = guard.kill();
+            let _ = guard.wait();
+            return Err("The part of the manager that takes mods out after a game didn't start, so Defilade wasn't started with mods. A virus scanner may have stopped it.".into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Takes notice when it ends. Until then Linux and Mac go on listing it.
+    std::thread::spawn(move || guard.wait());
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -976,6 +1020,7 @@ fn main() {
             restore_saves,
             preset_add_list,
             preset_forget,
+            start_over,
             share_list,
             read_list,
             open_gone_page,

@@ -9,6 +9,7 @@ pub mod conflicts;
 pub mod developer;
 mod exits;
 pub mod extender;
+mod files;
 pub mod game;
 pub mod install;
 pub mod keys;
@@ -46,6 +47,37 @@ pub fn write_json(
 ) -> Result<()> {
     let tmp = path.with_extension("json.tmp");
     let text = serde_json::to_string_pretty(json).map_err(|e| e.to_string())?;
-    let written = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path));
+    let written = std::fs::File::create(&tmp).and_then(|mut file| {
+        std::io::Write::write_all(&mut file, text.as_bytes())?;
+        // On disk before it takes the old one's place, or a power cut can leave it empty.
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, path)
+    });
     ctx(written, what)
+}
+
+/// Whether a file is there but isn't what it should be. One that can't be opened right now
+/// doesn't count, because it may be fine.
+pub(crate) fn is_damaged<T: serde::de::DeserializeOwned>(
+    file: &std::path::Path,
+    fine: impl FnOnce(&T) -> bool,
+) -> bool {
+    std::fs::read(file).is_ok_and(|b| !serde_json::from_slice(&b).is_ok_and(|v| fine(&v)))
+}
+
+/// Gives a damaged file another name, so the app can make a new one. Returns that name.
+pub fn set_aside(file: &std::path::Path) -> Result<String> {
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+    let names = (1..).map(|n| match n {
+        1 => format!("{stem}.damaged.json"),
+        n => format!("{stem}.damaged-{n}.json"),
+    });
+    let mut free = names.filter(|n| !file.with_file_name(n).exists());
+    let name = free.next().unwrap_or_default();
+    ctx(
+        std::fs::rename(file, file.with_file_name(&name)),
+        "Could not set the damaged file aside",
+    )?;
+    Ok(name)
 }
