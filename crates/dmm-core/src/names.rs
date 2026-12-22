@@ -15,7 +15,9 @@ use crate::{
     game::Game,
     mods::{self, read_json},
     order::Key,
-    report, settings, write_json, Result,
+    report, settings,
+    text::json_from_godot,
+    write_json, Result,
 };
 use regex::Regex;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -322,7 +324,7 @@ fn read<T: DeserializeOwned>(path: &Path) -> Result<T> {
     if bytes.len() as u64 > MAX_LIST {
         return Err(format!("{what}: it is too large"));
     }
-    serde_json::from_slice(&bytes).map_err(|e| format!("{what}: {e}"))
+    serde_json::from_str(&json_from_godot(&bytes)).map_err(|e| format!("{what}: {e}"))
 }
 
 /// Without spaces and line ends, unlike `write_json`: these are megabytes.
@@ -1260,6 +1262,23 @@ mod tests {
         assert_eq!(Updates::read(&store).updates[0].at, 1_700_000_000);
         hide(&store).unwrap();
         assert!(affected(&g, &store).hidden);
+    }
+
+    #[test]
+    fn reads_the_control_characters_godot_leaves_in() {
+        let t = tempfile::tempdir().unwrap();
+        let (g, store) = (install(t.path()), t.path().join("names"));
+        steam(t.path(), "1");
+        let mut names = before();
+        names["scripts"][GAME]["constants"] = json!({ "MARK": "<1>node<2>", "BY": { "<1>": 1 } });
+        let names = names.to_string();
+        let names = names.replace("<1>", "\u{1}").replace("<2>", "\u{1b}");
+        assert!(serde_json::from_str::<Value>(&names).is_err());
+        assert!(play(&g, &store, &names));
+        let hits = Reference::default().search(&store, "mark", Show::All);
+        assert_eq!(hits.hits[0].text, r#"const MARK = "\u0001node\u001b""#);
+        // Once more, now from the list we saved ourselves.
+        assert!(!play(&g, &store, ""));
     }
 
     #[test]

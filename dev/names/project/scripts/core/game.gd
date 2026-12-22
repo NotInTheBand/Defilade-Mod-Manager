@@ -3,6 +3,7 @@ extends Node
 signal war_over(side: int)
 enum Kind { TANK, APC }
 const CAP := 90
+const MARK := "\u0001mark\u000b\\v"
 const COSTS := {Kind.TANK: 400, Kind.APC: 150}
 const Unit = preload("res://scripts/units/unit.gd")
 static var on := true

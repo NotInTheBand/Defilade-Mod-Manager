@@ -11,7 +11,7 @@ use crate::{
     extender,
     game::Game,
     mods::{self, read_strict_json, Mod},
-    text::without_user_name,
+    text::{json_from_godot, without_user_name},
     unpack::holds,
     Result,
 };
@@ -568,7 +568,7 @@ fn ask_godot(godot: &Path, scripts: &[(String, Script)]) -> Result<(Vec<Mistake>
         std::thread::sleep(Duration::from_millis(50));
     }
     let answer = fs::read(&results).ok();
-    let answer = answer.and_then(|b| serde_json::from_slice::<Answer>(&b).ok());
+    let answer = answer.and_then(|b| serde_json::from_str::<Answer>(&json_from_godot(&b)).ok());
     let answer = answer.filter(|a| a.results.len() == scripts.len());
     let answer = answer.ok_or(
         "That Godot can't do the check, so only the basic one was done. Defilade uses Godot 4.7.",

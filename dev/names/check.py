@@ -1,8 +1,12 @@
 """Checks the list that the helper wrote about the stand-in game."""
 import json
+import re
 import sys
 
-found = json.load(open(sys.argv[1], encoding="utf-8"))
+# Godot writes most control characters as they are, and one as \v, which isn't JSON.
+text = open(sys.argv[1], encoding="utf-8").read()
+text = re.sub(r"\\(.)", lambda m: r"\u000b" if m[1] == "v" else m[0], text)
+found = json.loads(text, strict=False)
 scripts = found["scripts"]
 game = scripts["res://scripts/core/game.gd"]
 menu = scripts["res://scripts/ui/tester_menu.gd"]
@@ -22,6 +26,7 @@ checks = {
     "shared variables": names(game["statics"]) == ["on"],
     "signals": names(game["signals"]) == ["war_over"],
     "constants": game["constants"]["CAP"] == 90,
+    "control characters": game["constants"]["MARK"] == "\x01mark\x0b\\v",
     "inner classes": names(game["classes"]["Site"]["methods"]) == ["finish"],
     "web addresses are left out": menu["constants"]["NOTE"] == {"site": "<text>", "plain": "Two words"},
     "class names": unit["class"] == "FakeUnit",
