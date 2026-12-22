@@ -11,6 +11,7 @@ pub mod mods;
 pub mod nexus;
 pub mod order;
 pub mod presets;
+pub mod scan;
 mod script;
 pub mod session;
 pub mod settings;

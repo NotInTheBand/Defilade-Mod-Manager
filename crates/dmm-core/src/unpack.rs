@@ -6,6 +6,9 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+/// Says which files to write, by their path inside the archive.
+type Want<'a> = &'a dyn Fn(&Path) -> bool;
+
 const MAX_FILES: usize = 50_000;
 const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// 7z and RAR files choose how much memory unpacking takes.
@@ -19,6 +22,11 @@ const PASSWORD: &str =
 
 /// Goes by the file's first bytes, because downloads are sometimes misnamed.
 pub(crate) fn unpack(archive: &Path, to: &Path) -> Result<()> {
+    unpack_some(archive, to, &|_| true)
+}
+
+/// Makes every folder, but only writes the files that `want` picks. For a look inside.
+pub(crate) fn unpack_some(archive: &Path, to: &Path, want: Want) -> Result<()> {
     let mut start = Vec::new();
     let file = ctx(File::open(archive), "Could not open the file")?;
     ctx(
@@ -26,11 +34,11 @@ pub(crate) fn unpack(archive: &Path, to: &Path) -> Result<()> {
         "Could not read the file",
     )?;
     if start.starts_with(b"7z\xBC\xAF\x27\x1C") {
-        unpack_7z(archive, to)
+        unpack_7z(archive, to, want)
     } else if start.starts_with(b"Rar!\x1A\x07") {
-        unpack_rar(archive, to)
+        unpack_rar(archive, to, want)
     } else {
-        unpack_zip(archive, to)
+        unpack_zip(archive, to, want)
     }
 }
 
@@ -83,6 +91,36 @@ fn create(out: &Path) -> std::io::Result<File> {
     File::create(out)
 }
 
+fn make_parent(out: &Path) -> Result<()> {
+    let parent = out.parent().map_or(Ok(()), fs::create_dir_all);
+    ctx(parent, "Could not unpack")
+}
+
+/// Copies a mod that is already unpacked, under the same limits as an archive.
+pub(crate) fn copy_in(from: &Path, to: &Path) -> Result<()> {
+    copy_some(from, to, &mut { MAX_FILES }, &mut { MAX_BYTES })
+}
+
+fn copy_some(from: &Path, to: &Path, files: &mut usize, left: &mut u64) -> Result<()> {
+    let read = "Could not read the folder";
+    ctx(fs::create_dir_all(to), "Could not copy")?;
+    for e in ctx(fs::read_dir(from), read)? {
+        let e = ctx(e, read)?;
+        *files = files
+            .checked_sub(1)
+            .ok_or("The folder has too many files")?;
+        let (kind, out) = (ctx(e.file_type(), read)?, to.join(e.file_name()));
+        if kind.is_dir() {
+            copy_some(&e.path(), &out, files, left)?;
+        } else if kind.is_file() {
+            write(&out, &mut ctx(File::open(e.path()), read)?, left)?;
+        } else {
+            return Err("The folder contains links, which are not supported".into());
+        }
+    }
+    Ok(())
+}
+
 /// Writes one file and takes its size off `left`. Counts real bytes; the size an archive
 /// states can be false.
 fn write(out: &Path, from: &mut dyn Read, left: &mut u64) -> Result<()> {
@@ -95,7 +133,7 @@ fn write(out: &Path, from: &mut dyn Read, left: &mut u64) -> Result<()> {
     Ok(())
 }
 
-fn unpack_zip(archive: &Path, to: &Path) -> Result<()> {
+fn unpack_zip(archive: &Path, to: &Path, want: Want) -> Result<()> {
     let bad = |e: zip::result::ZipError| {
         format!("Could not read the file as a .zip, .7z or .rar archive: {e}")
     };
@@ -107,19 +145,22 @@ fn unpack_zip(archive: &Path, to: &Path) -> Result<()> {
     let mut left = MAX_BYTES;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(bad)?;
-        let out = to.join(safe_path(&entry.name().map_err(bad)?)?);
+        let path = safe_path(&entry.name().map_err(bad)?)?;
+        let out = to.join(&path);
         if entry.is_dir() {
             ctx(fs::create_dir_all(&out), "Could not unpack")?;
         } else if entry.is_symlink() {
             return Err(LINKS.into());
-        } else {
+        } else if want(&path) {
             write(&out, &mut entry, &mut left)?;
+        } else {
+            make_parent(&out)?;
         }
     }
     Ok(())
 }
 
-fn unpack_7z(archive: &Path, to: &Path) -> Result<()> {
+fn unpack_7z(archive: &Path, to: &Path, want: Want) -> Result<()> {
     use sevenz_rust2::{ArchiveReader, Error, Password};
     let bad = |e: Error| match e {
         Error::PasswordRequired | Error::MaybeBadPassword(_) => PASSWORD.into(),
@@ -160,11 +201,18 @@ fn unpack_7z(archive: &Path, to: &Path) -> Result<()> {
     let mut failed = None;
     let result = reader.for_each_entries(|entry, data| {
         let one = safe_path(entry.name()).and_then(|path| {
-            let out = to.join(path);
+            let out = to.join(&path);
             if entry.is_directory() {
                 ctx(fs::create_dir_all(&out), "Could not unpack")
-            } else {
+            } else if want(&path) {
                 write(&out, data, &mut left)
+            } else {
+                // Files are packed together, so the next one only follows after this one.
+                ctx(
+                    std::io::copy(data, &mut std::io::sink()),
+                    "Could not unpack",
+                )?;
+                make_parent(&out)
             }
         });
         one.map(|()| true).map_err(|e| {
@@ -178,7 +226,7 @@ fn unpack_7z(archive: &Path, to: &Path) -> Result<()> {
     }
 }
 
-fn unpack_rar(archive: &Path, to: &Path) -> Result<()> {
+fn unpack_rar(archive: &Path, to: &Path, want: Want) -> Result<()> {
     use rars::{ArchiveReadOptions, ArchiveReader, ErrorKind, ExtractionDecision};
     let bad = |e: rars::Error| match e.kind() {
         ErrorKind::PasswordRequired | ErrorKind::BadPassword => PASSWORD.into(),
@@ -203,7 +251,8 @@ fn unpack_rar(archive: &Path, to: &Path) -> Result<()> {
     for member in rar.members() {
         let meta = &member.meta;
         let name = member.decoded_name(encoding).map_err(bad)?;
-        let out = to.join(safe_path(&String::from_utf8_lossy(&name))?);
+        let path = safe_path(&String::from_utf8_lossy(&name))?;
+        let (out, wanted) = (to.join(&path), want(&path));
         // Newer archives mark links. Older ones only have the Unix file type.
         if meta.is_redirection || (meta.host_os == Some(3) && is_unix_link(meta.file_attr as u32)) {
             return Err(LINKS.into());
@@ -213,15 +262,17 @@ fn unpack_rar(archive: &Path, to: &Path) -> Result<()> {
         }
         if meta.is_directory {
             ctx(fs::create_dir_all(&out), "Could not unpack")?;
+        } else if !wanted {
+            make_parent(&out)?;
         }
-        paths.push(out);
+        paths.push((out, wanted));
     }
 
     let mut paths = paths.iter();
     rar.extract_with_control(options, |member| {
         // Called once for each member, in the same order as above.
-        let out = paths.next().ok_or(rars::Error::EntryNotFound)?;
-        if member.meta.is_directory {
+        let (out, wanted) = paths.next().ok_or(rars::Error::EntryNotFound)?;
+        if member.meta.is_directory || !wanted {
             return Ok(ExtractionDecision::Skip);
         }
         Ok(ExtractionDecision::Extract(Box::new(create(out)?)))

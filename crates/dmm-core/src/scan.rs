@@ -1,0 +1,580 @@
+//! Looks through files and folders for mods, before anything is installed. Finds the same mod
+//! more than once, and mods that are installed already, so the person can choose.
+
+use crate::{
+    ctx,
+    extender::{self, Status, EXTENDER_FOLDER},
+    game::Game,
+    install,
+    mods::{self, sibling},
+    nexus::{self, Source},
+    Result,
+};
+use serde::Serialize;
+use std::cmp::Ordering;
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+const ARCHIVES: [&str; 3] = ["zip", "7z", "rar"];
+const MAX_DEPTH: usize = 8;
+/// Enough for any folder of mods, but stops at a whole drive.
+const MAX_ENTRIES: usize = 50_000;
+
+#[derive(Debug, Default, Serialize)]
+pub struct Scan {
+    /// Copies of the same mod follow each other.
+    pub mods: Vec<Candidate>,
+    /// Archives and folders that can't be installed.
+    pub failed: Vec<Failed>,
+    /// Files that aren't mods.
+    pub other: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Candidate {
+    /// The archive or unpacked folder it is in.
+    pub path: PathBuf,
+    /// The same, as shown to the person.
+    pub file: String,
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub state: State,
+    /// Version of the copy that is installed now.
+    pub installed: Option<String>,
+    /// The same mod was found more than once.
+    pub repeated: bool,
+    /// Worth installing. At most one of the copies of a mod is.
+    pub pick: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    New,
+    /// Newer than the installed one.
+    Newer,
+    Older,
+    /// The installed one, as far as we can tell.
+    Same,
+    /// Installed already, but it knows its Nexus Mods page and the installed copy doesn't.
+    AddsPage,
+    /// Another file than the installed one, and the versions don't say which is newer.
+    Different,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Failed {
+    pub file: String,
+    pub problem: String,
+}
+
+pub fn scan(game: &Game, paths: &[PathBuf]) -> Result<Scan> {
+    let mut walk = Walk {
+        installed: (game.mod_roots.iter())
+            .flat_map(|r| [r.clone(), sibling(r, "mods_disabled")])
+            .filter_map(|d| d.canonicalize().ok())
+            .collect(),
+        ..Walk::default()
+    };
+    for path in paths {
+        walk.start(path)?;
+    }
+
+    let mut out = Scan {
+        other: walk.other,
+        failed: walk.failed,
+        ..Scan::default()
+    };
+    let installed = mods::list(game);
+    for (path, file) in walk.items {
+        match candidates(game, &installed, &path, &file) {
+            Ok(found) => out.mods.extend(found),
+            Err(problem) => out.failed.push(Failed { file, problem }),
+        }
+    }
+    flag_repeats(&mut out.mods);
+    Ok(out)
+}
+
+#[derive(Default)]
+struct Walk {
+    installed: Vec<PathBuf>,
+    seen: HashSet<PathBuf>,
+    entries: usize,
+    items: Vec<(PathBuf, String)>,
+    failed: Vec<Failed>,
+    other: Vec<String>,
+}
+
+impl Walk {
+    /// A path the person chose themselves, so it always gets an answer.
+    fn start(&mut self, path: &Path) -> Result<()> {
+        let file = name_of(path);
+        let problem = if !path.is_dir() {
+            self.file(path, file);
+            return Ok(());
+        } else if Game::at(path).is_some() {
+            "This is the game's own folder. Choose the one your downloads are in."
+        } else if self.is_installed(path) {
+            "The mods in this folder are installed already."
+        } else {
+            return self.folder(path, path, 0);
+        };
+        self.failed.push(Failed {
+            file,
+            problem: problem.into(),
+        });
+        Ok(())
+    }
+
+    fn is_installed(&self, dir: &Path) -> bool {
+        dir.canonicalize()
+            .is_ok_and(|d| self.installed.iter().any(|i| d.starts_with(i)))
+    }
+
+    fn item(&mut self, path: &Path, file: String) {
+        // Someone can choose a folder and also a file in it.
+        let real = path.canonicalize().unwrap_or_else(|_| path.into());
+        if self.seen.insert(real) {
+            self.items.push((path.into(), file));
+        }
+    }
+
+    fn file(&mut self, path: &Path, file: String) {
+        let is_archive = path
+            .extension()
+            .is_some_and(|x| ARCHIVES.iter().any(|a| x.eq_ignore_ascii_case(a)));
+        if is_archive {
+            self.item(path, file);
+        } else {
+            self.other.push(file);
+        }
+    }
+
+    fn folder(&mut self, top: &Path, dir: &Path, depth: usize) -> Result<()> {
+        let shown = match dir.strip_prefix(top) {
+            Ok(p) if !p.as_os_str().is_empty() => p.display().to_string(),
+            _ => name_of(dir),
+        };
+        let mut entries = Vec::new();
+        for e in ctx(fs::read_dir(dir), format!("Could not read \"{shown}\""))?.flatten() {
+            self.entries += 1;
+            if self.entries > MAX_ENTRIES {
+                return Err("There is too much in that folder to look through. Choose one with only your mods in it.".into());
+            }
+            entries.push(e);
+        }
+        let holds_loader = entries.iter().any(|e| {
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+            name.starts_with("libsentry")
+        });
+        if dir.join("mod.json").is_file() || holds_loader {
+            self.item(dir, shown);
+            return Ok(());
+        }
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let (path, name) = (e.path(), e.file_name().to_string_lossy().into_owned());
+            let Ok(kind) = e.file_type() else { continue };
+            let system = ["__MACOSX", "desktop.ini", "Thumbs.db"];
+            if name.starts_with('.') || system.iter().any(|s| name.eq_ignore_ascii_case(s)) {
+                continue;
+            }
+            let file = path
+                .strip_prefix(top)
+                .unwrap_or(&path)
+                .display()
+                .to_string();
+            if kind.is_file() {
+                self.file(&path, file);
+            } else if !kind.is_dir() || depth == MAX_DEPTH {
+                self.other.push(file);
+            } else if Game::at(&path).is_none() && !self.is_installed(&path) {
+                if let Err(problem) = self.folder(top, &path, depth + 1) {
+                    if self.entries > MAX_ENTRIES {
+                        return Err(problem);
+                    }
+                    self.failed.push(Failed { file, problem });
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn name_of(path: &Path) -> String {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+fn candidates(
+    game: &Game,
+    installed: &[mods::Mod],
+    path: &Path,
+    file: &str,
+) -> Result<Vec<Candidate>> {
+    let size = fs::metadata(path)
+        .ok()
+        .filter(|m| m.is_file())
+        .map(|m| m.len());
+    let make = |id: &str, name: &str, version: String, state, installed| Candidate {
+        path: path.into(),
+        file: file.into(),
+        id: id.into(),
+        name: name.into(),
+        version,
+        state,
+        installed,
+        repeated: false,
+        pick: !matches!(state, State::Same | State::Older),
+    };
+    install::look(game, path, |found| {
+        if let Some((_, folder)) = &found.extender {
+            let version = extender::version_in(folder).unwrap_or_default();
+            let old = (extender::status(game) == Status::Installed)
+                .then(|| extender::version(game).unwrap_or_default());
+            let state = match &old {
+                Some(old) => compare(&version, old, size, extender::installed_zip_size(game)),
+                None => State::New,
+            };
+            return Ok(vec![make(
+                EXTENDER_FOLDER,
+                extender::NAME,
+                version,
+                state,
+                old,
+            )]);
+        }
+        let mods = found.mods.iter().map(|(_, m)| {
+            let old = installed.iter().find(|o| o.id.eq_ignore_ascii_case(&m.id));
+            let state = match old {
+                None => State::New,
+                // Whatever this is, it is better than a mod that won't load.
+                Some(o) if o.problem.is_some() => State::Different,
+                Some(o) => {
+                    let known = o.source.as_ref().map(|s| s.size);
+                    let state = compare(&m.version, &o.version, size, known);
+                    let page = size.and_then(|_| Source::of(path, &m.version));
+                    if state == State::Same && known.is_none() && page.is_some() {
+                        State::AddsPage
+                    } else {
+                        state
+                    }
+                }
+            };
+            let name = if m.name.is_empty() { &m.id } else { &m.name };
+            let old = old.map(|o| o.version.clone());
+            make(&m.id, name, m.version.clone(), state, old)
+        });
+        Ok(mods.collect())
+    })
+}
+
+/// Authors don't always change the version, so a different size also counts as a change.
+fn compare(new: &str, old: &str, new_size: Option<u64>, old_size: Option<u64>) -> State {
+    match compare_versions(new, old) {
+        Some(Ordering::Greater) => State::Newer,
+        Some(Ordering::Less) => State::Older,
+        Some(Ordering::Equal) => match (new_size, old_size) {
+            (Some(a), Some(b)) if a != b => State::Different,
+            _ => State::Same,
+        },
+        None => State::Different,
+    }
+}
+
+/// None if they aren't plain numbers with dots, because then only a person can tell.
+fn compare_versions(a: &str, b: &str) -> Option<Ordering> {
+    let (a, b) = (a.trim(), b.trim());
+    if a.eq_ignore_ascii_case(b) {
+        return Some(Ordering::Equal);
+    }
+    let numbers = |v: &str| -> Option<Vec<u64>> {
+        let v = v.trim_start_matches(['v', 'V']);
+        let mut n: Vec<u64> = v
+            .split('.')
+            .map(|p| p.parse().ok())
+            .collect::<Option<_>>()?;
+        while n.last() == Some(&0) {
+            n.pop();
+        }
+        Some(n)
+    };
+    Some(numbers(a)?.cmp(&numbers(b)?))
+}
+
+/// Puts copies of a mod together, newest first, and leaves only that one picked.
+fn flag_repeats(mods: &mut Vec<Candidate>) {
+    let mut groups: Vec<Vec<Candidate>> = Vec::new();
+    for m in mods.drain(..) {
+        match groups
+            .iter_mut()
+            .find(|g| g[0].id.eq_ignore_ascii_case(&m.id))
+        {
+            Some(group) => group.push(m),
+            None => groups.push(vec![m]),
+        }
+    }
+    for group in &mut groups {
+        let mut best = 0;
+        for i in 1..group.len() {
+            if newer(&group[i], &group[best]) == Ordering::Greater {
+                best = i;
+            }
+        }
+        group[..=best].rotate_right(1);
+        let repeated = group.len() > 1;
+        for (i, m) in group.iter_mut().enumerate() {
+            m.repeated = repeated;
+            m.pick &= i == 0;
+        }
+    }
+    groups.sort_by_cached_key(|g| g[0].name.to_lowercase());
+    mods.extend(groups.into_iter().flatten());
+}
+
+fn newer(a: &Candidate, b: &Candidate) -> Ordering {
+    let uploads = || Some(nexus::uploaded(&a.path)?.cmp(&nexus::uploaded(&b.path)?));
+    // A download with its own name can be checked for updates later.
+    let kept_name = |c: &Candidate| c.path.is_file() && nexus::uploaded(&c.path).is_some();
+    let saved =
+        |c: &Candidate| -> Option<SystemTime> { fs::metadata(&c.path).ok()?.modified().ok() };
+    compare_versions(&a.version, &b.version)
+        .unwrap_or(Ordering::Equal)
+        .then_with(|| uploads().unwrap_or(Ordering::Equal))
+        .then_with(|| kept_name(a).cmp(&kept_name(b)))
+        .then_with(|| saved(a).cmp(&saved(b)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::install::{add, tests::make_zip};
+    use crate::mods::tests::game;
+    use crate::unpack::tests::{make_7z, make_rar};
+
+    fn json(id: &str, version: &str) -> String {
+        format!(r#"{{"id":"{id}","name":"{id}","version":"{version}"}}"#)
+    }
+
+    fn zip(path: &Path, id: &str, version: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        make_zip(
+            path,
+            &[
+                (&format!("{id}/mod.json"), &json(id, version)),
+                (&format!("{id}/main.gd"), "x"),
+            ],
+        );
+    }
+
+    /// (id, version, state, repeated, pick) of everything found.
+    fn summary(s: &Scan) -> Vec<(&str, &str, State, bool, bool)> {
+        s.mods
+            .iter()
+            .map(|m| {
+                (
+                    m.id.as_str(),
+                    m.version.as_str(),
+                    m.state,
+                    m.repeated,
+                    m.pick,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn finds_everything_in_a_folder_and_changes_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        let d = t.path().join("downloads");
+        zip(&d.join("a.zip"), "a", "1");
+        zip(&d.join("deeper/b.ZIP"), "b", "1");
+        make_7z(
+            &d.join("c.7z"),
+            &[
+                ("c/big.pck", &[7; 5000]),
+                ("c/mod.json", json("c", "1").as_bytes()),
+            ],
+            0,
+        );
+        make_rar(
+            &d.join("d.rar"),
+            rars::ArchiveVersion::Rar50,
+            &[
+                ("d/big.pck", &[7; 5000]),
+                ("d/mod.json", json("d", "1").as_bytes()),
+            ],
+        );
+        crate::mods::tests::add(&d.join("unpacked"), "e", "");
+        fs::write(d.join("unpacked/e/inner.zip"), "part of the mod").unwrap();
+        fs::write(d.join("Setup.exe"), "x").unwrap();
+        fs::write(d.join("desktop.ini"), "x").unwrap();
+        fs::write(d.join("broken.zip"), "x").unwrap();
+        make_zip(&d.join("pictures.zip"), &[("a.png", "x")]);
+
+        let s = scan(&g, &[d.clone(), d.join("a.zip")]).unwrap();
+        let ids: Vec<&str> = s.mods.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c", "d", "e"]);
+        assert!(s.mods.iter().all(|m| m.pick && m.state == State::New));
+        let failed: Vec<&str> = s.failed.iter().map(|f| f.file.as_str()).collect();
+        assert_eq!(failed, ["broken.zip", "pictures.zip"]);
+        assert_eq!(s.other, ["Setup.exe"]);
+        assert!(mods::list(&g).is_empty());
+        assert_eq!(fs::read_dir(&g.dir).unwrap().count(), 0);
+
+        for m in &s.mods {
+            add(&g, &m.path, Some(std::slice::from_ref(&m.id))).unwrap();
+        }
+        assert_eq!(mods::list(&g).len(), 5);
+        assert!(g.mod_roots[0].join("c/big.pck").is_file());
+        assert!(d.join("unpacked/e/mod.json").is_file());
+    }
+
+    #[test]
+    fn picks_the_newest_of_several_copies() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        let d = t.path().join("downloads");
+        zip(&d.join("1.zip"), "cool", "1.9");
+        zip(&d.join("2.zip"), "cool", "1.10");
+        zip(&d.join("3.zip"), "cool", "v1.2");
+        // The version stayed the same, so the upload time decides.
+        zip(&d.join("Z 5 1 2026-12-01T00-00Z aaa.zip"), "same", "1");
+        zip(&d.join("A 5 2 2026-12-02T00-00Z bbb.zip"), "same", "1");
+        // Unpacked beside its own download.
+        zip(&d.join("Both 7 1 2026-12-02T00-00Z ccc.zip"), "tidy", "1");
+        fs::create_dir_all(d.join("tidy")).unwrap();
+        fs::write(d.join("tidy/mod.json"), json("tidy", "1")).unwrap();
+
+        let s = scan(&g, &[d]).unwrap();
+        let picked: Vec<(&str, bool, bool)> = s
+            .mods
+            .iter()
+            .map(|m| (m.file.as_str(), m.repeated, m.pick))
+            .collect();
+        assert_eq!(
+            picked,
+            [
+                ("2.zip", true, true),
+                ("1.zip", true, false),
+                ("3.zip", true, false),
+                ("A 5 2 2026-12-02T00-00Z bbb.zip", true, true),
+                ("Z 5 1 2026-12-01T00-00Z aaa.zip", true, false),
+                ("Both 7 1 2026-12-02T00-00Z ccc.zip", true, true),
+                ("tidy", true, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn compares_with_what_is_installed() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        let old = t.path().join("old");
+        for id in ["newer", "older", "same", "page", "odd"] {
+            zip(&old.join(format!("{id}.zip")), id, "2.0");
+            add(&g, &old.join(format!("{id}.zip")), None).unwrap();
+        }
+        let d = t.path().join("downloads");
+        zip(&d.join("newer.zip"), "newer", "2.1");
+        zip(&d.join("older.zip"), "older", "1");
+        zip(&d.join("same.zip"), "same", "2");
+        let known = d.join("Page 5 9 2026-12-02T00-00Z bbb.zip");
+        zip(&known, "page", "2.0");
+        zip(&d.join("odd.zip"), "odd", "2.0-beta");
+        let s = scan(&g, std::slice::from_ref(&d)).unwrap();
+        assert_eq!(
+            summary(&s),
+            [
+                ("newer", "2.1", State::Newer, false, true),
+                ("odd", "2.0-beta", State::Different, false, true),
+                ("older", "1", State::Older, false, false),
+                ("page", "2.0", State::AddsPage, false, true),
+                ("same", "2", State::Same, false, false),
+            ]
+        );
+        assert_eq!(s.mods[0].installed.as_deref(), Some("2.0"));
+
+        // Once the page is known, the same file is just a duplicate, and another one isn't.
+        add(&g, &known, None).unwrap();
+        assert_eq!(scan(&g, &[known]).unwrap().mods[0].state, State::Same);
+        let other = d.join("Page 5 10 2026-12-03T00-00Z ccc.zip");
+        let files = [("mod.json", json("page", "2.0")), ("more.gd", "x".into())];
+        make_zip(&other, &files.each_ref().map(|(n, b)| (*n, b.as_str())));
+        assert_eq!(scan(&g, &[other]).unwrap().mods[0].state, State::Different);
+    }
+
+    #[test]
+    fn leaves_the_game_and_its_mods_alone() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        crate::mods::tests::add(&g.mod_roots[0], "a", "");
+        fs::write(g.dir.join("Defilade.exe"), "").unwrap();
+        fs::write(g.dir.join("Defilade.pck"), "").unwrap();
+        for dir in [
+            g.dir.clone(),
+            g.mod_roots[0].clone(),
+            g.mod_roots[0].join("a"),
+        ] {
+            let s = scan(&g, &[dir]).unwrap();
+            assert_eq!((s.mods.len(), s.failed.len()), (0, 1));
+        }
+        let s = scan(&g, &[t.path().into()]).unwrap();
+        assert_eq!((s.mods.len(), s.failed.len(), s.other.len()), (0, 0, 0));
+    }
+
+    #[test]
+    fn knows_the_extender_packed_or_unpacked() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        fs::create_dir_all(&g.dir).unwrap();
+        fs::write(g.dir.join(extender::DLL), "game").unwrap();
+        let d = t.path().join("downloads");
+        let script = "const SE_VERSION := \"1.2\"";
+        let files = [
+            (extender::DLL, "DefiladeSE -> libsentry_orig.dll"),
+            ("mods/DefiladeSE/core/DefiladeSE.gd", script),
+            ("mods/example/mod.json", r#"{"id":"example"}"#),
+        ];
+        for (name, body) in files {
+            let path = d.join("SE").join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, body).unwrap();
+        }
+        make_zip(&d.join("SE 3 6 2026-12-02T00-00Z bbb.zip"), &files);
+        let s = scan(&g, std::slice::from_ref(&d)).unwrap();
+        assert_eq!(
+            summary(&s),
+            [
+                (EXTENDER_FOLDER, "1.2", State::New, true, true),
+                (EXTENDER_FOLDER, "1.2", State::New, true, false),
+            ]
+        );
+        for m in s.mods.iter().rev() {
+            add(&g, &m.path, Some(std::slice::from_ref(&m.id))).unwrap();
+            assert_eq!(extender::status(&g), Status::Installed);
+            let size = fs::metadata(&m.path).ok().filter(|m| m.is_file());
+            assert_eq!(extender::installed_zip_size(&g), size.map(|m| m.len()));
+        }
+        assert!(mods::list(&g).is_empty());
+        let s = scan(&g, &[d]).unwrap();
+        assert!(s.mods.iter().all(|m| m.state == State::Same && !m.pick));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn refuses_links_in_an_unpacked_mod() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        let d = t.path().join("downloads");
+        crate::mods::tests::add(&d, "a", "");
+        std::os::unix::fs::symlink("/etc/passwd", d.join("a/data.json")).unwrap();
+        assert!(add(&g, &d.join("a"), None).unwrap_err().contains("links"));
+        assert!(mods::list(&g).is_empty());
+    }
+}
