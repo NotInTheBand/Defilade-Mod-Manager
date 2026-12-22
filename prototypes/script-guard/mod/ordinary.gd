@@ -29,3 +29,12 @@ func run() -> void:
 	host.create_server(24861); guest.create_client("127.0.0.1", 24861)
 	for i in 120: host.poll(); guest.poll(); await get_tree().process_frame
 	ok("enet_multiplayer", guest.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED)
+	# What Defilade and its engine did on a real PC (22 December 2026).
+	ok("wine_check", _reg("HKLM\\Software\\Wine") >= 0 and _reg("HKCU\\Software\\Wine") >= 0)
+	ok("card_memory", _reg(CARDS) >= 0 and _reg(CARDS + "\\0000") >= 0)
+	ok("linux_name", FileAccess.get_file_as_string("Z:/etc/os-release").contains("NAME"))
+	ok("older_saves", FileAccess.get_file_as_string("user://../AI Cover System/old.txt") == "old")
+	ok("pen_settings", FileAccess.file_exists(OS.get_environment("APPDATA") + "/WTablet/Wacom_Tablet.dat"))
+	OS.shell_open(OS.get_executable_path().get_base_dir() + "/mods")
+const CARDS := "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}"
+func _reg(key: String) -> int: return OS.execute(OS.get_environment("SystemRoot") + "\\System32\\reg.exe", ["query", key])

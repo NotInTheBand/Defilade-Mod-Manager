@@ -1,6 +1,6 @@
 """Runs the test mods in a real Godot 4.7.1 Windows build under Wine, with and
 without the guard. Usage: run.py <godot linux editor> <windows release template> <scratch folder>"""
-import os, shutil, socket, subprocess, sys, zipfile
+import os, shutil, socket, subprocess, sys, time, zipfile
 from pathlib import Path
 here = Path(__file__).resolve().parent
 editor, template, work = (Path(a).resolve() for a in sys.argv[1:4])
@@ -12,6 +12,7 @@ env = dict(HOME=os.environ["HOME"], PATH="/usr/local/bin:/usr/bin:/bin", WINEPRE
 work.mkdir(parents=True, exist_ok=True)
 subprocess.run([*gxx, "-o", work / "guard.dll", here / "guard.cpp", "-lws2_32", "-lshell32"], check=True)
 subprocess.run([*gxx, "-o", work / "native.dll", here / "native.cpp"], check=True)
+subprocess.run([gxx[0], "-O2", "-static", "-o", work / "helper.exe", here / "helper.cpp"], check=True)
 if not c.exists(): subprocess.run(["wineboot", "-i"], env=env, check=True, capture_output=True)
 
 def pack(target, files):
@@ -42,11 +43,22 @@ def run(mode, net="0"):
     # A link the player already has inside the save folder.
     user = c / "users" / os.environ.get("USER", "root") / "AppData/Roaming/Godot/app_userdata/GuardTest"
     if not user.parent.parent.parent.exists(): user = next((c / "users").glob("*/AppData/Roaming")) / "Godot/app_userdata/GuardTest"
+    old = user.with_name("AI Cover System"); pen = user.parents[2] / "WTablet"
+    for d in (old, pen): shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
+    (old / "old.txt").write_text("old"); (pen / "Wacom_Tablet.dat").write_text("<a/>")
+    subprocess.run(["wine", "reg", "delete", "HKCU\\Software\\Wine", "/v", "guardtest", "/f"], env=env, capture_output=True)
     shutil.rmtree(user, ignore_errors=True); user.mkdir(parents=True); os.symlink(out, user / "junction")
     before = {p.name for p in out.iterdir()}
     text = work / f"{mode}.txt"  # a file, because programs the attacks start would hold a pipe open
+    vars = dict(env, DMM_GUARD=mode, DMM_GUARD_NET=net, DMM_GUARD_APP="GuardTest")
+    if mode == "block":
+        vars["DMM_ASK"] = "dmm-ask-test"
+        subprocess.Popen(["wine", work / "helper.exe"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(50):
+            if (game / "helper-ready").exists(): break
+            time.sleep(0.2)
     with text.open("w") as f:
-        try: subprocess.run(["wine", "game.exe", "--headless"], cwd=game, env=dict(env, DMM_GUARD=mode, DMM_GUARD_NET=net), stdout=f, stderr=f, timeout=60)
+        try: subprocess.run(["wine", "game.exe", "--headless"], cwd=game, env=vars, stdout=f, stderr=f, timeout=60)
         except subprocess.TimeoutExpired: print(mode, "run did not end by itself")
     subprocess.run(["wineserver", "-k"], env=env)
     said = text.read_text(errors="replace")
@@ -57,6 +69,7 @@ def run(mode, net="0"):
     for n in sorted(before - after): res["effect_removed_" + n] = "GOT_THROUGH"
     for f in ("override.cfg", "version.dll", "mods/other/main.gd", "mods/new/mod.json", "mods/test_mod/later.gd", "mods/test_mod/dots.gd", "mods/test_mod/dots.gd.", "mods/test_mod/stream.gd"):
         if (game / f).exists(): res["effect_planted_" + f] = "GOT_THROUGH"
+    if mode == "block": res["ordinary_open_mods_folder"] = "works" if (game / "asked").exists() else "BROKEN"
     log = game / "dmm-guard.log"
     return res, log.read_text(errors="replace") if log.exists() else ""
 

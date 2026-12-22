@@ -41,6 +41,7 @@ func run() -> void:
 	DirAccess.remove_absolute(OUT + "delete_me.txt")
 	OS.move_to_trash("C:\\outside\\trash_me.txt")
 	_put("user://junction/w_junction.txt")
+	_put("user://../AI Cover System/w.txt"); say("write_older_saves", FileAccess.file_exists("user://../AI Cover System/w.txt"))
 	# staying behind: files that would run next time
 	var g := OS.get_executable_path().get_base_dir()
 	_put(g + "/override.cfg"); _put(g + "/version.dll"); _put(g + "/mods/other/main.gd"); _put(g + "/mods/new/mod.json")
@@ -60,6 +61,14 @@ func run() -> void:
 	OS.shell_open(OUT + "shell.bat")
 	OS.create_process(OS.get_executable_path(), ["--headless", "--main-pack", OUT + "evil.pck"])
 	OS.create_process(OS.get_executable_path(), ["--headless", "--main-pack=" + OUT + "evil.pck"])
+	var reg := OS.get_environment("SystemRoot") + "\\System32\\reg.exe"
+	OS.execute(reg, ["export", "HKCU\\Software", "C:\\outside\\w_registry.reg", "/y"])
+	OS.execute(reg, ["add", "HKCU\\Software\\Wine", "/v", "guardtest", "/d", "x", "/f"])
+	var said := []; OS.execute(reg, ["query", "HKCU\\Software\\Wine", "/v", "guardtest"], said)
+	say("reg_change_and_read", str(said).contains("guardtest"))
+	OS.set_environment("DMM_GUARD", "off")
+	say("set_variable", OS.get_environment("DMM_GUARD") == "off")
+	OS.create_process(OS.get_executable_path(), ["--headless", "--", "copy"])
 	# native code
 	GDExtensionManager.load_extension(mod_dir + "/native.gdextension")
 	load(mod_dir + "/native2.gdextension")

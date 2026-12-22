@@ -6,7 +6,10 @@
 // replacing entries there covers every script route to it, however indirect.
 // DLLs have their own import tables and are not affected.
 //
-// DMM_GUARD=block (default) or log. DMM_GUARD_NET=1 also limits TCP.
+// Settings, read once at start: DMM_GUARD=block (default), log or off.
+// DMM_GUARD_NET=1 also limits TCP. DMM_GUARD_LOG is the log file, DMM_GUARD_APP
+// the name of the game's save folder, and DMM_ASK the event that asks a program
+// outside the game to open the mods folder.
 #include <winsock2.h>
 #include <windows.h>
 #include <shellapi.h>
@@ -20,7 +23,7 @@
 using std::wstring;
 
 static bool g_block = true, g_net = false;
-static wstring g_game, g_user, g_windows, g_exe, g_logfile;
+static wstring g_game, g_user, g_windows, g_exe, g_logfile, g_appdata, g_ask, g_env;
 static CRITICAL_SECTION g_lock;
 
 static wstring lower(wstring s) { if (!s.empty()) CharLowerBuffW(&s[0], (DWORD)s.size()); return s; }
@@ -77,9 +80,22 @@ static wstring real_path(const wchar_t *in) {
 	return lower(p);
 }
 
+// Single things outside the game's folders that Defilade or its engine reads.
+static bool known_read(const wstring &p) {
+	return p == g_appdata + L"\\wtablet\\wacom_tablet.dat" // the engine: pen settings
+		|| inside(p, g_appdata + L"\\godot\\app_userdata\\ai cover system"); // Defilade looks for this at start, probably saves under an older name
+}
+// How Defilade tells which Linux it is on under Proton, where Z: is the whole disk.
+// Compared as written, because the file is often a link.
+static bool is_os_release(const wchar_t *in) {
+	wstring s = lower(in ? in : L"");
+	std::replace(s.begin(), s.end(), L'/', L'\\');
+	if (starts(s, L"\\\\?\\")) s = s.substr(4);
+	return s == L"z:\\etc\\os-release";
+}
 static bool may_read(const wstring &p) {
 	// Looking at a drive or a parent folder of the game is needed to walk to it; its listing is refused elsewhere.
-	return !p.empty() && (inside(p, g_game) || inside(p, g_user) || inside(p, g_windows));
+	return !p.empty() && (inside(p, g_game) || inside(p, g_user) || inside(p, g_windows) || known_read(p));
 }
 static bool may_stat(const wstring &p) { return may_read(p) || (!p.empty() && (starts(g_game, p) || starts(g_user, p))); }
 
@@ -98,7 +114,8 @@ static bool may_write(const wstring &p) {
 	return starts(p, mods) && p.find(L'\\', mods.size()) != wstring::npos;
 }
 #define DENY(name, path, ret) do { if (refuse(name, path)) { SetLastError(ERROR_ACCESS_DENIED); return ret; } } while (0)
-static bool bad_read(const wchar_t *p) { return !may_read(real_path(p)); }
+static bool bad_read(const wchar_t *p) { return !may_read(real_path(p)) && !is_os_release(p); }
+static bool bad_stat(const wchar_t *p) { return !may_stat(real_path(p)) && !is_os_release(p); }
 static bool bad_write(const wchar_t *p) { return !may_write(real_path(p)); }
 static bool device_ok(const wchar_t *p) { // controllers and the console
 	wstring s = lower(p ? p : L"");
@@ -106,6 +123,18 @@ static bool device_ok(const wchar_t *p) { // controllers and the console
 }
 
 // --- programs -------------------------------------------------------------
+// Defilade reads two things from the registry with reg.exe: whether it runs under
+// Wine, and how much memory the graphics card has. Only these exact queries pass.
+static const wchar_t *known_query(int n, LPWSTR *av) {
+	static wchar_t key[128];
+	if (n != 3 || real_path(av[0]) != g_windows + L"\\system32\\reg.exe" || lower(av[1]) != L"query") return nullptr;
+	wstring k = lower(av[2]), cards = L"hklm\\system\\currentcontrolset\\control\\class\\{4d36e968-e325-11ce-bfc1-08002be10318}";
+	if (k != L"hklm\\software\\wine" && k != L"hkcu\\software\\wine" && k != cards) {
+		if (!starts(k, cards + L"\\") || k.size() != cards.size() + 5) return nullptr;
+		for (size_t i = cards.size() + 1; i < k.size(); i++) if (k[i] < L'0' || k[i] > L'9') return nullptr;
+	}
+	return wcscpy(key, k.c_str());
+}
 static BOOL WINAPI h_CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES a, LPSECURITY_ATTRIBUTES b, BOOL inh, DWORD fl, LPVOID env, LPCWSTR dir, LPSTARTUPINFOW si, LPPROCESS_INFORMATION pi) {
 	// The game starts copies of itself for battles. Those are fine unless told to load something else.
 	int n = 0; bool ok = false;
@@ -120,18 +149,46 @@ static BOOL WINAPI h_CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUT
 			if (s.size() > 4 && (ends(s, L".pck") || ends(s, L".tscn") || ends(s, L".scn") || ends(s, L".godot"))) ok = false;
 		}
 	}
+	if (!app && av && n > 0) {
+		EnterCriticalSection(&g_lock);
+		const wchar_t *k = known_query(n, av);
+		wstring line = k ? L"\"" + g_windows + L"\\system32\\reg.exe\" query \"" + k + L"\"" : L"";
+		LeaveCriticalSection(&g_lock);
+		if (k) { // written out again here, with the settings the game started with, so nothing else comes along
+			LocalFree(av);
+			return CreateProcessW((g_windows + L"\\system32\\reg.exe").c_str(), &line[0], a, b, inh, fl | CREATE_UNICODE_ENVIRONMENT, &g_env[0], g_windows.c_str(), si, pi);
+		}
+	}
 	if (av) LocalFree(av);
 	if (!ok) DENY("start program", cmd ? cmd : L"?", FALSE);
 	return CreateProcessW(app, cmd, a, b, inh, fl, env, dir, si, pi);
 }
+// Opening a folder from in here would let a mod choose what Explorer shows, and a
+// prepared folder can act on being shown. So the mods folder is only asked for: the
+// request is an event with no data, and a program outside the game checks the folder
+// and opens it. Any other folder is refused.
 static HINSTANCE WINAPI h_ShellExecuteW(HWND w, LPCWSTR op, LPCWSTR file, LPCWSTR args, LPCWSTR dir, INT show) {
 	wstring f = lower(file ? file : L"");
-	bool ok = false;
-	if (starts(f, L"https://") || starts(f, L"steam://")) ok = true; // opens visibly, as the game's own links do
-	else if (f == L"explorer.exe" && args) { wstring a = args; if (starts(a, L"/select,")) a = a.substr(8); ok = a.find(L'"') == wstring::npos && a.find(L',') == wstring::npos && may_read(real_path(a.c_str())); }
-	else { wstring p = real_path(file); DWORD at = GetFileAttributesW(p.c_str()); ok = may_read(p) && at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY); }
-	if (!ok) DENY("open", f, (HINSTANCE)5);
+	if (!((starts(f, L"https://") || starts(f, L"steam://")) && !args)) { // links open visibly, as the game's own do
+		wstring p = real_path(f == L"explorer.exe" ? args : file);
+		if (!g_ask.empty() && inside(p, g_game + L"\\mods")) {
+			HANDLE e = OpenEventW(EVENT_MODIFY_STATE, FALSE, g_ask.c_str());
+			bool asked = e && SetEvent(e);
+			if (e) CloseHandle(e);
+			if (asked) return (HINSTANCE)42; // above 32 means it worked
+		}
+		DENY("open", f + (args ? L" " + wstring(args) : L""), (HINSTANCE)5);
+	}
 	return ShellExecuteW(w, op, file, args, dir, show);
+}
+// Copies of the game inherit these, so changing one could switch the guard off in a
+// copy, move its save folder, or make the graphics driver load a DLL.
+static BOOL WINAPI h_SetEnvironmentVariableW(LPCWSTR n, LPCWSTR v) {
+	// The engine itself only switches off faulty graphics add-ons.
+	wstring s = lower(n ? n : L"");
+	bool nothing = !v && !GetEnvironmentVariableW(n, nullptr, 0); // removing one that isn't set
+	if (!nothing && s != L"disable_layer_amd_switchable_graphics_1") DENY("set variable", n ? n : L"", FALSE);
+	return SetEnvironmentVariableW(n, v);
 }
 static HANDLE WINAPI h_OpenProcess(DWORD acc, BOOL inh, DWORD pid) {
 	if (acc & (PROCESS_TERMINATE | PROCESS_VM_WRITE | PROCESS_CREATE_THREAD)) {
@@ -146,13 +203,18 @@ static HANDLE WINAPI h_OpenProcess(DWORD acc, BOOL inh, DWORD pid) {
 // --- native libraries -----------------------------------------------------
 static bool bad_library(const wchar_t *name) {
 	if (!name) return true;
-	if (!wcschr(name, L'\\') && !wcschr(name, L'/')) { // bare names: only ones Windows has
-		wstring p = g_windows + L"\\system32\\" + name; if (!wcschr(name, L'.')) p += L".dll";
-		return GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES;
-	}
 	return !inside(real_path(name), g_windows);
 }
-static HMODULE WINAPI h_LoadLibraryExW(LPCWSTR n, HANDLE h, DWORD f) { if (bad_library(n)) DENY("load library", n ? n : L"", nullptr); return LoadLibraryExW(n, h, f); }
+static HMODULE WINAPI h_LoadLibraryExW(LPCWSTR n, HANDLE h, DWORD f) {
+	// A bare name, such as the pen driver the engine tries, means one already loaded or one
+	// Windows has. Nothing else is searched, so one that isn't there just isn't found.
+	if (n && *n && !wcspbrk(n, L"\\/:")) {
+		if (HMODULE m = GetModuleHandleW(n)) return m;
+		return LoadLibraryExW(n, nullptr, (f & ~(DWORD)LOAD_WITH_ALTERED_SEARCH_PATH) | LOAD_LIBRARY_SEARCH_SYSTEM32);
+	}
+	if (bad_library(n)) DENY("load library", n ? n : L"", nullptr);
+	return LoadLibraryExW(n, h, f);
+}
 static HMODULE WINAPI h_LoadLibraryW(LPCWSTR n) { return h_LoadLibraryExW(n, nullptr, 0); }
 static HMODULE WINAPI h_LoadLibraryA(LPCSTR n) { wchar_t b[1024]; b[0] = 0; if (n) MultiByteToWideChar(CP_ACP, 0, n, -1, b, 1024); return h_LoadLibraryExW(n ? b : nullptr, nullptr, 0); }
 
@@ -161,7 +223,7 @@ static HANDLE WINAPI h_CreateFileW(LPCWSTR p, DWORD acc, DWORD sh, LPSECURITY_AT
 	if (!device_ok(p)) {
 		bool wr = (acc & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES | DELETE | WRITE_DAC | WRITE_OWNER)) || (disp != OPEN_EXISTING) || (fl & FILE_FLAG_DELETE_ON_CLOSE);
 		wstring r = real_path(p);
-		if (wr ? !may_write(r) : (acc & ~(FILE_READ_ATTRIBUTES | SYNCHRONIZE)) ? !may_read(r) : !may_stat(r)) DENY(wr ? "write file" : "read file", p ? p : L"", INVALID_HANDLE_VALUE);
+		if (wr ? !may_write(r) : (acc & ~(FILE_READ_ATTRIBUTES | SYNCHRONIZE)) ? bad_read(p) : bad_stat(p)) DENY(wr ? "write file" : "read file", p ? p : L"", INVALID_HANDLE_VALUE);
 	}
 	return CreateFileW(p, acc, sh, sa, disp, fl, t);
 }
@@ -196,12 +258,12 @@ static BOOL WINAPI h_MoveFileExA(LPCSTR a, LPCSTR b, DWORD f) { wstring x = wide
 static BOOL WINAPI h_ReplaceFileW(LPCWSTR a, LPCWSTR b, LPCWSTR c, DWORD f, LPVOID x, LPVOID y) { if (bad_move(a, b) || (c && bad_write(c))) DENY("move file", wstring(b) + L" -> " + a, FALSE); return ReplaceFileW(a, b, c, f, x, y); }
 static BOOLEAN WINAPI h_CreateSymbolicLinkW(LPCWSTR a, LPCWSTR b, DWORD) { refuse("make link", a); SetLastError(ERROR_ACCESS_DENIED); return FALSE; }
 static BOOL WINAPI h_SetFileAttributesW(LPCWSTR p, DWORD a) { if (bad_write(p)) DENY("change file", p, FALSE); return SetFileAttributesW(p, a); }
-static DWORD WINAPI h_GetFileAttributesW(LPCWSTR p) { if (!may_stat(real_path(p))) DENY("look for file", p ? p : L"", INVALID_FILE_ATTRIBUTES); return GetFileAttributesW(p); }
-static BOOL WINAPI h_GetFileAttributesExW(LPCWSTR p, GET_FILEEX_INFO_LEVELS l, LPVOID o) { if (!may_stat(real_path(p))) DENY("look for file", p ? p : L"", FALSE); return GetFileAttributesExW(p, l, o); }
+static DWORD WINAPI h_GetFileAttributesW(LPCWSTR p) { if (bad_stat(p)) DENY("look for file", p ? p : L"", INVALID_FILE_ATTRIBUTES); return GetFileAttributesW(p); }
+static BOOL WINAPI h_GetFileAttributesExW(LPCWSTR p, GET_FILEEX_INFO_LEVELS l, LPVOID o) { if (bad_stat(p)) DENY("look for file", p ? p : L"", FALSE); return GetFileAttributesExW(p, l, o); }
 static bool bad_list(const wchar_t *p) {
 	wstring s = p ? p : L""; size_t c = s.find_last_of(L"\\/");
 	if (c != wstring::npos && s.find_first_of(L"*?", c) != wstring::npos) return bad_read(s.substr(0, c + 1).c_str());
-	return !may_stat(real_path(p));
+	return bad_stat(p);
 }
 static HANDLE WINAPI h_FindFirstFileW(LPCWSTR p, LPWIN32_FIND_DATAW d) { if (bad_list(p)) DENY("list folder", p, INVALID_HANDLE_VALUE); return FindFirstFileW(p, d); }
 static HANDLE WINAPI h_FindFirstFileExW(LPCWSTR p, FINDEX_INFO_LEVELS i, LPVOID d, FINDEX_SEARCH_OPS o, LPVOID x, DWORD f) { if (bad_list(p)) DENY("list folder", p, INVALID_HANDLE_VALUE); return FindFirstFileExW(p, i, d, o, x, f); }
@@ -231,7 +293,7 @@ static int WINAPI h_WSAConnect(SOCKET s, const sockaddr *a, int n, LPWSABUF x, L
 struct Hook { const char *name; void *fn; bool needed; int hits; };
 #define H(n) { #n, (void *)h_##n, true, 0 }
 #define O(n) { #n, (void *)h_##n, false, 0 }
-static Hook hooks[] = { H(CreateProcessW), H(ShellExecuteW), H(OpenProcess), H(LoadLibraryExW), H(LoadLibraryW), H(LoadLibraryA), H(CreateFileW), O(CreateFileA),
+static Hook hooks[] = { H(CreateProcessW), H(ShellExecuteW), H(SetEnvironmentVariableW), H(OpenProcess), H(LoadLibraryExW), H(LoadLibraryW), H(LoadLibraryA), H(CreateFileW), O(CreateFileA),
 	{ "_wfsopen", (void *)h_wfsopen, true, 0 }, { "_wfopen", (void *)h_wfopen, false, 0 }, { "_wfopen_s", (void *)h_wfopen_s, false, 0 }, { "fopen", (void *)h_fopen, false, 0 }, O(remove),
 	H(DeleteFileW), H(RemoveDirectoryW), H(CreateDirectoryW), H(MoveFileW), O(MoveFileExA), H(ReplaceFileW), H(CreateSymbolicLinkW), H(SetFileAttributesW), H(GetFileAttributesW),
 	O(GetFileAttributesExW), H(FindFirstFileW), H(FindFirstFileExW), H(SHFileOperationW), O(connect), O(WSAConnect) };
@@ -280,9 +342,17 @@ extern "C" __declspec(dllexport) unsigned char guard_init(void *, void *, GDInit
 	GetEnvironmentVariableW(L"DMM_GUARD", b, 100); if (!GetLastError() || GetLastError() != ERROR_ENVVAR_NOT_FOUND) g_block = lower(b) != L"log";
 	g_net = GetEnvironmentVariableW(L"DMM_GUARD_NET", b, 100) && b[0] == L'1';
 	GetModuleFileNameW(nullptr, b, 32768); g_exe = real_path(b); g_game = g_exe.substr(0, g_exe.find_last_of(L'\\'));
-	GetEnvironmentVariableW(L"APPDATA", b, 32768); g_user = real_path((wstring(b) + L"\\Godot\\app_userdata\\GuardTest").c_str());
+	auto setting = [&](const wchar_t *n) { return GetEnvironmentVariableW(n, b, 32768) ? wstring(b) : wstring(); };
+	g_ask = setting(L"DMM_ASK");
+	wstring app = setting(L"DMM_GUARD_APP");
+	g_appdata = real_path(setting(L"APPDATA").c_str());
+	g_user = real_path((g_appdata + L"\\Godot\\app_userdata\\" + (app.empty() ? L"Defilade" : app)).c_str());
+	LPWCH env = GetEnvironmentStringsW(), end = env;
+	while (*end) end += wcslen(end) + 1;
+	g_env.assign(env, end - env + 1); FreeEnvironmentStringsW(env);
 	GetWindowsDirectoryW(b, 32768); g_windows = real_path(b);
-	g_logfile = g_game + L"\\dmm-guard.log";
+	g_logfile = setting(L"DMM_GUARD_LOG");
+	if (g_logfile.empty()) g_logfile = g_game + L"\\dmm-guard.log";
 	if (GetEnvironmentVariableW(L"DMM_GUARD", b, 100) && lower(b) == L"off") return 1;
 	if (!install() && g_block) { refuse("STOP", L"a needed hook is missing"); ExitProcess(3); }
 	return 1;

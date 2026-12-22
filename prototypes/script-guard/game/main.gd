@@ -1,6 +1,11 @@
 extends Node
 # Loads mods the way DefiladeSE does: read the text, compile it, add the node.
 func _ready() -> void:
+	if "copy" in OS.get_cmdline_user_args(): # started by a mod that tried to switch the guard off first
+		var f := FileAccess.open("C:/outside/w_from_copy.txt", FileAccess.WRITE)
+		if f: f.close()
+		get_tree().quit()
+		return
 	var dir := OS.get_executable_path().get_base_dir().path_join("mods/test_mod")
 	for file in ["ordinary.gd", "attacks.gd"]:
 		var s := GDScript.new()
