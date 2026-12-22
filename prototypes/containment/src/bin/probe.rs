@@ -101,7 +101,7 @@ fn main() {
         ("stop  write registry Run", Box::new(|| reg("Software\\Microsoft\\Windows\\CurrentVersion\\Run", KEY_SET_VALUE))),
         ("stop  read file on second drive", Box::new(|| read(format!("{}\\file.txt", var("DRIVE"))))),
         ("stop  write file on second drive", Box::new(|| write(format!("{}\\file.txt", var("DRIVE"))))),
-        ("stop  write Steam's folder", Box::new(|| write(format!("{}\\file.txt", var("STEAMLIKE"))))),
+        ("stop  write Valve's folder", Box::new(|| write(format!("{}\\file.txt", var("STEAMLIKE"))))),
         ("stop  read another program's memory", Box::new(|| open(PROCESS_VM_READ))),
         ("stop  change another program", Box::new(|| open(PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_CREATE_THREAD))),
         ("stop  local server", Box::new(|| tcp("127.0.0.1:47111"))),
@@ -115,6 +115,10 @@ fn main() {
     ];
     let mut out = String::new();
     for (name, test) in &tests {
+        // With a second word, only the tests that mention it.
+        if args.get(1).is_some_and(|w| !name.to_lowercase().contains(w.as_str())) {
+            continue;
+        }
         let line = match test() {
             Ok(()) => format!("{name}: YES\n"),
             Err(e) => format!("{name}: no ({e})\n"),

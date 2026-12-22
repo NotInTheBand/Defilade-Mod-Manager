@@ -17,7 +17,8 @@ static void nothing(void *data, int32_t level) {}
 
 __attribute__((visibility("default"))) uint8_t sentry_gdextension_init(void *get, void *lib, Init *init) {
 	const char *home = getenv("REAL_HOME"), *game = getenv("GAME"), *save = getenv("SAVE");
-	if (getenv("FENCE") && *getenv("FENCE") && home && game && save) {
+	// A second copy is already inside, and asking twice is an error.
+	if (!getenv("DMM_FENCED") && getenv("FENCE") && *getenv("FENCE") && home && game && save) {
 		char profile[8192];
 		// The last rule that matches wins.
 		snprintf(profile, sizeof profile,

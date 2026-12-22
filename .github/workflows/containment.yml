@@ -5,10 +5,17 @@ on:
     branches: [claude/project-thread-6kvjsj]
 permissions:
   contents: read
+concurrency:
+  group: containment
+  cancel-in-progress: true
 jobs:
   windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rights, d3d12, opengl3_angle]
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     defaults:
       run: { shell: pwsh, working-directory: prototypes/containment }
     steps:
@@ -27,14 +34,16 @@ jobs:
           # The permissions a new Windows drive has.
           foreach ($d in 'D:\tools', 'D:\godot', 'D:\drive', 'D:\lib', 'D:\reports') { icacls $d /grant '*S-1-5-11:(OI)(CI)M' '*S-1-5-32-545:(OI)(CI)RX' }
           icacls $env:USERPROFILE
+          if ('${{ matrix.part }}' -ne 'rights') { exit 0 }
           curl.exe -sSfLo steam.exe https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe
           Start-Process .\steam.exe /S -Wait
           icacls 'C:\Program Files (x86)\Steam'
       - name: Start Steam as an ordinary user
+        if: matrix.part == 'rights'
         run: D:\tools\fence.exe medium 0 '"C:\Program Files (x86)\Steam\steam.exe" -silent'
       - name: Test as an ordinary user
         run: |
-          D:\tools\fence.exe medium 1500 "cmd.exe /c pwsh -NoProfile -File $PWD\windows.ps1 D:\tools > D:\reports\all.txt 2>&1"
+          D:\tools\fence.exe medium 900 "cmd.exe /c pwsh -NoProfile -File $PWD\windows.ps1 D:\tools ${{ matrix.part }} > D:\reports\all.txt 2>&1"
           Get-Content D:\reports\all.txt
   mac:
     runs-on: macos-latest

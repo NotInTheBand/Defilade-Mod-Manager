@@ -1,5 +1,6 @@
 # Runs as an ordinary user (see the workflow), so everything here works without administrator rights.
-param($Tools)
+# Part is 'rights' or the name of a graphics driver.
+param($Tools, $Part)
 $ErrorActionPreference = 'Continue'
 $fence = "$Tools\fence.exe"; $probe = "$Tools\probe.exe"
 $env:REAL_HOME = $env:USERPROFILE
@@ -20,25 +21,28 @@ foreach ($d in $env:GAME, $env:SAVE, $reports) {
 $victim = Start-Process $probe serve -PassThru -WindowStyle Hidden
 $env:VICTIM = $victim.Id
 
+if ($Part -eq 'rights') {
 "Waiting for Steam to answer an ordinary program"
 $env:LABEL = 'wait'
-for ($i = 0; $i -lt 40; $i++) {
-  & $fence medium 120 "$probe $reports\wait.txt"
+for ($i = 0; $i -lt 60; $i++) {
+  & $fence medium 20 "$probe $reports\wait.txt steam"
   if (Select-String 'talk to Steam: YES' "$reports\wait.txt" -Quiet) { break }
-  Start-Sleep 10
+  Start-Sleep 5
 }
+"$(Get-Date -f T) $(Get-Content "$reports\wait.txt")"
 Get-Process steam* | Format-Table Id, SessionId, Name
 foreach ($m in 'medium', 'low', 'fenced', 'fenced-low', 'appcontainer') {
   "`n===== $m"
   $env:LABEL = $m
   & $fence $m 180 "$probe $reports\$m.txt"
-  "exit $LASTEXITCODE"
+  "$(Get-Date -f T) exit $LASTEXITCODE"
   Get-Content "$reports\$m.txt"
 }
+} else {
 
 $godot = (Get-Item D:\godot\Godot*win64.exe).FullName
 $sids | ForEach-Object { icacls D:\godot /grant "*${_}:(OI)(CI)M" | Select-Object -Last 1 }
-foreach ($driver in 'd3d12', 'opengl3_angle') {
+  $driver = $Part
   $method = if ($driver -eq 'd3d12') { 'forward_plus' } else { 'gl_compatibility' }
   foreach ($m in 'medium', 'low', 'fenced', 'fenced-low', 'appcontainer', 'shim') {
     "`n===== Godot, $driver, $m"
