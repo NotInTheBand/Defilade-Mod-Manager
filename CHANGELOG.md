@@ -4,6 +4,7 @@ Only versions that players could download are listed, newest first. The manager 
 
 ## 0.6.0
 
+- Mac and Linux versions to download, including Steam Deck. Nobody has tried them with the real game yet, so please report how it goes.
 - Add a whole folder of mods at once, or drag files and folders onto the window.
 - See duplicates, older versions and files that can't be installed before anything is added.
 - Get a warning before you add or turn on a mod that can do things outside the game, such as going online or starting other programs.
@@ -11,20 +12,21 @@ Only versions that players could download are listed, newest first. The manager 
 - Presets keep a place for mods you don't have yet, and show which ones to download.
 - Undo damage to your saves: your campaign, saved battles and game settings are copied before each game with mods, and you can choose which to put back.
 - See mods that clash over a key or a value, and change just that part. You can undo each change.
+- Change two DefiladeSE switches in Options: whether mods can change solo battles, and the Mods button in the game.
 - Get told when a newer version of this manager is out, and where to download it.
 - The Nexus Mods download now also checks for updates to your mods and DefiladeSE. You can turn all update checks off in Options.
 - Read what changed in each version of the manager.
 - See why a mod didn't load or the game crashed, copy a report for the mod's author, and get told when Defilade was updated.
 - That report also catches crashes that leave nothing in the game's logs, such as one while the game is closing.
-- A mod with an odd or endless name or description can no longer garble or freeze the window.
-- Archives made to freeze the manager or fill your disk with folders are refused, and a mod that can't be added completely no longer leaves a part of itself behind.
+- Developer mode, for people who make mods: a live log, a check for mistakes in scripts, and mods that reload when you save. Turn it on in Options.
+- Fixed: with 0.5.0 on Windows, the game could start without your mods after you pressed Play.
+- Going back to vanilla after a game with mods is more reliable, also when the disk is full or files were moved or deleted. The manager checks the game's files before putting them back.
 - Fixed: damaged presets no longer leave you stuck. The manager offers to start over and keeps the old file.
 - Fixed: a mod that asks to load last of all can now be moved up in the load order.
 - Fixed: switching presets no longer stops halfway when you have two copies of a mod.
-- Going back to vanilla after a game with mods is more reliable, also when the disk is full or files were moved or deleted. The manager checks the game's files before putting them back.
-- Fixed: with the Windows download from Nexus Mods, Play could start the game without your mods.
+- A mod with an odd or endless name or description can no longer garble or freeze the window.
+- Archives made to freeze the manager or fill your disk with folders are refused, and a mod that can't be added completely no longer leaves a part of itself behind.
 - A new app icon that matches the picture on Nexus Mods.
-- Developer mode, for people who make mods: a live log, a check for mistakes in scripts, and mods that reload when you save. Turn it on in Options.
 
 ## 0.5.0 (2026-12-21)
 
