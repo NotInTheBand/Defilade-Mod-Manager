@@ -65,6 +65,12 @@ pub(crate) fn safe_path(name: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Whether a mod has this file. The name is the mod's own text, so it is never looked for
+/// outside the mod: on Windows, only looking for `\\server\file` already signs in there.
+pub(crate) fn holds(dir: &Path, file: &str) -> bool {
+    safe_path(file).is_ok_and(|p| dir.join(p).is_file())
+}
+
 /// Whether every system can make a folder with exactly this name.
 pub(crate) fn is_safe_name(name: &str) -> bool {
     safe_path(name).is_ok_and(|p| p == Path::new(name))

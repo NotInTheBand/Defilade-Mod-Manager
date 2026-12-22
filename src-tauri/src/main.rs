@@ -118,21 +118,26 @@ fn settings_file(app: &AppHandle) -> Result<PathBuf> {
 }
 
 fn read_settings(app: &AppHandle) -> Settings {
-    settings_file(app)
-        .ok()
-        .and_then(|f| std::fs::read(f).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    let Some(bytes) = settings_file(app).ok().and_then(|f| std::fs::read(f).ok()) else {
+        return Settings::default();
+    };
+    // If it is damaged, the person may have turned the update checks off, so don't go online.
+    serde_json::from_slice(&bytes).unwrap_or(Settings {
+        game_dir: None,
+        check_updates: false,
+    })
 }
 
 fn change_settings(app: &AppHandle, action: impl FnOnce(&mut Settings)) -> Result<()> {
+    let what = "Could not save settings";
     let file = settings_file(app)?;
     let mut settings = read_settings(app);
     action(&mut settings);
-    file.parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&file, serde_json::to_vec_pretty(&settings)?))
-        .map_err(|e| format!("Could not save settings: {e}"))
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{what}: {e}"))?;
+    }
+    let json = serde_json::to_value(&settings).map_err(|e| e.to_string())?;
+    dmm_core::write_json(&file, &json, what)
 }
 
 fn find_game(app: &AppHandle) -> Option<Game> {
@@ -889,6 +894,17 @@ fn open_page(app: AppHandle, page: Page) -> Result<()> {
         .map_err(|e| e.to_string())
 }
 
+/// Keeps the window on the app's own page. A link dropped on it would otherwise open there on
+/// some systems, where it could pass for the app.
+fn stay_here<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("stay-here")
+        .on_navigation(|_, url| {
+            // Windows and Mac or Linux, in that order.
+            url.host_str() == Some("tauri.localhost") || url.scheme() == "tauri"
+        })
+        .build()
+}
+
 fn main() {
     let mut args = std::env::args_os().skip(1);
     if args.next().is_some_and(|a| a == GUARD) {
@@ -898,8 +914,8 @@ fn main() {
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     // WebView2 contacts Microsoft on its own. The window needs nothing from the internet, so
-    // the build that only asks Nexus Mods stops that. The first part is Tauri's default.
-    #[cfg(all(windows, not(feature = "github")))]
+    // this stops that. The first part is Tauri's default.
+    #[cfg(windows)]
     for window in &mut context.config_mut().app.windows {
         window.additional_browser_args = Some(
             "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
@@ -912,6 +928,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(stay_here())
         .manage(Busy::default())
         .invoke_handler(tauri::generate_handler![
             load,

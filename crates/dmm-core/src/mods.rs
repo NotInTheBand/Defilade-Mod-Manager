@@ -5,7 +5,13 @@
 //! when a mod is turned on, so both agree.
 
 use crate::{
-    closing, ctx, developer, extender::EXTENDER_FOLDER, game::Game, keys, nexus::Source, order,
+    closing, ctx, developer,
+    extender::EXTENDER_FOLDER,
+    game::Game,
+    keys,
+    nexus::Source,
+    order,
+    text::{one_line, paragraphs},
     write_json, Result,
 };
 use serde::Serialize;
@@ -17,6 +23,10 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_JSON: u64 = 16 * 1024 * 1024;
+/// Far more than real mods use. Anything longer would only bury the rest of the window.
+const MAX_NAME: usize = 100;
+const MAX_DESCRIPTION: usize = 10_000;
+const MAX_NEEDS: usize = 100;
 
 /// The parts of `mod.json` shown to the person. Real mods vary, so anything missing or of
 /// an unexpected type is left empty instead of failing the whole mod.
@@ -41,8 +51,9 @@ impl Manifest {
             Value::Number(n) => n.to_string(),
             _ => String::new(),
         };
+        let line = |key: &str| one_line(&text(key), MAX_NAME);
         let ids = |key: &str| -> Vec<String> {
-            let list = json[key].as_array().into_iter().flatten();
+            let list = json[key].as_array().into_iter().flatten().take(MAX_NEEDS);
             list.filter_map(|v| v.as_str().map(String::from)).collect()
         };
         // The loader reads `depends`; some mods write `requires` instead.
@@ -51,10 +62,10 @@ impl Manifest {
         depends.extend(ids("requires"));
         Ok(Manifest {
             id: text("id"),
-            name: text("name"),
-            version: text("version"),
-            author: text("author"),
-            description: text("description"),
+            name: line("name"),
+            version: line("version"),
+            author: line("author"),
+            description: paragraphs(&text("description"), MAX_DESCRIPTION),
             depends,
             after,
             priority: order::priority(&json),
@@ -353,6 +364,22 @@ pub(crate) mod tests {
         let kept = remove(&g, 0, "base", true).unwrap();
         assert!(kept.join("mod.json").is_file());
         assert!(list(&g).is_empty());
+    }
+
+    #[test]
+    fn a_mod_cannot_bury_or_garble_the_window() {
+        let t = tempfile::tempdir().unwrap();
+        let needs: Vec<String> = (0..5000).map(|i| i.to_string()).collect();
+        let json = serde_json::json!({
+            "id": "a", "name": format!("Nice\u{202e}\n\n{}", "x".repeat(5000)), "author": "\u{3164}",
+            "description": "One\nTwo\u{202e}".repeat(5000), "depends": needs,
+        });
+        fs::write(t.path().join("mod.json"), json.to_string()).unwrap();
+        let m = Manifest::read(t.path()).unwrap();
+        assert!(m.name.starts_with("Nice xx") && m.name.len() == MAX_NAME);
+        assert_eq!(m.author, "");
+        assert!(m.description.starts_with("One\nTwoOne") && m.description.len() == MAX_DESCRIPTION);
+        assert_eq!((m.depends.len(), m.after.len()), (MAX_NEEDS, MAX_NEEDS));
     }
 
     #[test]

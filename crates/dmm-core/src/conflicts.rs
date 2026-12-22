@@ -11,6 +11,7 @@ use crate::settings::{self, Kind, Setting};
 use crate::{
     choices::{self, Choice},
     keys::{self, Move},
+    unpack::holds,
     Result,
 };
 use serde::Serialize;
@@ -189,7 +190,7 @@ fn read_all(game: &Game, unread: &mut Vec<Unread>) -> Vec<Read> {
     for info in mods::list(game).into_iter().filter(|m| m.enabled) {
         let dir = mods::path_of(game, &info);
         let files = settings::scripts(&dir);
-        let mut touches = script::touches(&files, &|name| dir.join(name).exists());
+        let mut touches = script::touches(&files, &|name| holds(&dir, name));
         let manifest = read_json(&dir.join("mod.json")).unwrap_or_default();
         touches.extend(patches(&dir, &manifest));
         for file in packs(&files, &manifest) {
@@ -276,11 +277,7 @@ fn patches(dir: &std::path::Path, manifest: &Value) -> Vec<Touch> {
     let Some(file) = manifest["patches"].as_str().filter(|f| !f.is_empty()) else {
         return vec![];
     };
-    // The path is the mod's own text, so it must not lead out of the mod's folder.
-    if !std::path::Path::new(file)
-        .components()
-        .all(|c| matches!(c, std::path::Component::Normal(_)))
-    {
+    if !holds(dir, file) {
         return vec![];
     }
     let json = read_json(&dir.join(file)).unwrap_or_default();
@@ -683,8 +680,31 @@ func _process(_delta):
         let report = find(&g);
         assert_eq!(report.clashes[0].what, ["game.fog"]);
         assert_eq!(report.unread[0].file, "x.pck");
-        // A path out of the mod's folder is not followed.
-        fs::write(dir.join("mod.json"), json.replace("p.json", "../b/p.json")).unwrap();
-        assert!(find(&g).clashes.is_empty());
+        // A path out of the mod's folder is not followed. On Windows, the last two would sign
+        // in to someone's server.
+        fs::write(
+            t.path().join("p.json"),
+            r#"{"game_properties":{"fog":false}}"#,
+        )
+        .unwrap();
+        let outside = t.path().join("p.json").to_string_lossy().replace('\\', "/");
+        for path in [
+            "../b/p.json",
+            &outside,
+            "//server/p.json",
+            r"\\\\server\\p.json",
+        ] {
+            fs::write(dir.join("mod.json"), json.replace("p.json", path)).unwrap();
+            assert!(find(&g).clashes.is_empty(), "{path}");
+        }
+        // Nor is one in a script, when it asks whether the mod has a file.
+        fs::write(dir.join("mod.json"), json).unwrap();
+        fs::remove_file(dir.join("p.json")).unwrap();
+        let asks = |file: &str| {
+            let script = format!("extends Node\nfunc _mod_init(api):\n\tif FileAccess.file_exists(api.resolve_path(\"{file}\")):\n\t\tapi.set_game_prop(\"fog\", false)\n");
+            fs::write(dir.join("main.gd"), script).unwrap();
+            find(&g).clashes.len()
+        };
+        assert_eq!((asks("mod.json"), asks(&outside)), (1, 0));
     }
 }
