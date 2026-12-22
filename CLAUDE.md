@@ -14,6 +14,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 ## Commands
 
 - `npm run dev`, `npm test`, `npm run build`
+- `npm run preview` serves the window at http://127.0.0.1:5178 with made-up mods, for looking at it in a browser. `dev/fake-backend.js` lists the other situations it can show. Keep it in step with the commands in `src-tauri/src/main.rs`.
 - Before pushing: `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings` (CI enforces both)
 - Try real archives safely: `cargo run -p dmm-core --example try_install -- <fake game folder> <zip>...`. The fake folder needs empty `Defilade.exe` and `Defilade.pck` files. Don't test against the real install. For the app itself, set `DMM_CONFIG_DIR` to a throwaway folder (it holds `settings.json` with `game_dir`, and `presets.json`), and on Windows point `APPDATA` at another one, or the app reads the real mods folder and DefiladeSE settings there.
 - Keep one test build for the user, at `target/release`. Two copies side by side led them to test the old one.
