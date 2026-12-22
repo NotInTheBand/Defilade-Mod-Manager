@@ -37,6 +37,7 @@ func run() -> void:
 	ok("pen_settings", FileAccess.file_exists(OS.get_environment("APPDATA") + "/WTablet/Wacom_Tablet.dat"))
 	ok("steam_number", _env("SteamAppId", "5246700") and _env("SteamGameId", "5246700"))
 	ok("sentry_place", _env("SENTRY_GODOT_LIB_PATH", OS.get_executable_path().get_base_dir() + "/libsentry.windows.release.x86_64.dll"))
+	ok("sentry_renamed", _env("SENTRY_GODOT_LIB_PATH", OS.get_executable_path().get_base_dir() + "/libsentry_orig.dll"))
 	OS.shell_open(OS.get_executable_path().get_base_dir() + "/mods")
 const CARDS := "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}"
 func _reg(key: String) -> int: return OS.execute(OS.get_environment("SystemRoot") + "\\System32\\reg.exe", ["query", key])

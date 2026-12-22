@@ -189,7 +189,10 @@ static bool known_variable(const wstring &name, const wchar_t *value) {
 	// GodotSteam, when it connects to Steam: Defilade's own number.
 	if (name == L"steamappid" || name == L"steamgameid") return wcscmp(value, L"5246700") == 0;
 	// The game's Sentry part: where its own DLL is. Scripts can't put a DLL there.
-	return name == L"sentry_godot_lib_path" && real_path(value) == g_game + L"\\libsentry.windows.release.x86_64.dll";
+	// It is renamed to libsentry_orig.dll when a loader takes its place.
+	if (name != L"sentry_godot_lib_path") return false;
+	wstring p = real_path(value);
+	return p == g_game + L"\\libsentry.windows.release.x86_64.dll" || p == g_game + L"\\libsentry_orig.dll";
 }
 static BOOL WINAPI h_SetEnvironmentVariableW(LPCWSTR n, LPCWSTR v) {
 	if (!known_variable(lower(n ? n : L""), v)) DENY("set variable", wstring(n ? n : L"") + L"=" + (v ? v : L""), FALSE);
