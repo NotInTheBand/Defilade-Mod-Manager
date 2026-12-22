@@ -1,7 +1,8 @@
 //! Whether a newer version of this app is out, on Nexus Mods or as a GitHub release.
 //!
 //! The two can be at different versions, so each is asked and reported on its own. Test
-//! builds and drafts never count. Nothing is downloaded: the person gets a link.
+//! builds and drafts never count. Nothing is downloaded here: the person gets a link, or a
+//! button that starts `upgrade`.
 
 use crate::{
     updates::{ask, Uploads},
@@ -31,6 +32,8 @@ pub struct Newer {
     pub site: Site,
     #[serde(serialize_with = "as_text")]
     pub version: Version,
+    /// Whether this app can install it when asked to. Otherwise the person gets a link.
+    pub can_install: bool,
 }
 
 fn as_text<S: serde::Serializer>(version: &Version, s: S) -> std::result::Result<S::Ok, S::Error> {
@@ -52,7 +55,14 @@ pub fn check(app_version: &str) -> Result<Answer> {
         #[cfg(feature = "github")]
         (Site::GitHub, github()),
     ];
-    Ok(judge(&ours, answers))
+    #[allow(unused_mut)]
+    let mut answer = judge(&ours, answers);
+    #[cfg(feature = "github")]
+    if crate::upgrade::Place::find().is_some() {
+        let ours = answer.newer.iter_mut().filter(|n| n.site == Site::GitHub);
+        ours.for_each(|n| n.can_install = true);
+    }
+    Ok(answer)
 }
 
 fn judge(
@@ -62,7 +72,11 @@ fn judge(
     let (mut newer, mut failed) = (vec![], vec![]);
     for (site, answer) in answers {
         match answer {
-            Ok(Some(version)) if version > *ours => newer.push(Newer { site, version }),
+            Ok(Some(version)) if version > *ours => newer.push(Newer {
+                site,
+                version,
+                can_install: false,
+            }),
             Ok(_) => {}
             Err(_) => failed.push(site),
         }
@@ -91,22 +105,41 @@ fn newest_upload(uploads: &Uploads, os: &str) -> Option<Version> {
 
 #[cfg(feature = "github")]
 #[derive(serde::Deserialize)]
-struct Release {
+pub(crate) struct Release {
     tag_name: String,
     draft: bool,
     prerelease: bool,
+    #[serde(default)]
+    pub assets: Vec<Asset>,
+}
+
+/// A file of a release.
+#[cfg(feature = "github")]
+#[derive(Clone, serde::Deserialize)]
+pub(crate) struct Asset {
+    pub name: String,
+    pub size: u64,
+    /// GitHub works this out itself when the file is uploaded, as in "sha256:1f0c...".
+    pub digest: Option<String>,
+    pub browser_download_url: String,
 }
 
 #[cfg(feature = "github")]
 fn github() -> Result<Option<Version>> {
-    let releases: Vec<Release> = crate::updates::get(GITHUB_API)?;
-    Ok(newest_release(&releases))
+    Ok(newest_release(releases()?).map(|(version, _)| version))
 }
 
 #[cfg(feature = "github")]
-fn newest_release(releases: &[Release]) -> Option<Version> {
-    let public = releases.iter().filter(|r| !r.draft && !r.prerelease);
-    public.filter_map(|r| released(&r.tag_name)).max()
+pub(crate) fn releases() -> Result<Vec<Release>> {
+    crate::updates::get(GITHUB_API)
+}
+
+#[cfg(feature = "github")]
+pub(crate) fn newest_release(releases: Vec<Release>) -> Option<(Version, Release)> {
+    let public = releases.into_iter().filter(|r| !r.draft && !r.prerelease);
+    public
+        .filter_map(|r| Some((released(&r.tag_name)?, r)))
+        .max_by(|a, b| a.0.cmp(&b.0))
 }
 
 fn released(text: &str) -> Option<Version> {
@@ -114,7 +147,7 @@ fn released(text: &str) -> Option<Version> {
 }
 
 /// Also reads "v0.6.0" and "0.6", since version fields are filled in by hand.
-fn version(text: &str) -> Option<Version> {
+pub(crate) fn version(text: &str) -> Option<Version> {
     let text = text.trim().trim_start_matches(['v', 'V']);
     let end = text.find(['-', '+']).unwrap_or(text.len());
     let (numbers, rest) = text.split_at(end);
@@ -182,9 +215,11 @@ mod tests {
             tag_name: tag.into(),
             draft,
             prerelease,
+            assets: vec![],
         };
-        assert_eq!(newest_release(&[]), None);
-        let releases = [
+        let newest = |releases| newest_release(releases).map(|(version, _)| version);
+        assert_eq!(newest(vec![]), None);
+        let releases = vec![
             release("v0.9.0", false, false),
             release("v0.10.0", false, false),
             release("v0.11.0", true, false),
@@ -192,7 +227,7 @@ mod tests {
             release("v0.13.0-test.1", false, false),
             release("nightly", false, false),
         ];
-        assert_eq!(newest_release(&releases), Some(v("0.10.0")));
+        assert_eq!(newest(releases), Some(v("0.10.0")));
     }
 
     #[cfg(feature = "github")]

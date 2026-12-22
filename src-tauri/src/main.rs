@@ -3,6 +3,8 @@
 
 mod splash;
 
+#[cfg(feature = "github")]
+use dmm_core::upgrade;
 use dmm_core::{
     changelog,
     check::{self, Finding, Trusted},
@@ -31,6 +33,8 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+#[cfg(feature = "github")]
+use tauri::Emitter;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -57,6 +61,11 @@ struct Busy(Mutex<()>);
 /// The list of the game's names, once someone has searched it.
 #[derive(Default)]
 struct Names(Mutex<Reference>);
+
+/// How the update went that this start belongs to, until the window has been told.
+#[cfg(feature = "github")]
+#[derive(Default)]
+struct Arrived(Mutex<Option<upgrade::Outcome>>);
 
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
@@ -313,6 +322,53 @@ fn kept_name(source: &Source, trouble: Trouble) -> Result<String> {
 #[tauri::command(async)]
 fn check_manager() -> Result<manager::Answer> {
     manager::check(env!("CARGO_PKG_VERSION"))
+}
+
+/// Replaces this app with the newest release on GitHub and starts that. Only the Update button
+/// calls this.
+#[cfg(feature = "github")]
+#[tauri::command(async)]
+fn update_manager(app: AppHandle, busy: State<Busy>) -> Result<()> {
+    // What cleans up after a game with mods is this program too, so it can't be replaced then.
+    let idle = || match find_game(&app).is_some_and(|g| session::active(&g)) {
+        true => Err("Close Defilade first, then update"),
+        false => Ok(()),
+    };
+    idle()?;
+    let place = upgrade::Place::find().ok_or("This copy of the manager can't update itself")?;
+    let mut shown = 0;
+    let download = upgrade::download(&place, env!("CARGO_PKG_VERSION"), |got, size| {
+        let percent = got * 100 / size.max(1);
+        if percent != shown {
+            shown = percent;
+            let _ = app.emit("update-progress", percent);
+        }
+    })?;
+    // Held until this closes, so no game starts and no mod is half moved.
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    idle()?;
+    download.hand_over(std::process::id())?;
+    app.exit(0);
+    Ok(())
+}
+
+/// Whether this start follows an update, and how that went. Answers once.
+#[cfg(feature = "github")]
+#[tauri::command(async)]
+fn update_outcome(arrived: State<Arrived>) -> Option<upgrade::Outcome> {
+    let outcome = arrived.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+    // The window asks for this after it has drawn everything, so the new version works.
+    if let Some(outcome) = &outcome {
+        outcome.confirm();
+    }
+    // The helper needs a moment to end before its files can go.
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(3));
+        if let Some(place) = upgrade::Place::find() {
+            upgrade::clean(&place);
+        }
+    });
+    outcome
 }
 
 #[tauri::command(async)]
@@ -1071,6 +1127,18 @@ fn main() {
         let done = args.next().map(|dir| session::guard(dir.as_ref()));
         std::process::exit(i32::from(!matches!(done, Some(Ok(())))));
     }
+    #[cfg(feature = "github")]
+    let arrived = {
+        let mut args = std::env::args_os().skip(1);
+        let outcome = match (args.next(), args.next()) {
+            (Some(how), Some(work)) if how == upgrade::FINISH => {
+                std::process::exit(i32::from(upgrade::finish(work.as_ref()).is_err()))
+            }
+            (Some(how), Some(work)) => upgrade::Outcome::read(&how.to_string_lossy(), work),
+            _ => None,
+        };
+        Arrived(Mutex::new(outcome))
+    };
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     // WebView2 contacts Microsoft on its own. The window needs nothing from the internet, so
@@ -1085,7 +1153,10 @@ fn main() {
                 .into(),
         );
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(feature = "github")]
+    let builder = builder.manage(arrived);
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(stay_here())
@@ -1100,6 +1171,10 @@ fn main() {
             check_files,
             trust_mod,
             check_manager,
+            #[cfg(feature = "github")]
+            update_manager,
+            #[cfg(feature = "github")]
+            update_outcome,
             set_check_updates,
             set_splash,
             changelog,

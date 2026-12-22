@@ -1,6 +1,6 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
-// githubonly, apart, badzip, twice, shared, risky, clash,
+// badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, updated,
 // broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
@@ -172,10 +172,15 @@ const commands = {
     if (state === "offline") return { newer: [], failed: ["nexus", "github"] };
     if (state === "many") return { newer: [], failed: [] };
     const nexus = { site: "nexus", version: "0.6.0" };
-    if (state === "apart") return { newer: [{ site: "github", version: "0.10.0" }, nexus], failed: [] };
-    if (state === "githubonly") return { newer: [{ site: "github", version: "0.6.0" }], failed: ["nexus"] };
-    return { newer: [nexus, { site: "github", version: "0.6.0" }], failed: [] };
+    if (state === "apart") return { newer: [{ site: "github", version: "0.10.0", can_install: true }, nexus], failed: [] };
+    if (state === "githubonly") return { newer: [{ site: "github", version: "0.6.0", can_install: state !== "mac" }], failed: ["nexus"] };
+    return { newer: [nexus, { site: "github", version: "0.6.0", can_install: state !== "mac" }], failed: [] };
   },
+  update_manager: () => {
+    if (state === "badupdate") throw "The download arrived damaged, so nothing was changed. Try again.";
+    [7, 48, 100].forEach((payload, i) => setTimeout(() => progress({ payload }), 600 * i));
+  },
+  update_outcome: () => ({ justupdated: { problem: null }, wentback: { problem: "The update didn't work, so you still have the version from before. The new version closed while it was starting (exit code: 1)" } })[state] ?? null,
   set_check_updates: ({ on }) => { checkUpdates = on; },
   set_splash: ({ on }) => { showSplash = on; },
   splash_state: () => ({
@@ -345,7 +350,9 @@ commands.restore_saves = change(({ id, parts }) => {
 window.calls = [];
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
-window.__TAURI__ = { webview, event: { listen: async () => {} }, core: { invoke: async (name, args = {}) => {
+let progress;
+const event = { listen: async (name, f) => { if (name === "update-progress") progress = f; } };
+window.__TAURI__ = { webview, event, core: { invoke: async (name, args = {}) => {
   await new Promise((r) => setTimeout(r, 15));
   window.calls.push([name, args]);
   if (!commands[name]) throw `Unknown command ${name}`;
