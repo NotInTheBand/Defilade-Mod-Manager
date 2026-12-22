@@ -136,7 +136,8 @@ unsafe fn change(h: HANDLE, rights: u32) -> Result<()> {
 pub struct Helper {
     game: PathBuf,
     app: String,
-    /// Kept open, so that a name can't come to stand for another object.
+    /// Kept open, so that a name can't come to stand for another object. A listing sometimes
+    /// leaves one out, which means nothing.
     done: Vec<(String, HANDLE)>,
     refused: Vec<String>,
 }
@@ -160,14 +161,6 @@ impl Helper {
     pub fn look(&mut self) -> Vec<String> {
         let Some((root, found)) = list() else { return Vec::new() };
         let mut said = Vec::new();
-        // Steam may have made one anew under the same name.
-        self.done.retain(|(name, h)| {
-            let there = found.iter().any(|(_, n)| n == name);
-            if !there {
-                unsafe { CloseHandle(*h) };
-            }
-            there
-        });
         for (kind, name) in &found {
             let Some(whose) = whose(name, &self.app) else { continue };
             if self.done.iter().any(|(n, _)| n == name) || self.refused.contains(name) {

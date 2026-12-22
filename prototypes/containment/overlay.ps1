@@ -46,14 +46,14 @@ $old = $env:USERPROFILE; $env:USERPROFILE = 'D:\reports\home'; mkdir D:\reports\
   }
 }
 $env:USERPROFILE = $old
-function Round($label, $letter) {
+function Round($label, $letter, $most = 60) {
   "`n===== $label"
   Remove-Item "$trial\Send this.txt" -ErrorAction SilentlyContinue
   $env:LABEL = $label
   (@($letter) + @('y') * 8 + 'a note') -join "`r`n" | Set-Content D:\reports\answers.txt
   $p = Start-Process "$trial\Fence trial.exe" $game -RedirectStandardInput D:\reports\answers.txt -RedirectStandardOutput D:\reports\out.txt -PassThru
   $ui = $null; $seen = @()
-  for ($i = 0; $i -lt 60 -and -not $p.HasExited; $i++) {
+  for ($i = 0; $i -lt $most -and -not $p.HasExited; $i++) {
     Start-Sleep 1
     $g = Get-Process Defilade -ErrorAction SilentlyContinue | Select-Object -First 1
     Get-CimInstance Win32_Process -Filter "Name like 'gameoverlayui%'" | ForEach-Object { $l = "$($_.ProcessId) by $($_.ParentProcessId): $($_.CommandLine)"; if ($seen -notcontains $l) { $seen += $l } }
@@ -78,6 +78,14 @@ $env:DMM_TRIAL_NO_FIX = '1'
 Round 'fenced, without the fix' 'b'
 $env:DMM_TRIAL_NO_FIX = $null
 Round 'fenced' 'b'
+# Like a slow PC: the first picture comes long after the overlay is ready.
+$env:STAY = '90'; $env:DMM_TRIAL_HOLD = '75'
+Round 'open, slow start' 'a slow' 230
+Round 'fenced, slow start' 'b slow' 230
+$env:STAY = '30'; $env:DMM_TRIAL_BREAK = '1'
+Round 'damaged memory, open' 'a'
+Round 'damaged memory, fenced' 'b'
+$env:DMM_TRIAL_BREAK = $null
 $env:STAY = '0'; $env:CRASH = '1'
 Round 'crash, open' 'a'
 $env:DMM_TRIAL_NO_FIX = '1'

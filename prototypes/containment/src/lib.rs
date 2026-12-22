@@ -5,6 +5,7 @@
 pub mod ask;
 pub mod certificates;
 pub mod crash;
+pub mod damage;
 pub mod overlay;
 pub mod sound;
 pub mod watch;
@@ -487,6 +488,9 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
             .flatten()
             .map(|f| std::mem::transmute::<_, EntryPoint>(f))
     };
+    if let Some(path) = std::env::var_os("DMM_TRIAL_LOG") {
+        log(format!("watching for damaged memory: {:?}", damage::watch(path.as_ref())));
+    }
     if let Ok(path) = std::env::var("DMM_TRIAL_OVERLAY") {
         let overlay = load(&path);
         if !overlay.is_null() {
@@ -504,7 +508,7 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
         log(format!("mods folder button: {:?}", ask::install()));
         let sentry = std::env::current_exe().unwrap_or_default().with_file_name("libsentry_orig.dll");
         let sentry = load(&sentry.to_string_lossy());
-        if !sentry.is_null() && std::env::var_os("DMM_TRIAL_NO_FIX").is_none() {
+        if !sentry.is_null() && std::env::var_os("DMM_TRIAL_FIX").is_some() {
             log(format!("crash reporting: {:?}", crash::install(sentry)));
             log(format!("web certificates: {:?}", certificates::install()));
             log(format!("sound device changes: {:?}", sound::install()));
@@ -517,5 +521,8 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
     };
     let said = f(get, library, init);
     log(format!("DefiladeSE said {said}"));
+    if std::env::var_os("DMM_TRIAL_BREAK").is_some() {
+        damage::cause();
+    }
     said
 }

@@ -186,7 +186,7 @@ mod trial {
             Ok((!bad, format!("exit {code:?}\n{said}")))
         }
 
-        fn run(&self, fence: bool, guard: bool) -> Result<()> {
+        fn run(&self, fence: bool, guard: bool, slow: bool) -> Result<()> {
             while env::var_os("DMM_TRIAL_STEAM").is_none() && !steam_running() {
                 ask("Please start Steam and sign in, then press Enter.");
             }
@@ -201,6 +201,13 @@ mod trial {
                 (false, true) => "C - script guard, only watching",
                 (true, true) => "D - fence and script guard",
             };
+            let name = format!("{name}{}", if slow { ", slow start" } else { "" });
+            if slow {
+                let seconds = env::var("DMM_TRIAL_HOLD").unwrap_or("40".into());
+                env::set_var("DMM_TRIAL_SLOW", seconds);
+            } else {
+                env::remove_var("DMM_TRIAL_SLOW");
+            }
             let logs = ["shim.log", "guard.log"].map(|n| self.at("temp").join(n));
             for log in &logs {
                 let _ = fs::remove_file(log);
@@ -227,7 +234,7 @@ mod trial {
             }
 
             self.link()?;
-            let result = self.play(&game, fence);
+            let result = self.play(&game, fence, guard);
             self.unlink();
             let (check, how) = result?;
 
@@ -267,7 +274,7 @@ mod trial {
         }
 
         /// Returns what the check said, and how the game ended.
-        fn play(&self, game: &Path, fence: bool) -> Result<(String, String)> {
+        fn play(&self, game: &Path, fence: bool, guard: bool) -> Result<(String, String)> {
             let (good, check) = self.check()?;
             if fence && !good {
                 println!("{check}");
@@ -277,16 +284,21 @@ mod trial {
                 return fail("The fence didn't pass its check, so the game wasn't started. Please send back \"Send this.txt\".");
             }
             let command = format!("\"{}\"", text(&game.join("Defilade.exe")));
-            // The fenced game can't open Explorer, so it asks this program to.
+            // The fence and the guard keep the game from opening Explorer, so it asks this
+            // program to.
             let event = format!("Local\\defilade-ask-{}", std::process::id());
             let mut asked = containment::ask::Listener::new(&event, &game.join("mods"))?;
             // The graphics driver keeps compiled shaders in the person's profile, which is closed
             // to the fenced game. This leads it to a folder of the copy instead.
             let profile = env::var_os("USERPROFILE").unwrap_or_default();
-            if fence && env::var_os("DMM_TRIAL_NO_FIX").is_none() {
+            let fix = fence && env::var_os("DMM_TRIAL_NO_FIX").is_none();
+            if fix {
                 env::set_var("USERPROFILE", self.at("home"));
+                env::set_var("DMM_TRIAL_FIX", "1");
+            } else {
+                env::remove_var("DMM_TRIAL_FIX");
             }
-            if fence {
+            if fence || guard {
                 env::set_var("DMM_ASK", &event);
             } else {
                 env::remove_var("DMM_ASK");
@@ -295,7 +307,7 @@ mod trial {
             // objects to it, from before the game starts until it ends.
             let stop = Arc::new(AtomicBool::new(false));
             let stopped = stop.clone();
-            let mut helper = (fence && env::var_os("DMM_TRIAL_NO_FIX").is_none())
+            let mut helper = fix
                 .then(|| containment::overlay::Helper::new(&game.join("Defilade.exe"), APP));
             let begun = Instant::now();
             let overlay = std::thread::spawn(move || {
@@ -485,11 +497,14 @@ mod trial {
         trial.unlink();
         loop {
             println!("\nA  Play without protection (to compare with)\nB  Play inside the fence\nC  Play with the script guard, which only watches\nD  Play with both\nX  Delete the copy and close");
-            let result = match ask("\nType a letter and press Enter:").to_lowercase().as_str() {
-                "a" => trial.run(false, false),
-                "b" => trial.run(true, false),
-                "c" => trial.run(false, true),
-                "d" => trial.run(true, true),
+            let choice = ask("\nType a letter and press Enter:").to_lowercase();
+            // "b slow" is for finding out why the overlay sometimes comes late.
+            let slow = choice.ends_with(" slow");
+            let result = match choice.trim_end_matches(" slow") {
+                "a" => trial.run(false, false, slow),
+                "b" => trial.run(true, false, slow),
+                "c" => trial.run(false, true, slow),
+                "d" => trial.run(true, true, slow),
                 "x" => match trial.clean() {
                     Ok(()) => return println!("Deleted. You can now delete this folder too."),
                     e => e,

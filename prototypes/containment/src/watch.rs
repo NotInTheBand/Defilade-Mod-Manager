@@ -5,7 +5,8 @@ use crate::{import, wide};
 use std::ffi::c_void;
 use std::io::Write;
 use std::ptr::{null, null_mut};
-use std::sync::OnceLock;
+use std::sync::{Once, OnceLock};
+use std::time::Duration;
 use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, LocalFree, SetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS,
     HANDLE,
@@ -16,7 +17,10 @@ use windows_sys::Win32::Security::Authorization::{
 use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, LABEL_SECURITY_INFORMATION};
 use windows_sys::Win32::System::Memory::{OpenFileMappingW, VirtualProtect, PAGE_READWRITE};
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows_sys::Win32::System::Threading::{OpenEventW, OpenMutexW};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentThreadId, OpenEventW, OpenMutexW, OpenThread, ResumeThread, SuspendThread,
+    THREAD_SUSPEND_RESUME,
+};
 
 #[repr(C)]
 pub(crate) struct Text {
@@ -178,7 +182,41 @@ fn log(call: &str, name: &str, failed: bool) {
             }
         }
     }
+    if name.starts_with("GameOverlay_CompositionLayersChanged") {
+        hold();
+    }
     unsafe { SetLastError(error) };
+}
+
+/// To compare slow starts: holds the thread that draws for `DMM_TRIAL_SLOW` seconds, once, when
+/// the overlay has set itself up and before the first picture.
+fn hold() {
+    static ONCE: Once = Once::new();
+    let Some(seconds) = std::env::var("DMM_TRIAL_SLOW").ok().and_then(|s| s.parse().ok()) else {
+        return;
+    };
+    ONCE.call_once(|| unsafe {
+        let drawing = OpenThread(THREAD_SUSPEND_RESUME, 0, GetCurrentThreadId()) as usize;
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            SuspendThread(drawing as HANDLE);
+            std::thread::sleep(Duration::from_secs(seconds));
+            ResumeThread(drawing as HANDLE);
+            log("held the start", &format!("{seconds} s"), false);
+        });
+    });
+}
+
+static OPEN_PROCESS: OnceLock<usize> = OnceLock::new();
+
+/// Notes when the overlay can't reach another program, such as its own part outside the game.
+unsafe extern "system" fn open_process(access: u32, inherit: i32, id: u32) -> HANDLE {
+    type F = unsafe extern "system" fn(u32, i32, u32) -> HANDLE;
+    let h = std::mem::transmute::<usize, F>(*OPEN_PROCESS.get().unwrap())(access, inherit, id);
+    if h.is_null() {
+        log("OpenProcess", &format!("{id} for {access:#x}"), true);
+    }
+    h
 }
 
 /// Steam's code asks for every right to what all games share, and the fenced game has only the
@@ -260,7 +298,9 @@ spies! {
 /// `library` must be a loaded library.
 pub unsafe fn spy(library: *mut c_void) -> usize {
     let mut n = 0;
-    for (name, new, was) in spy_list() {
+    let mut all = spy_list();
+    all.push(("OpenProcess", open_process as *const () as usize, &OPEN_PROCESS));
+    for (name, new, was) in all {
         let Some(slot) = import(library, name) else { continue };
         let mut old = 0;
         if VirtualProtect(slot.cast(), 8, PAGE_READWRITE, &mut old) != 0 {
