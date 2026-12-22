@@ -159,6 +159,7 @@ mod tests {
             category: category.into(),
             date: 0,
             size_in_bytes: None,
+            scan: None,
         };
         let uploads = Uploads {
             mod_files: vec![

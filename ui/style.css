@@ -144,6 +144,7 @@ aside { width: 380px; flex: none; display: flex; flex-direction: column; backgro
 .alert span { flex: 1; min-width: 0; }
 .alert.info { background: var(--picked); color: var(--accent); }
 .alert .link { color: var(--warn); font-weight: 600; }
+.alert + .order { margin-top: 6px; }
 h3 { margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .order { display: flex; align-items: center; gap: 6px; }
 .order span { flex: 1; }

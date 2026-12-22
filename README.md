@@ -164,6 +164,14 @@ This protects against mistakes, not against a mod that means harm. Such a mod co
 
 When it opens, and when you add or remove a mod, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new file and add it the same way.
 
+The same check tells you when Nexus Mods took a mod you have down:
+
+- **Staff removed it**, or are looking into it. The manager can't see why. It can be for breaking a rule as well as for being harmful.
+- **The virus scan flagged the file you have**, so nobody can download it for now. This happens to harmless mods too.
+- **The author removed or hid it.** This is only mentioned in the mod's details.
+
+Nothing is turned off for you. Choose **Turn off**, or **Hide warning** in the mod's details to keep using it. Turning a mod off doesn't undo what it already did.
+
 The manager learns which page a mod is from by the name of the file you add, so don't rename downloads. For a mod it doesn't recognise, or one you added before version 0.4.0, add the file again. Everything else about the mod still works without this.
 
 DefiladeSE works the same way, and keeps your settings.

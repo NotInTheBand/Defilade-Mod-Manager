@@ -84,6 +84,21 @@ function onNexus(mod) {
   const known = mod.source && nexus.mods.get(placeOf(mod));
   return known && known.size === mod.source.size && known.mod_id === mod.source.mod_id ? known.details : undefined;
 }
+// Why a mod's file can't be downloaded any more. An author can take a mod down too, and a virus
+// scan can be wrong, so none of this may say that a mod is harmful.
+const TROUBLE = {
+  staff: { flag: "Removed by staff", said: "Nexus Mods staff removed", more: "The manager can't see why. Staff remove mods that break a rule, and mods that are harmful. If this one was harmful, turning it off doesn't undo what it already did, so also scan your computer." },
+  quarantined: { flag: "Flagged by scan", said: "Nexus Mods' virus scan flagged your copy of", more: "Downloads of that file are stopped. This happens to harmless mods too, and staff may still clear it. The mod's page may say more." },
+  review: { flag: "Under review", said: "Nexus Mods staff are looking into", more: "Its page is closed until they are done. That doesn't mean something is wrong with it." },
+  gone: { said: "The author removed or hid", more: "It won't get updates while its page is closed. Authors do this for all kinds of reasons." },
+};
+const keptName = (mod, trouble) => `${mod.source.mod_id}/${mod.source.size}/${trouble}`;
+// What to warn about: not when only the author took it down, or when the person keeps it anyway.
+function takenDown(mod) {
+  const trouble = onNexus(mod)?.trouble;
+  return TROUBLE[trouble]?.flag && !view.kept.includes(keptName(mod, trouble)) ? TROUBLE[trouble] : null;
+}
+
 // Nexus knows the real author. Some mods say "you" or "Local" in their own files.
 const authorOf = (mod) => onNexus(mod)?.author || (["you", "local"].includes(mod.author.toLowerCase()) ? "" : mod.author);
 const versionOf = (mod) => mod.version || onNexus(mod)?.version || "";
@@ -142,6 +157,8 @@ const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
 
 async function setEnabled(mod, enabled) {
   const found = enabled ? unasked(checkOf(mod)) : [];
+  const down = enabled && takenDown(mod);
+  if (down && !(await ask(`Turn on ${mod.name}? ${down.said} this mod. ${down.more}`, "Turn on"))) return drawTable();
   if (found.length) {
     const what = found.map((f) => `it ${lowerFirst(f.text)}`).join("; ");
     if (!(await ask(`Turn on ${mod.name}? The check found that ${what}. Only turn it on if you trust whoever made it.`, "Turn on"))) return drawTable();
@@ -391,6 +408,8 @@ function status(mod) {
   if (mod.problem) return el("span", "warn", icon("warn"), "Won't load");
   if (!mod.enabled) return "Off";
   if (mod.missing.length) return el("span", "warn", icon("warn"), isOpen() ? "Missing" : "Missing a mod");
+  const down = takenDown(mod);
+  if (down) return el("span", "warn", icon("warn"), isOpen() ? "Check this" : down.flag);
   if (unasked(checkOf(mod)).length) return el("span", "warn", icon("warn"), "Check this");
   if (hasClash(mod)) return el("span", "warn", icon("warn"), "Clash");
   if (mod.enabled && otherVersion(mod)) return el("span", "new", icon("info"), "Other version");
@@ -576,7 +595,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, view.developer, onNexus(mod), checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -672,6 +691,16 @@ function nexusRow(mod) {
     return el("p", "muted", text);
   }
   const { update } = known;
+  const trouble = TROUBLE[known.trouble];
+  if (trouble) {
+    const row = el("div", takenDown(mod) ? "alert" : "alert info", icon(takenDown(mod) ? "warn" : "info"),
+      el("span", "", `${trouble.said} this mod. ${trouble.more}`));
+    if (takenDown(mod)) row.append(button("keep", "link", () => run(() => invoke("keep_mod", { key: keyOf(mod), trouble: known.trouble })), "Hide warning"));
+    // Only a flagged file still has a page to look at.
+    if (known.trouble !== "quarantined") return row;
+    return el("div", "", row, el("div", update ? "order new" : "order", el("span", "", update ? `Update available, from ${dateOf(update.published)}` : "No newer file yet"),
+      button("page", "link", () => openModPage(mod), update ? "Get update" : "Open mod page")));
+  }
   // The file's number on Nexus often differs from the version the mod gives itself.
   const text = update ? `Update available, from ${dateOf(update.published)}` : "Up to date";
   return el("div", update ? "order new" : "order", el("span", "", text),
@@ -813,6 +842,8 @@ function drawIssues() {
       button("game-update-hide", "link", () => run(() => invoke("hide_game_update")), "Hide"));
   if (game && extender !== "installed")
     add(true, game.build === "mac" ? EXTENDER_MAC : EXTENDER[extender], button("extender", "link", () => openPage("extender"), "Get DefiladeSE"));
+  for (const mod of view.mods.filter((m) => m.enabled && takenDown(m)))
+    add(true, `${takenDown(mod).said} ${mod.name}.`, showButton(mod), !view.running && button(`off ${placeOf(mod)}`, "link", () => setEnabled(mod, false), "Turn off"));
   for (const mod of view.mods.filter((m) => m.enabled))
     for (const id of mod.missing) {
       const { text, action } = need(id, `${mod.name} needs`);
