@@ -2,8 +2,8 @@ const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 
 const EXTENDER = {
-  missing: "Most mods need DefiladeSE. Download its .zip from Nexus Mods, then add it here like any mod.",
-  needs_reinstall: "Part of DefiladeSE is missing, so mods won't load. Add its .zip again to fix it.",
+  missing: "Most mods need DefiladeSE. Download it from Nexus Mods, then add the file here like any mod.",
+  needs_reinstall: "Part of DefiladeSE is missing, so mods won't load. Add its download again to fix it.",
 };
 const EXTENDER_MAC = "Most mods need DefiladeSE. On Mac it has to be installed by hand for now. Its Nexus Mods page has the Mac version.";
 
@@ -240,7 +240,7 @@ function drawTable() {
   $("empty-choose").hidden = Boolean(view.game);
   $("empty-text").textContent = !view.game
     ? "Defilade wasn't found. Choose the folder it is installed in."
-    : view.mods.length ? "No mods match that filter." : "No mods yet. Download one as a .zip, then choose Add .zip.";
+    : view.mods.length ? "No mods match that filter." : "No mods yet. Download one, then choose Add mods and pick the .zip, .7z or .rar file.";
 }
 
 // ---- Details panel ----

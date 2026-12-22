@@ -25,7 +25,7 @@ There is no release yet. For a test build, open the newest successful run on the
 
 1. Start Defilade once, then quit it.
 2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it.
-3. In the manager, choose **Add .zip** and pick that file.
+3. In the manager, choose **Add mods** and pick that file.
 4. Install other mods the same way.
 5. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
 
