@@ -265,7 +265,7 @@ const commands = {
   read_list: ({ text }) => ({
     name: "Realism (2)", lost: 0, mods: listItems(text).map((i) => {
       const m = mods.find((x) => x.id === i.id);
-      return { ...i, installed: Boolean(m), have: m && m.version !== i.version ? m.version : null };
+      return { ...i, name: m?.name ?? i.name, installed: Boolean(m), have: m && m.version !== i.version ? m.version : null };
     }),
   }),
   preset_add_list: change(({ text, name }) => {
