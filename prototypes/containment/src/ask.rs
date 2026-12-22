@@ -5,7 +5,7 @@
 //! it, all that can happen is that the person sees their mods folder. The program outside the
 //! fence decides what to open, and checks it first.
 
-use crate::{own_user, wide, GAME_SID};
+use crate::{import, own_user, wide, GAME_SID};
 use std::ffi::c_void;
 use std::fs;
 use std::io::{Error, Result};
@@ -135,7 +135,7 @@ static BEFORE: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 /// needs no change. This is only a convenience. What a mod can do is decided by the fence.
 pub fn install() -> Result<()> {
     unsafe {
-        let slot = import("ShellExecuteW").ok_or_else(|| Error::other("no such import"))?;
+        let slot = import(GetModuleHandleW(std::ptr::null()), "ShellExecuteW").ok_or_else(|| Error::other("no such import"))?;
         let mut old = 0;
         if VirtualProtect(slot.cast(), 8, PAGE_READWRITE, &mut old) == 0 {
             return Err(Error::last_os_error());
@@ -145,34 +145,6 @@ pub fn install() -> Result<()> {
         VirtualProtect(slot.cast(), 8, old, &mut old);
         Ok(())
     }
-}
-
-/// Where the game's program keeps the address of a Windows function it uses.
-unsafe fn import(wanted: &str) -> Option<*mut *mut c_void> {
-    let base = GetModuleHandleW(std::ptr::null()).cast::<u8>();
-    let number = |at: usize| base.add(at).cast::<u32>().read_unaligned() as usize;
-    let header = number(0x3C);
-    // The second entry of the 64-bit header's list of tables.
-    let mut dll = number(header + 24 + 112 + 8);
-    while number(dll + 12) != 0 {
-        let (names, slots) = (number(dll), number(dll + 16));
-        let names = if names == 0 { slots } else { names };
-        for i in 0.. {
-            let name = base.add(names + i * 8).cast::<u64>().read_unaligned();
-            if name == 0 {
-                break;
-            }
-            // The top bit means it has a number instead of a name.
-            if name >> 63 == 0 {
-                let text = std::ffi::CStr::from_ptr(base.add(name as usize + 2).cast());
-                if text.to_bytes() == wanted.as_bytes() {
-                    return Some(base.add(slots + i * 8).cast());
-                }
-            }
-        }
-        dll += 20;
-    }
-    None
 }
 
 /// Whether a path is the folder or something in it.

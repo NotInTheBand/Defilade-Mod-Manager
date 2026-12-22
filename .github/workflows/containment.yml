@@ -54,6 +54,11 @@ jobs:
             exit $code
           }
   trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [trial, overlay]
+    name: ${{ matrix.script }}
     runs-on: windows-latest
     timeout-minutes: 15
     env:
@@ -75,6 +80,7 @@ jobs:
           cp target/release/containment.dll "pack/Fence trial/parts/shim.dll"
           bash guard.sh "pack/Fence trial/parts/guard.dll"
       - uses: actions/upload-artifact@v4
+        if: matrix.script == 'trial'
         with:
           name: fence-trial
           path: prototypes/containment/pack
@@ -90,6 +96,17 @@ jobs:
           copy D:\godot\Godot*win64.exe D:\lib\Defilade\Defilade.exe
           gcc -shared -static -o D:\lib\Defilade\libsentry.windows.release.x86_64.dll stand-ins/sentry.c
           gcc -shared -static -o D:\lib\Defilade\mods\DefiladeSE\dmm-loader.dll stand-ins/loader.c
+          if ('${{ matrix.script }}' -eq 'overlay') {
+            # The real crash reporter, in the version the game has. Its reports go nowhere.
+            $env:GH_TOKEN = '${{ github.token }}'
+            gh release download 2.4.0 -R getsentry/sentry-godot -p '*.zip' -D sentry
+            dir sentry
+            Get-ChildItem sentry\*.zip | ForEach-Object { Expand-Archive $_ sentry\out -Force }
+            $dll = Get-ChildItem sentry\out -Recurse -Filter libsentry.windows.release.x86_64.dll | Select-Object -First 1
+            dir $dll.DirectoryName
+            copy "$($dll.DirectoryName)\*" D:\lib\Defilade -Exclude *debug* -Force
+            Add-Content godot\project.godot "`n[sentry]`n`noptions/dsn=`"http://abc@127.0.0.1:9/1`"`noptions/debug_printing=1`n"
+          }
           (Get-Content godot\shim.gdextension) -replace 'containment.dll', 'libsentry.windows.release.x86_64.dll' | Where-Object { $_ -notmatch 'macos' } | Set-Content godot\sentry.gdextension
           Remove-Item godot\shim.gdextension
           (Get-Content godot\project.godot) -replace 'FenceTest', 'Defilade' | Set-Content godot\project.godot
@@ -102,9 +119,9 @@ jobs:
         run: D:\tools\fence.exe medium 0 '"C:\Program Files (x86)\Steam\steam.exe" -silent'
       - name: Run the trial as an ordinary user
         run: |
-          D:\tools\fence.exe medium 600 "cmd.exe /c pwsh -NoProfile -File $PWD\trial.ps1 > D:\reports\all.txt 2>&1"
+          D:\tools\fence.exe medium 600 "cmd.exe /c pwsh -NoProfile -File $PWD\${{ matrix.script }}.ps1 > D:\reports\all.txt 2>&1"
           Get-Content D:\reports\all.txt
-          if (-not (Select-String '^problems: 0' D:\reports\all.txt -Quiet)) { exit 1 }
+          if ('${{ matrix.script }}' -eq 'trial' -and -not (Select-String '^problems: 0' D:\reports\all.txt -Quiet)) { exit 1 }
   mac:
     if: contains(github.event.head_commit.message, '[all]')
     runs-on: macos-latest

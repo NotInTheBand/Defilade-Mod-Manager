@@ -85,5 +85,7 @@ func _ready() -> void:
 	r.store_string("\n".join(out) + "\n")
 	r.close()
 	print("\n".join(out))
+	if OS.has_environment("CRASH"):
+		OS.crash("a crash on purpose")
 	await get_tree().create_timer(OS.get_environment("STAY").to_float()).timeout
 	get_tree().quit(7)

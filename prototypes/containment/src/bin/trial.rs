@@ -288,7 +288,17 @@ mod trial {
             let (process, _) = launch(mode, &command, Some(&text(game)))?;
             println!("The game is starting. Keep this window open until you have closed the game.");
             let mut requests = String::new();
+            let mut objects: Vec<String> = Vec::new();
+            let mut looked = Instant::now();
             let code = loop {
+                if looked.elapsed().as_secs() >= 2 {
+                    looked = Instant::now();
+                    for o in containment::watch::steam_objects() {
+                        if !objects.contains(&o) {
+                            objects.push(o);
+                        }
+                    }
+                }
                 if let Some(what) = asked.answer() {
                     println!("{what}");
                     requests += &format!("\n{what}");
@@ -302,7 +312,7 @@ mod trial {
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
             let seconds = begun.elapsed().as_secs();
-            Ok((check, format!("closed after {seconds}s with code {code} (0 = normal){requests}")))
+            Ok((check, format!("closed after {seconds}s with code {code} (0 = normal){requests}\n\n---- Steam objects\n{}", objects.join("\n"))))
         }
 
         fn clean(&self) -> Result<()> {

@@ -3,6 +3,8 @@
 #![cfg(windows)]
 
 pub mod ask;
+pub mod crash;
+pub mod watch;
 
 use std::ffi::c_void;
 use std::io::{Error, Result};
@@ -382,6 +384,34 @@ pub fn is_administrator() -> bool {
     }
 }
 
+/// Where a program or library keeps the address of a Windows function it uses.
+unsafe fn import(module: *mut c_void, wanted: &str) -> Option<*mut *mut c_void> {
+    let base = module.cast::<u8>();
+    let number = |at: usize| base.add(at).cast::<u32>().read_unaligned() as usize;
+    let header = number(0x3C);
+    // The second entry of the 64-bit header's list of tables.
+    let mut dll = number(header + 24 + 112 + 8);
+    while number(dll + 12) != 0 {
+        let (names, slots) = (number(dll), number(dll + 16));
+        let names = if names == 0 { slots } else { names };
+        for i in 0.. {
+            let name = base.add(names + i * 8).cast::<u64>().read_unaligned();
+            if name == 0 {
+                break;
+            }
+            // The top bit means it has a number instead of a name.
+            if name >> 63 == 0 {
+                let text = std::ffi::CStr::from_ptr(base.add(name as usize + 2).cast());
+                if text.to_bytes() == wanted.as_bytes() {
+                    return Some(base.add(slots + i * 8).cast());
+                }
+            }
+        }
+        dll += 20;
+    }
+    None
+}
+
 #[repr(C)]
 pub struct GdInit {
     minimum_level: i32,
@@ -455,7 +485,10 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
             .map(|f| std::mem::transmute::<_, EntryPoint>(f))
     };
     if let Ok(path) = std::env::var("DMM_TRIAL_OVERLAY") {
-        load(&path);
+        let overlay = load(&path);
+        if !overlay.is_null() {
+            log(format!("watching {} overlay calls", watch::spy(overlay)));
+        }
     }
     if let Ok(path) = std::env::var("DMM_TRIAL_GUARD") {
         match entry(load(&path), c"guard_init") {
@@ -465,6 +498,11 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
     }
     if std::env::var_os("DMM_ASK").is_some() {
         log(format!("mods folder button: {:?}", ask::install()));
+        let sentry = std::env::current_exe().unwrap_or_default().with_file_name("libsentry_orig.dll");
+        let sentry = load(&sentry.to_string_lossy());
+        if !sentry.is_null() && std::env::var_os("DMM_TRIAL_NO_FIX").is_none() {
+            log(format!("crash reporting: {:?}", crash::install(sentry)));
+        }
     }
     let loader = std::env::var("DMM_TRIAL_LOADER").unwrap_or_default();
     let Some(f) = entry(load(&loader), c"sentry_gdextension_init") else {
