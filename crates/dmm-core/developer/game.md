@@ -193,9 +193,9 @@ may act on what was true a moment ago. Three things follow, if this reading is r
 - The limit is in real time, so a slow computer, or a slow mod, makes soldiers think later. The same battle can go
   differently twice. Compare two games without your mod before you blame it for a difference.
 - A target or position you set directly can be replaced at the next thought. Give an order instead.
-- In one battle with 300 soldiers the queues were never empty, and the longest wait was usually 2 to 4 seconds. **[seen]** So a late reaction there is normal and no sign of a broken mod.
+- In battles with 300 soldiers or more the queues were never empty, and the longest waits were 4 to 8 seconds. **[seen]** So a late reaction there is normal and no sign of a broken mod.
 - Quiet soldiers think less often, and wake up when something happens near them. **[names]** They are still moved in every
-  step and posed in every frame, near or far. **[seen]**
+  step and, with everything in one process, posed in every frame, near or far. **[seen]**
 
 ## Squads
 
@@ -302,24 +302,26 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
 ## Big battles
 
 Measured in a battle of the game's own Performance page that began with 400 soldiers and few vehicles, on a fast computer.
-**[seen]** Only a few runs so far, and the same battle ran at 66 % of its speed once and at 92 % another time. Nobody
-knows why yet, so take the pattern from this and not exact numbers.
+**[seen]** Three runs of the same battle went at 66, 69 and 93 % of full speed. The slow ones may have shared the computer
+with something else, so take the pattern from this and not exact numbers.
 
 - **One thread does nearly everything.** The main thread was full while most of the computer was idle. A mod's events and
   `_process` run on that same thread, so all the time your mod takes makes the battle slower.
 - Most of the time went to the game's scripts, more of it in the physics steps than in the frames. The engine itself took
   a small part.
-- When turns take too long, the game allows two physics steps in each (`core/catch_up.gd`) and **the battle goes into slow
-  motion**. So measure times with the game's clock, `game.sim_time`, and
-  not with the real one if they should follow the battle.
+- When turns take too long, the game allows two physics steps in each (`core/catch_up.gd`) and **the battle goes into
+  slow motion**. So take times that should follow the battle from the game's clock, `game.sim_time`, and not from the
+  real one.
 - The biggest parts were animation, the decisions of squads (above all rescuing the wounded), and moving soldiers.
 - The nodes of dead soldiers stay in the scene, so count the living.
 
 To measure your own mod:
 
 - The game's Performance page, under Single Player, starts battles of a fixed size from `modes/bench_battles.gd`. They are
-  better for comparing than a normal battle, but two runs of the same one differed by about 40 %. Run each several times,
-  in turns with and without your mod, before you believe a difference. They replace the saved war like any other battle.
+  better for comparing than a normal battle, but two runs of the same one differed by 40 %. So switch your mod's work on
+  and off several times within one battle. They replace the saved war like any other battle.
+- 14 seconds after that page opens, the game starts a check of the computer that changes the zoom and graphics and
+  pauses now and then. What you measure during it says nothing about your mod.
 - Godot's `Performance.TIME_PROCESS` and `TIME_PHYSICS_PROCESS` give the worst moment of the last second and not the average.
   The milliseconds in the log's `[perf]` line seem to do so too. Compare frames a second, or take
   `Time.get_ticks_usec()` yourself.
@@ -332,10 +334,10 @@ To measure your own mod:
 - **DefiladeSE turns this off** by default (`single_process_sp`), so with mods the battle normally runs in the game you
   see. **[seen]** If a player turns it back on, a change made from a key or a menu reaches only the copy that draws, and
   the battle overwrites it. **[mods]** `api.is_solo_split_active()` tells whether it is in use, and the static `is_child`
-  in `core/solo_split.gd` which copy you are in. In one run with 400 soldiers it made the picture much smoother and
-  the battle no faster. **[seen]** Both copies share DefiladeSE's settings and log.
+  in `core/solo_split.gd` which copy you are in. In one short try with 400 soldiers the picture was
+  smoother and the battle no faster. **[seen]** Both copies share DefiladeSE's settings and log.
 - **Online**, whoever hosts can run the battle in a second, windowless copy (`core/mp_split.gd`). **[names]** DefiladeSE
-  loads mods in windowless copies too. **[mods]** So don't assume a window, a camera or a player: `DisplayServer.get_name() == "headless"` tells.
+  loads mods in the second copy too. **[seen]** So don't assume a window, a camera or a player: `DisplayServer.get_name() == "headless"` tells.
 
 ## Online games
 
