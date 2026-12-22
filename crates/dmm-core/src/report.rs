@@ -250,11 +250,11 @@ impl Logs {
         let lost =
             |l: &&str| l.contains("VK_ERROR_DEVICE_LOST") || l.contains("Vulkan device was lost");
         if let Some(line) = lines.clone().find(lost) {
-            found.add(None, true, "The graphics card stopped answering", "This also happens without mods. Update the graphics driver, and try once with your mods off.", line);
+            found.add(None, true, "The graphics card stopped answering", "This can also happen without mods. Update the graphics driver, and try once with your mods off.", line);
         } else if let Some(line) = lines.find(|l| l.contains("Program crashed")) {
-            found.add(None, true, "Defilade crashed", "This also happens without mods. If it keeps happening, turn half of your mods off to find out if one of them causes it.", line);
+            found.add(None, true, "Defilade crashed", "This can also happen without mods. If it keeps happening, turn half of your mods off to find out if one of them causes it.", line);
         } else if exits.iter().any(|e| e.crashed) {
-            found.add(None, true, "Defilade crashed", "It may have happened while the game was closing, so you might not have noticed. This also happens without mods. If it keeps happening, turn half of your mods off to find out if one of them causes it.", "");
+            found.add(None, true, "Defilade crashed", "It may have happened while the game was closing, so you might not have noticed. This can also happen without mods. If it keeps happening, turn half of your mods off to find out if one of them causes it.", "");
         }
         found.0
     }
