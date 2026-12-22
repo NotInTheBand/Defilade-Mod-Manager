@@ -3,7 +3,7 @@
 // for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
-  root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, needs: [], settings, ...extra,
+  root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
 });
 const bool = (key, label, value) => ({ key, label, kind: "bool", description: "", value, min: null, max: null, step: null, options: [] });
 const number = (key, label, value, min = null, max = null) => ({ ...bool(key, label, value), kind: "int", min, max });
@@ -15,7 +15,7 @@ let mods = [
   mod("tunnel", "Rebel Tunnels Rework", "0.7.2", "Marl", "Changes how Rebel tunnels are dug, linked and found.", [number("limit", "Tunnel limit", 6)]),
   mod("winter", "Winter Camouflage", "1.2.0", "Kestrel", "White uniforms and vehicle paint for snow maps."),
   mod("night", "Night Battles", "0.4.0", "Kestrel", "Adds a night setting to skirmish maps.", [], { active_folder: false }),
-  mod("maps", "Bigger Maps Pack", "3.2.1", "Rook", "Four large maps for long skirmishes.", [], { active_folder: false }),
+  mod("maps", "Bigger Maps Pack", "", "", "Four large maps for long skirmishes.", [], { active_folder: false, source: null }),
 ];
 if (state === "nomods" || state === "nogame") mods = [];
 if (state === "many") for (let i = 30; i--; ) mods.push(mod(`extra${i}`, `Extra mod ${i} with a rather long name <b>x</b>`, "1.0.0-beta.12", "Someone With A Long Name", "Text. ".repeat(80), [], i ? {} : { problem: "Won't load. mod.json is not valid: EOF while parsing" }));
@@ -55,6 +55,15 @@ const commands = {
     if (state === "offline") throw "Could not reach Nexus Mods";
     return { state: "outdated", published: 1797900000 };
   },
+  check_mods: () => {
+    if (state === "offline") throw "Could not reach Nexus Mods";
+    // One with an update, one that isn't on its page, and the rest up to date.
+    return mods.filter((m) => m.source && m.entry !== "names").map((m) => ({
+      root: m.root, entry: m.entry, active_folder: m.active_folder,
+      details: { author: m.author, version: "3", update: m.entry === "radio" ? { version: "4", published: 1797900000 } : null },
+    }));
+  },
+  open_mod_page: () => {},
   choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => {},
   install_mods: change(() => {
     if (state === "badzip") throw "broken.zip: this isn't a zip file\nother.zip: no mod.json inside";

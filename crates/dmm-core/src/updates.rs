@@ -12,11 +12,12 @@ use crate::{
     game::{Build, Game},
     Result,
 };
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::time::Duration;
 
 const API: &str = "https://api.nexusmods.com/v2/graphql";
-const QUERY: &str = "{ modFiles(modId: 3, gameId: 11349) { name category date sizeInBytes } }";
+const QUERY: &str =
+    "{ modFiles(modId: 3, gameId: 11349) { name version category date sizeInBytes } }";
 
 /// The newest version when this app was built, and when it was uploaded.
 const KNOWN_VERSION: &str = "1.1.3";
@@ -35,8 +36,8 @@ pub enum Check {
 }
 
 #[derive(Deserialize)]
-struct Reply {
-    data: Data,
+struct Reply<T> {
+    data: T,
 }
 
 #[derive(Deserialize)]
@@ -47,30 +48,47 @@ struct Data {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Upload {
-    name: String,
-    category: String,
-    date: i64,
+pub(crate) struct Upload {
+    pub name: String,
+    pub version: Option<String>,
+    pub category: String,
+    pub date: i64,
     /// Nexus sends this number as text, and it can be missing.
-    size_in_bytes: Option<String>,
+    pub size_in_bytes: Option<String>,
 }
 
-pub fn check(game: &Game, app_version: &str) -> Result<Check> {
-    let version = extender::version(game).ok_or("DefiladeSE isn't installed")?;
+impl Upload {
+    /// Still offered for download, and not marked as replaced.
+    pub fn is_live(&self) -> bool {
+        !matches!(
+            self.category.as_str(),
+            "OLD_VERSION" | "ARCHIVED" | "REMOVED" | "DELETED"
+        )
+    }
+}
+
+/// Sends one public query to Nexus Mods.
+pub(crate) fn ask<T: DeserializeOwned>(query: &str, app_version: &str) -> Result<T> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
         .https_only(true)
         .build()
         .into();
-    let reply: Reply = agent
+    let reply: Reply<T> = agent
         .post(API)
         .header("Application-Name", "Defilade Mod Manager")
         .header("Application-Version", app_version)
-        .send_json(serde_json::json!({ "query": QUERY }))
+        .send_json(serde_json::json!({ "query": query }))
         .and_then(|mut r| r.body_mut().read_json())
         .map_err(|e| format!("Could not check Nexus Mods: {e}"))?;
+    Ok(reply.data)
+}
+
+pub fn check(game: &Game, app_version: &str) -> Result<Check> {
+    let version = extender::version(game).ok_or("DefiladeSE isn't installed")?;
+    let data: Data = ask(QUERY, app_version)?;
     let size = extender::installed_zip_size(game);
-    Ok(judge(&reply.data.mod_files, &version, size, game.build))
+    Ok(judge(&data.mod_files, &version, size, game.build))
 }
 
 fn judge(uploads: &[Upload], version: &str, zip_size: Option<u64>, build: Build) -> Check {
@@ -115,6 +133,7 @@ mod tests {
     fn upload(name: &str, category: &str, date: i64, size: &str) -> Upload {
         Upload {
             name: name.into(),
+            version: None,
             category: category.into(),
             date,
             size_in_bytes: Some(size.into()),

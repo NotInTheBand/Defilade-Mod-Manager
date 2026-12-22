@@ -10,7 +10,7 @@ use crate::{
     mods::{self, read_json, Mod},
     write_json, Result,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -20,7 +20,7 @@ const DEFAULT: i64 = 100;
 const OWN: &str = "dmm_own_priority";
 
 /// Names one installed copy of a mod.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Key {
     pub root: usize,
     pub entry: String,

@@ -4,7 +4,7 @@
 //! there. DefiladeSE's F9 menu has its own off switch, which is read here too, and cleared
 //! when a mod is turned on, so both agree.
 
-use crate::{ctx, extender::EXTENDER_FOLDER, game::Game, order, write_json, Result};
+use crate::{ctx, extender::EXTENDER_FOLDER, game::Game, nexus::Source, order, write_json, Result};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -121,6 +121,8 @@ pub struct Mod {
     #[serde(skip)]
     pub(crate) priority: i64,
     pub problem: Option<String>,
+    /// The download it came from, if that is known.
+    pub source: Option<Source>,
 }
 
 pub(crate) fn sibling(root: &Path, name: &str) -> PathBuf {
@@ -169,6 +171,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             Ok(m) => (m, None),
             Err(e) => (Manifest::default(), Some(format!("Won't load. {e}"))),
         };
+        let source = Source::read(&path, &manifest);
         let or_entry = |s: String| if s.is_empty() { entry.clone() } else { s };
         out.push(Mod {
             root,
@@ -183,6 +186,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             after: manifest.after,
             priority: manifest.priority,
             problem,
+            source,
             entry,
         });
     }

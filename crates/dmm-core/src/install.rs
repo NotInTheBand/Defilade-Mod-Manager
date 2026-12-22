@@ -5,6 +5,7 @@ use crate::{
     extender::EXTENDER_FOLDER,
     game::Game,
     mods::{self, is_plain_name, Manifest},
+    nexus::{self, Source},
     order, Result,
 };
 use std::fs::{self, File};
@@ -98,6 +99,7 @@ pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
             keep_settings(kept, &target)?;
             order::carry_over(kept, &target)?;
         }
+        nexus::record(&target, Source::of(archive, &m.version))?;
         done.push(if m.name.is_empty() { m.id } else { m.name });
     }
     Ok(done)
@@ -120,7 +122,8 @@ fn keep_settings(old: &Path, new: &Path) -> Result<()> {
                 .iter()
                 .any(|k| x.eq_ignore_ascii_case(k))
         });
-        if path.is_file() && is_data && !target.exists() {
+        let ours = e.file_name() == nexus::RECORD;
+        if path.is_file() && is_data && !ours && !target.exists() {
             ctx(
                 fs::copy(&path, &target),
                 "Could not keep the mod's settings",
@@ -247,6 +250,33 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!((list[0].version.as_str(), list[0].enabled), ("2", false));
         assert!(t.path().join("mods_disabled/cool/save.json").is_file());
+    }
+
+    #[test]
+    fn remembers_the_download_until_it_is_replaced() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let page = |g: &Game| mods::list(g)[0].source.clone().map(|s| s.page());
+        let known = "Cool 12 3 2026-12-21T00-23Z lFH2U6TA0.zip";
+        // An archive can't claim to be some other mod.
+        let fake = r#"{"mod_id":9,"size":1,"version":"2"}"#;
+        for (name, want) in [("cool.zip", None), (known, Some(12)), ("cool.zip", None)] {
+            let z = t.path().join(name);
+            make_zip(
+                &z,
+                &[
+                    ("cool/mod.json", r#"{"id":"cool","version":"2"}"#),
+                    ("cool/dmm-source.json", fake),
+                ],
+            );
+            from_zip(&g, &z).unwrap();
+            let want = want.map(|id: u32| format!("https://www.nexusmods.com/defilade/mods/{id}"));
+            assert_eq!(page(&g), want, "{name}");
+        }
+        from_zip(&g, &t.path().join(known)).unwrap();
+        let json = g.mod_roots[0].join("cool/mod.json");
+        fs::write(json, r#"{"id":"cool","version":"3"}"#).unwrap();
+        assert_eq!(page(&g), None);
     }
 
     #[test]

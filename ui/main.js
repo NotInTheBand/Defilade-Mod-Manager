@@ -13,6 +13,7 @@ let shown = ""; // What the details panel was drawn from, so it is only redrawn 
 let renaming = null;
 let update = { state: "checking" };
 let checkedVersion;
+let nexus = { state: "none", mods: new Map(), asked: "" }; // What Nexus Mods says about the installed mods.
 
 // Mod details come from other people's files, so they are only ever set as text.
 function el(tag, className, ...children) {
@@ -68,6 +69,17 @@ const sameKey = (a, b) => a.root === b.root && a.entry === b.entry && a.active_f
 const nameOf = (id) => view.mods.find((m) => m.id === id)?.name ?? id;
 const loadable = () => view.mods.filter((m) => !m.problem);
 
+const placeOf = (mod) => `${mod.root}/${mod.entry}`;
+// Undefined once the mod's file has been replaced by another one, until that is looked up.
+function onNexus(mod) {
+  const known = mod.source && nexus.mods.get(placeOf(mod));
+  return known && known.size === mod.source.size && known.mod_id === mod.source.mod_id ? known.details : undefined;
+}
+// Nexus knows the real author. Some mods say "you" or "Local" in their own files.
+const authorOf = (mod) => onNexus(mod)?.author || mod.author;
+const versionOf = (mod) => mod.version || onNexus(mod)?.version || "";
+const dateOf = (seconds) => new Date(seconds * 1000).toLocaleDateString(undefined, { dateStyle: "long" });
+
 // Turning a mod on or off moves it to another folder, so fall back to the same name.
 function pickedMod() {
   if (!picked) return null;
@@ -78,7 +90,7 @@ function pickedMod() {
 
 // Runs an action, shows how it went, then redraws from what is really on disk.
 async function run(action, done = "") {
-  const focus = document.activeElement?.dataset.focus ?? document.activeElement?.id;
+  const focusAgain = rememberFocus();
   say("");
   document.body.inert = true;
   try {
@@ -93,7 +105,19 @@ async function run(action, done = "") {
     say(String(e), true);
   }
   document.body.inert = false;
-  if (focus) (document.querySelector(`[data-focus="${CSS.escape(focus)}"]`) ?? $(focus))?.focus();
+  focusAgain();
+}
+
+// Redrawing replaces the button that had the focus with a new one.
+function rememberFocus() {
+  const id = document.activeElement?.dataset.focus ?? document.activeElement?.id;
+  return () => id && (document.querySelector(`[data-focus="${CSS.escape(id)}"]`) ?? $(id))?.focus();
+}
+
+function keepFocus(redraw) {
+  const focusAgain = rememberFocus();
+  redraw();
+  focusAgain();
 }
 
 const setEnabled = (mod, enabled) => run(() => invoke("set_enabled", { key: keyOf(mod), enabled }));
@@ -137,6 +161,7 @@ function status(mod) {
   if (mod.problem) return el("span", "warn", icon("warn"), "Won't load");
   if (!mod.enabled) return "Off";
   if (mod.missing.length) return el("span", "warn", icon("warn"), pickedMod() ? "Missing" : "Missing a mod");
+  if (onNexus(mod)?.update) return el("span", "new", icon("up"), pickedMod() ? "Update" : "Update available");
   return view.extender === "installed" ? "Ready" : "On";
 }
 
@@ -176,8 +201,8 @@ function row(mod) {
     cell("td", "c-on", el("label", "", toggle)),
     cell("td", "c-order", el("span", "", grip, place < 0 ? "–" : String(place + 1))),
     cell("th", "", name),
-    cell("td", "c-version", mod.version),
-    cell("td", "c-author", mod.author),
+    cell("td", "c-version", versionOf(mod) || "Unknown"),
+    cell("td", "c-author", authorOf(mod) || "Unknown"),
     cell("td", "c-status", status(mod)),
   );
   // Clicking the name button lands here too.
@@ -205,6 +230,7 @@ function drag(start, mod, tr) {
     tr.classList.remove("dragged");
     clear();
     if (save) move(mod, to);
+    if (!save || to === from) drawTable();
   };
   const cancel = (e) => {
     if (e.key !== "Escape") return;
@@ -230,7 +256,7 @@ function drag(start, mod, tr) {
 
 function drawTable() {
   const words = $("filter").value.trim().toLowerCase();
-  const mods = view.mods.filter((m) => `${m.name} ${m.author}`.toLowerCase().includes(words));
+  const mods = view.mods.filter((m) => `${m.name} ${authorOf(m)}`.toLowerCase().includes(words));
   const scroll = $("scroll").scrollTop;
   $("mods").replaceChildren(...mods.map(row));
   $("scroll").scrollTop = scroll;
@@ -256,7 +282,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, onNexus(mod), nexus.state, place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -268,9 +294,9 @@ function drawDetails() {
   const same = $("details").dataset.mod === `${mod.root}/${mod.entry}`;
   $("details").dataset.mod = `${mod.root}/${mod.entry}`;
 
-  const by = [mod.version && `Version ${mod.version}`, mod.author && `by ${mod.author}`].filter(Boolean).join(" ");
+  const by = `${versionOf(mod) ? `Version ${versionOf(mod)}` : "Unknown version"} by ${authorOf(mod) || "an unknown author"}`;
   const head = el("div", "head",
-    el("div", "", el("h2", "", mod.name), by && el("p", "", by)),
+    el("div", "", el("h2", "", mod.name), !mod.problem && el("p", "", by)),
     iconButton("close", "close", "Close details", () => { picked = null; draw(); }));
   const body = el("div", "body", head);
 
@@ -290,6 +316,8 @@ function drawDetails() {
     const { text, action } = need(id, "Needs");
     body.append(el("div", "alert", icon("warn"), el("span", "", text), action));
   }
+
+  if (!mod.problem) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
 
   if (place >= 0) {
     const earlier = button("earlier", "", () => move(mod, place - 1), icon("up"), "Earlier");
@@ -316,6 +344,24 @@ function drawDetails() {
 
 // Something typed but not saved yet.
 const unsaved = (input) => Boolean(input?.matches(".setting input:not([type=checkbox])")) && input.value !== input.defaultValue;
+
+function nexusRow(mod) {
+  const known = onNexus(mod);
+  if (!known) {
+    const text = !mod.source ? "Page unknown, so updates can't be checked. To fix it, add the mod again from the file you got from Nexus Mods, without renaming it."
+      : nexus.state === "checking" ? "Checking for updates…"
+      : nexus.state === "failed" ? "Couldn't check for updates."
+      : "Couldn't find this file on Nexus Mods, so updates can't be checked.";
+    return el("p", "muted", text);
+  }
+  const { update } = known;
+  // The file's number on Nexus often differs from the version the mod gives itself.
+  const text = update ? `Update available, from ${dateOf(update.published)}` : "Up to date";
+  return el("div", update ? "order new" : "order", el("span", "", text),
+    button("page", "link", () => openModPage(mod), update ? "Get update" : "Open mod page"));
+}
+
+const openModPage = (mod) => run(() => invoke("open_mod_page", { key: keyOf(mod) }));
 
 async function drawSettings(mod, box) {
   let list;
@@ -419,11 +465,14 @@ function drawIssues() {
       draw();
       document.querySelector("tr.picked")?.scrollIntoView({ block: "nearest" });
     }, "Show it"));
+  for (const mod of view.mods) {
+    const update = onNexus(mod)?.update;
+    if (update) add(false, `${mod.name} has an update from ${dateOf(update.published)}.`, button(`update ${placeOf(mod)}`, "link", () => openModPage(mod), "Get update"));
+  }
   if (presets?.gone.length)
     add(true, `This preset also uses ${presets.gone.join(", ")}, which ${presets.gone.length > 1 ? "aren't" : "isn't"} installed.`);
   if (game && extender === "installed" && update.state === "outdated") {
-    const date = new Date(update.published * 1000).toLocaleDateString(undefined, { dateStyle: "long" });
-    add(false, `A newer DefiladeSE came out on ${date}. ${game.build === "mac" ? "Its page has the Mac version." : "Download its .zip, then add it here."}`,
+    add(false, `A newer DefiladeSE came out on ${dateOf(update.published)}. ${game.build === "mac" ? "Its page has the Mac version." : "Download its .zip, then add it here."}`,
       button("update", "link", () => openPage("extender"), "Get update"));
   }
   $("issues").hidden = !issues.length;
@@ -447,6 +496,32 @@ async function checkExtender() {
   update = result;
   drawOptions();
   drawIssues();
+}
+
+// Asks again only when a mod was added, updated or removed, or when `again` is set.
+async function checkMods(again = false) {
+  const sources = view.mods.filter((m) => m.source).map((m) => [placeOf(m), m.source]);
+  const asked = JSON.stringify(sources.sort());
+  if (asked === nexus.asked && !again) return;
+  nexus = { state: sources.length ? "checking" : "none", mods: nexus.mods, asked };
+  if (!sources.length) return;
+  let next;
+  try {
+    const found = await invoke("check_mods");
+    const source = new Map(sources);
+    next = { state: "done", mods: new Map(found.map((f) => [placeOf(f), { ...source.get(placeOf(f)), details: f.details }])), asked };
+  } catch (e) {
+    console.warn(e);
+    next = { state: "failed", mods: nexus.mods, asked };
+  }
+  if (asked !== nexus.asked) return; // Replaced by a newer check.
+  nexus = next;
+  if (document.body.classList.contains("dragging")) return; // Drawn when the row is dropped.
+  keepFocus(() => {
+    drawTable();
+    drawDetails();
+    drawIssues();
+  });
 }
 
 // ---- Menus ----
@@ -567,6 +642,7 @@ async function refresh() {
   if (turn !== loads) return; // A newer refresh has started.
   view = next;
   draw();
+  checkMods();
   if (view.game && view.extender !== "missing" && checkedVersion !== (view.extender_version ?? "")) checkExtender();
 }
 
@@ -586,7 +662,10 @@ $("new-name").oninput = () => ($("new-save").disabled = !$("new-name").value.tri
 $("choose").onclick = $("empty-choose").onclick = () => run(() => invoke("choose_game"));
 $("install").onclick = () => run(() => invoke("install_mods"), (names) => (names.length ? `Added ${names.join(", ")}` : ""));
 $("se-check").onclick = checkExtender;
-$("refresh").onclick = () => run(async () => {});
+$("refresh").onclick = async () => {
+  await run(async () => {});
+  checkMods(true);
+};
 $("open").onclick = () => run(() => invoke("open_mods"));
 $("filter").oninput = drawTable;
 $("message-close").onclick = () => say("");
