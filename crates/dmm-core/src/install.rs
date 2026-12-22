@@ -60,6 +60,17 @@ pub(crate) fn look<T>(
     then(&contents(game, &staging.0, Some(&staging.0))?)
 }
 
+/// The same, with every file unpacked, for comparing them.
+pub(crate) fn look_at_all<T>(
+    game: &Game,
+    archive: &Path,
+    then: impl FnOnce(&Contents) -> Result<T>,
+) -> Result<T> {
+    let staging = Staging::new(game)?;
+    unpack(archive, &staging.0)?;
+    then(&contents(game, &staging.0, Some(&staging.0))?)
+}
+
 /// `nameless` is a folder whose name says nothing about the mod in it.
 fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents> {
     let mut found = Found::default();

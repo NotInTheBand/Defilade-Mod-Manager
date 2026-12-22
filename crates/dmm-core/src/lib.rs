@@ -19,6 +19,7 @@ pub mod mistakes;
 pub mod mods;
 pub mod nexus;
 pub mod order;
+pub mod pack;
 pub mod presets;
 pub mod report;
 pub mod saves;

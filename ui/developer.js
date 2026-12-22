@@ -140,6 +140,22 @@ async function check() {
   return mistakes.filter((m) => m.sure).length;
 }
 
+// Saves the zip where the person chooses, and lists in the log what they should look at.
+const pack = (mod) => run(async () => {
+  const packed = await invoke("developer_pack", { key: keyOf(mod) });
+  if (!packed) return "";
+  const { path, files, left_out, mistakes } = packed;
+  logOpen = true;
+  const time = clock();
+  const without = left_out.length ? ` Left out: ${left_out.slice(0, 10).join(", ")}${left_out.length > 10 ? ` and ${left_out.length - 10} more` : ""}.` : "";
+  addLines([
+    ...mistakes.map((m) => ({ check: true, time, level: m.sure ? "error" : "warn", mod: m.mod, text: m.text, file: m.file, line: m.line })),
+    { check: true, time, level: "info", mod: "", text: `Packed ${count(files, "file")} of ${mod.name} into ${path}. The zip installs correctly.${without}` },
+  ]);
+  const name = path.split(/[\\/]/).pop();
+  return mistakes.length ? `Saved ${name}. Before you upload it, look at the ${count(mistakes.length, "thing")} in the log.` : `Saved ${name}`;
+}, (text) => text);
+
 $("dev-check").onclick = () => run(async () => {
   logOpen = true;
   say("Checking…");
@@ -223,7 +239,9 @@ function developerSection(mod) {
   box.onchange = () => run(() => invoke("developer_work_on", { key: keyOf(mod), on: box.checked }));
   const about = el("span", "", "I'm working on this mod", el("small", "", "Checks its scripts, and reloads it when you save one"));
   const folder = linkOf(mod);
-  return el("section", "", el("h3", "", "Developer"), el("label", "setting", about, box), folder && el("p", "note", `Loaded from ${folder}`));
+  const zip = box.checked && button("pack", "", () => pack(mod), "Pack for Nexus Mods");
+  if (zip) zip.title = "Makes a zip to upload yourself, and checks it first";
+  return el("section", "", el("h3", "", "Developer"), el("label", "setting", about, box), folder && el("p", "note", `Loaded from ${folder}`), zip);
 }
 
 // ---- Options ----

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 /// Says which files to write, by their path inside the archive.
 type Want<'a> = &'a dyn Fn(&Path) -> bool;
 
-const MAX_FILES: usize = 50_000;
+pub(crate) const MAX_FILES: usize = 50_000;
 const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// 7z and RAR files choose how much memory unpacking takes.
 const MAX_MEMORY: u64 = 1024 * 1024 * 1024;
@@ -44,7 +44,7 @@ pub(crate) fn unpack_some(archive: &Path, to: &Path, want: Want) -> Result<()> {
 
 /// Where an entry goes below the unpacking folder. Applies Windows' rules everywhere, so an
 /// archive is treated the same on every system.
-fn safe_path(name: &str) -> Result<PathBuf> {
+pub(crate) fn safe_path(name: &str) -> Result<PathBuf> {
     let bad = || format!("The archive has a file with an unsafe name: {name:?}");
     if name.starts_with(['/', '\\']) {
         return Err(bad());
