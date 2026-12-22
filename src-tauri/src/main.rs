@@ -2,9 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use dmm_core::{
+    choices,
+    conflicts::{self, Changes, Handle, Report},
     extender::{self, Status},
     game::{Game, APP_ID},
-    install,
+    install, keys,
     mods::{self, Mod},
     nexus,
     order::{self, Key},
@@ -27,6 +29,8 @@ const GUARD: &str = "--guard";
 const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3";
 const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
 const PRESETS: &str = "presets.json";
+/// What was changed to end clashes, for undoing it.
+const CLASHES: &str = "clashes.json";
 /// Set this to test without touching the person's own settings and presets.
 const CONFIG_DIR: &str = "DMM_CONFIG_DIR";
 
@@ -265,6 +269,56 @@ fn change_setting(
     })
 }
 
+#[derive(Serialize)]
+struct Clashes {
+    #[serde(flatten)]
+    report: Report,
+    changes: Changes,
+}
+
+/// Where mods that are on change the same thing. Changes nothing.
+#[tauri::command(async)]
+fn find_clashes(app: AppHandle) -> Result<Clashes> {
+    // Without the lock, because this can take a moment and must not hold up Play.
+    let game = game(&app)?;
+    let file = config_dir(&app)?.join(CLASHES);
+    // Mods can hold any text, so a slip in reading one must not leave the window waiting.
+    let report = std::panic::catch_unwind(|| conflicts::find(&game));
+    Ok(Clashes {
+        report: report.map_err(|_| "One of the mods couldn't be read")?,
+        changes: conflicts::changes(&game, &file)?,
+    })
+}
+
+#[tauri::command(async)]
+fn turn_off_part(app: AppHandle, busy: State<Busy>, key: Key, setting: String) -> Result<()> {
+    let file = config_dir(&app)?.join(CLASHES);
+    change(&app, &busy, |game| {
+        conflicts::turn_off(game, &file, &key, &setting)
+    })
+}
+
+#[tauri::command(async)]
+fn move_key(app: AppHandle, busy: State<Busy>, key: Key, by: Handle, to: String) -> Result<()> {
+    let file = config_dir(&app)?.join(CLASHES);
+    change(&app, &busy, |game| {
+        conflicts::move_key(game, &file, &key, &by, &to)
+    })
+}
+
+#[tauri::command(async)]
+fn undo_part(app: AppHandle, busy: State<Busy>, mod_id: String, setting: String) -> Result<()> {
+    let file = config_dir(&app)?.join(CLASHES);
+    change(&app, &busy, |game| {
+        choices::undo(game, &file, &mod_id, &setting)
+    })
+}
+
+#[tauri::command(async)]
+fn undo_key(app: AppHandle, busy: State<Busy>, mod_id: String, action: String) -> Result<()> {
+    change(&app, &busy, |game| keys::undo(game, &mod_id, &action))
+}
+
 /// Changes the saved presets, and writes them only if that worked.
 fn change_presets(
     app: &AppHandle,
@@ -443,6 +497,11 @@ fn main() {
             reorder,
             mod_settings,
             change_setting,
+            find_clashes,
+            turn_off_part,
+            move_key,
+            undo_part,
+            undo_key,
             preset_switch,
             preset_save,
             preset_add,

@@ -2,10 +2,12 @@
 //!
 //! Everything here is plain file work, so it can be tested without the game or a window.
 
+pub mod choices;
 pub mod conflicts;
 pub mod extender;
 pub mod game;
 pub mod install;
+pub mod keys;
 mod mac;
 pub mod mods;
 pub mod nexus;

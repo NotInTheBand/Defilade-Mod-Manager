@@ -279,6 +279,7 @@ function status(mod) {
   if (mod.problem) return el("span", "warn", icon("warn"), "Won't load");
   if (!mod.enabled) return "Off";
   if (mod.missing.length) return el("span", "warn", icon("warn"), pickedMod() ? "Missing" : "Missing a mod");
+  if (hasClash(mod)) return el("span", "warn", icon("warn"), "Clash");
   if (onNexus(mod)?.update) return el("span", "new", icon("up"), pickedMod() ? "Update" : "Update available");
   return view.extender === "installed" ? "Ready" : "On";
 }
@@ -599,6 +600,10 @@ function drawIssues() {
     const update = onNexus(mod)?.update;
     if (update) add(false, `${mod.name} has an update from ${dateOf(update.published)}.`, button(`update ${placeOf(mod)}`, "link", () => openModPage(mod), "Get update"));
   }
+  const loud = loudClashes();
+  if (loud.length && !clashes.open)
+    add(true, loud.length === 1 ? `${loud[0].parts[0].name} and ${loud[0].parts[1].name} clash.` : `${loud.length} clashes between mods.`,
+      button("settle", "link", () => toggleClashes(true), loud.length === 1 ? "Show it" : "Show them"));
   if (presets?.gone.length)
     add(true, `This preset also uses ${presets.gone.join(", ")}, which ${presets.gone.length > 1 ? "aren't" : "isn't"} installed.`);
   if (game && extender === "installed" && update.state === "outdated") {
@@ -742,6 +747,8 @@ document.addEventListener("keydown", (e) => {
   if (opener) {
     closeMenus();
     opener.focus();
+  } else if (clashes.open && !e.target.matches("input[type=search]")) {
+    toggleClashes(false);
   } else if (picked && !e.target.matches("input[type=search]")) {
     picked = null;
     draw();
@@ -764,6 +771,7 @@ function draw() {
   drawOptions();
   drawTable();
   drawDetails();
+  drawClashes();
   drawIssues();
 }
 
@@ -776,6 +784,7 @@ async function refresh() {
   view = next;
   draw();
   checkMods();
+  checkClashes();
   if (view.online && view.game && view.extender !== "missing" && checkedVersion !== (view.extender_version ?? "")) checkExtender();
 }
 
@@ -802,7 +811,7 @@ $("open").onclick = () => run(() => invoke("open_mods"));
 $("filter").oninput = drawTable;
 $("message-close").onclick = () => say("");
 $("play").onclick = () => run(() => invoke("play"), "Starting Defilade");
-run(async () => {});
+window.addEventListener("DOMContentLoaded", () => run(async () => {}));
 // Show what changed on disk while the window was in the background.
 function refreshQuietly() {
   const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null;

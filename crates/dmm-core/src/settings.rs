@@ -87,7 +87,55 @@ pub fn set(game: &Game, key: &Key, setting: &str, value: Value) -> Result<()> {
     write_json(path, &config, "Could not save the setting")
 }
 
+/// The id a mod's settings are saved under, and its name.
+pub(crate) fn owner(game: &Game, key: &Key) -> Result<(String, String)> {
+    find(game, key).map(|m| (m.id, m.name))
+}
+
+/// The saved value, or nothing while the mod uses its default.
+pub(crate) fn saved(game: &Game, id: &str, setting: &str) -> Result<Option<Value>> {
+    let config = game.loader_config.as_ref().filter(|p| p.exists());
+    let config = config.map_or(Ok(Value::Null), |p| read_json(p))?;
+    Ok(config["mod_settings"][id].get(setting).cloned())
+}
+
+/// Puts back what `saved` gave.
+pub(crate) fn restore(game: &Game, id: &str, setting: &str, value: Option<Value>) -> Result<()> {
+    let path = game.loader_config.as_ref();
+    let path = path.ok_or("Could not find where the game keeps its settings")?;
+    let mut config = read_json(path)?;
+    let all = config.get_mut("mod_settings");
+    let of_mod = all.and_then(|a| a.get_mut(id)?.as_object_mut());
+    if let Some(of_mod) = of_mod {
+        match value {
+            Some(v) => of_mod.insert(setting.into(), v),
+            None => of_mod.remove(setting),
+        };
+    }
+    write_json(path, &config, "Could not save the setting")
+}
+
 impl Setting {
+    /// The value that turns this off, if it has one and isn't off already.
+    pub(crate) fn off(&self) -> Option<Value> {
+        match &self.value {
+            Value::Bool(true) if self.kind == Kind::Bool => Some(json!(false)),
+            Value::String(now) if self.kind == Kind::Choice && !means_off(now) => {
+                self.options.iter().find(|o| means_off(o)).map(|o| json!(o))
+            }
+            _ => None,
+        }
+    }
+
+    /// False if what depends on it does nothing now.
+    pub(crate) fn is_on(&self) -> bool {
+        match &self.value {
+            Value::Bool(on) => *on,
+            Value::String(text) => !means_off(text),
+            _ => true,
+        }
+    }
+
     fn accept(&self, value: Value) -> Result<Value> {
         let bad = || format!("That value doesn't work for \"{}\"", self.label);
         match self.kind {
@@ -142,6 +190,13 @@ pub(crate) fn scripts(root: &Path) -> Vec<(String, String)> {
         ))
     };
     files.iter().filter_map(read).collect()
+}
+
+/// Choices such as "Off" and "Default (Native)".
+fn means_off(choice: &str) -> bool {
+    let choice = choice.to_lowercase();
+    let off = ["off", "none", "default", "vanilla", "disabled"];
+    off.iter().any(|w| choice.starts_with(w))
 }
 
 fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {

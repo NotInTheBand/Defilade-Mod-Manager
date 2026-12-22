@@ -6,11 +6,17 @@
 use crate::game::Game;
 use crate::mods::{self, read_json, Mod};
 use crate::order::Key;
-use crate::script::{self, Act, Touch, When};
+use crate::script::{self, Act, Hotkey, Touch, When};
 use crate::settings::{self, Kind, Setting};
+use crate::{
+    choices::{self, Choice},
+    keys::{self, Move},
+    Result,
+};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 /// How sure and how bad it is, worst first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -25,7 +31,7 @@ pub enum Level {
 }
 
 /// Who ends up with their way.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Winner {
     First,
@@ -38,10 +44,31 @@ pub enum Winner {
 pub struct Part {
     pub key: Key,
     pub name: String,
-    /// Switches that turn this part off, best first. Empty if only the whole mod can go.
+    /// Settings that turn off just this part, best first. Empty if only the whole mod can go.
     pub switches: Vec<Setting>,
+    /// For a clash over a key, if this mod can be given another one.
+    pub hotkey: Option<Rebind>,
     /// Where it is in the mod's files, for mod authors.
     pub places: Vec<String>,
+}
+
+/// A key that can be changed.
+#[derive(Debug, Clone, Serialize)]
+pub struct Rebind {
+    pub by: Handle,
+    /// What the mod says the key does. Can be empty.
+    pub label: String,
+    pub now: String,
+    /// Keys no other mod that is on seems to use. Not checked against the game's own.
+    pub free: Vec<String>,
+}
+
+/// What changes a key: the mod's own setting, or our helper mod.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Handle {
+    Setting(String),
+    Action(String),
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -73,15 +100,85 @@ pub struct Report {
     pub unread: Vec<Unread>,
 }
 
+/// What was changed to end clashes, all of it undoable.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Changes {
+    pub settings: Vec<Choice>,
+    pub keys: Vec<Move>,
+}
+
+pub fn changes(game: &Game, choices: &Path) -> Result<Changes> {
+    Ok(Changes {
+        settings: choices::list(game, choices)?,
+        keys: keys::moves(game),
+    })
+}
+
+/// Turns off one part of a mod through the mod's own setting. `choices` is the file that
+/// remembers it for undoing.
+pub fn turn_off(game: &Game, choices: &Path, key: &Key, setting: &str) -> Result<()> {
+    let known = settings::list(game, key)?;
+    let known = known.iter().find(|s| s.key == setting);
+    let off = known.and_then(Setting::off);
+    choices::set(
+        game,
+        choices,
+        key,
+        setting,
+        off.ok_or("That is already off")?,
+    )
+}
+
+/// Gives one of a mod's actions another key.
+pub fn move_key(game: &Game, choices: &Path, key: &Key, by: &Handle, to: &str) -> Result<()> {
+    let action = match by {
+        Handle::Setting(setting) => {
+            return choices::set(game, choices, key, setting, to.into());
+        }
+        Handle::Action(action) => action,
+    };
+    let read = read_all(game, &mut vec![]);
+    let read = read.iter().find(|r| Key::of(&r.info) == *key);
+    let read = read.ok_or("That mod is no longer on")?;
+    let found = read.touches.iter().find_map(|t| match &t.act {
+        Act::Key(Some(h)) if h.action == *action => Some((h, key_name(t))),
+        _ => None,
+    });
+    let (hotkey, from) = found.ok_or("That mod no longer uses this key")?;
+    let new = Move {
+        mod_id: read.info.id.clone(),
+        action: action.clone(),
+        mod_name: read.info.name.clone(),
+        label: hotkey.label.clone(),
+        from,
+        to: to.into(),
+    };
+    keys::set(game, new)
+}
+
 struct Read {
     info: Mod,
     touches: Vec<Touch>,
     settings: Vec<Setting>,
+    /// Keys it could use, also with other settings than now.
+    keys: BTreeSet<String>,
 }
 
 /// Compares every mod that is on.
 pub fn find(game: &Game) -> Report {
     let mut report = Report::default();
+    let read = read_all(game, &mut report.unread);
+    for (i, a) in read.iter().enumerate() {
+        for b in &read[i + 1..] {
+            report.clashes.extend(compare(a, b, &read));
+        }
+    }
+    report.clashes.sort_by_key(|c| c.level);
+    report
+}
+
+fn read_all(game: &Game, unread: &mut Vec<Unread>) -> Vec<Read> {
+    let moves = keys::active(game);
     let mut read = Vec::new();
     for info in mods::list(game).into_iter().filter(|m| m.enabled) {
         let dir = mods::path_of(game, &info);
@@ -90,15 +187,34 @@ pub fn find(game: &Game) -> Report {
         let manifest = read_json(&dir.join("mod.json")).unwrap_or_default();
         touches.extend(patches(&dir, &manifest));
         for file in packs(&files, &manifest) {
-            report.unread.push(Unread {
+            unread.push(Unread {
                 key: Key::of(&info),
                 name: info.name.clone(),
                 file,
             });
         }
         let settings = settings::list(game, &Key::of(&info)).unwrap_or_default();
-        for t in touches.iter_mut().filter(|t| t.act == Act::Key(true)) {
+        for t in &mut touches {
             follow_key_setting(t, &settings);
+            let Act::Key(Some(h)) = &t.act else { continue };
+            if let Some(m) = moves
+                .iter()
+                .find(|m| m.mod_id == info.id && m.action == h.action)
+            {
+                t.target = key_target(&m.to);
+            }
+        }
+        let keys = touches.iter().filter(|t| matches!(t.act, Act::Key(_)));
+        let mut keys: BTreeSet<String> = keys.map(|t| t.target.clone()).collect();
+        // Less usual keys aren't followed, so a mention is enough to stay clear of one. A mod
+        // that lets the person choose mentions them all.
+        let choosable: BTreeSet<String> = settings
+            .iter()
+            .flat_map(|s| s.options.iter().map(|o| key_target(o)))
+            .collect();
+        for (_, text) in &files {
+            let named = script::keys_named(text).map(|k| key_target(&k));
+            keys.extend(named.filter(|k| !script::is_followed(k) && !choosable.contains(k)));
         }
         touches.retain(|t| {
             t.needs
@@ -109,44 +225,44 @@ pub fn find(game: &Game) -> Report {
             info,
             touches,
             settings,
+            keys,
         });
     }
-    for (i, a) in read.iter().enumerate() {
-        for b in &read[i + 1..] {
-            report.clashes.extend(compare(a, b));
-        }
-    }
-    report.clashes.sort_by_key(|c| c.level);
-    report
+    read
 }
 
-/// Some mods have a setting for their key. Then the saved key counts, and changing that
-/// setting is all it takes to end a clash.
-fn follow_key_setting(touch: &mut Touch, settings: &[Setting]) {
-    let key = touch.target.trim_start_matches("key ").to_string();
-    let mut keys = settings.iter().filter(|s| s.kind == Kind::Choice);
-    let Some(setting) = keys.find(|s| s.options.contains(&key)) else {
-        return;
+/// "PageUp", "PAGEUP" and "Page Up" are the same key.
+fn key_target(name: &str) -> String {
+    format!("key {}", name.replace(' ', "").to_uppercase())
+}
+
+/// The key as the person knows it.
+fn key_name(touch: &Touch) -> String {
+    let known = keys::OFFERED.iter().find(|k| key_target(k) == touch.target);
+    let bare = || touch.target.trim_start_matches("key ").to_string();
+    known.map_or_else(bare, |k| k.to_string())
+}
+
+/// The setting that holds this key, if the mod has one.
+fn key_setting<'a>(touch: &Touch, settings: &'a [Setting]) -> Option<&'a Setting> {
+    let Act::Key(Some(Hotkey { fixed: false, .. })) = touch.act else {
+        return None;
     };
-    if let Some(now) = setting.value.as_str() {
-        touch.target = format!("key {now}");
-        touch.needs.insert([setting.key.clone()].into());
+    let mut keys = settings.iter().filter(|s| s.kind == Kind::Choice);
+    keys.find(|s| s.options.iter().any(|o| key_target(o) == touch.target))
+}
+
+/// Some mods have a setting for their key. Then the saved key counts.
+fn follow_key_setting(touch: &mut Touch, settings: &[Setting]) {
+    if let Some(now) = key_setting(touch, settings).and_then(|s| s.value.as_str()) {
+        touch.target = key_target(now);
     }
 }
 
 /// A part that is switched off right now can't clash.
 fn is_on(settings: &[Setting], key: &str) -> bool {
     let setting = settings.iter().find(|s| s.key == key);
-    setting.is_none_or(|s| match &s.value {
-        Value::Bool(on) => *on,
-        // Choices such as "Off" and "Default (Native)".
-        Value::String(text) => {
-            let text = text.to_lowercase();
-            let off = ["off", "none", "default", "vanilla", "disabled"];
-            !off.iter().any(|w| text.starts_with(w))
-        }
-        _ => true,
-    })
+    setting.is_none_or(Setting::is_on)
 }
 
 /// The values in the file that `patches` names. DefiladeSE sets them when a match starts.
@@ -190,59 +306,116 @@ fn packs(files: &[(String, String)], manifest: &Value) -> Vec<String> {
     out
 }
 
-fn compare(a: &Read, b: &Read) -> Vec<Clash> {
-    // One clash for each pair of parts, however many values they both change.
-    type Groups = Vec<BTreeSet<String>>;
-    type Pair = (Level, Groups, Groups, bool, u8);
-    let mut found: BTreeMap<Pair, [BTreeSet<String>; 4]> = BTreeMap::new();
+fn compare(a: &Read, b: &Read, all: &[Read]) -> Vec<Clash> {
+    #[derive(Default)]
+    struct Found<'r> {
+        what: BTreeSet<String>,
+        touches: [Vec<&'r Touch>; 2],
+        winners: BTreeSet<Winner>,
+        by_order: bool,
+        under: BTreeSet<String>,
+    }
+    // One clash for each pair of parts, however many values they both change. Each key is one
+    // of its own, because the person gives a new key to one action at a time.
+    let mut found: BTreeMap<_, Found> = BTreeMap::new();
     for x in &a.touches {
         for y in b.touches.iter().filter(|y| y.target == x.target) {
             let Some((level, winner, by_order)) = judge(x, y) else {
                 continue;
             };
-            let needs = |t: &Touch| t.needs.iter().cloned().collect::<Vec<_>>();
-            let entry = found.entry((level, needs(x), needs(y), by_order, winner as u8));
-            let [what, in_a, in_b, under] = entry.or_default();
-            what.insert(x.target.clone());
+            let action = |t: &Touch| match &t.act {
+                Act::Key(h) => Some((t.target.clone(), h.as_ref().map(|h| h.action.clone()))),
+                _ => None,
+            };
+            let part = |t: &Touch| (action(t), t.needs.clone());
+            let f = found.entry((level, part(x), part(y))).or_default();
+            f.what.insert(x.target.clone());
             if let (Level::Merge, Act::Swap(p), Act::Swap(q)) = (level, &x.act, &y.act) {
                 let shared = |n: &String| p.iter().chain(q).filter(|m| m.0 == *n).count() > 1;
                 let bare = p.iter().chain(q).filter(|(n, runs)| !runs && shared(n));
-                under.extend(bare.map(|m| m.0.clone()));
+                f.under.extend(bare.map(|m| m.0.clone()));
             }
-            in_a.insert(format!("{}:{}", x.file, x.line));
-            in_b.insert(format!("{}:{}", y.file, y.line));
+            f.touches[0].push(x);
+            f.touches[1].push(y);
+            f.winners.insert(winner);
+            f.by_order |= by_order;
         }
     }
-    let part = |m: &Read, needs: Groups, places: BTreeSet<String>| Part {
-        key: Key::of(&m.info),
-        name: m.info.name.clone(),
-        switches: switches(&m.settings, &needs),
-        places: places.into_iter().collect(),
-    };
-    let clashes = found.into_iter().map(|(pair, [what, in_a, in_b, under])| {
-        let (level, needs_a, needs_b, order_decides, winner) = pair;
-        Clash {
-            level,
-            parts: [part(a, needs_a, in_a), part(b, needs_b, in_b)],
-            what: what.into_iter().collect(),
-            winner: match winner {
-                0 => Winner::First,
-                1 => Winner::Second,
-                _ => Winner::Unclear,
-            },
-            order_decides,
-            underneath: under.into_iter().collect(),
-        }
+    let clashes = found.into_iter().map(|((level, ..), f)| Clash {
+        level,
+        parts: [part(a, &f.touches[0], all), part(b, &f.touches[1], all)],
+        what: f.what.into_iter().collect(),
+        winner: match f.winners.len() {
+            1 => f.winners.into_iter().next().unwrap_or(Winner::Unclear),
+            _ => Winner::Unclear,
+        },
+        order_decides: f.by_order,
+        underneath: f.under.into_iter().collect(),
     });
     clashes.collect()
 }
 
+/// `touches` are those of one clash, so they all need the same settings.
+fn part(m: &Read, touches: &[&Touch], all: &[Read]) -> Part {
+    let first = touches[0];
+    let places: BTreeSet<_> = touches.iter().map(|t| (&t.file, t.line)).collect();
+    let mut switches = switches(&m.settings, &first.needs);
+    let hotkey = match &first.act {
+        Act::Key(Some(h)) => Some(rebind(m, first, h, all)),
+        _ => None,
+    };
+    if let Some(Rebind {
+        by: Handle::Setting(s),
+        ..
+    }) = &hotkey
+    {
+        switches.retain(|w| w.key != *s);
+    }
+    Part {
+        key: Key::of(&m.info),
+        name: m.info.name.clone(),
+        switches,
+        hotkey,
+        places: places
+            .iter()
+            .map(|(file, line)| format!("{file}:{line}"))
+            .collect(),
+    }
+}
+
+fn rebind(m: &Read, touch: &Touch, hotkey: &Hotkey, all: &[Read]) -> Rebind {
+    let taken = |k: &str| {
+        let k = key_target(k);
+        // DefiladeSE's own menu.
+        k == "key F9" || all.iter().any(|r| r.keys.contains(&k))
+    };
+    let free = |k: &String| !taken(k);
+    let offered = keys::OFFERED.map(String::from).into_iter();
+    let (by, label, free) = match key_setting(touch, &m.settings) {
+        Some(s) => {
+            let options = s.options.iter().filter(|k| free(k));
+            let by = Handle::Setting(s.key.clone());
+            (by, s.label.clone(), options.cloned().collect())
+        }
+        None => {
+            let by = Handle::Action(hotkey.action.clone());
+            (by, hotkey.label.clone(), offered.filter(free).collect())
+        }
+    };
+    Rebind {
+        by,
+        label,
+        now: key_name(touch),
+        free,
+    }
+}
+
 /// The narrowest switch first: a mod's main switch would turn off everything else too.
-fn switches(settings: &[Setting], needs: &[BTreeSet<String>]) -> Vec<Setting> {
+fn switches(settings: &[Setting], needs: &script::Needs) -> Vec<Setting> {
     // Where either of two settings is enough, turning off one changes nothing.
     let single = needs.iter().filter(|g| g.len() == 1).flatten();
     let known = single.filter_map(|n| settings.iter().find(|s| s.key == *n));
-    let mut out: Vec<Setting> = known.cloned().collect();
+    let mut out: Vec<Setting> = known.filter(|s| s.off().is_some()).cloned().collect();
     out.sort_by_key(|s| (s.kind != Kind::Bool, s.key.contains("enabled")));
     out
 }
@@ -277,11 +450,11 @@ fn judge(x: &Touch, y: &Touch) -> Option<(Level, Winner, bool)> {
             Some((level, Winner::Unclear, false))
         }
         // DefiladeSE gives a key to the first mod that asked for it.
-        (Act::Key(true), Act::Key(true)) => Some((Level::Choose, Winner::First, true)),
+        (Act::Key(Some(_)), Act::Key(Some(_))) => Some((Level::Choose, Winner::First, true)),
         // It takes keys before mods that listen for ones nobody used.
-        (Act::Key(true), Act::Key(false)) => Some((Level::Choose, Winner::First, false)),
-        (Act::Key(false), Act::Key(true)) => Some((Level::Choose, Winner::Second, false)),
-        (Act::Key(false), Act::Key(false)) => Some((Level::Choose, Winner::Second, true)),
+        (Act::Key(Some(_)), Act::Key(None)) => Some((Level::Choose, Winner::First, false)),
+        (Act::Key(None), Act::Key(Some(_))) => Some((Level::Choose, Winner::Second, false)),
+        (Act::Key(None), Act::Key(None)) => Some((Level::Choose, Winner::Second, true)),
         _ => None,
     }
 }
@@ -296,13 +469,14 @@ mod tests {
 var _api
 var god := false
 var menu_only := false
+var menu_key := KEY_F10
 func _mod_init(api):
 	_api = api
 	_api.register_setting("god", {"type": "bool", "label": "God mode", "default": true,
 		"callback": func(v): god = bool(v)})
 	god = bool(_api.get_setting("god", true))
 	_api.register_setting("menu_key", {"type": "choice", "options": ["F9", "F10"], "default": "F10"})
-	_api.register_hotkey("menu", KEY_F10, "Menu", _toggle)
+	_api.register_hotkey("menu", menu_key, "Menu", _toggle)
 func _toggle():
 	menu_only = not menu_only
 func _process(_delta):
@@ -401,7 +575,59 @@ func _process(_delta):
         assert_eq!(key.what, ["key F10"]);
         assert_eq!((key.level, key.winner), (Level::Choose, Winner::First));
         assert_eq!(key.parts[0].name, "fire");
-        assert_eq!(key.parts[1].switches[0].key, "menu_key");
+        let rebind = |p: &Part| p.hotkey.clone().unwrap();
+        let [fire, god] = key.parts.each_ref().map(rebind);
+        assert_eq!(god.by, Handle::Setting("menu_key".into()));
+        // F9 opens DefiladeSE's menu, so the mod's own list has nothing left.
+        assert!(god.free.is_empty() && god.now == "F10");
+        assert_eq!(fire.by, Handle::Action("fire".into()));
+        assert_eq!((fire.label.as_str(), fire.free.len()), ("Fire", 15));
+    }
+
+    #[test]
+    fn choices_end_a_clash_survive_an_update_and_can_be_undone() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let file = t.path().join("clashes.json");
+        add(&g, "god", 2, GOD);
+        add(&g, "fire", 1, FIRE);
+        let clashes = || find(&g).clashes;
+        let fire = clashes()[0].parts[0].clone();
+        let god = clashes()[1].parts[1].clone();
+
+        move_key(&g, &file, &fire.key, &fire.hotkey.unwrap().by, "F11").unwrap();
+        assert_eq!(clashes().len(), 1);
+        turn_off(&g, &file, &god.key, "god").unwrap();
+        assert!(clashes().is_empty());
+        assert!(turn_off(&g, &file, &god.key, "god").is_err());
+
+        // New versions of both mods.
+        add(&g, "god", 2, &format!("# 2.0\n{GOD}"));
+        add(&g, "fire", 1, &format!("# 2.0\n{FIRE}"));
+        assert!(clashes().is_empty());
+
+        let made = changes(&g, &file).unwrap();
+        assert_eq!((made.keys[0].from.as_str(), made.keys.len()), ("F10", 1));
+        assert_eq!(made.settings[0].label, "God mode");
+        keys::undo(&g, "fire", "fire").unwrap();
+        choices::undo(&g, &file, "god", "god").unwrap();
+        assert_eq!(clashes().len(), 2);
+        // Back to the mod's own default, not to a saved copy of it.
+        assert_eq!(settings::saved(&g, "god", "god").unwrap(), None);
+        assert!(choices::undo(&g, &file, "god", "god").is_err());
+
+        // Something changed in the game since then is the person's newer choice.
+        turn_off(&g, &file, &god.key, "god").unwrap();
+        settings::set(&g, &god.key, "god", true.into()).unwrap();
+        assert!(changes(&g, &file).unwrap().settings.is_empty());
+
+        // A key setting: undoing goes back to the first key, however often it changed.
+        let by = Handle::Setting("menu_key".into());
+        move_key(&g, &file, &god.key, &by, "F9").unwrap();
+        assert!(move_key(&g, &file, &god.key, &by, "Q").is_err());
+        assert_eq!(changes(&g, &file).unwrap().settings[0].shown, "F10");
+        move_key(&g, &file, &god.key, &by, "F10").unwrap();
+        assert!(changes(&g, &file).unwrap().settings.is_empty());
     }
 
     fn swap(body: &str) -> String {

@@ -26,6 +26,7 @@ These builds aren't signed with a paid certificate, so your system may warn you 
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
 - Shows when a mod needs another mod that is missing or off.
+- Points out mods that clash, and lets you change a key or turn off just the part that clashes.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 
 It never changes `Defilade.exe` or `Defilade.pck`.

@@ -30,8 +30,17 @@ pub enum Act {
     Set(Option<String>),
     /// Puts its own script on a game object: (method, whether it also runs the original).
     Swap(Vec<(String, bool)>),
-    /// Reacts to a key. True if it goes through DefiladeSE's list of keys.
-    Key(bool),
+    /// Reacts to a key. Has details if it goes through DefiladeSE's list of keys.
+    Key(Option<Hotkey>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hotkey {
+    pub action: String,
+    /// What the mod says it does. Empty if that is worked out while running.
+    pub label: String,
+    /// Written out in the call, so no setting changes it.
+    pub fixed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -85,8 +94,9 @@ regexes! {
     SWAP = r"([\w.]+)\.set_script\(\s*(\w+)\s*\)";
     EXTENDS = r#"extends\s+(?:\\?"([^"\\]+)\\?"|(\w+))"#;
     KEY_CHECK = r"\bkeycode\s*(?:==|in)\s*(.+)";
+    ANY_KEY = r"\bKEY_([A-Z]\w+)\b";
     KEY_NAME = r"\bKEY_(F\d+)\b";
-    HOTKEY = r#"register_hotkey\(\s*"[^"]*"\s*,\s*([\w.]+)"#;
+    HOTKEY = r#"register_hotkey\(\s*"([^"]*)"\s*,\s*([\w.]+)\s*,\s*(?:"([^"]*)")?"#;
     GET_SETTING = r#"get_setting\(\s*&?"(\w+)""#;
     REGISTER = r#"register_setting\(\s*"(\w+)""#;
     RES = r#""(res://[^"]+)""#;
@@ -941,13 +951,18 @@ impl<'a> Reader<'a> {
                 add(targets, Act::Swap(methods), "");
             }
             for c in re(&HOTKEY).captures_iter(&l.text) {
-                if let Some(key) = self.key(&c[1]) {
-                    add(vec![format!("key {key}")], Act::Key(true), "");
+                if let Some(key) = self.key(&c[2]) {
+                    let hotkey = Hotkey {
+                        action: c[1].into(),
+                        label: c.get(3).map_or("", |m| m.as_str()).into(),
+                        fixed: c[2].starts_with("KEY_"),
+                    };
+                    add(vec![format!("key {key}")], Act::Key(Some(hotkey)), "");
                 }
             }
             if let Some(c) = re(&KEY_CHECK).captures(&l.text) {
                 for k in re(&KEY_NAME).captures_iter(&c[1]) {
-                    add(vec![format!("key {}", &k[1])], Act::Key(false), "");
+                    add(vec![format!("key {}", &k[1])], Act::Key(None), "");
                 }
             }
         }
@@ -1015,6 +1030,17 @@ impl<'a> Reader<'a> {
         }
         (None, vec![])
     }
+}
+
+/// Every key a script mentions, whatever for.
+pub fn keys_named(text: &str) -> impl Iterator<Item = String> + '_ {
+    re(&ANY_KEY).captures_iter(text).map(|c| c[1].to_string())
+}
+
+/// True for the keys that `touches` finds wherever a mod listens for them.
+pub fn is_followed(target: &str) -> bool {
+    let number = target.strip_prefix("key F");
+    number.is_some_and(|n| n.parse::<u8>().is_ok())
 }
 
 fn source(file: &File) -> String {

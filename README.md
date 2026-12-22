@@ -15,6 +15,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
 - Shows when a mod needs another mod that is missing or off.
+- Points out mods that clash, and lets you change a key or turn off just the part that clashes.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
@@ -76,6 +77,18 @@ Mods load from the top of the list down. Drag a mod, or open it and use **Earlie
 
 Open a mod to see the same settings as in the F9 menu. You can only change them while the game is closed. The manager reads them from the mod's scripts without running them, so a few can only be changed in the game.
 
+### Mods that clash
+
+When two mods want the same key or replace the same game script, both are marked **Clash**. Choose the link at the bottom of the window to see why, and to settle it without giving up a whole mod:
+
+- **Same key:** pick another key for one of them. The manager uses the mod's own setting if it has one. Otherwise it adds a small helper mod, `mods/dmm_keys`, that changes the key while the game runs. The mod's own text can still name the old key.
+- **Same value,** such as soldier health: turn off the part of a mod that changes it, if the mod has a setting for that. Many of these overlaps are fine as they are.
+- **Same game script:** the manager says so, but can't combine them yet.
+
+**Undo** in the same place takes back each choice. Your choices stay when a mod is updated, and the mods' own files aren't changed.
+
+This can miss clashes. The manager reads the scripts without running them, so it doesn't see everything, and it doesn't know which keys the game itself uses.
+
 ### With mods or without
 
 **Play with mods** turns mods on for that run only. Starting Defilade from Steam runs it without them.
@@ -113,6 +126,7 @@ This hasn't been tried with the real game yet, so please report how it goes. mac
 | Folder | What's in it |
 | --- | --- |
 | `mods` | Mods that are on |
+| `mods/dmm_keys` | The helper for keys you moved, if there are any. It goes away when you undo them. |
 | `mods_disabled` | Mods you turned off |
 | `mods_removed` | Mods you removed, and old versions replaced by an update. Delete it whenever you like. |
 

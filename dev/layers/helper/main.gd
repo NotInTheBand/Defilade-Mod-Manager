@@ -5,14 +5,12 @@ extends Node
 # It loads first, so that it sees every swap, and never changes the mods' own files.
 #
 # plan.json is written by the manager, which has checked that the scripts can be stacked:
-# { "scripts": { "res://path/of/game_script.gd": ["functions that must go underneath"] },
-#   "keys": { "mod_id/action_id": "F11" } }
+# { "scripts": { "res://path/of/game_script.gd": ["functions that must go underneath"] } }
 
 const FOLDER := "user://dmm_layers"
 
 var _api
 var _plan := {}
-var _keys := {}
 var _seen := {} # object id -> scripts mods have put on it, oldest first
 var _ours := {} # object id -> the stacked script
 var _waiting := {}
@@ -22,20 +20,8 @@ func _mod_init(api) -> void:
 	_api = api
 	var plan: Dictionary = api.load_json("plan.json", {})
 	_plan = plan.get("scripts", {})
-	_keys = plan.get("keys", {})
 	for path in _plan:
 		api.watch_nodes(path, _watch)
-
-func _mod_ready(api) -> void:
-	# Every mod has asked for its keys by now.
-	api.get_se().mods_changed.connect(_move_keys)
-	_move_keys()
-
-func _move_keys() -> void:
-	for entry in _api.get_se().registered_hotkeys:
-		var key = _keys.get("%s/%s" % [entry["mod_id"], entry["action_id"]])
-		if key != null:
-			entry["keycode"] = OS.find_keycode_from_string(key)
 
 func _watch(node: Node) -> void:
 	var id := node.get_instance_id()
