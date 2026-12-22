@@ -44,6 +44,8 @@ pub struct Touch {
     pub relative: bool,
     /// Settings this depends on. Of each group, at least one has to be on.
     pub needs: Needs,
+    /// Only for units that are dead (true) or alive (false), if the script checks.
+    pub dead: Option<bool>,
     pub file: String,
     pub line: usize,
 }
@@ -56,6 +58,9 @@ type Origins = BTreeSet<String>;
 const TOGGLE: char = '~';
 /// Stands for a setting that is never on.
 const NEVER: &str = "!";
+/// Stand for "only dead units" and "only living ones".
+const DEAD: &str = "!dead";
+const ALIVE: &str = "!alive";
 
 fn re(cell: &'static LazyLock<Regex>) -> &'static Regex {
     cell
@@ -92,6 +97,7 @@ regexes! {
     ON = r#"\.(?:on|watch_nodes)\(\s*"([^"]+)"\s*,\s*(?:func\s*\(\s*(\w*)|(\w+))"#;
     HAS_FILE = r#"^FileAccess\.file_exists\([\w.]*resolve_path\("([^"]+)"\)\)$"#;
     ONE_CASE = r#"^"\w+"\s*:\s*\w+ = "#;
+    IS_DEAD = r#"^(?:bool\()?\w+\.(?:get\("dead"\)|dead)\)?$"#;
     CASE = r#"^"(\w+)"\s*:$"#;
     NUMBER = r"^-?\d+(\.\d+)?$";
 }
@@ -368,6 +374,8 @@ struct Reader<'a> {
     settings: HashMap<String, String>,
     constants: HashMap<String, String>,
     toggles: BTreeSet<String>,
+    /// Variables that hold whether a unit is dead.
+    dead: BTreeSet<String>,
 }
 
 impl<'a> Reader<'a> {
@@ -387,6 +395,7 @@ impl<'a> Reader<'a> {
             settings: HashMap::new(),
             constants: HashMap::new(),
             toggles: BTreeSet::new(),
+            dead: BTreeSet::new(),
         }
     }
 
@@ -396,6 +405,15 @@ impl<'a> Reader<'a> {
                 let value = c[4].trim_end_matches(',').to_string();
                 if let Some(s) = re(&GET_SETTING).captures(&value) {
                     self.settings.insert(c[2].into(), s[1].into());
+                }
+                // `var stats = stats_on and not online` is off whenever the setting is.
+                for part in split_words(&value, " and ") {
+                    if let Some(key) = self.settings.get(part.trim()).cloned() {
+                        self.settings.entry(c[2].into()).or_insert(key);
+                    }
+                }
+                if re(&IS_DEAD).is_match(value.trim()) {
+                    self.dead.insert(c[2].into());
                 }
                 if f.func.is_none() {
                     self.constants.insert(c[2].into(), value);
@@ -637,8 +655,22 @@ impl<'a> Reader<'a> {
             if known {
                 out.insert(group);
             }
+            if sides.len() == 1 {
+                out.extend(self.life(part).map(|l| [l.to_string()].into()));
+            }
         }
         out
+    }
+
+    /// Whether a condition asks for a dead unit or a living one.
+    fn life(&self, part: &str) -> Option<&'static str> {
+        let part = unwrapped(part);
+        let (part, not) = match part.strip_prefix("not ") {
+            Some(rest) => (rest.trim(), true),
+            None => (part, false),
+        };
+        let asks = re(&IS_DEAD).is_match(part) || self.dead.contains(part);
+        asks.then_some(if not { ALIVE } else { DEAD })
     }
 
     /// The settings that have to be on for `if ...: return` not to stop here.
@@ -745,6 +777,16 @@ impl<'a> Reader<'a> {
             if let Some(rest) = t.strip_prefix("if ").or(t.strip_prefix("elif ")) {
                 let (condition, _) = condition(rest);
                 let next = lines.get(i + 1).map_or("", |n| n.text.as_str());
+                let ends = next == "return" || next.starts_with("return ") || next == "continue";
+                if ends && split_words(condition, " and ").len() == 1 {
+                    // What follows in this block is only for the units that got past this.
+                    let mut sides = split_words(condition, " or ").into_iter();
+                    let life = sides.find_map(|side| self.life(side));
+                    if let Some(at) = life.and(l.indent.checked_sub(1)) {
+                        let left = if life == Some(DEAD) { ALIVE } else { DEAD };
+                        open.push((at, [[left.to_string()].into()].into()));
+                    }
+                }
                 if next == "return" || next.starts_with("return ") {
                     // Only a check at the top level of a function covers all that follows.
                     if let Some(f) = l.func.filter(|f| self.first_indent(*f) == Some(l.indent)) {
@@ -822,9 +864,17 @@ impl<'a> Reader<'a> {
                 continue;
             };
             let (needs, by_hand) = needs;
-            if needs.iter().any(|g| g.contains(NEVER)) {
+            let has = |what: &str| needs.iter().any(|g| g.contains(what));
+            if has(NEVER) {
                 continue;
             }
+            let dead = match (has(DEAD), has(ALIVE)) {
+                (true, false) => Some(true),
+                (false, true) => Some(false),
+                _ => None,
+            };
+            let mut needs = needs.clone();
+            needs.retain(|g| !g.iter().any(|k| k.starts_with('!')));
             if l.asked || *by_hand {
                 when = When::Asked;
             }
@@ -836,6 +886,7 @@ impl<'a> Reader<'a> {
                         when,
                         relative: self.relative(&target, value, l.func),
                         needs: needs.clone(),
+                        dead,
                         file: self.file.name.clone(),
                         line: l.no,
                     });

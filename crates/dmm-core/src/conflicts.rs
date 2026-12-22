@@ -168,6 +168,7 @@ fn patches(dir: &std::path::Path, manifest: &Value) -> Vec<Touch> {
         act: Act::Set(Some(value.to_string().trim_end_matches(".0").to_string())),
         when: When::Once,
         relative: false,
+        dead: None,
         needs: BTreeSet::new(),
         file: file.into(),
         line: 0,
@@ -248,6 +249,9 @@ fn switches(settings: &[Setting], needs: &[BTreeSet<String>]) -> Vec<Setting> {
 
 /// What happens when both do their thing. `x` belongs to the mod that loads first.
 fn judge(x: &Touch, y: &Touch) -> Option<(Level, Winner, bool)> {
+    if x.dead.is_some_and(|dead| y.dead == Some(!dead)) {
+        return None;
+    }
     match (&x.act, &y.act) {
         // Writing the same value twice is no clash.
         (Act::Set(Some(a)), Act::Set(Some(b))) if a == b => None,
@@ -333,6 +337,23 @@ func _process(_delta):
         let json = format!(r#"{{"id":"{id}","name":"{id}","priority":{priority}}}"#);
         fs::write(dir.join("mod.json"), json).unwrap();
         fs::write(dir.join("main.gd"), script).unwrap();
+    }
+
+    #[test]
+    fn living_and_dead_units_are_kept_apart() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let script = |check: &str, value: u8| {
+            format!(
+                "extends Node\nfunc _process(_d):\n\tfor v in _api.get_vehicles():\n\t\tif {check}:\n\
+                 \t\t\tcontinue\n\t\t_set(v)\nfunc _set(v):\n\tv.set(\"burn\", {value})\n"
+            )
+        };
+        add(&g, "a", 1, &script("bool(v.get(\"dead\"))", 1));
+        add(&g, "b", 2, &script("not bool(v.get(\"dead\"))", 2));
+        assert!(find(&g).clashes.is_empty());
+        add(&g, "b", 2, &script("v == null", 2));
+        assert_eq!(find(&g).clashes.len(), 1);
     }
 
     fn save(g: &Game, settings: &str) {
