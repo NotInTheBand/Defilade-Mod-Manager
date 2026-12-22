@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="main.js" defer></script>
   <script src="developer.js" defer></script>
+  <script src="clashes.js" defer></script>
 </head>
 <body>
   <svg hidden aria-hidden="true">
@@ -77,6 +78,9 @@
     <h2>DefiladeSE</h2>
     <p id="se-text"></p>
     <button id="se-check">Check for updates</button>
+    <h2>Saves</h2>
+    <p>Your campaign, saved battles and game settings are copied before each game with mods.</p>
+    <button id="saves-open">Put back saves</button>
     <h2>Developer mode</h2>
     <label class="tick"><input id="dev-on" type="checkbox">Show tools for making mods</label>
   </div>
@@ -95,6 +99,7 @@
       <section id="issues" hidden aria-labelledby="issues-title"><h2 id="issues-title"></h2><ul id="issue-list"></ul></section>
     </div>
     <aside id="details" aria-label="Mod details" hidden></aside>
+    <aside id="clashes" aria-label="Mods that clash" hidden></aside>
   </main>
 
   <section id="dev" aria-label="Developer log" hidden>
@@ -117,7 +122,7 @@
     <div id="dev-log" role="log" tabindex="0" aria-label="Messages"></div>
   </section>
 
-  <footer><span id="count"></span><span><span id="steam-note"></span><span id="version"></span></span></footer>
+  <footer><span id="count"></span><button id="clash-link" class="link" hidden></button><span><span id="steam-note"></span><span id="version"></span></span></footer>
 
   <dialog id="share" class="wide" aria-labelledby="share-title">
     <h2 id="share-title"></h2>
@@ -195,6 +200,24 @@
       <div class="actions">
         <button value="no">Cancel</button>
         <button id="confirm-yes" value="yes" class="primary"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="saves" aria-labelledby="saves-title">
+    <form method="dialog">
+      <h2 id="saves-title">Put back saves</h2>
+      <label for="saves-pick">Go back to how they were</label>
+      <select id="saves-pick"></select>
+      <label class="part"><input id="saves-campaign" type="checkbox"><span>Campaign<small id="saves-campaign-text"></small></span></label>
+      <label class="part"><input id="saves-battles" type="checkbox"><span>Saved battles<small id="saves-battles-text"></small></span></label>
+      <label class="part"><input id="saves-settings" type="checkbox"><span>Game settings<small id="saves-settings-text"></small></span></label>
+      <label class="part"><input id="saves-other" type="checkbox"><span>Other files<small id="saves-other-text"></small></span></label>
+      <p id="saves-warning" class="warn" role="status"></p>
+      <p class="muted">What you have now is copied first, so you can come back to it here. Mods and their settings stay as they are.</p>
+      <div class="actions">
+        <button value="no">Cancel</button>
+        <button id="saves-yes" value="yes" class="primary">Put back</button>
       </div>
     </form>
   </dialog>

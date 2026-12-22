@@ -1,7 +1,7 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, nomods, many, noextender, running, mac, offline, checksoff,
-// githubonly, apart, badzip, twice, shared, risky, developer, devgame (running, with a log) or
-// problem to the address for other situations.
+// Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
+// githubonly, apart, badzip, twice, shared, risky, clash,
+// clashrunning, developer, devgame (running, with a log) or problem to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -47,8 +47,33 @@ const find = ({ key }) => {
   if (!m) throw `"${key.entry}" is no longer there`;
   return m;
 };
+const running = ["running", "clashrunning", "devgame"].includes(state);
+// Clashes, worked out from the settings and keys below.
+const made = { settings: [], keys: [] };
+const clashing = ["clash", "clashrunning"].includes(state);
+const keyFor = { names: "F10", radio: "F10" };
+const settingOf = (id, key) => mods.find((m) => m.id === id)?.settings.find((s) => s.key === key);
+const findClashes = () => {
+  const on = (id) => mods.find((m) => m.id === id && m.active_folder);
+  const part = (id, switches = [], hotkey = null) => ({
+    key: { root: 0, entry: id, active_folder: true }, name: on(id).name, places: ["main.gd:12"], hotkey,
+    switches: switches.map((k) => settingOf(id, k)).filter((s) => s.value === true),
+  });
+  const hotkey = (by, label, id) => ({ by, label, now: keyFor[id], free: ["F7", "F11", "Insert", "PageUp"] });
+  const list = [];
+  const add = (level, what, winner, order_decides, ids, ...parts) => ids.every(on) && list.push({ level, what, winner, order_decides, underneath: [], parts: parts.map((p) => p()) });
+  if (clashing) {
+    if (keyFor.names === keyFor.radio)
+      add("choose", [`key ${keyFor.names}`], "first", true, ["names", "radio"],
+        () => part("names", [], hotkey({ setting: "key" }, "Menu key", "names")), () => part("radio", [], hotkey({ action: "mute" }, "Mute the radio", "radio")));
+    add("merge", ["game.tunnels", "res://scripts/logistics/tunnel_net.gd"], "unclear", false, ["tunnel", "winter"], () => part("tunnel"), () => part("winter"));
+    if (settingOf("sight", "vehicles").value && settingOf("drone", "path").value)
+      add("order", ["vehicle.sight_range", "vehicle.hp"], "second", false, ["sight", "drone"], () => part("sight", ["vehicles"]), () => part("drone", ["path"]));
+  }
+  return { clashes: list, unread: clashing ? [{ key: { root: 0, entry: "winter", active_folder: true }, name: "Winter Camouflage", file: "winter.pck" }] : [], changes: made };
+};
 const change = (action) => (args) => {
-  if (["running", "devgame"].includes(state)) throw "Close Defilade first.";
+  if (running) throw "Close Defilade first.";
   return action(args);
 };
 const link = { root: 0, entry: "drone", active_folder: true, folder: "D:\\Projects\\drone-controls" };
@@ -83,7 +108,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, running: ["running", "devgame"].includes(state), developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, running, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), missing: needs.filter((n) => !on.has(n)) })),
@@ -120,7 +145,7 @@ const commands = {
     }));
   },
   open_mod_page: () => {},
-  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => {},
+  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => state === "many" ? 2 : 0,
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: change(({ paths }) => {
@@ -178,6 +203,26 @@ const commands = {
   developer_log: ({ position }) => ({ entries: gameLog.slice(position.log ?? 0), position: { log: gameLog.length }, fresh: false, more: false }),
   developer_reload: () => { gameLog.push(said(new Date().toTimeString().slice(0, 8), "info", "DefiladeSE", "Hot-reloading all mods...")); },
   developer_open: () => {},
+  find_clashes: () => { if (state === "problem") throw "Could not read your clash choices"; return findClashes(); },
+  turn_off_part: change(({ key, setting }) => {
+    const m = find({ key });
+    const s = settingOf(m.id, setting);
+    made.settings.push({ mod_id: m.id, mod_name: m.name, setting, label: s.label, shown: s.value, after: false });
+    s.value = false;
+  }),
+  move_key: change(({ key, by, to }) => {
+    const m = find({ key });
+    made.keys.push({ mod_id: m.id, mod_name: m.name, action: by.action ?? by.setting, label: by.action ? "Mute the radio" : "Menu key", from: keyFor[m.id], to });
+    keyFor[m.id] = to;
+  }),
+  undo_part: change(({ modId, setting }) => {
+    const i = made.settings.findIndex((s) => s.mod_id === modId && s.setting === setting);
+    settingOf(modId, setting).value = made.settings.splice(i, 1)[0].shown;
+  }),
+  undo_key: change(({ modId, action }) => {
+    const i = made.keys.findIndex((k) => k.mod_id === modId && k.action === action);
+    keyFor[modId] = made.keys.splice(i, 1)[0].from;
+  }),
   reorder: change(({ keys }) => { mods = [...keys.map((k) => find({ key: k })), ...mods.filter((m) => m.problem)]; }),
   preset_switch: change(({ name }) => {
     preset = presets.find((p) => p.name === name);
@@ -217,6 +262,19 @@ const commands = {
     if (current) commands.preset_switch(presets[0]);
   }),
 };
+const hour = 3600;
+const today = Math.floor(Date.now() / 1000);
+const part = (changes, now, then, names = [], missing = 0) => ({ changes, names, missing, now: now && today - now * hour, then: then && today - then * hour });
+let copies = [
+  { id: "3-play", made: today - 3 * hour, reason: "play", campaign: part(1, 1, 20), battles: part(2, 1, 30), settings: part(3, 1, 4), other: part(2, 1, 40, ["mod_stats.json", "skirmishes"]) },
+  { id: "2-restore", made: today - 50 * hour, reason: "restore", campaign: part(0, 1, 1), battles: part(0, 1, 1), settings: part(1, 1, 51), other: part(0, 1, 1) },
+  { id: "1-play", made: today - 90 * hour, reason: "play", campaign: part(1, 1, null), battles: part(2, 1, 95, [], 3), settings: part(4, 1, 91), other: part(0, null, null) },
+];
+commands.list_saves = () => ({ copies: state === "nosaves" ? [] : copies, seen: "a" });
+commands.restore_saves = change(({ id, parts }) => {
+  if (!copies.some((c) => c.id === id)) throw "That copy is no longer there";
+  return id === "1-play" && parts.includes("battles") ? ["saved_games/game/0123456789abcdef/g1.dsav"] : [];
+});
 window.calls = [];
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };

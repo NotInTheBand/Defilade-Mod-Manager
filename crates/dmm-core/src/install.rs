@@ -5,6 +5,7 @@ use crate::{
     ctx, developer, extender,
     extender::EXTENDER_FOLDER,
     game::{Build, Game},
+    keys,
     mods::{self, is_plain_name, Manifest},
     nexus::{self, Source},
     order,
@@ -71,10 +72,10 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
             // Like the loader, fall back to the folder's name.
             m.id = dir.file_name().unwrap_or_default().to_string_lossy().into();
         }
+        let taken = [EXTENDER_FOLDER, keys::FOLDER, developer::FOLDER];
         if !is_plain_name(&m.id)
             || !is_safe_name(&m.id)
-            || m.id.eq_ignore_ascii_case(EXTENDER_FOLDER)
-            || m.id.eq_ignore_ascii_case(developer::FOLDER)
+            || taken.iter().any(|t| m.id.eq_ignore_ascii_case(t))
         {
             return Err(format!("mod.json has an unusable id: \"{}\"", m.id));
         }

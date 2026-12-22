@@ -5,7 +5,8 @@
 //! when a mod is turned on, so both agree.
 
 use crate::{
-    ctx, developer, extender::EXTENDER_FOLDER, game::Game, nexus::Source, order, write_json, Result,
+    ctx, developer, extender::EXTENDER_FOLDER, game::Game, keys, nexus::Source, order, write_json,
+    Result,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -81,7 +82,7 @@ pub(crate) fn read_json(path: &Path) -> Result<Value> {
 }
 
 /// Ids switched off in the loader's own F9 menu.
-fn switched_off_in_game(game: &Game) -> Vec<String> {
+pub(crate) fn switched_off_in_game(game: &Game) -> Vec<String> {
     game.loader_config
         .as_ref()
         .and_then(|p| read_json(p).ok())
@@ -178,6 +179,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
         if entry.starts_with('.')
             || entry.eq_ignore_ascii_case(EXTENDER_FOLDER)
             || !path.is_dir()
+            || keys::is_ours(&path)
             || developer::is_ours(&path)
         {
             continue;

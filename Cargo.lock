@@ -877,6 +877,7 @@ dependencies = [
  "junction",
  "memchr",
  "rars",
+ "regex",
  "semver",
  "serde",
  "serde_json",

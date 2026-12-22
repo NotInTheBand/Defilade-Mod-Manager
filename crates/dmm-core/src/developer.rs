@@ -9,7 +9,7 @@ use crate::{
     check::{self, Finding, Trusted},
     ctx, extender,
     game::Game,
-    install,
+    install, keys,
     mods::{self, is_plain_name, read_json, Manifest, Mod},
     unpack::is_safe_name,
     write_json, Result,
@@ -288,6 +288,10 @@ fn id_from(name: &str) -> String {
 /// Where a new mod can go, if nothing has that id yet.
 fn free_place(game: &Game, id: &str) -> Result<PathBuf> {
     let root = game.mod_roots.first().ok_or("No mod folder found")?;
+    let reserved = [extender::EXTENDER_FOLDER, keys::FOLDER, FOLDER];
+    if reserved.iter().any(|r| id.eq_ignore_ascii_case(r)) {
+        return Err(format!("A mod can't use the id \"{id}\""));
+    }
     let place = root.join(id);
     let taken = |m: &Mod| m.id.eq_ignore_ascii_case(id) || m.entry.eq_ignore_ascii_case(id);
     if let Some(m) = mods::list(game).iter().find(|m| taken(m)) {
@@ -354,11 +358,7 @@ pub fn look(game: &Game, dir: &Path) -> Result<Linkable> {
             .to_string_lossy()
             .into();
     }
-    let reserved = [extender::EXTENDER_FOLDER, FOLDER];
-    if !is_plain_name(&id)
-        || !is_safe_name(&id)
-        || reserved.iter().any(|r| id.eq_ignore_ascii_case(r))
-    {
+    if !is_plain_name(&id) || !is_safe_name(&id) {
         return Err(format!("mod.json has an unusable id: \"{id}\""));
     }
     let places = game.mod_roots.iter().filter_map(|r| r.canonicalize().ok());
@@ -553,6 +553,15 @@ mod tests {
         mods::remove(&g, 0, "mine", true).unwrap();
         assert!(mods::list(&g).is_empty());
         assert!(own.join("mine/main.gd").is_file());
+    }
+
+    #[test]
+    fn new_mods_stay_clear_of_our_own_folders() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for name in ["DefiladeSE", "DMM keys", "dmm developer"] {
+            assert!(new_mod(&g, name, "").is_err(), "{name}");
+        }
     }
 
     #[test]

@@ -92,7 +92,7 @@ function pickedMod() {
 const gone = () => view.presets?.gone ?? [];
 const pickedGone = () => gone().find((g) => g.id === picked?.gone);
 const otherVersion = (mod) => view.presets?.other_versions.find((o) => o.id === mod.id)?.wants;
-const isOpen = () => Boolean(pickedMod() ?? pickedGone());
+const isOpen = () => clashes.open || Boolean(pickedMod() ?? pickedGone());
 
 // ---- Actions ----
 
@@ -184,6 +184,71 @@ async function deletePreset(preset) {
   const next = view.presets.list.find((p) => p !== preset);
   const question = `Delete the preset ${preset.name}? Your mods stay installed.${preset.current ? ` This switches to ${next.name}.` : ""}`;
   if (await ask(question, "Delete")) run(() => invoke("preset_delete", { name: preset.name }));
+}
+
+// ---- Saves ----
+
+const momentOf = (seconds) => new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+async function putBackSaves() {
+  closeMenus();
+  let saves;
+  try {
+    saves = await invoke("list_saves");
+  } catch (e) {
+    return say(String(e), true);
+  }
+  const { copies, seen } = saves;
+  if (!copies.length) return say("There are no copies yet. The first one is made when you play with mods.");
+  const dialog = $("saves");
+  const pick = $("saves-pick");
+  const parts = { campaign: $("saves-campaign"), battles: $("saves-battles"), settings: $("saves-settings"), other: $("saves-other") };
+  const ticked = () => Object.keys(parts).filter((name) => parts[name].checked);
+  pick.replaceChildren(...copies.map((c) => new Option(`${momentOf(c.made)}, before ${c.reason === "play" ? "playing with mods" : "putting back saves"}`, c.id)));
+  const chosen = () => copies.find((c) => c.id === pick.value);
+  const check = () => {
+    const copy = chosen();
+    $("saves-yes").disabled = !ticked().length;
+    // The things a person could regret, so it says exactly how far back this goes.
+    const warnings = {
+      campaign: ({ now, then }) => !then ? "There was no campaign then, so yours will be taken out."
+        : now > then ? `This undoes all campaign progress since ${momentOf(then)}, made with or without mods.`
+        : now ? "This replaces the campaign you have now." : "",
+      battles: ({ now, then }) => !then ? "There were no saved battles then, so yours will be taken out."
+        : now > then ? `This undoes every battle saved since ${momentOf(then)}, with or without mods.`
+        : now ? "This replaces the saved battles you have now." : "",
+      settings: () => "",
+      other: () => "The manager doesn't know what the other files are for. Newer ones will be replaced or taken out.",
+    };
+    $("saves-warning").textContent = ticked().map((name) => warnings[name](copy[name])).filter(Boolean).join("\n");
+  };
+  const show = () => {
+    const copy = chosen();
+    for (const [name, box] of Object.entries(parts)) {
+      const { changes, names, missing, now, then } = copy[name];
+      box.disabled = !changes;
+      box.checked = name === "campaign" && changes > 0;
+      // Most people have none of these.
+      box.parentElement.hidden = (name === "battles" && !now && !then) || (name === "other" && !changes && !missing);
+      const some = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
+      const lost = !missing ? "" : ` ${missing} ${missing === 1 ? "file isn't in this copy and stays as it is" : "files aren't in this copy and stay as they are"}.`;
+      $(`saves-${name}-text`).textContent = !changes ? lost.trim() || "The same as now"
+        : name === "settings" ? `${changes} ${changes === 1 ? "file differs" : "files differ"} from now.${lost}`
+        : name === "other" ? `Not known to the manager: ${some.join(", ")}.${lost}`
+        : `Now: ${now ? `saved ${momentOf(now)}` : "none"}. Then: ${then ? `saved ${momentOf(then)}` : "none"}.${lost}`;
+    }
+    check();
+  };
+  pick.onchange = show;
+  for (const box of Object.values(parts)) box.onchange = check;
+  show();
+  dialog.returnValue = "no";
+  dialog.onclose = () => {
+    if (dialog.returnValue !== "yes") return;
+    run(() => invoke("restore_saves", { id: pick.value, parts: ticked(), seen }), (missing) => !missing.length ? "Your saves are back"
+      : `Your saves are back, except ${missing.length === 1 ? "one file that isn't" : `${missing.length} files that aren't`} in that copy or ${missing.length === 1 ? "is" : "are"} damaged there: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? " and more" : ""}`);
+  };
+  dialog.showModal();
 }
 
 // ---- Adding mods ----
@@ -320,6 +385,7 @@ function status(mod) {
   if (!mod.enabled) return "Off";
   if (mod.missing.length) return el("span", "warn", icon("warn"), isOpen() ? "Missing" : "Missing a mod");
   if (unasked(checkOf(mod)).length) return el("span", "warn", icon("warn"), "Check this");
+  if (hasClash(mod)) return el("span", "warn", icon("warn"), "Clash");
   if (mod.enabled && otherVersion(mod)) return el("span", "new", icon("info"), "Other version");
   if (onNexus(mod)?.update) return el("span", "new", icon("up"), isOpen() ? "Update" : "Update available");
   return view.extender === "installed" ? "Ready" : "On";
@@ -724,6 +790,10 @@ function drawIssues() {
     const update = onNexus(mod)?.update;
     if (update) add(false, `${mod.name} has an update from ${dateOf(update.published)}.`, button(`update ${placeOf(mod)}`, "link", () => openModPage(mod), "Get update"));
   }
+  const loud = loudClashes();
+  if (loud.length && !clashes.open)
+    add(true, loud.length === 1 ? `${loud[0].parts[0].name} and ${loud[0].parts[1].name} clash.` : `${loud.length} clashes between mods.`,
+      button("settle", "link", () => toggleClashes(true), loud.length === 1 ? "Show it" : "Show them"));
   if (presets?.gone.length)
     add(true, presets.gone.length === 1 ? `${presets.gone[0].name} is in this preset but isn't installed.` : `${presets.gone.length} mods in this preset aren't installed.`,
       button("show gone", "link", () => {
@@ -1035,6 +1105,7 @@ function drawOptions() {
   $("choose").textContent = game ? "Change folder" : "Choose folder";
   const states = { none: "", checking: "Checking for updates…", current: "Up to date.", outdated: "An update is available.", unknown: "Can't tell if it's up to date, because its files don't match a published version.", failed: "Couldn't check for updates." };
   $("se-text").textContent = !game || extender === "missing" ? "Not installed." : `Version ${version ?? "unknown"}. ${states[update.state]}`;
+  $("saves-open").disabled = !game || view.running;
   $("se-check").hidden = !game || extender === "missing";
 }
 
@@ -1070,6 +1141,8 @@ document.addEventListener("keydown", (e) => {
   if (opener) {
     closeMenus();
     opener.focus();
+  } else if (clashes.open && !e.target.matches("input[type=search]")) {
+    toggleClashes(false);
   } else if (picked && !e.target.matches("input[type=search]")) {
     picked = null;
     draw();
@@ -1093,6 +1166,7 @@ function draw() {
   drawOptions();
   drawTable();
   drawDetails();
+  drawClashes();
   drawDeveloper();
   drawIssues();
 }
@@ -1106,6 +1180,7 @@ async function refresh() {
   view = next;
   draw();
   checkFiles();
+  checkClashes();
   // What was found out about another version no longer counts.
   if (checkedVersion !== (view.extender_version ?? "")) update = { state: "none" };
   if (!view.check_updates) return drawOptions();
@@ -1130,6 +1205,7 @@ $("preset-new").onsubmit = (e) => {
 };
 $("new-name").oninput = () => ($("new-save").disabled = !$("new-name").value.trim());
 $("choose").onclick = $("empty-choose").onclick = () => run(() => invoke("choose_game"));
+$("saves-open").onclick = putBackSaves;
 $("se-check").onclick = checkExtender;
 $("refresh").onclick = async () => {
   await run(async () => {});
@@ -1146,7 +1222,9 @@ $("open").onclick = () => run(() => invoke("open_mods"));
 $("filter").oninput = drawTable;
 $("message-close").onclick = () => say("");
 $("play").onclick = async () => {
-  if (await checkedToPlay()) run(() => invoke("play"), "Starting Defilade");
+  if (!(await checkedToPlay())) return;
+  run(() => invoke("play"), (leftOut) => "Starting Defilade" + (!leftOut ? ""
+    : `. Your ${leftOut === 1 ? "oldest saved battle wasn't" : `${leftOut} oldest saved battles weren't`} copied, because the copies would take too much space.`));
 };
 window.addEventListener("DOMContentLoaded", () => run(async () => {}));
 // Show what changed on disk while the window was in the background.

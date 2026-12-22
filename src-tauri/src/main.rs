@@ -4,14 +4,17 @@
 use dmm_core::{
     changelog,
     check::{self, Finding, Trusted},
+    choices,
+    conflicts::{self, Changes, Handle, Report},
     developer::{self, Config, Linkable, Log, Position},
     extender::{self, Status},
     game::{Game, APP_ID},
-    install, manager, mistakes,
+    install, keys, manager, mistakes,
     mods::{self, Mod},
     nexus,
     order::{self, Key},
     presets::{self, Presets},
+    saves::{self, Saves},
     scan::{self, Scan},
     session,
     settings::{self, Setting},
@@ -31,6 +34,8 @@ const GUARD: &str = "--guard";
 const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3";
 const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
 const PRESETS: &str = "presets.json";
+/// What was changed to end clashes, for undoing it.
+const CLASHES: &str = "clashes.json";
 const DEVELOPER: &str = "developer.json";
 const GODOT_PAGE: &str = "https://godotengine.org/download/archive/4.7.1-stable/";
 const TRUSTED: &str = "trusted.json";
@@ -428,6 +433,56 @@ fn change_setting(
     })
 }
 
+#[derive(Serialize)]
+struct Clashes {
+    #[serde(flatten)]
+    report: Report,
+    changes: Changes,
+}
+
+/// Where mods that are on change the same thing. Changes nothing.
+#[tauri::command(async)]
+fn find_clashes(app: AppHandle) -> Result<Clashes> {
+    // Without the lock, because this can take a moment and must not hold up Play.
+    let game = game(&app)?;
+    let file = config_dir(&app)?.join(CLASHES);
+    // Mods can hold any text, so a slip in reading one must not leave the window waiting.
+    let report = std::panic::catch_unwind(|| conflicts::find(&game));
+    Ok(Clashes {
+        report: report.map_err(|_| "One of the mods couldn't be read")?,
+        changes: conflicts::changes(&game, &file)?,
+    })
+}
+
+#[tauri::command(async)]
+fn turn_off_part(app: AppHandle, busy: State<Busy>, key: Key, setting: String) -> Result<()> {
+    let file = config_dir(&app)?.join(CLASHES);
+    change(&app, &busy, |game| {
+        conflicts::turn_off(game, &file, &key, &setting)
+    })
+}
+
+#[tauri::command(async)]
+fn move_key(app: AppHandle, busy: State<Busy>, key: Key, by: Handle, to: String) -> Result<()> {
+    let file = config_dir(&app)?.join(CLASHES);
+    change(&app, &busy, |game| {
+        conflicts::move_key(game, &file, &key, &by, &to)
+    })
+}
+
+#[tauri::command(async)]
+fn undo_part(app: AppHandle, busy: State<Busy>, mod_id: String, setting: String) -> Result<()> {
+    let file = config_dir(&app)?.join(CLASHES);
+    change(&app, &busy, |game| {
+        choices::undo(game, &file, &mod_id, &setting)
+    })
+}
+
+#[tauri::command(async)]
+fn undo_key(app: AppHandle, busy: State<Busy>, mod_id: String, action: String) -> Result<()> {
+    change(&app, &busy, |game| keys::undo(game, &mod_id, &action))
+}
+
 /// Saves a change to the developer settings, and tells a running game about it.
 fn change_developer(app: &AppHandle, action: impl FnOnce(&mut Config)) -> Result<()> {
     let file = developer_file(app)?;
@@ -601,6 +656,24 @@ fn preset_rename(app: AppHandle, busy: State<Busy>, from: String, to: String) ->
     change_presets(&app, &game(&app)?, |p, _| p.rename(&from, &to))
 }
 
+/// The copies made before games with mods, compared with the saves as they are now.
+#[tauri::command(async)]
+fn list_saves(app: AppHandle, busy: State<Busy>) -> Result<Saves> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    saves::view(&game(&app)?)
+}
+
+#[tauri::command(async)]
+fn restore_saves(
+    app: AppHandle,
+    busy: State<Busy>,
+    id: String,
+    parts: Vec<saves::Kind>,
+    seen: String,
+) -> Result<Vec<String>> {
+    change(&app, &busy, |game| saves::restore(game, &id, &parts, &seen))
+}
+
 /// The current mods as text to paste in Discord.
 #[tauri::command(async)]
 fn share_list(app: AppHandle, busy: State<Busy>) -> Result<Shared> {
@@ -695,9 +768,9 @@ fn open_mods(app: AppHandle) -> Result<()> {
 }
 
 /// Starts the game through Steam, which also applies Proton on Linux. With DefiladeSE
-/// installed, mods are on for this run only.
+/// installed, mods are on for this run only. Returns how many saved battles weren't copied.
 #[tauri::command(async)]
-fn play(app: AppHandle, busy: State<Busy>) -> Result<()> {
+fn play(app: AppHandle, busy: State<Busy>) -> Result<usize> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
     if !session::active(&game) {
@@ -805,6 +878,11 @@ fn main() {
             reorder,
             mod_settings,
             change_setting,
+            find_clashes,
+            turn_off_part,
+            move_key,
+            undo_part,
+            undo_key,
             developer_mode,
             developer_reload_on_save,
             developer_work_on,
@@ -821,6 +899,8 @@ fn main() {
             preset_add,
             preset_rename,
             preset_delete,
+            list_saves,
+            restore_saves,
             preset_add_list,
             preset_forget,
             share_list,

@@ -8,6 +8,7 @@ const FILES = {
   "/style.css": ["../ui/style.css", "text/css"],
   "/main.js": ["../ui/main.js", "text/javascript"],
   "/developer.js": ["../ui/developer.js", "text/javascript"],
+  "/clashes.js": ["../ui/clashes.js", "text/javascript"],
   "/fake-backend.js": ["fake-backend.js", "text/javascript"],
 };
 const { app } = JSON.parse(await readFile(here("../src-tauri/tauri.conf.json")));
