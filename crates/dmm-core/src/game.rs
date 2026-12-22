@@ -70,6 +70,14 @@ impl Game {
         vdf_values(&acf, "LastUpdated").first()?.parse().ok()
     }
 
+    /// False while Steam is updating or checking the game.
+    pub(crate) fn steam_is_done(&self) -> bool {
+        let apps = self.dir.parent().and_then(Path::parent);
+        let acf = apps.and_then(|apps| std::fs::read_to_string(manifest(apps)).ok());
+        // 4 means "fully installed" and nothing else.
+        acf.is_none_or(|acf| vdf_values(&acf, "StateFlags") == ["4"])
+    }
+
     pub fn detect() -> Option<Game> {
         steam_roots().iter().find_map(|r| find_in_steam(r))
     }
@@ -143,6 +151,8 @@ fn find_in_steam(steam: &Path) -> Option<Game> {
     if let Ok(vdf) = std::fs::read_to_string(steam.join("steamapps/libraryfolders.vdf")) {
         libraries.extend(vdf_values(&vdf, "path").into_iter().map(PathBuf::from));
     }
+    // A copy left behind in another library isn't the one Steam starts.
+    libraries.sort_by_key(|lib| !manifest(&lib.join("steamapps")).is_file());
     libraries.iter().find_map(|lib| {
         let apps = lib.join("steamapps");
         let folder = std::fs::read_to_string(manifest(&apps))
