@@ -12,12 +12,13 @@ Only versions that players could download are listed, newest first. The manager 
 - Presets keep a place for mods you don't have yet, and show which ones to download.
 - Undo damage to your saves: your campaign, saved battles and game settings are copied before each game with mods, and you can choose which to put back.
 - See mods that clash over a key or a value, and change just that part. You can undo each change.
+- Change two DefiladeSE switches in Options: whether mods can change solo battles, and the Mods button in the game.
 - Get told when a newer version of this manager is out, and where to download it.
 - The Nexus Mods download now also checks for updates to your mods and DefiladeSE. You can turn all update checks off in Options.
 - Read what changed in each version of the manager.
 - See why a mod didn't load or the game crashed, copy a report for the mod's author, and get told when Defilade was updated.
 - That report also catches crashes that leave nothing in the game's logs, such as one while the game is closing.
-- Change two DefiladeSE switches in Options: whether mods can change solo battles, and the Mods button in the game.
+- Fixed: with the Windows download from Nexus Mods, Play could start the game without your mods.
 - Developer mode, for people who make mods: a live log, a check for mistakes in scripts, and mods that reload when you save. Turn it on in Options.
 
 ## 0.5.0 (2026-12-21)
