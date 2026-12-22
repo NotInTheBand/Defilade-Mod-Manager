@@ -4,3 +4,4 @@ compatibility_minimum = "4.1"
 
 [libraries]
 windows.x86_64 = "res://containment.dll"
+macos = "res://containment.dylib"

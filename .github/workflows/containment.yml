@@ -36,3 +36,14 @@ jobs:
         run: |
           D:\tools\fence.exe medium 1500 "cmd.exe /c pwsh -NoProfile -File $PWD\windows.ps1 D:\tools > D:\reports\all.txt 2>&1"
           Get-Content D:\reports\all.txt
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    defaults:
+      run: { working-directory: prototypes/containment }
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          curl -sSfLo g.zip https://github.com/godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_macos.universal.zip
+          unzip -q g.zip -d g
+          bash mac.sh g
