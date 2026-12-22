@@ -93,6 +93,11 @@ fn watch(game: u32) {
         job.as_ref().map(|_| "attached").unwrap_or_else(|e| e)
     );
 
+    #[cfg(windows)]
+    let started = job.as_ref().ok().map(windows::Job::listen);
+    // To see what happens to the game when the watcher stops early.
+    let limit = std::env::var("WATCH_MS").map_or(60_000, |t| t.parse().unwrap());
+
     let begun = Instant::now();
     let mut system = System::new().unwrap();
     let mut family = BTreeSet::from([game]);
