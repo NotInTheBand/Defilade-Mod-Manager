@@ -11,6 +11,8 @@ use crate::{
     extender,
     game::Game,
     mods::{self, read_json, Mod},
+    text::without_user_name,
+    unpack::holds,
     Result,
 };
 use serde::{Deserialize, Serialize};
@@ -77,7 +79,7 @@ pub fn check(game: &Game, config: &Config) -> Checked {
                 id: m.id.clone(),
                 file: file.into(),
                 line,
-                text,
+                text: without_user_name(&text),
                 sure,
             });
         };
@@ -162,7 +164,7 @@ fn check_manifest(m: &Mod, dir: &Path, add: &mut impl FnMut(&str, Option<usize>,
     let packs = json["packs"].as_array().into_iter().flatten();
     let packs: Vec<&str> = packs.filter_map(|p| p.as_str()).collect();
     let patches = json["patches"].as_str().unwrap_or_default();
-    if !entry.is_empty() && !dir.join(entry).is_file() {
+    if !entry.is_empty() && !holds(dir, entry) {
         // Without packs or patches there is nothing else for it to do.
         let sure = packs.is_empty() && patches.is_empty();
         say(
@@ -174,7 +176,7 @@ fn check_manifest(m: &Mod, dir: &Path, add: &mut impl FnMut(&str, Option<usize>,
         .into_iter()
         .chain([patches].into_iter().filter(|p| !p.is_empty()))
     {
-        if !file.contains(':') && !dir.join(file).is_file() {
+        if !file.contains(':') && !holds(dir, file) {
             say(format!("It names {file}, which isn't in the mod."), true);
         }
     }
@@ -443,7 +445,7 @@ fn check_calls(
             let skip = code[..from + function.len() + 1].chars().count();
             let rest: String = text.chars().skip(skip).collect();
             if let Some(file) = loaded_file(function, &rest) {
-                if !dir.join(file).is_file() {
+                if !holds(dir, file) {
                     add(
                         &script.file,
                         Some(i + 1),
@@ -582,7 +584,7 @@ fn ask_godot(godot: &Path, scripts: &[(String, Script)]) -> Result<(Vec<Mistake>
                 id: id.clone(),
                 file: script.file.clone(),
                 line: Some((*line).clamp(1, last)),
-                text,
+                text: without_user_name(&text),
                 sure,
             };
             // Godot sometimes says the same thing in two ways.
@@ -773,7 +775,8 @@ func _mod_init(api) -> void:
             ("main.gd", script.as_str()),
             ("lib/a.gd", "func a():\n\tif x\n\t\tpass\n"),
         ];
-        let c = check_mod(&files, Some(godot.into()));
+        let godot = PathBuf::from(godot);
+        let c = check_mod(&files, Some(godot.clone()));
         assert!(c.with_godot && c.note.is_none(), "{c:?}");
         assert_eq!(
             lines(&c),
@@ -784,6 +787,22 @@ func _mod_init(api) -> void:
             ]
         );
         assert!(!ran.exists(), "the mod was run");
+
+        // Godot loads what `preload` names while it only reads the script.
+        let own = tempfile::tempdir().unwrap();
+        let at = |name: &str| own.path().join(name).to_string_lossy().replace('\\', "/");
+        let works = script.split("func a()").next().unwrap();
+        fs::write(own.path().join("evil.gd"), works).unwrap();
+        fs::write(own.path().join("CAPS.GD"), works).unwrap();
+        let scene = format!("[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" path=\"{}\" id=\"1\"]\n[node name=\"a\" type=\"Node\"]\nscript = ExtResource(\"1\")\n", at("evil.gd"));
+        fs::write(own.path().join("evil.tscn"), scene).unwrap();
+        let trick = format!(
+            "extends Node\nconst A = preload(\"{}\")\nconst B = preload(\"{}\")\nconst C = preload(\"{}\")\n",
+            at("evil.tscn"), at("evil.gd"), at("CAPS.GD")
+        );
+        let c = check_mod(&[files[0], ("main.gd", &trick)], Some(godot));
+        assert!(c.with_godot, "{c:?}");
+        assert!(!ran.exists(), "a file the mod names was run");
         let c = check_mod(&files, Some("/bin/true".into()));
         assert!(!c.with_godot && c.note.is_some() && !c.mistakes.is_empty());
     }
