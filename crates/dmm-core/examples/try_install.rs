@@ -3,7 +3,7 @@
 //!
 //! cargo run -p dmm-core --example try_install -- <game folder> <archive>...
 
-use dmm_core::{extender, game::Game, install, mods, session, updates};
+use dmm_core::{extender, game::Game, install, mods, nexus, session, updates};
 use std::path::Path;
 
 fn main() {
@@ -20,5 +20,8 @@ fn main() {
     println!("DefiladeSE: {:?}", extender::status(&game));
     println!("version: {:?}", extender::version(&game));
     println!("update check: {:?}", updates::check(&game, "dev"));
-    println!("{:#?}", mods::list(&game));
+    for m in mods::list(&game) {
+        println!("{} | {} | {} | {:?}", m.name, m.version, m.author, m.source);
+    }
+    println!("{:#?}", nexus::check(&game, "dev"));
 }

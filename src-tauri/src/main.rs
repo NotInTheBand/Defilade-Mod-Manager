@@ -6,6 +6,7 @@ use dmm_core::{
     game::{Game, APP_ID},
     install,
     mods::{self, Mod},
+    nexus,
     order::{self, Key},
     presets::{self, Presets},
     session,
@@ -118,6 +119,12 @@ fn view_presets(app: &AppHandle, mods: &[Mod]) -> Result<presets::View> {
 #[tauri::command(async)]
 fn check_extender(app: AppHandle) -> Result<Check> {
     updates::check(&game(&app)?, env!("CARGO_PKG_VERSION"))
+}
+
+/// Author, version and update of each mod whose Nexus Mods page is known.
+#[tauri::command(async)]
+fn check_mods(app: AppHandle) -> Result<Vec<nexus::Found>> {
+    nexus::check(&game(&app)?, env!("CARGO_PKG_VERSION"))
 }
 
 /// Returns false if the person closed the picker.
@@ -288,10 +295,22 @@ fn preset_rename(app: AppHandle, busy: State<Busy>, from: String, to: String) ->
 #[tauri::command(async)]
 fn open_mod(app: AppHandle, key: Key) -> Result<()> {
     let game = game(&app)?;
-    let mods = mods::list(&game);
-    let found = mods.iter().find(|m| Key::of(m) == key);
-    let found = found.ok_or_else(|| format!("\"{}\" is no longer there", key.entry))?;
-    open_folder(&app, &mods::path_of(&game, found))
+    open_folder(&app, &mods::path_of(&game, &find_mod(&game, &key)?))
+}
+
+fn find_mod(game: &Game, key: &Key) -> Result<Mod> {
+    let mut mods = mods::list(game).into_iter();
+    mods.find(|m| Key::of(m) == *key)
+        .ok_or_else(|| format!("\"{}\" is no longer there", key.entry))
+}
+
+#[tauri::command(async)]
+fn open_mod_page(app: AppHandle, key: Key) -> Result<()> {
+    let source = find_mod(&game(&app)?, &key)?.source;
+    let source = source.ok_or("This mod's Nexus Mods page isn't known")?;
+    app.opener()
+        .open_url(source.page(), None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 fn open_folder(app: &AppHandle, dir: &Path) -> Result<()> {
@@ -374,6 +393,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             load,
             check_extender,
+            check_mods,
+            open_mod_page,
             choose_game,
             install_mods,
             set_enabled,

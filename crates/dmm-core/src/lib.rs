@@ -6,6 +6,7 @@ pub mod extender;
 pub mod game;
 pub mod install;
 pub mod mods;
+pub mod nexus;
 pub mod order;
 pub mod presets;
 pub mod session;

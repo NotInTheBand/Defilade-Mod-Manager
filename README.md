@@ -2,7 +2,7 @@
 
 A small desktop app that installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/) on Windows, Mac and Linux. It is an unofficial community project.
 
-**Status: early (0.3.0).** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
+**Status: early (0.4.0).** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
 
 ## What it does
 
@@ -12,6 +12,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Saves presets, so you can switch between mod lists.
 - Changes the order mods load in, and the mods' own settings.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
+- Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
 - Shows when a mod needs another mod that is missing or off.
 - Starts the game with mods, while starting it from Steam stays vanilla (Windows and Linux).
 
@@ -53,9 +54,13 @@ The manager does this by putting DefiladeSE's file in the game folder when you p
 
 This also applies if you installed DefiladeSE by hand or with Vortex: once you open this manager, starting from Steam runs the game without mods. On Mac, mods still load whichever way you start the game.
 
-### DefiladeSE updates
+### Updates
 
-The manager asks Nexus Mods whether a newer DefiladeSE is out when it opens. You don't need an account for this, and it sends nothing about you or your mods. If there is a newer one, download its `.zip` and install it the same way. Your settings are kept.
+When it opens, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new `.zip` and add it the same way.
+
+The manager learns which page a mod is from by the name of the file you add, so don't rename downloads. For a mod it doesn't recognise, or one you added before version 0.4.0, add the file again. Everything else about the mod still works without this.
+
+DefiladeSE works the same way, and keeps your settings.
 
 ### Linux and Steam Deck
 
