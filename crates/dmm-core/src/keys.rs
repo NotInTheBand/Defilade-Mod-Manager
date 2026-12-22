@@ -20,11 +20,26 @@ use std::path::{Path, PathBuf};
 pub(crate) const FOLDER: &str = "dmm_keys";
 const SCRIPT: &str = include_str!("../helper/main.gd");
 const PLAN: &str = "plan.json";
-/// The keys on offer: ones without a use while typing or playing in most games.
-pub(crate) const OFFERED: [&str; 17] = [
-    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Insert", "Home",
-    "End", "PageUp", "PageDown",
+/// The keys on offer: ones without a use while typing, in the game, or in what runs with it.
+pub(crate) const OFFERED: [&str; 11] = [
+    "F1", "F2", "F5", "F6", "F7", "F10", "Insert", "Home", "End", "PageUp", "PageDown",
 ];
+/// Keys that are never on offer, with who uses them for what. The game's are its defaults, from
+/// its menu (F3, F11) and tried in it (F4, F8, F11). A mod on F11 stops it going fullscreen.
+/// F12 is Steam's default.
+pub(crate) const USED: [(&str, &str); 6] = [
+    ("F3", "Defilade uses to show the frame time"),
+    ("F4", "Defilade uses to hide what it shows over your units"),
+    ("F8", "Defilade uses for its tilt-shift view"),
+    ("F9", "DefiladeSE uses for its mod menu"),
+    ("F11", "Defilade uses for fullscreen"),
+    ("F12", "Steam uses for screenshots"),
+];
+
+/// Every key we know by name.
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    OFFERED.into_iter().chain(USED.map(|(key, _)| key))
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Move {
@@ -69,7 +84,8 @@ pub fn moves(game: &Game) -> Vec<Move> {
     let plan = folder(game).and_then(|dir| read_json(&dir.join(PLAN)).ok());
     let moves = plan.and_then(|mut p| serde_json::from_value(p["moves"].take()).ok());
     let mut moves: Vec<Move> = moves.unwrap_or_default();
-    moves.retain(|m| OFFERED.contains(&m.to.as_str()));
+    // Also the ones on a key that is no longer on offer: the person decides about those.
+    moves.retain(|m| names().any(|k| k == m.to));
     moves
 }
 
@@ -144,19 +160,19 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());
         let dir = g.mod_roots[0].join(FOLDER);
-        set(&g, to("F11")).unwrap();
+        set(&g, to("F7")).unwrap();
         assert!(is_ours(&dir) && mods::list(&g).is_empty());
         // A second move remembers the mod's own key, and going back to that ends it.
         let again = Move {
-            from: "F11".into(),
-            ..to("F12")
+            from: "F7".into(),
+            ..to("F6")
         };
         set(&g, again).unwrap();
-        assert_eq!(moves(&g), [to("F12")]);
-        assert!(set(&g, to("Escape")).is_err());
+        assert_eq!(moves(&g), [to("F6")]);
+        assert!(set(&g, to("Escape")).is_err() && set(&g, to("F11")).is_err());
         set(&g, to("F10")).unwrap();
         assert!(!dir.exists());
-        set(&g, to("F11")).unwrap();
+        set(&g, to("F7")).unwrap();
         undo(&g, "undead", "welcome").unwrap();
         assert!(!dir.exists());
     }
@@ -171,12 +187,12 @@ mod tests {
             ("mod.json", r#"{"id":"dmm_keys","entry":"other.gd"}"#),
             ("other.gd", "extends Node"),
         ] {
-            set(&g, to("F11")).unwrap();
+            set(&g, to("F7")).unwrap();
             assert!(mods::list(&g).is_empty());
             fs::write(dir.join(file), text).unwrap();
             assert_eq!(mods::list(&g).len(), 1, "{file}");
         }
-        set(&g, to("F12")).unwrap();
+        set(&g, to("F6")).unwrap();
         assert!(is_ours(&dir));
         assert!(t.path().join("mods_removed").is_dir());
     }
@@ -185,12 +201,29 @@ mod tests {
     fn switching_the_helper_off_in_the_game_ends_the_moves() {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());
-        set(&g, to("F11")).unwrap();
+        set(&g, to("F7")).unwrap();
         let config = g.loader_config.clone().unwrap();
         fs::create_dir_all(config.parent().unwrap()).unwrap();
         fs::write(&config, r#"{"disabled_mods":["dmm_keys"]}"#).unwrap();
         assert!(active(&g).is_empty() && moves(&g).len() == 1);
-        set(&g, to("F12")).unwrap();
+        set(&g, to("F6")).unwrap();
         assert_eq!(active(&g).len(), 1);
+    }
+
+    #[test]
+    fn a_move_to_a_key_no_longer_on_offer_is_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        write(&g, &[to("F11")]).unwrap();
+        assert_eq!(active(&g), [to("F11")]);
+        let other = Move {
+            action: "late".into(),
+            ..to("F7")
+        };
+        set(&g, other).unwrap();
+        assert_eq!(moves(&g)[0], to("F11"));
+        assert!(OFFERED
+            .iter()
+            .all(|k| USED.iter().all(|(used, _)| k != used)));
     }
 }

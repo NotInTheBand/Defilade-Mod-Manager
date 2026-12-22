@@ -1,7 +1,8 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
 // githubonly, apart, badzip, twice, shared, risky, clash,
-// clashrunning, developer, devgame (running, with a log) or problem to the address for other situations.
+// clashrunning, clashused, developer, devgame (running, with a log) or problem to the
+// address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -49,17 +50,22 @@ const find = ({ key }) => {
 };
 const running = ["running", "clashrunning", "devgame"].includes(state);
 // Clashes, worked out from the settings and keys below.
-const made = { settings: [], keys: [] };
+const made = { settings: [], keys: [], used: { F11: "Defilade uses for fullscreen" } };
 const clashing = ["clash", "clashrunning"].includes(state);
 const keyFor = { names: "F10", radio: "F10" };
 const settingOf = (id, key) => mods.find((m) => m.id === id)?.settings.find((s) => s.key === key);
+// Moved to a key that is no longer on offer.
+if (state === "clashused") {
+  keyFor.radio = "F11";
+  made.keys.push({ mod_id: "radio", mod_name: "Quiet Radio Chatter", action: "mute", label: "Mute the radio", from: "F10", to: "F11" });
+}
 const findClashes = () => {
   const on = (id) => mods.find((m) => m.id === id && m.active_folder);
   const part = (id, switches = [], hotkey = null) => ({
     key: { root: 0, entry: id, active_folder: true }, name: on(id).name, places: ["main.gd:12"], hotkey,
     switches: switches.map((k) => settingOf(id, k)).filter((s) => s.value === true),
   });
-  const hotkey = (by, label, id) => ({ by, label, now: keyFor[id], free: ["F7", "F11", "Insert", "PageUp"] });
+  const hotkey = (by, label, id) => ({ by, label, now: keyFor[id], free: ["F6", "F7", "Insert", "PageUp"] });
   const list = [];
   const add = (level, what, winner, order_decides, ids, ...parts) => ids.every(on) && list.push({ level, what, winner, order_decides, underneath: [], parts: parts.map((p) => p()) });
   if (clashing) {

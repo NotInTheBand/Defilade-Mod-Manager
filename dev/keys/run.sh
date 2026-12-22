@@ -12,7 +12,7 @@ chmod +x "$dir/godot"
 cp -r "$2" "$dir/mods/DefiladeSE"
 cp -r "$here"/mods/* "$dir/mods/"
 cp -r "$here/project" "$dir/project"
-# The names in `OFFERED`, in keys.rs.
+# The names in `OFFERED` and `USED`, in keys.rs.
 KEYS="F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 Insert Home End PageUp PageDown"
 export KEYS
 # The stand-in for the game lacks things DefiladeSE looks for, so its errors are left out.

@@ -6,6 +6,11 @@ let clashChecks = 0;
 // The rest are values two mods both set, which is often fine.
 const isLoud = (clash) => clash.level !== "order";
 const loudClashes = () => (clashes.found?.clashes ?? []).filter(isLoud);
+// A mod that was moved to a key with another use, when that key was still on offer.
+const usedKeys = () => {
+  const { keys = [], settings = [], used = {} } = clashes.found?.changes ?? {};
+  return [...keys.filter((k) => used[k.to]), ...settings.filter((s) => used[s.after])];
+};
 const hasClash = (mod) => loudClashes().some((c) => c.parts.some((p) => sameKey(p.key, keyOf(mod))));
 
 const VALUES = {
@@ -73,15 +78,27 @@ function undoRow(name, text, id, command, args) {
   return el("div", "setting", el("span", "", text, el("small", "", name)), undo);
 }
 
+const keyUndo = (k) => undoRow(k.mod_name, `${k.label || "Key"}: ${k.from} to ${k.to}`, `key ${k.mod_id} ${k.action}`, "undo_key", { modId: k.mod_id, action: k.action });
+const settingUndo = (s) => undoRow(s.mod_name, s.after === false ? `${s.label}: turned off` : `${s.label}: ${s.shown ?? "default"} to ${s.after}`, `setting ${s.mod_id} ${s.setting}`, "undo_part", { modId: s.mod_id, setting: s.setting });
+
+function usedKeyCard(change) {
+  const key = change.to ?? change.after;
+  return el("section", "clash loud",
+    el("h3", "", icon("warn"), `${key} key`),
+    el("p", "", `You moved ${change.mod_name} to ${key}, which ${clashes.found.changes.used[key]}. The key may then do only one of the two. To pick another key, undo this first.`),
+    change.to ? keyUndo(change) : settingUndo(change));
+}
+
 function drawClashes() {
   if (picked) clashes.open = false;
   const { open, found, error } = clashes;
   const any = Boolean(view.game) && view.mods.some((m) => m.enabled);
   const loud = loudClashes().length;
+  const used = usedKeys();
   const quiet = (found?.clashes.length ?? 0) - loud;
   $("clash-link").hidden = !any && !found?.changes.settings.length && !found?.changes.keys.length;
   $("clash-link").textContent = error ? "Couldn't check for clashes" : !found ? "Checking for clashes…"
-    : loud ? count(loud, "clash", "clashes") : quiet ? count(quiet, "possible overlap") : "No clashes found";
+    : loud ? count(loud, "clash", "clashes") : used.length ? count(used.length, "moved key to check", "moved keys to check") : quiet ? count(quiet, "possible overlap") : "No clashes found";
   $("clash-link").setAttribute("aria-expanded", open);
   $("clashes").hidden = !open;
   $("table").classList.toggle("narrow", open || !$("details").hidden);
@@ -90,22 +107,23 @@ function drawClashes() {
   const scroll = $("clashes").querySelector(".body")?.scrollTop ?? 0;
   const body = el("div", "body",
     el("div", "head", el("div", "", el("h2", "", "Mods that clash"),
-      found && el("p", "", loud ? "Each choice changes only that part. The rest of the mod stays on." : "Nothing needs a choice.")),
+      found && el("p", "", loud ? "Each choice changes only that part. The rest of the mod stays on." : used.length ? "A key you chose has another use." : "Nothing needs a choice.")),
     iconButton("close clashes", "close", "Close", () => toggleClashes(false))));
   if (error) body.append(el("p", "", error));
   if (found) {
     if (view.running) body.append(el("p", "muted", "Close Defilade to change these."));
     body.append(...found.clashes.filter(isLoud).map(clashCard));
-    const { settings, keys } = found.changes;
+    body.append(...used.map(usedKeyCard));
+    const [settings, keys] = [found.changes.settings, found.changes.keys].map((all) => all.filter((c) => !used.includes(c)));
     if (settings.length || keys.length)
       body.append(el("section", "", el("h3", "", "Changed here"),
-        ...keys.map((k) => undoRow(k.mod_name, `${k.label || "Key"}: ${k.from} to ${k.to}`, `key ${k.mod_id} ${k.action}`, "undo_key", { modId: k.mod_id, action: k.action })),
-        ...settings.map((s) => undoRow(s.mod_name, s.after === false ? `${s.label}: turned off` : `${s.label}: ${s.shown ?? "default"} to ${s.after}`, `setting ${s.mod_id} ${s.setting}`, "undo_part", { modId: s.mod_id, setting: s.setting })),
+        ...keys.map(keyUndo),
+        ...settings.map(settingUndo),
         keys.length > 0 && el("p", "note", "A mod's own text can still name its old key.")));
     if (quiet) body.append(el("h3", "", "May overlap, often fine as it is"), ...found.clashes.filter((c) => !isLoud(c)).map(clashCard));
     const unread = [...new Set(found.unread.map((u) => u.name))];
     body.append(el("section", "", el("h3", "", "This can miss clashes"),
-      el("p", "muted", "The mods' scripts are read without running them, and many changes can't be seen that way. It also doesn't know which keys the game uses itself."),
+      el("p", "muted", "The mods' scripts are read without running them, and many changes can't be seen that way. It also doesn't point out a mod that uses one of the game's own keys, and can't see keys you changed in the game's options."),
       unread.length > 0 && el("p", "muted", `Packed files weren't checked in: ${unread.join(", ")}.`)));
   }
   $("clashes").replaceChildren(body);

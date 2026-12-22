@@ -59,7 +59,7 @@ pub struct Rebind {
     /// What the mod says the key does. Can be empty.
     pub label: String,
     pub now: String,
-    /// Keys no other mod that is on seems to use. Not checked against the game's own.
+    /// Keys that neither another mod that is on nor the game seems to use.
     pub free: Vec<String>,
 }
 
@@ -105,12 +105,15 @@ pub struct Report {
 pub struct Changes {
     pub settings: Vec<Choice>,
     pub keys: Vec<Move>,
+    /// What else uses a key, for changes to one that is no longer on offer.
+    pub used: BTreeMap<&'static str, &'static str>,
 }
 
 pub fn changes(game: &Game, choices: &Path) -> Result<Changes> {
     Ok(Changes {
         settings: choices::list(game, choices)?,
         keys: keys::moves(game),
+        used: keys::USED.into(),
     })
 }
 
@@ -131,6 +134,9 @@ pub fn turn_off(game: &Game, choices: &Path, key: &Key, setting: &str) -> Result
 
 /// Gives one of a mod's actions another key.
 pub fn move_key(game: &Game, choices: &Path, key: &Key, by: &Handle, to: &str) -> Result<()> {
+    if keys::USED.iter().any(|(used, _)| *used == to) {
+        return Err("That key is already used for something else".into());
+    }
     let action = match by {
         Handle::Setting(setting) => {
             return choices::set(game, choices, key, setting, to.into());
@@ -238,7 +244,7 @@ fn key_target(name: &str) -> String {
 
 /// The key as the person knows it.
 fn key_name(touch: &Touch) -> String {
-    let known = keys::OFFERED.iter().find(|k| key_target(k) == touch.target);
+    let known = keys::names().find(|k| key_target(k) == touch.target);
     let bare = || touch.target.trim_start_matches("key ").to_string();
     known.map_or_else(bare, |k| k.to_string())
 }
@@ -386,8 +392,8 @@ fn part(m: &Read, touches: &[&Touch], all: &[Read]) -> Part {
 fn rebind(m: &Read, touch: &Touch, hotkey: &Hotkey, all: &[Read]) -> Rebind {
     let taken = |k: &str| {
         let k = key_target(k);
-        // DefiladeSE's own menu.
-        k == "key F9" || all.iter().any(|r| r.keys.contains(&k))
+        keys::USED.iter().any(|(used, _)| key_target(used) == k)
+            || all.iter().any(|r| r.keys.contains(&k))
     };
     let free = |k: &String| !taken(k);
     let offered = keys::OFFERED.map(String::from).into_iter();
@@ -475,7 +481,7 @@ func _mod_init(api):
 	_api.register_setting("god", {"type": "bool", "label": "God mode", "default": true,
 		"callback": func(v): god = bool(v)})
 	god = bool(_api.get_setting("god", true))
-	_api.register_setting("menu_key", {"type": "choice", "options": ["F9", "F10"], "default": "F10"})
+	_api.register_setting("menu_key", {"type": "choice", "options": ["F7", "F9", "F10", "F11"], "default": "F10"})
 	_api.register_hotkey("menu", menu_key, "Menu", _toggle)
 func _toggle():
 	menu_only = not menu_only
@@ -578,10 +584,10 @@ func _process(_delta):
         let rebind = |p: &Part| p.hotkey.clone().unwrap();
         let [fire, god] = key.parts.each_ref().map(rebind);
         assert_eq!(god.by, Handle::Setting("menu_key".into()));
-        // F9 opens DefiladeSE's menu, so the mod's own list has nothing left.
-        assert!(god.free.is_empty() && god.now == "F10");
+        // F9 opens DefiladeSE's menu, and F11 is the game's.
+        assert_eq!((god.free, god.now.as_str()), (vec!["F7".into()], "F10"));
         assert_eq!(fire.by, Handle::Action("fire".into()));
-        assert_eq!((fire.label.as_str(), fire.free.len()), ("Fire", 15));
+        assert_eq!((fire.label.as_str(), fire.free.len()), ("Fire", 10));
     }
 
     #[test]
@@ -595,7 +601,7 @@ func _process(_delta):
         let fire = clashes()[0].parts[0].clone();
         let god = clashes()[1].parts[1].clone();
 
-        move_key(&g, &file, &fire.key, &fire.hotkey.unwrap().by, "F11").unwrap();
+        move_key(&g, &file, &fire.key, &fire.hotkey.unwrap().by, "F6").unwrap();
         assert_eq!(clashes().len(), 1);
         turn_off(&g, &file, &god.key, "god").unwrap();
         assert!(clashes().is_empty());
@@ -623,7 +629,8 @@ func _process(_delta):
 
         // A key setting: undoing goes back to the first key, however often it changed.
         let by = Handle::Setting("menu_key".into());
-        move_key(&g, &file, &god.key, &by, "F9").unwrap();
+        move_key(&g, &file, &god.key, &by, "F7").unwrap();
+        assert!(move_key(&g, &file, &god.key, &by, "F11").is_err());
         assert!(move_key(&g, &file, &god.key, &by, "Q").is_err());
         assert_eq!(changes(&g, &file).unwrap().settings[0].shown, "F10");
         move_key(&g, &file, &god.key, &by, "F10").unwrap();
