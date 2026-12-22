@@ -1,4 +1,4 @@
-//! Installs mods, or DefiladeSE itself, from a .zip, .7z or .rar file.
+//! Installs mods, or DefiladeSE itself, from a .zip, .7z or .rar file or an unpacked folder.
 
 use crate::{
     ctx, extender,
@@ -7,7 +7,7 @@ use crate::{
     mods::{self, is_plain_name, Manifest},
     nexus::{self, Source},
     order,
-    unpack::unpack,
+    unpack::{copy_in, unpack, unpack_some},
     Result,
 };
 use std::fs;
@@ -21,62 +21,126 @@ impl Drop for Staging {
     }
 }
 
-/// Takes any format `unpack` knows, not only .zip.
-/// Returns the names of what was installed. Nothing in the game changes until the whole
-/// archive has been unpacked and checked.
-pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
-    let root = game.mod_roots.first().ok_or("No mod folder found")?;
-    // Next to `mods`, so the finished mod can be moved into place in one step.
-    let staging = Staging(mods::sibling(
-        root,
-        &format!(".dmm-staging-{}", std::process::id()),
-    ));
-    let _ = fs::remove_dir_all(&staging.0);
-    ctx(
-        fs::create_dir_all(&staging.0),
-        "Could not create a working folder",
-    )?;
-    unpack(archive, &staging.0)?;
+impl Staging {
+    /// Next to `mods`, so the finished mod can be moved into place in one step.
+    fn new(game: &Game) -> Result<Staging> {
+        let root = game.mod_roots.first().ok_or("No mod folder found")?;
+        let name = format!(".dmm-staging-{}", std::process::id());
+        let staging = Staging(mods::sibling(root, &name));
+        let _ = fs::remove_dir_all(&staging.0);
+        ctx(
+            fs::create_dir_all(&staging.0),
+            "Could not create a working folder",
+        )?;
+        Ok(staging)
+    }
+}
 
+/// What an archive or a folder holds, once checked.
+pub(crate) struct Contents {
+    pub mods: Vec<(PathBuf, Manifest)>,
+    /// DefiladeSE's loader and folder. An archive with these is only installed as DefiladeSE.
+    pub extender: Option<(PathBuf, PathBuf)>,
+}
+
+/// Reads what is in an archive or an unpacked mod, and gives it to `then` before the working
+/// files are deleted again.
+pub(crate) fn look<T>(
+    game: &Game,
+    item: &Path,
+    then: impl FnOnce(&Contents) -> Result<T>,
+) -> Result<T> {
+    if item.is_dir() {
+        return then(&contents(item, None)?);
+    }
+    let staging = Staging::new(game)?;
+    unpack_some(item, &staging.0, &|path| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let name = name.to_ascii_lowercase();
+        name == "mod.json" || name == "defiladese.gd" || name.starts_with("libsentry")
+    })?;
+    then(&contents(&staging.0, Some(&staging.0))?)
+}
+
+/// `nameless` is a folder whose name says nothing about the mod in it.
+fn contents(dir: &Path, nameless: Option<&Path>) -> Result<Contents> {
     let mut found = Found::default();
-    search(&staging.0, 0, &mut found)?;
+    search(dir, 0, &mut found)?;
 
-    let mut plan = Vec::new();
+    let mut mods = Vec::new();
     for dir in found.mods {
         let mut m = Manifest::read(&dir)?;
-        if m.id.is_empty() && dir != staging.0 {
+        if m.id.is_empty() && Some(dir.as_path()) != nameless {
             // Like the loader, fall back to the folder's name.
             m.id = dir.file_name().unwrap_or_default().to_string_lossy().into();
         }
         if !is_plain_name(&m.id) || m.id.eq_ignore_ascii_case(EXTENDER_FOLDER) {
             return Err(format!("mod.json has an unusable id: \"{}\"", m.id));
         }
-        if plan.iter().any(|(_, p): &(PathBuf, Manifest)| p.id == m.id) {
+        if mods.iter().any(|(_, p): &(PathBuf, Manifest)| p.id == m.id) {
             return Err(format!("The archive contains \"{}\" twice", m.id));
         }
-        plan.push((dir, m));
+        mods.push((dir, m));
     }
+    match (found.dll, found.extender) {
+        (Some(dll), Some(folder)) => Ok(Contents {
+            // The download also carries an example mod for modders. Leave it out.
+            mods: vec![],
+            extender: Some((dll, folder)),
+        }),
+        (None, None) if mods.is_empty() => {
+            Err("No mod.json found in this archive, so it can't be installed automatically. Check the mod's page for its own instructions.".into())
+        }
+        (None, None) => Ok(Contents {
+            mods,
+            extender: None,
+        }),
+        _ => Err("This looks like DefiladeSE, but part of it is missing from the archive.".into()),
+    }
+}
+
+/// Takes any format `unpack` knows, not only .zip.
+pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
+    add(game, archive, None)
+}
+
+/// Installs from an archive or an unpacked mod. `only` picks mods in it by id. Returns the
+/// names of what was installed. Nothing in the game changes until everything has been
+/// unpacked and checked.
+pub fn add(game: &Game, item: &Path, only: Option<&[String]>) -> Result<Vec<String>> {
+    let root = game.mod_roots.first().ok_or("No mod folder found")?;
+    let staging = Staging::new(game)?;
+    let is_archive = !item.is_dir();
+    if is_archive {
+        unpack(item, &staging.0)?;
+    } else {
+        // A copy, so the person's own folder stays as it was.
+        let name = item.file_name().ok_or("That folder can't be installed")?;
+        copy_in(item, &staging.0.join(name))?;
+    }
+    let found = contents(&staging.0, Some(&staging.0))?;
 
     let mut done = Vec::new();
-    match (found.dll, found.extender) {
-        (Some(dll), Some(folder)) => {
-            let size = ctx(fs::metadata(archive), "Could not read the file")?.len();
-            extender::install(game, &dll, &folder, size)?;
-            done.push("Defilade Script Extender".to_string());
-            // The download also carries an example mod for modders. Leave it out.
-            plan.clear();
-        }
-        (None, None) if plan.is_empty() => {
-            return Err("No mod.json found in this archive, so it can't be installed automatically. Check the mod's page for its own instructions.".into())
-        }
-        (None, None) => {}
-        _ => return Err("This looks like DefiladeSE, but part of it is missing from the archive.".into()),
+    if let Some((dll, folder)) = found.extender {
+        let size = match is_archive {
+            true => ctx(fs::metadata(item), "Could not read the file")?.len(),
+            false => 0,
+        };
+        extender::install(game, &dll, &folder, size)?;
+        done.push(extender::NAME.to_string());
+    }
+    let mut plan = found.mods;
+    plan.retain(|(_, m)| only.is_none_or(|ids| ids.contains(&m.id)));
+    if done.is_empty() && plan.is_empty() {
+        return Err("The mods in it changed since you chose them. Add it again.".into());
     }
 
     ctx(fs::create_dir_all(root), "Could not create the mods folder")?;
     for (dir, m) in plan {
         // An update keeps the mod on or off as it was; the old version goes to mods_removed.
-        let old = mods::list(game).into_iter().find(|o| o.id == m.id);
+        let old = mods::list(game)
+            .into_iter()
+            .find(|o| o.id.eq_ignore_ascii_case(&m.id));
         let target = match &old {
             Some(o) => mods::path_of(game, o),
             None => root.join(&m.id),
@@ -97,7 +161,8 @@ pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
             keep_settings(kept, &target)?;
             order::carry_over(kept, &target)?;
         }
-        nexus::record(&target, Source::of(archive, &m.version))?;
+        let source = is_archive.then(|| Source::of(item, &m.version)).flatten();
+        nexus::record(&target, source)?;
         done.push(if m.name.is_empty() { m.id } else { m.name });
     }
     Ok(done)
@@ -162,7 +227,7 @@ fn search(dir: &Path, depth: usize, found: &mut Found) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::extender::{status, Status, DLL};
     use crate::mods::tests::{add, game};
@@ -170,7 +235,7 @@ mod tests {
     use std::io::Write;
     use zip::{write::SimpleFileOptions, ZipWriter};
 
-    fn make_zip(path: &Path, files: &[(&str, &str)]) {
+    pub fn make_zip(path: &Path, files: &[(&str, &str)]) {
         let mut z = ZipWriter::new(File::create(path).unwrap());
         for (name, body) in files {
             z.start_file(*name, SimpleFileOptions::default()).unwrap();

@@ -9,6 +9,7 @@ pub mod mods;
 pub mod nexus;
 pub mod order;
 pub mod presets;
+pub mod scan;
 pub mod session;
 pub mod settings;
 mod unpack;

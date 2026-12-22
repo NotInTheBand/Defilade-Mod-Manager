@@ -15,6 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const EXTENDER_FOLDER: &str = "DefiladeSE";
+pub const NAME: &str = "Defilade Script Extender";
 pub const DLL: &str = "libsentry.windows.release.x86_64.dll";
 const DLL_ORIGINAL: &str = "libsentry_orig.dll";
 const MAC_FRAMEWORKS: &str = "Defilade.app/Contents/Frameworks";
@@ -64,7 +65,11 @@ pub fn status(game: &Game) -> Status {
 
 /// The version DefiladeSE gives itself, such as "1.1.3".
 pub fn version(game: &Game) -> Option<String> {
-    let text = fs::read_to_string(folder(game)?.join("core/DefiladeSE.gd")).ok()?;
+    version_in(&folder(game)?)
+}
+
+pub(crate) fn version_in(folder: &Path) -> Option<String> {
+    let text = fs::read_to_string(folder.join("core/DefiladeSE.gd")).ok()?;
     let line = text.lines().find(|l| l.starts_with("const SE_VERSION"))?;
     line.split('"').nth(1).map(String::from)
 }
@@ -73,7 +78,8 @@ pub fn version(game: &Game) -> Option<String> {
 pub(crate) fn installed_zip_size(game: &Game) -> Option<u64> {
     let bytes = fs::read(folder(game)?.join(RECORD)).ok()?;
     let record: Record = serde_json::from_slice(&bytes).ok()?;
-    (record.version == version(game)).then_some(record.zip_size)
+    // Zero means it came from a folder.
+    (record.version == version(game) && record.zip_size > 0).then_some(record.zip_size)
 }
 
 fn mentions(file: &Path, text: &str) -> bool {
