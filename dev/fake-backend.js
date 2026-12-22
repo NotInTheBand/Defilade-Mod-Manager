@@ -1,8 +1,8 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
 // githubonly, apart, badzip, twice, shared, risky, clash,
-// clashrunning, clashused, developer, devgame (running, with a log) or problem to the
-// address for other situations.
+// clashrunning, clashused, crash, quiet, updated, developer, devgame (running, with a log) or
+// problem to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -82,6 +82,17 @@ const change = (action) => (args) => {
   if (running) throw "Close Defilade first.";
   return action(args);
 };
+const wrong = (title, advice, serious = true) => ({ title, advice, serious });
+let report = {
+  ended: 1797900000, hidden: false, game_updated: state === "updated", text: "Played for 12 min on windows.\n\nProblems found:\n- made up",
+  problems: state === "crash" ? [
+    wrong("Longer Sight Ranges didn't load, because of a mistake in its script", "It may not fit this version of Defilade. Look for a newer version of the mod, and turn it off until then."),
+    wrong("Squad Names didn't load, because Longer Sight Ranges didn't", "It needs that mod."),
+    wrong("Quiet Radio Chatter reported a problem", "no <b>radio</b> found on this map", false),
+    wrong("The graphics card stopped answering", "This also happens without mods. Update the graphics driver, and try once with your mods off."),
+  ] : state === "quiet" ? [wrong("Quiet Radio Chatter reported a problem", "no radio found on this map", false)] : [],
+};
+let switches = ["single_process_sp", "show_corner_badge"];
 const link = { root: 0, entry: "drone", active_folder: true, folder: "D:\\Projects\\drone-controls" };
 const developer = { on: ["developer", "devgame"].includes(state), reload: true, mods: ["names", "drone"], godot: state === "devgame" ? "C:\\Tools\\Godot_v4.7.1-stable_win64.exe" : null, links: [link] };
 const said = (time, level, mod, text, file = "", line = 0, more = {}) => ({ time, level, mod, text, file, line, trace: [], skipped: 0, battle: false, ...more });
@@ -115,6 +126,7 @@ const commands = {
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
       version: "0.6.0-test.3", check_updates: checkUpdates, running, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      guarded: running, report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), missing: needs.filter((n) => !on.has(n)) })),
@@ -229,6 +241,9 @@ const commands = {
     const i = made.keys.findIndex((k) => k.mod_id === modId && k.action === action);
     keyFor[modId] = made.keys.splice(i, 1)[0].from;
   }),
+  set_switch: change((a) => { switches = switches.filter((s) => s !== a.switch).concat(a.on ? a.switch : []); }),
+  hide_problems: () => { report.hidden = true; },
+  hide_game_update: () => { report.game_updated = false; },
   reorder: change(({ keys }) => { mods = [...keys.map((k) => find({ key: k })), ...mods.filter((m) => m.problem)]; }),
   preset_switch: change(({ name }) => {
     preset = presets.find((p) => p.name === name);

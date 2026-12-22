@@ -14,10 +14,11 @@ use dmm_core::{
     nexus,
     order::{self, Key},
     presets::{self, Presets},
+    report::{self, LastGame},
     saves::{self, Saves},
     scan::{self, Scan},
     session,
-    settings::{self, Setting},
+    settings::{self, Setting, Switch},
     share::{self, Shared},
     updates::{self, Check},
     Result,
@@ -76,6 +77,12 @@ struct View {
     problem: Option<String>,
     /// The game is open, so mods can't be changed now.
     running: bool,
+    /// A game with mods is starting, running or being cleaned up after.
+    guarded: bool,
+    /// The last game with mods.
+    report: Option<LastGame>,
+    /// DefiladeSE's own switches that are on.
+    switches: Vec<Switch>,
     presets: Option<presets::View>,
     /// Only while developer mode is on.
     developer: Option<Developer>,
@@ -164,6 +171,9 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         running: game
             .as_ref()
             .is_some_and(|g| session::game_running(g.build)),
+        guarded: game.as_ref().is_some_and(session::guarded),
+        report: game.as_ref().and_then(|g| report::last(g, &mods)),
+        switches: game.as_ref().map(settings::switches).unwrap_or_default(),
         problem: (!problems.is_empty()).then(|| problems.join("\n")),
         mods,
         presets,
@@ -481,6 +491,24 @@ fn undo_part(app: AppHandle, busy: State<Busy>, mod_id: String, setting: String)
 #[tauri::command(async)]
 fn undo_key(app: AppHandle, busy: State<Busy>, mod_id: String, action: String) -> Result<()> {
     change(&app, &busy, |game| keys::undo(game, &mod_id, &action))
+}
+
+/// One of DefiladeSE's own switches.
+#[tauri::command(async)]
+fn set_switch(app: AppHandle, busy: State<Busy>, switch: Switch, on: bool) -> Result<()> {
+    change(&app, &busy, |game| settings::set_switch(game, switch, on))
+}
+
+#[tauri::command(async)]
+fn hide_problems(app: AppHandle, busy: State<Busy>) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    report::hide_problems(&game(&app)?)
+}
+
+#[tauri::command(async)]
+fn hide_game_update(app: AppHandle, busy: State<Busy>) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    report::hide_update(&game(&app)?)
 }
 
 /// Saves a change to the developer settings, and tells a running game about it.
@@ -883,6 +911,9 @@ fn main() {
             move_key,
             undo_part,
             undo_key,
+            set_switch,
+            hide_problems,
+            hide_game_update,
             developer_mode,
             developer_reload_on_save,
             developer_work_on,

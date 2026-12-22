@@ -18,6 +18,7 @@ pub mod mods;
 pub mod nexus;
 pub mod order;
 pub mod presets;
+pub mod report;
 pub mod saves;
 pub mod scan;
 mod script;

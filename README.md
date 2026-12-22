@@ -18,6 +18,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Looks through each mod's files, and warns you before you add one that can do things outside the game.
 - Shows when a mod needs another mod that is missing or off.
 - Points out mods that clash, and lets you change a key or turn off just the part that clashes.
+- Tells you which mods didn't load in your last game and why, and when Defilade was updated since.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
 - Tells you when a newer version of the manager is out, and shows what changed in each version.
@@ -129,6 +130,21 @@ This can miss clashes. The manager reads the scripts without running them, so it
 The manager does this by putting DefiladeSE's file in the game folder when you press Play, and putting the game's own file back when the game closes. It does the same if you open it while the game is already running with mods. A small background process handles this, so you can close the manager while you play. If the computer shuts down during a modded game, open the manager once before starting from Steam, so it can finish putting things back.
 
 This also applies if you installed DefiladeSE by hand or with Vortex: once you open this manager, starting from Steam runs the game without mods.
+
+### When something goes wrong
+
+After a game with mods, the manager reads DefiladeSE's and the game's logs. If a mod didn't load or the game crashed, it says so at the bottom of the window. **See report** explains each problem and what to try. **Copy report** gives you a text to send to the mod's author, with your mods, the problems and DefiladeSE's log. It leaves your user name out of folder names, but mods can write anything in that log, so look it over before you post it. Nothing is sent anywhere by itself.
+
+Defilade doesn't record mistakes that mods make during a battle, so the report can't explain those. Some crashes leave nothing in the logs either.
+
+It also tells you when Steam has updated Defilade since your last game with mods, because an update can break them.
+
+### DefiladeSE's switches
+
+These are under Options. Change them while the game is closed.
+
+- **Let mods change solo battles** is on by default. Defilade normally runs solo battles in a second process, which would undo what mods change. DefiladeSE leaves online games as they are either way.
+- **Show the Mods button in the game** is the small button DefiladeSE adds to the screen. F9 works without it.
 
 ### Put back saves
 

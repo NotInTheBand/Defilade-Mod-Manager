@@ -9,8 +9,9 @@ use crate::{
     ctx,
     extender::{self, Status},
     game::{Build, Game},
-    saves, Result,
+    report, saves, Result,
 };
+use std::cell::OnceCell;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -47,9 +48,12 @@ fn is_game(arg: &OsStr, build: Build) -> bool {
 }
 
 pub fn game_running(build: Build) -> bool {
-    let Ok(mut system) = System::new() else {
-        return false;
-    };
+    running_since(build).is_some()
+}
+
+/// When the game's oldest process started, in seconds since 1970.
+fn running_since(build: Build) -> Option<u64> {
+    let mut system = System::new().ok()?;
     let what = ProcessRefreshKind::nothing()
         .with_cmd(UpdateKind::Always)
         .with_exe(UpdateKind::Always);
@@ -59,15 +63,16 @@ pub fn game_running(build: Build) -> bool {
         Build::Windows => usize::MAX,
         Build::Mac => 1,
     };
-    system.processes().values().any(|p| {
+    let game = system.processes().values().filter(|p| {
         is_game(p.name(), build)
             || p.exe().is_some_and(|e| is_game(e.as_os_str(), build))
             || p.cmd().iter().take(args).any(|a| is_game(a, build))
-    })
+    });
+    game.map(|p| p.start_time()).min()
 }
 
 /// True while a guard, or an app about to start one, is looking after a modded game.
-fn guarded(game: &Game) -> bool {
+pub fn guarded(game: &Game) -> bool {
     let Some(pid) = marker(game)
         .and_then(|m| fs::read_to_string(m).ok())
         .and_then(|t| t.trim().parse::<u32>().ok())
@@ -163,8 +168,22 @@ pub fn play(
 pub fn guard(dir: &Path) -> Result<()> {
     let game = Game::at(dir).ok_or("Defilade isn't in that folder")?;
     mark(&game)?;
-    let running = || game_running(game.build);
+    // When the game started, and which version of it. Steam may update it before that.
+    let first = OnceCell::new();
+    let running = || {
+        let since = running_since(game.build);
+        if let Some(since) = since {
+            // Zero if the system won't tell.
+            let since = if since > 0 { since } else { report::now() };
+            first.get_or_init(|| (since, game.steam_build()));
+        }
+        since.is_some()
+    };
     wait_for_end(running, Duration::from_secs(300), Duration::from_secs(2));
+    // Before restoring, because the window stops watching once that is done.
+    if let Some((since, build)) = first.into_inner() {
+        let _ = report::record(&game, since, build);
+    }
     let mut result = restore(&game);
     for _ in 0..15 {
         if result.is_ok() {

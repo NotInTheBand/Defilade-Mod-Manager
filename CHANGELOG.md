@@ -14,6 +14,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Get told when a newer version of this manager is out, and where to download it.
 - The Nexus Mods download now also checks for updates to your mods and DefiladeSE. You can turn all update checks off in Options.
 - Read what changed in each version of the manager.
+- See why a mod didn't load or the game crashed, copy a report for the mod's author, and get told when Defilade was updated.
 - Developer mode, for people who make mods: a live log, a check for mistakes in scripts, and mods that reload when you save. Turn it on in Options.
 
 ## 0.5.0 (2026-12-21)

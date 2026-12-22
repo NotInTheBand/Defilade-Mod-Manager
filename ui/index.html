@@ -71,13 +71,18 @@
     <h2>Defilade Mod Management</h2>
     <p id="manager-text"></p>
     <div class="buttons"><button id="check-all">Check everything</button><button id="whats-new">What's new</button></div>
-    <label id="auto-check"><input id="check-updates" type="checkbox"><span>Look for updates by itself<small>For the manager, DefiladeSE and your mods.</small></span></label>
+    <label class="switch"><input id="check-updates" type="checkbox"><span>Look for updates by itself<small>For the manager, DefiladeSE and your mods.</small></span></label>
     <h2>Game folder</h2>
     <p id="path"></p>
     <button id="choose">Change folder</button>
     <h2>DefiladeSE</h2>
     <p id="se-text"></p>
     <button id="se-check">Check for updates</button>
+    <label class="switch"><input id="se-solo" type="checkbox"><span>Let mods change solo battles<small>Runs them in one process. Online games stay as they are.</small></span></label>
+    <label class="switch"><input id="se-badge" type="checkbox"><span>Show the Mods button in the game<small>F9 works either way.</small></span></label>
+    <h2>Last game with mods</h2>
+    <p id="last-text"></p>
+    <button id="last-open">See report</button>
     <h2>Saves</h2>
     <p>Your campaign, saved battles and game settings are copied before each game with mods.</p>
     <button id="saves-open">Put back saves</button>
@@ -168,6 +173,20 @@
         <p id="review-note" class="muted">Versions you replace move to mods_removed.</p>
         <button value="no">Cancel</button>
         <button id="review-yes" value="yes" class="primary"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="report" aria-labelledby="report-title">
+    <form method="dialog">
+      <h2 id="report-title">Last game with mods</h2>
+      <p id="report-when" class="muted"></p>
+      <ul id="report-list"></ul>
+      <p id="report-note" class="muted">Copy report makes a text you can send to a mod's author. It lists your mods and DefiladeSE's log. Your user name is left out of folder names.</p>
+      <p id="report-copied" role="status"></p>
+      <div class="actions">
+        <button id="report-copy" type="button">Copy report</button>
+        <button value="close" class="primary">Close</button>
       </div>
     </form>
   </dialog>

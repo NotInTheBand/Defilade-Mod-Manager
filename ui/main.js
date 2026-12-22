@@ -7,6 +7,9 @@ const EXTENDER = {
 };
 const EXTENDER_MAC = "Most mods need the Mac version of DefiladeSE. Download its .zip from Nexus Mods, then add it here like any mod.";
 
+// DefiladeSE's own switches, by the box that shows them.
+const SWITCHES = { "se-solo": "single_process_sp", "se-badge": "show_corner_badge" };
+
 let view = { mods: [] };
 let picked = null; // Key of the mod shown in the details panel, or { gone: id } for one that isn't installed.
 let shown = ""; // What the details panel was drawn from, so it is only redrawn when that changes.
@@ -752,6 +755,33 @@ function need(id, start) {
   return { text: `${start} ${wanted?.name ?? nameOf(id)}, which ${other ? "won't load" : "isn't installed"}.`, action: page };
 }
 
+// ---- The last game with mods ----
+
+const serious = () => view.report?.problems.filter((p) => p.serious) ?? [];
+
+function openReport() {
+  closeMenus();
+  const { ended, problems } = view.report;
+  $("report-when").textContent = `Ended ${momentOf(ended)}`;
+  const items = problems.map((p) =>
+    el("li", p.serious ? "warning" : "", icon(p.serious ? "warn" : "info"), el("span", "", el("b", "", p.title), el("small", "", p.advice))));
+  $("report-list").replaceChildren(...(items.length ? items : [
+    el("li", "", icon("tick"), el("span", "", "No problems found.", el("small", "", "Defilade doesn't record mistakes that mods make during a battle. If something went wrong there, turn half of your mods off and try again to find the one that causes it."))),
+  ]));
+  $("report-copied").textContent = "";
+  $("report").showModal();
+  $("report-list").scrollTop = 0;
+}
+
+async function copyReport() {
+  try {
+    await navigator.clipboard.writeText(`Game with mods, ended ${momentOf(view.report.ended)}\n${view.report.text}`);
+    $("report-copied").textContent = "Copied";
+  } catch (e) {
+    $("report-copied").textContent = `Couldn't copy it: ${e.message ?? e}`;
+  }
+}
+
 const openPage = (page) => run(() => invoke("open_page", { page }));
 
 const showButton = (mod) => button(`show ${mod.root}/${mod.active_folder}/${mod.entry}`, "link", () => {
@@ -764,11 +794,19 @@ function drawIssues() {
   const { game, extender, presets } = view;
   const issues = [];
   const add = (warning, text, ...actions) => {
-    const li = el("li", warning ? "warning" : "", icon(warning ? "warn" : "info"), el("span", "", text), ...actions);
+    const li = el("li", warning ? "warning" : "", icon(warning ? "warn" : "info"), el("span", "", text), ...actions.filter(Boolean));
     issues.push(li);
   };
   if (view.running) add(false, "Defilade is running. Close it to change mods.");
   if (view.problem) add(true, view.problem);
+  const wrong = serious();
+  if (wrong.length && !view.running && !view.report.hidden)
+    add(true, wrong.length === 1 ? `Last game with mods: ${wrong[0].title}.` : `${wrong.length} things went wrong in your last game with mods.`,
+      button("report", "link", openReport, "See report"),
+      button("report-hide", "link", () => run(() => invoke("hide_problems")), "Hide"));
+  if (view.report?.game_updated && extender === "installed" && view.mods.some((m) => m.enabled))
+    add(false, "Defilade was updated since your last game with mods. If a mod stops working, look for a newer version of it.",
+      button("game-update-hide", "link", () => run(() => invoke("hide_game_update")), "Hide"));
   if (game && extender !== "installed")
     add(true, game.build === "mac" ? EXTENDER_MAC : EXTENDER[extender], button("extender", "link", () => openPage("extender"), "Get DefiladeSE"));
   for (const mod of view.mods.filter((m) => m.enabled))
@@ -1107,6 +1145,14 @@ function drawOptions() {
   $("se-text").textContent = !game || extender === "missing" ? "Not installed." : `Version ${version ?? "unknown"}. ${states[update.state]}`;
   $("saves-open").disabled = !game || view.running;
   $("se-check").hidden = !game || extender === "missing";
+  for (const [id, name] of Object.entries(SWITCHES)) {
+    $(id).checked = view.switches?.includes(name);
+    $(id).disabled = view.running;
+    $(id).parentElement.hidden = !game || extender === "missing";
+  }
+  $("last-text").textContent = !view.report ? "Nothing yet. After a game with mods, this shows what went wrong."
+    : view.report.problems.length ? `${count(view.report.problems.length, "problem")} found.` : "No problems found.";
+  $("last-open").hidden = !view.report;
 }
 
 function closeMenus() {
@@ -1207,6 +1253,10 @@ $("new-name").oninput = () => ($("new-save").disabled = !$("new-name").value.tri
 $("choose").onclick = $("empty-choose").onclick = () => run(() => invoke("choose_game"));
 $("saves-open").onclick = putBackSaves;
 $("se-check").onclick = checkExtender;
+for (const [id, name] of Object.entries(SWITCHES))
+  $(id).onchange = () => run(() => invoke("set_switch", { switch: name, on: $(id).checked }));
+$("last-open").onclick = openReport;
+$("report-copy").onclick = copyReport;
 $("refresh").onclick = async () => {
   await run(async () => {});
   checkFiles(true);
@@ -1233,5 +1283,5 @@ function refreshQuietly() {
   if (!busy) refresh().catch((e) => say(String(e), true));
 }
 window.addEventListener("focus", refreshQuietly);
-// Unlock the window again once the game closes.
-setInterval(() => { if (view.running) refreshQuietly(); }, 5000);
+// Unlock the window again once the game closes, and show how it went.
+setInterval(() => { if (view.running || view.guarded) refreshQuietly(); }, 5000);

@@ -11,7 +11,7 @@ use crate::{
     order::Key,
     write_json, Result,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -65,28 +65,73 @@ pub fn list(game: &Game, key: &Key) -> Result<Vec<Setting>> {
 
 /// Saves one value. The game has to be closed, because it overwrites this file.
 pub fn set(game: &Game, key: &Key, setting: &str, value: Value) -> Result<()> {
-    let path = game.loader_config.as_ref();
-    let path = path.ok_or("Could not find where the game keeps its settings")?;
     let known = list(game, key)?.into_iter().find(|s| s.key == setting);
     let known = known.ok_or("That setting is no longer there")?;
     let value = known.accept(value)?;
     let id = find(game, key)?.id;
+    change_config(game, |config| {
+        for part in [&config["mod_settings"], &config["mod_settings"][&id]] {
+            if !part.is_object() && !part.is_null() {
+                return Err("DefiladeSE's settings file isn't in the expected form".into());
+            }
+        }
+        config["mod_settings"][&id][setting] = value;
+        Ok(())
+    })
+}
 
+/// Changes DefiladeSE's settings file, and leaves everything else in it alone.
+fn change_config(game: &Game, action: impl FnOnce(&mut Value) -> Result<()>) -> Result<()> {
+    let path = game.loader_config.as_ref();
+    let path = path.ok_or("Could not find where the game keeps its settings")?;
     let mut config = if path.exists() {
         read_json(path)?
     } else {
         json!({})
     };
-    for part in [&config["mod_settings"], &config["mod_settings"][&id]] {
-        if !part.is_object() && !part.is_null() {
-            return Err("DefiladeSE's settings file isn't in the expected form".into());
-        }
-    }
-    config["mod_settings"][&id][setting] = value;
+    action(&mut config)?;
     if let Some(dir) = path.parent() {
         ctx(fs::create_dir_all(dir), "Could not save the setting")?;
     }
     write_json(path, &config, "Could not save the setting")
+}
+
+/// DefiladeSE's own switches. Its F9 menu has only the second one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Switch {
+    /// Runs solo battles in the game's own process, where mods can change them.
+    SingleProcessSp,
+    /// The small Mods button in a corner of the game.
+    ShowCornerBadge,
+}
+
+impl Switch {
+    const ALL: [Switch; 2] = [Switch::SingleProcessSp, Switch::ShowCornerBadge];
+
+    fn key(self) -> &'static str {
+        match self {
+            Switch::SingleProcessSp => "single_process_sp",
+            Switch::ShowCornerBadge => "show_corner_badge",
+        }
+    }
+}
+
+/// The switches that are on. DefiladeSE turns both on by default.
+pub fn switches(game: &Game) -> Vec<Switch> {
+    let config = game.loader_config.as_ref().and_then(|p| read_json(p).ok());
+    let on = |s: &Switch| {
+        let value = config.as_ref().map(|c| &c[s.key()]);
+        value.and_then(Value::as_bool).unwrap_or(true)
+    };
+    Switch::ALL.into_iter().filter(on).collect()
+}
+
+pub fn set_switch(game: &Game, switch: Switch, on: bool) -> Result<()> {
+    change_config(game, |config| {
+        config[switch.key()] = on.into();
+        Ok(())
+    })
 }
 
 /// The id a mod's settings are saved under, and its name.
@@ -722,5 +767,23 @@ func register_setting(key, spec): pass
         }
         fs::write(&config, r#"{"mod_settings":[]}"#).unwrap();
         assert!(set(&g, &key, "pitch", json!(40)).is_err());
+    }
+
+    #[test]
+    fn flips_the_loaders_own_switches() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        assert_eq!(switches(&g), Switch::ALL);
+        set_switch(&g, Switch::SingleProcessSp, false).unwrap();
+        assert_eq!(switches(&g), [Switch::ShowCornerBadge]);
+        let file = g.loader_config.as_ref().unwrap();
+        fs::write(file, r#"{"menu_hotkey": 5, "show_corner_badge": false}"#).unwrap();
+        set_switch(&g, Switch::SingleProcessSp, true).unwrap();
+        assert_eq!(switches(&g), [Switch::SingleProcessSp]);
+        assert_eq!(read_json(file).unwrap()["menu_hotkey"], 5);
+        // Never replace a file we can't read.
+        fs::write(file, "{oops").unwrap();
+        assert!(set_switch(&g, Switch::SingleProcessSp, false).is_err());
+        assert_eq!(fs::read_to_string(file).unwrap(), "{oops");
     }
 }
