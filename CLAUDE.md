@@ -8,7 +8,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 
 ## Layout
 
-- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `share.rs` turns one into text for Discord and back, `settings.rs` mod settings, `scan.rs` looks through files and folders for mods and flags duplicates before anything is installed, `install.rs` installs what an archive or unpacked folder holds, `unpack.rs` safely unpacks `.zip`, `.7z` and `.rar`, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `nexus.rs` does the same for mods and finds their author and page, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
+- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `share.rs` turns one into text for Discord and back, `settings.rs` mod settings, `scan.rs` looks through files and folders for mods and flags duplicates before anything is installed, `install.rs` installs what an archive or unpacked folder holds, `unpack.rs` safely unpacks `.zip`, `.7z` and `.rar`, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `nexus.rs` does the same for mods and finds their author and page, `manager.rs` looks for a newer version of this app, `changelog.rs` reads `CHANGELOG.md`, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
 - `src-tauri`: thin Tauri commands over the core.
 - `ui`: the page. Mod text is untrusted, so set it with `textContent`, never `innerHTML`.
 - `.github/workflows/build.yml`: lints, tests, builds and test-installs on all three systems. Run by hand with `draft_release` ticked, it also makes a draft GitHub release with the text in `.github/release-notes.md`. Only the user publishes it.
@@ -35,7 +35,9 @@ Checked against the game (v0.1.261) and DefiladeSE 1.1.3's source in December 20
 - Nexus upload numbers (6) don't match DefiladeSE's own version (1.1.3), so `updates.rs` compares upload dates. It finds the installed copy's date from the size of the zip it came from, or from `KNOWN_VERSION`; raise that constant when a new DefiladeSE is checked. Nexus's file listing (`modFileContents`) lags by a week or more, so don't rely on it. It uses the public `api.nexusmods.com/v2/graphql`, which needed no key in December 2026 but isn't officially documented, so a failed check must never block anything.
 - Mac loader: `Defilade.app/Contents/Frameworks/libsentry.macos.release.dylib`, original kept as `libsentry_orig.macos.release.dylib`. The Mac instructions on DefiladeSE's page say the same (December 2026), and make keeping the original optional. Not checked against the real Mac files.
 
-The Nexus Mods files are built with `npx tauri build --no-bundle -- --no-default-features`, which drops the `online` feature: no update checks and no HTTP code. Nexus needs staff permission for programs that go online. The window hides what depends on it through `view.online`. `.github/nexus-zip.py` packs them with `.github/nexus-readme.txt`; GitHub builds them for all three systems as `nexus-*`. That build also stops WebView2 from contacting Microsoft.
+Update checks: every connection goes through `ask` (Nexus Mods) and `get` (GitHub) in `updates.rs`. Both downloads ask Nexus Mods about mods, DefiladeSE and this app. Only the GitHub download also asks GitHub, through the `github` feature. They run once when the app opens, unless `check_updates` in `settings.json` is off, and send nothing but page numbers and this app's name and version. The app only links to a newer version and never installs it. Nexus's file rules restrict programs that go online. The user emailed their staff in December 2026 and chose to ship the checks meanwhile; if staff refuse, take them out. There is no offline build.
+
+The Nexus Mods files are built with `npx tauri build --no-bundle -- --no-default-features`, which drops the `github` feature. `.github/nexus-zip.py` packs them with `.github/nexus-readme.txt`; GitHub builds them for all three systems as `nexus-*`. That build also stops WebView2 from contacting Microsoft.
 
 Mods and Nexus pages: no `mod.json` names its page, and some have a wrong author ("you", "Local"). Nexus file names carry the mod number, so `install.rs` saves it with the file size in `dmm-source.json` in the mod's folder. `nexus.rs` trusts it only if the page has an upload of exactly that size. A Nexus file version ("24") often differs from the mod's own ("1.1.5"), so never compare the two; an update is a newer live upload that replaces ours. Checked with 11 real downloads in December 2026.
 
@@ -52,6 +54,15 @@ The user asked for this. At rest the game folder holds the game's own DLL, and t
 Mac works the same way inside `Defilade.app`, with these differences. The kept original is moved back rather than copied, because an extra file would break the app's signature. The loader is signed for the local Mac if it has no valid signature. If the game is signed with the hardened runtime and no `disable-library-validation`, macOS refuses any loader, so Play stops with an explanation instead of re-signing the game. A test in `mac.rs` checks all this with a small real app on the Mac builder. Nobody has tried it with the real game yet.
 
 The game starts extra `Defilade.exe` processes for battles, so the loader has to stay until the last one closes.
+
+## Changelog
+
+`CHANGELOG.md` is built into the app and shown under Options, What's new. The user asked for these rules:
+
+- List only versions that were published to players, plus the upcoming one at the top. Newest first.
+- Write for players, in plain words: what they can now do or what was fixed, not how.
+- Every feature or fix that players notice adds its own line to the upcoming version's entry, in the same pull request.
+- The upcoming entry has no date. Add the date, as in `## 0.6.0 (2026-12-31)`, when taking the test label off to publish. A test fails if the app's version has no entry, or is a real release without a date.
 
 ## Rules
 

@@ -2,9 +2,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use dmm_core::{
+    changelog,
     extender::{self, Status},
     game::{Game, APP_ID},
-    install,
+    install, manager,
     mods::{self, Mod},
     nexus,
     order::{self, Key},
@@ -35,16 +36,28 @@ const CONFIG_DIR: &str = "DMM_CONFIG_DIR";
 #[derive(Default)]
 struct Busy(Mutex<()>);
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Settings {
     game_dir: Option<PathBuf>,
+    /// Look for updates without being asked.
+    check_updates: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            game_dir: None,
+            check_updates: true,
+        }
+    }
 }
 
 #[derive(Serialize)]
 struct View {
-    /// False in the Nexus Mods build, which leaves out update checks.
-    online: bool,
+    /// This app's own version.
+    version: &'static str,
+    check_updates: bool,
     game: Option<Game>,
     extender: Option<Status>,
     extender_version: Option<String>,
@@ -67,12 +80,28 @@ fn settings_file(app: &AppHandle) -> Result<PathBuf> {
     Ok(config_dir(app)?.join("settings.json"))
 }
 
-fn find_game(app: &AppHandle) -> Option<Game> {
+fn read_settings(app: &AppHandle) -> Settings {
     settings_file(app)
         .ok()
         .and_then(|f| std::fs::read(f).ok())
-        .and_then(|b| serde_json::from_slice::<Settings>(&b).ok())
-        .and_then(|s| Game::at(&s.game_dir?))
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn change_settings(app: &AppHandle, action: impl FnOnce(&mut Settings)) -> Result<()> {
+    let file = settings_file(app)?;
+    let mut settings = read_settings(app);
+    action(&mut settings);
+    file.parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&file, serde_json::to_vec_pretty(&settings)?))
+        .map_err(|e| format!("Could not save settings: {e}"))
+}
+
+fn find_game(app: &AppHandle) -> Option<Game> {
+    read_settings(app)
+        .game_dir
+        .and_then(|dir| Game::at(&dir))
         .or_else(Game::detect)
 }
 
@@ -98,7 +127,8 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         None => None,
     };
     View {
-        online: updates::ONLINE,
+        version: env!("CARGO_PKG_VERSION"),
+        check_updates: read_settings(&app).check_updates,
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
         running: game
@@ -132,6 +162,22 @@ fn check_mods(app: AppHandle) -> Result<Vec<nexus::Found>> {
     nexus::check(&game(&app)?, env!("CARGO_PKG_VERSION"))
 }
 
+/// Whether a newer version of this app is out.
+#[tauri::command(async)]
+fn check_manager() -> Result<manager::Answer> {
+    manager::check(env!("CARGO_PKG_VERSION"))
+}
+
+#[tauri::command(async)]
+fn set_check_updates(app: AppHandle, on: bool) -> Result<()> {
+    change_settings(&app, |s| s.check_updates = on)
+}
+
+#[tauri::command]
+fn changelog() -> Vec<changelog::Entry> {
+    changelog::entries()
+}
+
 /// Returns false if the person closed the picker.
 #[tauri::command(async)]
 fn choose_game(app: AppHandle) -> Result<bool> {
@@ -145,14 +191,7 @@ fn choose_game(app: AppHandle) -> Result<bool> {
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
     let game = Game::at(&path).ok_or("Defilade isn't in that folder")?;
-    let file = settings_file(&app)?;
-    let settings = Settings {
-        game_dir: Some(game.dir),
-    };
-    file.parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&file, serde_json::to_vec_pretty(&settings)?))
-        .map_err(|e| format!("Could not save settings: {e}"))?;
+    change_settings(&app, |s| s.game_dir = Some(game.dir))?;
     Ok(true)
 }
 
@@ -455,6 +494,10 @@ fn spawn_guard(game: &Game) -> Result<()> {
 enum Page {
     Extender,
     Mods,
+    /// This app on Nexus Mods.
+    Nexus,
+    /// This app on GitHub.
+    GitHub,
 }
 
 #[tauri::command(async)]
@@ -462,6 +505,8 @@ fn open_page(app: AppHandle, page: Page) -> Result<()> {
     let url = match page {
         Page::Extender => EXTENDER_PAGE,
         Page::Mods => MODS_PAGE,
+        Page::Nexus => manager::NEXUS_PAGE,
+        Page::GitHub => manager::GITHUB_PAGE,
     };
     app.opener()
         .open_url(url, None::<&str>)
@@ -477,8 +522,8 @@ fn main() {
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     // WebView2 contacts Microsoft on its own. The window needs nothing from the internet, so
-    // the build that never goes online stops that too. The first part is Tauri's default.
-    #[cfg(all(windows, not(feature = "online")))]
+    // the build that only asks Nexus Mods stops that. The first part is Tauri's default.
+    #[cfg(all(windows, not(feature = "github")))]
     for window in &mut context.config_mut().app.windows {
         window.additional_browser_args = Some(
             "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
@@ -496,6 +541,9 @@ fn main() {
             load,
             check_extender,
             check_mods,
+            check_manager,
+            set_check_updates,
+            changelog,
             open_mod_page,
             choose_game,
             choose_mods,
