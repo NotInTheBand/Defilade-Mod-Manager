@@ -6,9 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["online"]
-# Off in the files for Nexus Mods, which has rules about programs that go online.
-online = ["dmm-core/online"]
+default = ["github"]
+# Off in the files for Nexus Mods, so they contact nothing but Nexus Mods.
+github = ["dmm-core/github"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
