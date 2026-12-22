@@ -170,7 +170,7 @@ const commands = {
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: change(({ paths }) => {
-    const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "smoke" || (id === "input_helper" && state === "risky") ? [online, deletes] : [], trusted: false });
+    const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "smoke" || (id === "input_helper" && state === "risky") ? [online, deletes] : [], changes: null, trusted: false });
     if (paths[0].endsWith(".zip")) return { mods: [found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0")], failed: [], other: [] };
     if (state === "badzip") return { mods: [], failed: [{ file: "broken.zip", problem: "Could not read the file as a .zip, .7z or .rar archive" }], other: [] };
     return {
@@ -180,10 +180,10 @@ const commands = {
         found("Better Smoke (unpacked)", "smoke", "Better Smoke", "1.2", "new", null, true, false),
         found("Drone Controls Plus.7z", "drone", "Drone Controls Plus", "2.0.3", "same", "2.0.3", false, false),
         found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0"),
-        found("sight.zip", "sight", "Longer Sight Ranges", "1.0", "newer", "0.9.1"),
+        { ...found("sight.zip", "sight", "Longer Sight Ranges", "1.0", "newer", "0.9.1"), findings: [locked], changes: { changed: 3, added: 1, gone: 0, new_kinds: ["packed"], pages: null } },
         found("radio.rar", "radio", "Quiet Radio Chatter", "1.0.0", "older", "1.1.0", false, false),
         found("Squad Names 5 7 2026-12-19T08-10Z aa82Hs.zip", "names", "Squad Names", "1.0.4", "adds_page", "1.0.4"),
-        found("winter.zip", "winter", "Winter Camouflage", "1.2.0", "different", "1.2.0"),
+        { ...found("winter.zip", "winter", "Winter Camouflage", "1.2.0", "different", "1.2.0"), changes: { changed: 0, added: 0, gone: 2, new_kinds: [], pages: [6, 131] } },
       ],
       failed: [{ file: "Map textures.zip", problem: "No mod.json found in this archive, so it can't be installed automatically. Check the mod's page for its own instructions." }],
       other: ["ModSetup.exe", "readme.txt"],

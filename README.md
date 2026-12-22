@@ -84,6 +84,7 @@ If there is more than one mod, or something to point out, you see a list first a
 
 - If the same mod is in there more than once, the one that looks newest is ticked. That goes by the mod's version, then by the upload time in the name Nexus Mods gave the file, then by the file's date.
 - Mods you already have are marked as an update, older, or already installed. Older and already installed ones aren't ticked.
+- For a mod you already have, you see how many files the other copy changes, adds and leaves out. Pictures, sounds, settings and notes aren't counted. If it comes from another Nexus Mods page than your copy, it isn't ticked.
 - Mods that can do things outside the game are marked, and aren't ticked.
 - Files that can't be installed are listed with the reason, and don't stop the rest.
 

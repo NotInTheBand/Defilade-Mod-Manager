@@ -293,7 +293,7 @@ async function addMods(getPaths) {
   if (!found) return;
   const { mods, failed, other } = found;
   if (!mods.length) return say(nothingFound(failed, other), true);
-  const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && !unasked(mods[0]).length;
+  const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && !unasked(mods[0]).length && !mods[0].changes?.pages;
   const chosen = simple ? mods : await review(found);
   if (!chosen.length) return;
   // One archive can hold several mods.
@@ -306,7 +306,7 @@ async function addMods(getPaths) {
   run(() => {
     say(`Adding ${count(chosen.length, "mod")}…`);
     return invoke("install_mods", { items: [...items.values()] });
-  }, (names) => `Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`);
+  }, (names) => [`Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`, chosen.length === 1 && changesOf(chosen[0])].filter(Boolean).join(". "));
 }
 
 function nothingFound(failed, other) {
@@ -328,6 +328,15 @@ function stateOf(mod) {
   }
 }
 
+// What an update does to the installed copy. Empty for a new mod.
+function changesOf({ changes }) {
+  if (!changes) return "";
+  const { changed, added, gone } = changes;
+  const parts = [changed && `${count(changed, "file")} changed`, added && `${added} new`, gone && `${gone} gone`].filter(Boolean);
+  if (!changed && parts.length) parts[0] = parts[0].replace(" ", (added || gone) === 1 ? " file " : " files ");
+  return parts.length ? `Since your copy: ${parts.join(", ")}` : "The same files as your copy, apart from pictures, sounds, settings and notes";
+}
+
 // Shows what was found and resolves to the mods to install.
 function review({ mods, failed, other }) {
   const boxes = new Map();
@@ -344,7 +353,8 @@ function review({ mods, failed, other }) {
     box.type = "checkbox";
     // Left for the person to tick, so that it is a choice.
     const found = unasked(mod);
-    box.checked = mod.pick && !found.length;
+    const pages = mod.changes?.pages;
+    box.checked = mod.pick && !found.length && !pages;
     box.onchange = () => {
       // Only one copy of a mod can be installed.
       if (box.checked) for (const m of copies(mod)) boxes.get(m).checked = m === mod;
@@ -357,7 +367,9 @@ function review({ mods, failed, other }) {
     const li = el("li", mod.repeated && !first ? "copy" : "",
       el("label", "", box,
         el("span", "what", el("b", "", mod.name, mod.version && el("span", "muted", ` ${mod.version}`)), el("small", "", mod.file),
-          ...found.map((f) => el("small", "warn", icon("warn"), el("span", "", `${f.text} (${f.places.join("; ")})`)))),
+          mod.changes && el("small", "", changesOf(mod)),
+          pages && el("small", "warn", icon("warn"), el("span", "", `Your copy is from Nexus Mods page ${pages[0]}, and this one is from page ${pages[1]}. Check that it is the mod you want.`)),
+          ...found.map((f) => el("small", "warn", icon("warn"), el("span", "", `${mod.changes?.new_kinds.includes(f.kind) ? "New in this version: " : ""}${f.text} (${f.places.join("; ")})`)))),
         el("span", "flags", repeat, known, !repeat && !known && el("span", "muted", "New"))));
     li.title = mod.path;
     return li;
