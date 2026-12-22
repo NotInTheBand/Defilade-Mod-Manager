@@ -200,6 +200,26 @@ mod tests {
     }
 
     #[test]
+    fn remembers_the_page_of_a_7z_or_rar() {
+        use crate::unpack::tests::{make_7z, make_rar, Files};
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let files: Files = &[("cool/mod.json", br#"{"id":"cool","name":"Cool"}"#)];
+        for (id, kind) in [(12, "7z"), (13, "rar")] {
+            let name = format!("Cool {id} 3 2026-12-21T00-23Z lFH2U6TA0.{kind}");
+            let archive = t.path().join(name);
+            match kind {
+                "7z" => make_7z(&archive, files, 0),
+                _ => make_rar(&archive, rars::ArchiveVersion::Rar50, files),
+            }
+            assert_eq!(from_zip(&g, &archive).unwrap(), ["Cool"]);
+            let source = mods::list(&g)[0].source.clone().unwrap();
+            let size = fs::metadata(&archive).unwrap().len();
+            assert_eq!((source.mod_id, source.size), (id, size), "{kind}");
+        }
+    }
+
+    #[test]
     fn update_keeps_a_disabled_mod_disabled() {
         let t = tempfile::tempdir().unwrap();
         let (g, z) = (game(t.path()), t.path().join("a.zip"));

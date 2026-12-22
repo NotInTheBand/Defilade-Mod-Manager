@@ -235,14 +235,14 @@ fn is_unix_link(mode: u32) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use rars::{ArchiveVersion, Builder};
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
 
-    type Files<'a> = &'a [(&'a str, &'a [u8])];
+    pub(crate) type Files<'a> = &'a [(&'a str, &'a [u8])];
 
-    fn make_7z(path: &Path, files: Files, attributes: u32) {
+    pub(crate) fn make_7z(path: &Path, files: Files, attributes: u32) {
         let mut w = ArchiveWriter::create(path).unwrap();
         for (name, body) in files {
             let mut entry = ArchiveEntry::new_file(name);
@@ -253,7 +253,7 @@ mod tests {
         w.finish().unwrap();
     }
 
-    fn make_rar(path: &Path, version: ArchiveVersion, files: Files) {
+    pub(crate) fn make_rar(path: &Path, version: ArchiveVersion, files: Files) {
         let mut b = Builder::new(version);
         for (name, body) in files {
             b.add_bytes(name.as_bytes().to_vec(), body.to_vec(), None, None)
