@@ -7,6 +7,7 @@
 use crate::{
     ctx,
     game::Game,
+    is_damaged,
     mods::{self, Mod},
     nexus, order,
     share::{self, Item, List, Shared},
@@ -177,12 +178,20 @@ impl Presets {
         }
         let bytes = ctx(fs::read(file), "Could not read your presets")?;
         let saved = serde_json::from_slice::<Presets>(&bytes).ok();
-        saved.filter(|p| p.current < p.list.len()).ok_or_else(|| {
+        saved.filter(Presets::is_whole).ok_or_else(|| {
             format!(
                 "Your presets file is damaged. Fix or delete {}",
                 file.display()
             )
         })
+    }
+
+    fn is_whole(&self) -> bool {
+        self.current < self.list.len()
+    }
+
+    pub fn is_damaged(file: &Path) -> bool {
+        is_damaged(file, Presets::is_whole)
     }
 
     pub fn write(&self, file: &Path) -> Result<()> {
@@ -410,7 +419,18 @@ impl Preset {
         let wants = |m: &Mod| self.mods.iter().any(|e| e.on && e.id == m.id);
         let mods = mods::list(game);
         let mods: Vec<&Mod> = mods.iter().filter(|m| m.problem.is_none()).collect();
-        for m in mods.iter().filter(|m| m.enabled && !wants(m)) {
+        // Before anything moves, so that this can't stop halfway.
+        let off = mods.iter().filter(|m| m.enabled && !wants(m));
+        for m in off.clone() {
+            let same = |o: &&&Mod| o.root == m.root && o.entry == m.entry && !o.active_folder;
+            if mods.iter().any(|o| same(&o)) {
+                return Err(format!(
+                    "You have two copies of {}, one on and one off. Remove one of them first.",
+                    m.name
+                ));
+            }
+        }
+        for m in off {
             mods::set_enabled(game, m.root, &m.entry, m.active_folder, false)?;
         }
         for (i, m) in mods
@@ -621,6 +641,27 @@ mod tests {
     }
 
     #[test]
+    fn a_second_copy_stops_a_switch_before_it_starts() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b", "c"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
+        p.list.push(Preset {
+            name: "Nothing".into(),
+            mods: vec![],
+        });
+        // Someone unpacks a new version by hand while the old one is off.
+        add(&t.path().join("mods_disabled"), "b", "");
+        assert!(p.switch("Nothing", &g).unwrap_err().contains("two copies"));
+        assert_eq!(state(&g), "a+ b+ b- c+");
+        mods::remove(&g, 0, "b", false).unwrap();
+        p.switch("Nothing", &g).unwrap();
+        assert_eq!(state(&g), "a- b- c-");
+    }
+
+    #[test]
     fn checks_names_and_damaged_files() {
         let t = tempfile::tempdir().unwrap();
         let mut p = Presets::read(&t.path().join("none"), &[]).unwrap();
@@ -634,6 +675,16 @@ mod tests {
         for bad in ["{", r#"{"current":0,"list":[]}"#] {
             fs::write(&file, bad).unwrap();
             assert!(Presets::read(&file, &[]).is_err());
+            assert!(Presets::is_damaged(&file));
+            crate::set_aside(&file).unwrap();
+            assert!(!Presets::is_damaged(&file));
+            Presets::read(&file, &[]).unwrap().write(&file).unwrap();
+            assert!(!Presets::is_damaged(&file));
+        }
+        // Both damaged ones are still there.
+        for (name, text) in [("bad.damaged.json", "{"), ("bad.damaged-2.json", "[]}")] {
+            let kept = fs::read_to_string(t.path().join(name)).unwrap();
+            assert!(kept.ends_with(text), "{name}");
         }
     }
 }

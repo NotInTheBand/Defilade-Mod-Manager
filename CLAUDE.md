@@ -12,10 +12,11 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 - Clashes (also in the core): `script.rs` reads what a mod's scripts change, `conflicts.rs` finds where two mods change the same thing and which setting of each it depends on, `choices.rs` remembers settings changed to end a clash (`clashes.json`, beside `presets.json`), and `keys.rs` moves keys with the helper mod in `crates/dmm-core/helper`. Its `USED` lists the keys never offered, because the game, DefiladeSE or Steam uses them. The panel is `ui/clashes.js`. Try it with `cargo run -p dmm-core --example conflicts -- <fake game folder>`.
 - `dev/keys/run.sh`: tries that helper in a real Godot with DefiladeSE.
 - `dev/layers`: a prototype helper mod that stacks the scripts of two mods that replace the same game script. `dev/layers/test/run.sh` tries it in a real Godot with DefiladeSE. Not shipped or written by the app yet.
+- `dev/icon/make.py`: makes the app's icons from the Nexus Mods main picture without its background. Don't use `tauri icon`: sizes under 64 pixels are a simpler drawing.
 - `src-tauri`: thin Tauri commands over the core.
 - `ui`: the page. Mod text is untrusted, so set it with `textContent`, never `innerHTML`, and through `plain` where `el`, `say` or `ask` don't do that already. `stay_here` in `src-tauri` keeps the window from opening any other page.
 - A file name that comes from a mod goes through `holds` in `unpack.rs` before anything looks for it. On Windows, only checking whether `\\server\file` exists signs in to that server with the player's account.
-- `.github/workflows/build.yml`: lints, tests, builds and test-installs on all three systems. Run by hand with `draft_release` ticked, it also makes a draft GitHub release with the text in `.github/release-notes.md`. Only the user publishes it.
+- `.github/workflows/build.yml`: lints, tests, builds and test-installs on all three systems. Run by hand with `draft_release` ticked, it also makes a draft GitHub release with the text in `.github/release-notes.md`. Only the user publishes it. Actions are named by commit, a draft release is built only from `main` and without the build cache, and Cargo runs with `--locked`.
 - Mac builds are signed ad hoc (`signingIdentity: "-"`). Without that, macOS calls a downloaded app damaged and offers no way to open it.
 
 ## Commands
@@ -63,7 +64,7 @@ Files beside the game: `beside.rs` compares the names, sizes and dates of files 
 
 Saves: `campaigns`, `saved_games` (battles, `game/<16 hex characters>/g1.dsav`, first seen in v0.1.261, about 22 MB each) and the small files beside them in the user data folder. `Kind::of` sorts them. Anything it doesn't recognise is `Other`, which is named to the player and never put back unless ticked. A copy is a list of SHA-256s, and `files` holds each file once for all copies. `Space` limits what battles take, and separately what unknown files take, so that one can't push out the other. A file that was left out is listed with `kept: false`, so a restore doesn't mistake it for one that wasn't there. Mods can write to the lists, so treat them as untrusted. The `lock` beside a battle isn't copied; whether the game needs it to load hasn't been tried. Everything in `SKIP` in `saves.rs` is left alone. `solo_split` is how the menu and battle processes talk to each other, so never touch it. A restore copies the current saves first, and refuses if they differ from what the window showed. Checked against one real user folder in December 2026.
 
-The check (`check.rs`): DefiladeSE compiles any path in `entry`, `packs` and `load_script` and gives mods all of Godot, so nothing is contained. The check only informs. Never word a clean result as "safe". `install::add` refuses whatever isn't in the `Trusted` it is given, so a new way to add mods has to show the findings first. What the person accepted is in `trusted.json` beside `presets.json`. Many good mods build scripts at run time (`GDScript.new`), so that alone isn't flagged. Try changes against real mods with `cargo run -p dmm-core --example check_mods -- <mod folder>...`: of 12 downloads in December 2026, only Foot Soldier (an unreadable `.pck`) should ask. When a new DefiladeSE has been read through, add its fingerprint to `KNOWN` in `extender.rs`.
+The check (`check.rs`): DefiladeSE compiles any path in `entry`, `packs` and `load_script` and gives mods all of Godot, so nothing is contained. The check only informs. Never word a clean result as "safe". `install::add` refuses whatever isn't in the `Trusted` it is given, so a new way to add mods has to show the findings first. What the person accepted is in `trusted.json` beside `presets.json`. Many good mods build scripts at run time (`GDScript.new`), so that alone isn't flagged. `split` reads a script the way Godot does: without comments, and with every text in it looked at as a script of its own, because `"\n\tOS.execute"` in a text hides the call from a plain search. Any file can hold a script, so `holds_code` decides what is read, not the name. A member of `OS` that isn't in `HARMLESS` is asked about. Consent to something unreadable (`Kind::unreadable`) doesn't carry over to an update. Known ways past it: names put together at run time, folders climbed in a loop, and changing other mods inside the mods folder. Try changes against real mods with `cargo run -p dmm-core --example check_mods -- <mod folder>...`: of 12 downloads in December 2026, only Foot Soldier (an unreadable `.pck`) should ask. When a new DefiladeSE has been read through, add its fingerprint to `KNOWN` in `extender.rs`.
 
 ## Developer mode
 
@@ -94,7 +95,7 @@ The game starts extra `Defilade.exe` processes for battles, so the loader has to
 
 ## Version numbers
 
-The user asked for a calm pace (December 2026). 0.5.0 is the only version published so far.
+The user asked for a calm pace (December 2026). Published so far: 0.5.0 and 0.6.0, both on Nexus Mods on December 21 and 22.
 
 - A number is used up only when a version is published for players, on Nexus Mods or as a GitHub release. Merging a feature or making a test build doesn't use one.
 - Only fixes: raise the last number (0.6.1). New features, published together: raise the middle one (0.7.0). 0.10 can follow 0.9. Only the user decides when it is 1.0.
@@ -119,4 +120,5 @@ The user asked for a calm pace (December 2026). 0.5.0 is the only version publis
 - Never delete a mod: move it to `mods_removed`.
 - Unpack and check an archive fully before changing anything in the game folder. Treat every archive as hostile (path escapes, links, huge files): every entry name goes through `safe_path` in `unpack.rs`, and a mod's id through `is_safe_name`. The archive libraries are pure Rust so that a hostile file can't exploit C code, and `rars` is built without its encryption and writing features.
 - Linux means the Windows build under Proton. There is no native Linux build of the game that we know of.
+- After any change to `Cargo.lock`, run `python .github/licences.py` and commit `THIRD-PARTY-LICENSES.txt`, which ships with the app. CI checks it.
 - Update `README.md` when behaviour changes.

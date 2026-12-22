@@ -1,5 +1,7 @@
 Defilade Mod Management installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/). It is an unofficial community project, and this is an early version, so back up your saves before modding.
 
+**Mac and Linux, including Steam Deck, haven't been tried with the real game yet.** The Mac and Linux versions install and open on test computers, but only the Windows version has been used to play. If you try one of the others, please [report how it goes](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues).
+
 ## Download
 
 | System | File |
@@ -15,6 +17,16 @@ These builds aren't signed with a paid certificate, so your system may warn you 
 - **Mac:** drag the app to Applications and try to open it. Then go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**.
 - **Linux AppImage:** allow the file to run as a program in its properties, or use `chmod +x`.
 
+If you use the `.zip` version from Nexus Mods on Windows, delete that program after you install this one. Your mods, presets and settings stay.
+
+## Fixed since 0.5.0
+
+- On Windows, the game could start without your mods after you pressed **Play**.
+- Going back to vanilla after a game with mods is more reliable, also when the disk is full or files were moved or deleted.
+- Damaged presets no longer leave you stuck, and switching presets no longer stops halfway when you have two copies of a mod.
+
+The [changelog](https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/v{{version}}/CHANGELOG.md) lists everything that is new.
+
 ## What it does
 
 - Finds Defilade in your Steam libraries.
@@ -26,9 +38,10 @@ These builds aren't signed with a paid certificate, so your system may warn you 
 - Changes the order mods load in, and the mods' own settings.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
+- Looks through each mod's files, and warns you before you add one that can do things outside the game.
 - Shows when a mod needs another mod that is missing or off.
 - Points out mods that clash, and lets you change a key or turn off just the part that clashes.
-- Tells you which mods didn't load in your last game and why, and when Defilade was updated since.
+- Tells you which mods didn't load in your last game and why, if the game crashed, and when Defilade was updated since.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
 - Has a developer mode for people who make mods, with a live log and a check for mistakes in scripts.
@@ -43,11 +56,11 @@ It never changes `Defilade.exe` or `Defilade.pck`.
 3. In the manager, choose **Add mods** and pick that file. Install other mods the same way.
 4. Choose **Play with mods**, then press **F9** in the game to see your mods.
 
-Mods are scripts that run with the same access to your computer as the game. Only install ones you trust.
+Mods are scripts that run with the same access to your computer as the game. Only install ones you trust. The manager warns you about some risky mods, but no warning doesn't mean a mod is safe.
 
-## Known limits
+## Internet use
 
-- Only the Windows version has been used with the real game. If you try it on Linux, Steam Deck or Mac, please [report how it goes](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues).
+When it opens, the manager asks Nexus Mods and GitHub if there are newer versions of itself, DefiladeSE and your mods. It asks Nexus Mods again when you add or remove a mod. It sends Nexus Mods the page numbers of your mods and the manager's own version, and nothing about you. It never downloads or installs anything by itself. To turn this off, open **Options** and untick **Look for updates by itself**.
 
 `SHA256SUMS.txt` lists checksums, if you want to check a download.
 
