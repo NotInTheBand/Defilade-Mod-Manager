@@ -2,6 +2,7 @@
 //! more than once, and mods that are installed already, so the person can choose.
 
 use crate::{
+    check::{self, Finding},
     ctx,
     extender::{self, Status, EXTENDER_FOLDER},
     game::Game,
@@ -48,6 +49,10 @@ pub struct Candidate {
     pub repeated: bool,
     /// Worth installing. At most one of the copies of a mod is.
     pub pick: bool,
+    /// What it can do beyond the game.
+    pub findings: Vec<Finding>,
+    /// The person accepted all of that before. Filled in by the caller, who knows.
+    pub trusted: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -220,7 +225,7 @@ fn candidates(
         .ok()
         .filter(|m| m.is_file())
         .map(|m| m.len());
-    let make = |id: &str, name: &str, version: String, state, installed| Candidate {
+    let make = |id: &str, name: &str, version: String, state, installed, findings| Candidate {
         path: path.into(),
         file: file.into(),
         id: id.into(),
@@ -230,6 +235,8 @@ fn candidates(
         installed,
         repeated: false,
         pick: !matches!(state, State::Same | State::Older),
+        findings,
+        trusted: false,
     };
     install::look(game, path, |found| {
         if let Some((_, folder)) = &found.extender {
@@ -246,9 +253,10 @@ fn candidates(
                 version,
                 state,
                 old,
+                found.check_extender(),
             )]);
         }
-        let mods = found.mods.iter().map(|(_, m)| {
+        let mods = found.mods.iter().map(|(dir, m)| {
             let old = installed.iter().find(|o| o.id.eq_ignore_ascii_case(&m.id));
             let state = match old {
                 None => State::New,
@@ -267,7 +275,14 @@ fn candidates(
             };
             let name = if m.name.is_empty() { &m.id } else { &m.name };
             let old = old.map(|o| o.version.clone());
-            make(&m.id, name, m.version.clone(), state, old)
+            make(
+                &m.id,
+                name,
+                m.version.clone(),
+                state,
+                old,
+                check::folder(dir),
+            )
         });
         Ok(mods.collect())
     })
@@ -352,9 +367,18 @@ fn newer(a: &Candidate, b: &Candidate) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::install::{add, tests::make_zip};
+    use crate::check::Trusted;
+    use crate::install::tests::make_zip;
     use crate::mods::tests::game;
     use crate::unpack::tests::{make_7z, make_rar};
+
+    fn add(g: &Game, item: &Path, only: Option<&[String]>) -> Result<Vec<String>> {
+        let mut trusted = Trusted::default();
+        for m in scan(g, &[item.into()])?.mods {
+            trusted.trust(&m.id, &m.findings);
+        }
+        install::add(g, item, only, &trusted)
+    }
 
     fn json(id: &str, version: &str) -> String {
         format!(r#"{{"id":"{id}","name":"{id}","version":"{version}"}}"#)

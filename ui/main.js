@@ -17,6 +17,7 @@ let renaming = null;
 let update = { state: "none" };
 let manager = { state: "none" }; // Whether a newer version of this app is out.
 let checkedVersion;
+let checks = { mods: new Map(), asked: "" }; // What the files of the installed mods can do.
 let nexus = { state: "none", mods: new Map(), asked: "" }; // What Nexus Mods says about the installed mods.
 
 // Mod details come from other people's files, so they are only ever set as text.
@@ -130,7 +131,27 @@ function keepFocus(redraw) {
   focusAgain();
 }
 
-const setEnabled = (mod, enabled) => run(() => invoke("set_enabled", { key: keyOf(mod), enabled }));
+// What a mod can do beyond the game that the person hasn't accepted yet.
+const unasked = (found) => (found && !found.trusted ? found.findings.filter((f) => f.asks) : []);
+const checkOf = (mod) => checks.mods.get(placeOf(mod));
+const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
+
+async function setEnabled(mod, enabled) {
+  const found = enabled ? unasked(checkOf(mod)) : [];
+  if (found.length) {
+    const what = found.map((f) => `it ${lowerFirst(f.text)}`).join("; ");
+    if (!(await ask(`Turn on ${mod.name}? The check found that ${what}. Only turn it on if you trust whoever made it.`, "Turn on"))) return drawTable();
+  }
+  run(async () => {
+    if (found.length) await trust(mod);
+    await invoke("set_enabled", { key: keyOf(mod), enabled });
+  });
+}
+
+async function trust(mod) {
+  await invoke("trust_mod", { key: keyOf(mod) });
+  checks.asked = "";
+}
 
 async function removeMod(mod) {
   if (await ask(`Remove ${mod.name}? Its files move to the mods_removed folder, so you can get them back.`, "Remove"))
@@ -183,15 +204,19 @@ async function addMods(getPaths) {
   if (!found) return;
   const { mods, failed, other } = found;
   if (!mods.length) return say(nothingFound(failed, other), true);
-  const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick;
+  const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && !unasked(mods[0]).length;
   const chosen = simple ? mods : await review(found);
   if (!chosen.length) return;
   // One archive can hold several mods.
   const items = new Map();
-  for (const { path, id } of chosen) items.set(path, [...(items.get(path) ?? []), id]);
+  for (const { path, id, findings } of chosen) {
+    if (!items.has(path)) items.set(path, { path, ids: [], accepted: {} });
+    items.get(path).ids.push(id);
+    items.get(path).accepted[id] = findings.map((f) => f.kind);
+  }
   run(() => {
     say(`Adding ${count(chosen.length, "mod")}…`);
-    return invoke("install_mods", { items: [...items].map(([path, ids]) => ({ path, ids })) });
+    return invoke("install_mods", { items: [...items.values()] });
   }, (names) => `Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`);
 }
 
@@ -228,7 +253,9 @@ function review({ mods, failed, other }) {
   $("review-mods").replaceChildren(...mods.map((mod) => {
     const box = el("input");
     box.type = "checkbox";
-    box.checked = mod.pick;
+    // Left for the person to tick, so that it is a choice.
+    const found = unasked(mod);
+    box.checked = mod.pick && !found.length;
     box.onchange = () => {
       // Only one copy of a mod can be installed.
       if (box.checked) for (const m of copies(mod)) boxes.get(m).checked = m === mod;
@@ -240,7 +267,8 @@ function review({ mods, failed, other }) {
     const known = mod.state !== "new" && el("span", mod.state === "newer" ? "new" : "muted", stateOf(mod));
     const li = el("li", mod.repeated && !first ? "copy" : "",
       el("label", "", box,
-        el("span", "what", el("b", "", mod.name, mod.version && el("span", "muted", ` ${mod.version}`)), el("small", "", mod.file)),
+        el("span", "what", el("b", "", mod.name, mod.version && el("span", "muted", ` ${mod.version}`)), el("small", "", mod.file),
+          ...found.map((f) => el("small", "warn", icon("warn"), el("span", "", `${f.text} (${f.places.join("; ")})`)))),
         el("span", "flags", repeat, known, !repeat && !known && el("span", "muted", "New"))));
     li.title = mod.path;
     return li;
@@ -248,8 +276,10 @@ function review({ mods, failed, other }) {
   const ids = new Set(mods.map((m) => m.id.toLowerCase()));
   const twice = new Set(mods.filter((m) => m.repeated).map((m) => m.id.toLowerCase())).size;
   const have = new Set(mods.filter((m) => ["same", "adds_page"].includes(m.state)).map((m) => m.id.toLowerCase())).size;
+  const risky = new Set(mods.filter((m) => unasked(m).length).map((m) => m.id.toLowerCase())).size;
   $("review-title").textContent = `Found ${count(ids.size, "mod")}`;
   $("review-text").textContent = [
+    risky && `${ids.size === 1 ? "It needs" : `${risky} ${risky === 1 ? "needs" : "need"}`} a closer look. Mods aren't limited to the game, so only tick what you trust.`,
     twice && `${twice} ${twice === 1 ? "is" : "are"} in there more than once.`,
     have && `${have} ${have === 1 ? "is" : "are"} already installed.`,
     failed.length && `${count(failed.length, "file")} can't be added, listed at the end.`,
@@ -289,6 +319,7 @@ function status(mod) {
   if (mod.problem) return el("span", "warn", icon("warn"), "Won't load");
   if (!mod.enabled) return "Off";
   if (mod.missing.length) return el("span", "warn", icon("warn"), isOpen() ? "Missing" : "Missing a mod");
+  if (unasked(checkOf(mod)).length) return el("span", "warn", icon("warn"), "Check this");
   if (mod.enabled && otherVersion(mod)) return el("span", "new", icon("info"), "Other version");
   if (onNexus(mod)?.update) return el("span", "new", icon("up"), isOpen() ? "Update" : "Update available");
   return view.extender === "installed" ? "Ready" : "On";
@@ -472,7 +503,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, onNexus(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, onNexus(mod), checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -511,6 +542,8 @@ function drawDetails() {
 
   if (!mod.problem) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
 
+  body.append(checkSection(mod));
+
   if (place >= 0) {
     const earlier = button("earlier", "", () => move(mod, place - 1), icon("up"), "Earlier");
     const later = button("later", "", () => move(mod, place + 1), icon("later"), "Later");
@@ -532,6 +565,18 @@ function drawDetails() {
     button("open", "", () => run(() => invoke("open_mod", { key: keyOf(mod) })), icon("folder"), "Open folder"), remove);
   $("details").replaceChildren(body, foot);
   if (same) body.scrollTop = scroll;
+}
+
+function checkSection(mod) {
+  const section = el("section", "", el("h3", "", "What it can do"));
+  const found = checkOf(mod);
+  if (!found) section.append(el("p", "muted", "Checking its files…"));
+  else if (!found.findings.length) section.append(el("p", "", "Nothing found that reaches beyond the game."));
+  else section.append(el("ul", "can", ...found.findings.map((f) =>
+    el("li", f.asks && !found.trusted ? "warn" : "", icon(f.asks ? "warn" : "info"), el("span", "", f.text, el("small", "", f.places.join("; ")))))));
+  if (unasked(found).length) section.append(button("trust", "", () => run(() => trust(mod)), icon("tick"), "I trust this mod"));
+  section.append(el("p", "note", "This check can miss things. Only use mods from people you trust."));
+  return section;
 }
 
 // Something typed but not saved yet.
@@ -697,6 +742,8 @@ function drawIssues() {
       const { text, action } = need(id, `${mod.name} needs`);
       add(true, text, action);
     }
+  for (const mod of view.mods.filter((m) => m.enabled && unasked(checkOf(m)).length))
+    add(true, `${mod.name} needs a closer look before you play.`, showButton(mod));
   for (const mod of view.mods.filter((m) => m.problem))
     add(true, `${mod.name} won't load.`, showButton(mod));
   const seen = new Set();
@@ -778,6 +825,30 @@ async function checkExtender() {
   update = result;
   drawOptions();
   drawIssues();
+}
+
+// Looks at the files again only when a mod was added or updated, or when `again` is set.
+async function checkFiles(again = false) {
+  const asked = JSON.stringify(view.mods.map((m) => [placeOf(m), m.version, m.source]).sort());
+  if (asked === checks.asked && !again) return;
+  checks.asked = asked;
+  let found;
+  try {
+    found = await invoke("check_files");
+  } catch (e) {
+    console.warn(e);
+    checks.asked = "";
+    return;
+  }
+  if (asked !== checks.asked) return; // Replaced by a newer check.
+  // The same folder name can be there both on and off. Then the one with a warning counts.
+  checks.mods = new Map(found.sort((x, y) => unasked(x).length - unasked(y).length).map((f) => [placeOf(f), f]));
+  if (document.body.classList.contains("dragging")) return; // Drawn when the row is dropped.
+  keepFocus(() => {
+    drawTable();
+    drawDetails();
+    drawIssues();
+  });
 }
 
 // Asks again only when a mod was added, updated or removed, or when `again` is set.
@@ -1073,6 +1144,7 @@ async function refresh() {
   if (turn !== loads) return; // A newer refresh has started.
   view = next;
   draw();
+  checkFiles();
   // What was found out about another version no longer counts.
   if (checkedVersion !== (view.extender_version ?? "")) update = { state: "none" };
   if (!view.check_updates) return drawOptions();
@@ -1104,6 +1176,7 @@ $("last-open").onclick = openReport;
 $("report-copy").onclick = copyReport;
 $("refresh").onclick = async () => {
   await run(async () => {});
+  checkFiles(true);
   if (view.check_updates) checkMods(true);
 };
 $("check-all").onclick = () => {
