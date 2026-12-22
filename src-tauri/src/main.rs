@@ -15,6 +15,7 @@ use dmm_core::{
     mods::{self, Mod},
     names::{self, Affected, Hits, Reference, Show},
     nexus::{self, Source, Trouble},
+    notes,
     order::{self, Key},
     presets::{self, Presets},
     report::{self, LastGame},
@@ -111,6 +112,7 @@ struct View {
 #[derive(Serialize)]
 struct Developer {
     reload: bool,
+    find_mistakes: bool,
     /// Ids of the mods being worked on.
     mods: Vec<String>,
     godot: Option<PathBuf>,
@@ -279,6 +281,7 @@ fn view_developer(app: &AppHandle, game: &Game, mods: &[Mod]) -> Option<Develope
     };
     config.on.then(|| Developer {
         reload: config.reload,
+        find_mistakes: config.find_mistakes,
         mods: config.mods,
         godot: config.godot,
         links: mods.iter().filter_map(link).collect(),
@@ -659,6 +662,13 @@ fn developer_reload_on_save(app: AppHandle, busy: State<Busy>, on: bool) -> Resu
     change_developer(&app, |c| c.reload = on)
 }
 
+/// Takes effect when the mods are loaded next.
+#[tauri::command(async)]
+fn developer_find_mistakes(app: AppHandle, busy: State<Busy>, on: bool) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    change_developer(&app, |c| c.find_mistakes = on)
+}
+
 #[tauri::command(async)]
 fn developer_work_on(app: AppHandle, busy: State<Busy>, key: Key, on: bool) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -673,12 +683,32 @@ fn developer_new_mod(
     busy: State<Busy>,
     name: String,
     author: String,
+    notes: bool,
 ) -> Result<String> {
     change(&app, &busy, |game| {
         let id = developer::new_mod(game, &name, &author)?;
+        if let Some(root) = game.mod_roots.first().filter(|_| notes) {
+            // The mod is there either way, and its details offer the notes again.
+            let _ = notes::write(game, &root.join(&id));
+        }
         change_developer(&app, |c| c.work_on(&id, true))?;
         Ok(id)
     })
+}
+
+/// Puts notes for AI assistants in the mod's own folder.
+#[tauri::command(async)]
+fn developer_notes(app: AppHandle, busy: State<Busy>, key: Key) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    let m = find_mod(&game, &key)?;
+    notes::write(&game, &mods::path_of(&game, &m))
+}
+
+/// How the game is built, to paste into an assistant that can't read files.
+#[tauri::command]
+fn developer_guide() -> &'static str {
+    notes::GUIDE
 }
 
 /// Asks for the folder of a mod and looks at it. Nothing if the person closed the picker.
@@ -1146,8 +1176,11 @@ fn main() {
             snapshot_ask,
             snapshot_delete,
             developer_reload_on_save,
+            developer_find_mistakes,
             developer_work_on,
             developer_new_mod,
+            developer_notes,
+            developer_guide,
             developer_look,
             developer_link,
             developer_choose_godot,

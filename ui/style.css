@@ -323,3 +323,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #names-list { height: calc(100vh - 330px); }
 #names-count { margin-top: 8px; }
 .listing li small { display: block; }
+
+/* A button below a setting. */
+.after { margin-top: 10px; }
+#dev-guide { margin-top: 8px; }

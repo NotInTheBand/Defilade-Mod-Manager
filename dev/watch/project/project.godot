@@ -1,0 +1,4 @@
+config_version=5
+[application]
+config/name="Defilade stand-in"
+run/main_scene="res://boot.tscn"

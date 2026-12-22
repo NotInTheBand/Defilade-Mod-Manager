@@ -22,6 +22,7 @@ pub mod mods;
 pub mod names;
 pub mod newest;
 pub mod nexus;
+pub mod notes;
 pub mod order;
 pub mod presets;
 pub mod report;
