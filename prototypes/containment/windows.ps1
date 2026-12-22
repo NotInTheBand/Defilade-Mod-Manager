@@ -13,9 +13,8 @@ $reports = 'D:\reports'
 foreach ($d in "$env:GAME\mods", $env:SAVE, $reports, "$env:USERPROFILE\Documents", "$env:USERPROFILE\Desktop", "$env:LOCALAPPDATA\FakeBrowser") { mkdir $d -Force | Out-Null }
 'x' > "$env:GAME\game.txt"; 'x' > "$env:SAVE\save.txt"; 'x' > "$env:DRIVE\file.txt"
 'x' > "$env:USERPROFILE\Documents\secret.txt"; 'x' > "$env:LOCALAPPDATA\FakeBrowser\cookies"
-foreach ($d in $env:GAME, $env:SAVE, $reports, 'D:\godot') {
-  & $fence grant $d
-}
+& $fence read $env:GAME
+foreach ($d in "$env:GAME\mods", $env:SAVE, $reports, 'D:\godot') { & $fence change $d }
 icacls $reports /setintegritylevel '(OI)(CI)low' | Select-Object -Last 1
 $victim = Start-Process $probe serve -PassThru -WindowStyle Hidden
 $env:VICTIM = $victim.Id
@@ -29,6 +28,8 @@ for ($i = 0; $i -lt 60; $i++) {
   Start-Sleep 5
 }
 "$(Get-Date -f T) $(Get-Content "$reports\wait.txt")"
+"files in Steam's folder: $((Get-ChildItem $env:STEAMLIKE -Recurse -File).Count)"
+& $fence nochange $env:STEAMLIKE
 Get-Process steam* | Format-Table Id, SessionId, Name
 foreach ($m in 'medium', 'low', 'fenced', 'tight', 'tighter', 'appcontainer') {
   "`n===== $m"

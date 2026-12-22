@@ -1,11 +1,18 @@
 //! fence <mode> <seconds, or 0 to not wait> <command line>
-//! fence grant <folder>
+//! fence read|change|nochange <folder>
 #[cfg(windows)]
 fn main() {
-    use containment::{grant, launch, wait, Mode};
+    use containment::{grant, launch, wait, Access, Mode};
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args[0] == "grant" {
-        println!("grant {}: {:?}", args[1], grant(&args[1]));
+    let access = match args[0].as_str() {
+        "read" => Some(Access::Read),
+        "change" => Some(Access::Change),
+        "nochange" => Some(Access::NoChange),
+        _ => None,
+    };
+    if let Some(access) = access {
+        let start = std::time::Instant::now();
+        println!("{} {}: {:?}, {:?}", args[0], args[1], grant(&args[1], access), start.elapsed());
         return;
     }
     let mode = Mode::parse(&args[0]).expect("mode");

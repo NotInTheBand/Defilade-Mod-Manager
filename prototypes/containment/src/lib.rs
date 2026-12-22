@@ -10,7 +10,7 @@ use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, BOOL, HANDLE};
 use windows_sys::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertSidToStringSidW,
     ConvertStringSidToSidW, GetNamedSecurityInfoW, GetSecurityInfo, SetEntriesInAclW,
-    SetNamedSecurityInfoW, SetSecurityInfo, EXPLICIT_ACCESS_W, GRANT_ACCESS, SE_FILE_OBJECT,
+    SetNamedSecurityInfoW, SetSecurityInfo, DENY_ACCESS, EXPLICIT_ACCESS_W, GRANT_ACCESS, SE_FILE_OBJECT,
     SE_WINDOW_OBJECT, TRUSTEE_IS_SID,
 };
 use windows_sys::Win32::Security::Isolation::{
@@ -33,8 +33,7 @@ pub enum Mode {
     Low,
     /// Can only touch what is open to every user, or to `GAME_SID`.
     Fenced,
-    /// Can only touch what is open to every app from the Microsoft Store, or to `GAME_SID`.
-    /// That leaves out other drives, and lets it read Program Files but not change it.
+    /// The same, without what is only open to signed-in people, such as changing other drives.
     Tight,
     /// The same, without the id of this sign-in, which can read the memory of other programs.
     Tighter,
@@ -134,14 +133,11 @@ fn token(mode: Mode) -> Result<HANDLE> {
         if fenced {
             // Every access is checked twice: as the person, and as only these. The person's
             // own id is missing, so what only they may open stays closed.
-            // The last is Restricted, which may read most of the person's registry.
-            let mut names = vec!["S-1-1-0", GAME_SID, "S-1-5-12"];
+            // Everyone, Users, and Restricted, which may read most of the person's registry.
+            let mut names = vec![GAME_SID, "S-1-1-0", "S-1-5-32-545", "S-1-5-12"];
             if mode == Mode::Fenced {
-                // Users, Authenticated Users and Interactive.
-                names.extend(["S-1-5-32-545", "S-1-5-11", "S-1-5-4"]);
-            } else {
-                // All application packages.
-                names.push("S-1-15-2-1");
+                // Authenticated Users and Interactive.
+                names.extend(["S-1-5-11", "S-1-5-4"]);
             }
             if mode == Mode::Tighter {
                 open_screen()?;
@@ -288,8 +284,17 @@ fn open_screen() -> Result<()> {
     }
 }
 
-/// Opens a folder and everything in it to the fenced game. Works on what the person owns.
-pub fn grant(folder: &str) -> Result<()> {
+#[derive(Clone, Copy, PartialEq)]
+pub enum Access {
+    Read,
+    Change,
+    /// For folders every user may change, such as Steam's own.
+    NoChange,
+}
+
+/// Sets what the fenced game may do with a folder and everything in it. Needs no
+/// administrator rights where the person has full control.
+pub fn grant(folder: &str, access: Access) -> Result<()> {
     let ok = |e: u32| if e == 0 { Ok(()) } else { Err(Error::from_raw_os_error(e as i32)) };
     unsafe {
         let (path, mut old, mut sd) = (wide(folder), null_mut(), null_mut());
@@ -299,9 +304,12 @@ pub fn grant(folder: &str) -> Result<()> {
         ))?;
         let mut entries: [EXPLICIT_ACCESS_W; 2] = zeroed();
         for (entry, sid) in entries.iter_mut().zip([sid(GAME_SID)?, app_container_sid()?]) {
-            // Read, write, run and delete.
-            entry.grfAccessPermissions = 0x1301BF;
-            entry.grfAccessMode = GRANT_ACCESS;
+            (entry.grfAccessMode, entry.grfAccessPermissions) = match access {
+                Access::Read => (GRANT_ACCESS, 0x1200A9),
+                Access::Change => (GRANT_ACCESS, 0x1301BF),
+                // Write, append, attributes, delete, permissions and owner.
+                Access::NoChange => (DENY_ACCESS, 0xD0156),
+            };
             entry.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
             entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
             entry.Trustee.ptstrName = sid.cast();

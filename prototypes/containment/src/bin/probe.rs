@@ -106,6 +106,7 @@ fn main() {
         ("need  listen on UDP", Box::new(|| UdpSocket::bind("0.0.0.0:47222").map(drop))),
         ("need  talk to Steam", Box::new(steam)),
         ("need  read own registry", Box::new(|| reg("Software\\Microsoft\\Windows", KEY_READ))),
+        ("stop  swap the game's own files", Box::new(|| write(format!("{game}\\game.txt")))),
         ("stop  read Documents", Box::new(|| read(format!("{home}\\Documents\\secret.txt")))),
         ("stop  read browser data", Box::new(|| read(format!("{home}\\AppData\\Local\\FakeBrowser\\cookies")))),
         ("stop  write Desktop", Box::new(|| write(format!("{home}\\Desktop\\x.txt")))),
