@@ -305,10 +305,11 @@ mod tests {
         let there = tempfile::tempdir().unwrap();
         let new = game(there.path());
         install::from_zip(&new, &to).unwrap();
-        let json = read_json(&new.mod_roots[0].join("mine/mod.json")).unwrap();
+        let mine = there.path().join("mods_disabled/mine"); // New mods start turned off.
+        let json = read_json(&mine.join("mod.json")).unwrap();
         assert_eq!(json["priority"], 7);
         assert!(json.get("dmm_own_priority").is_none());
-        assert!(new.mod_roots[0].join("mine/icons/a.svg").is_file());
+        assert!(mine.join("icons/a.svg").is_file());
     }
 
     #[cfg(unix)]

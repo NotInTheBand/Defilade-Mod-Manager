@@ -12,6 +12,8 @@ const SWITCHES = { "se-solo": "single_process_sp", "se-badge": "show_corner_badg
 
 let view = { mods: [] };
 let picked = null; // Key of the mod shown in the details panel, or { gone: id } for one that isn't installed.
+const chosen = new Set(); // Places of the mods selected to be turned on or off together.
+let anchor = null; // Where a selection with Shift starts.
 let shown = ""; // What the details panel was drawn from, so it is only redrawn when that changes.
 let renaming = null;
 let update = { state: "none" };
@@ -84,6 +86,21 @@ function onNexus(mod) {
   const known = mod.source && nexus.mods.get(placeOf(mod));
   return known && known.size === mod.source.size && known.mod_id === mod.source.mod_id ? known.details : undefined;
 }
+// Why a mod's file can't be downloaded any more. An author can take a mod down too, and a virus
+// scan can be wrong, so none of this may say that a mod is harmful.
+const TROUBLE = {
+  staff: { flag: "Removed by staff", said: "Nexus Mods staff removed", more: "The manager can't see why. Staff remove mods that break a rule, and mods that are harmful. If this one was harmful, turning it off doesn't undo what it already did, so also scan your computer." },
+  quarantined: { flag: "Flagged by scan", said: "Nexus Mods' virus scan flagged your copy of", more: "Downloads of that file are stopped. This happens to harmless mods too, and staff may still clear it. The mod's page may say more." },
+  review: { flag: "Under review", said: "Nexus Mods staff are looking into", more: "Its page is closed until they are done. That doesn't mean something is wrong with it." },
+  gone: { said: "The author removed or hid", more: "It won't get updates while its page is closed. Authors do this for all kinds of reasons." },
+};
+const keptName = (mod, trouble) => `${mod.source.mod_id}/${mod.source.size}/${trouble}`;
+// What to warn about: not when only the author took it down, or when the person keeps it anyway.
+function takenDown(mod) {
+  const trouble = onNexus(mod)?.trouble;
+  return TROUBLE[trouble]?.flag && !view.kept.includes(keptName(mod, trouble)) ? TROUBLE[trouble] : null;
+}
+
 // Nexus knows the real author. Some mods say "you" or "Local" in their own files.
 const authorOf = (mod) => onNexus(mod)?.author || (["you", "local"].includes(mod.author.toLowerCase()) ? "" : mod.author);
 const versionOf = (mod) => mod.version || onNexus(mod)?.version || "";
@@ -140,16 +157,38 @@ const unasked = (found) => (found && !found.trusted ? found.findings.filter((f) 
 const checkOf = (mod) => checks.mods.get(placeOf(mod));
 const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
 
-async function setEnabled(mod, enabled) {
-  const found = enabled ? unasked(checkOf(mod)) : [];
-  if (found.length) {
-    const what = found.map((f) => `it ${lowerFirst(f.text)}`).join("; ");
-    if (!(await ask(`Turn on ${mod.name}? The check found that ${what}. Only turn it on if you trust whoever made it.`, "Turn on"))) return drawTable();
+const setEnabled = (mod, enabled) => setAllEnabled([mod], enabled);
+
+async function setAllEnabled(mods, enabled, done) {
+  const risky = enabled ? mods.filter((m) => unasked(checkOf(m)).length) : [];
+  const down = enabled ? mods.filter(takenDown) : [];
+  const doubtful = mods.filter((m) => risky.includes(m) || down.includes(m));
+  if (doubtful.length) {
+    const what = (mod) => unasked(checkOf(mod)).map((f) => `it ${lowerFirst(f.text)}`).join("; ");
+    const why = (mod) => {
+      const { said, more } = takenDown(mod) ?? {};
+      const nexus = said && (mods.length === 1 ? `${said} this mod. ${more}` : `${said} it.`);
+      return [nexus, risky.includes(mod) && `The check found that ${what(mod)}.`].filter(Boolean).join(" ");
+    };
+    const question = mods.length === 1
+      ? `Turn on ${mods[0].name}? ${why(mods[0])}${risky.length ? " Only turn it on if you trust whoever made it." : ""}`
+      : `Turn on ${count(mods.length, "mod")}? ${doubtful.length === 1 ? "One needs" : `${doubtful.length} need`} a closer look:\n\n${doubtful.map((m) => `${m.name}: ${why(m)}`).join("\n")}\n\nOnly turn them on if you trust whoever made them.`;
+    if (!(await ask(question, "Turn on"))) return void drawTable();
   }
-  run(async () => {
-    if (found.length) await trust(mod);
-    await invoke("set_enabled", { key: keyOf(mod), enabled });
-  });
+  await run(async () => {
+    for (const mod of risky) await trust(mod);
+    await invoke("set_all_enabled", { keys: mods.map(keyOf), enabled });
+  }, done);
+}
+
+// With two copies of a mod, only one can load, so turning on many leaves the other off.
+const canTurnOn = (mods) => mods.filter((m, i) => !m.enabled
+  && !view.mods.some((o) => o.id === m.id && o.enabled) && mods.findIndex((o) => o.id === m.id) === i);
+
+async function setMany(mods, enabled) {
+  const change = enabled ? canTurnOn(mods) : mods.filter((m) => m.enabled);
+  if (change.length) await setAllEnabled(change, enabled, `Turned ${enabled ? "on" : "off"} ${count(change.length, "mod")}`);
+  return change;
 }
 
 async function trust(mod) {
@@ -276,20 +315,29 @@ async function addMods(getPaths) {
   if (!found) return;
   const { mods, failed, other } = found;
   if (!mods.length) return say(nothingFound(failed, other), true);
-  const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && !unasked(mods[0]).length;
-  const chosen = simple ? mods : await review(found);
-  if (!chosen.length) return;
+  const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && !unasked(mods[0]).length && !mods[0].changes?.pages;
+  const picks = simple ? mods : await review(found);
+  if (!picks.length) return;
   // One archive can hold several mods.
   const items = new Map();
-  for (const { path, id, findings } of chosen) {
+  for (const { path, id, findings } of picks) {
     if (!items.has(path)) items.set(path, { path, ids: [], accepted: {} });
     items.get(path).ids.push(id);
     items.get(path).accepted[id] = findings.map((f) => f.kind);
   }
-  run(() => {
-    say(`Adding ${count(chosen.length, "mod")}…`);
+  const before = new Set(view.mods.map(placeOf));
+  await run(() => {
+    say(`Adding ${count(picks.length, "mod")}…`);
     return invoke("install_mods", { items: [...items.values()] });
-  }, (names) => `Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`);
+  }, (names) => [`Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`, picks.length === 1 && changesOf(picks[0])].filter(Boolean).join(". "));
+  // New mods start off. Selecting them makes turning them on one click.
+  const added = view.mods.filter((m) => !m.problem && !m.enabled && !before.has(placeOf(m)));
+  if (!added.length) return;
+  if (!$("message").classList.contains("error"))
+    say(`${$("message-text").textContent}. ${picks.length === 1 ? "It is" : added.length === 1 ? `${added[0].name} is` : "New mods are"} off until you turn ${added.length === 1 ? "it" : "them"} on.`);
+  $("filter").value = "";
+  choose(added.map(placeOf));
+  document.querySelector("tr.chosen")?.scrollIntoView({ block: "nearest" });
 }
 
 function nothingFound(failed, other) {
@@ -311,6 +359,15 @@ function stateOf(mod) {
   }
 }
 
+// What an update does to the installed copy. Empty for a new mod.
+function changesOf({ changes }) {
+  if (!changes) return "";
+  const { changed, added, gone } = changes;
+  const parts = [changed && `${count(changed, "file")} changed`, added && `${added} new`, gone && `${gone} gone`].filter(Boolean);
+  if (!changed && parts.length) parts[0] = parts[0].replace(" ", (added || gone) === 1 ? " file " : " files ");
+  return parts.length ? `Since your copy: ${parts.join(", ")}` : "The same files as your copy, apart from pictures, sounds, settings and notes";
+}
+
 // Shows what was found and resolves to the mods to install.
 function review({ mods, failed, other }) {
   const boxes = new Map();
@@ -327,7 +384,8 @@ function review({ mods, failed, other }) {
     box.type = "checkbox";
     // Left for the person to tick, so that it is a choice.
     const found = unasked(mod);
-    box.checked = mod.pick && !found.length;
+    const pages = mod.changes?.pages;
+    box.checked = mod.pick && !found.length && !pages;
     box.onchange = () => {
       // Only one copy of a mod can be installed.
       if (box.checked) for (const m of copies(mod)) boxes.get(m).checked = m === mod;
@@ -340,7 +398,9 @@ function review({ mods, failed, other }) {
     const li = el("li", mod.repeated && !first ? "copy" : "",
       el("label", "", box,
         el("span", "what", el("b", "", mod.name, mod.version && el("span", "muted", ` ${mod.version}`)), el("small", "", mod.file),
-          ...found.map((f) => el("small", "warn", icon("warn"), el("span", "", `${f.text} (${f.places.join("; ")})`)))),
+          mod.changes && el("small", "", changesOf(mod)),
+          pages && el("small", "warn", icon("warn"), el("span", "", `Your copy is from Nexus Mods page ${pages[0]}, and this one is from page ${pages[1]}. Check that it is the mod you want.`)),
+          ...found.map((f) => el("small", "warn", icon("warn"), el("span", "", `${mod.changes?.new_kinds.includes(f.kind) ? "New in this version: " : ""}${f.text} (${f.places.join("; ")})`)))),
         el("span", "flags", repeat, known, !repeat && !known && el("span", "muted", "New"))));
     li.title = mod.path;
     return li;
@@ -387,10 +447,68 @@ window.__TAURI__.webview.getCurrentWebview().onDragDropEvent(onDrag);
 
 // ---- Mod list ----
 
+const matches = (text) => text.toLowerCase().includes($("filter").value.trim().toLowerCase());
+const inList = (mod) => matches(`${mod.name} ${authorOf(mod)}`);
+// Only what is in view counts, so nothing the filter hides is changed by surprise.
+const listedMods = () => loadable().filter(inList);
+const chosenMods = () => listedMods().filter((m) => chosen.has(placeOf(m)));
+
+function choose(places) {
+  chosen.clear();
+  for (const place of places) chosen.add(place);
+  if (chosen.size) picked = null;
+  draw();
+}
+
+// Ctrl adds or takes out one mod, and Shift takes everything from the last one to here.
+function chooseWith(e, mod) {
+  if (mod.problem) return;
+  const place = placeOf(mod);
+  const places = listedMods().map(placeOf);
+  // An opened mod looks selected, so it counts as the first one.
+  const open = pickedMod();
+  const now = new Set(open && !open.problem ? [placeOf(open)] : chosen);
+  if (e.shiftKey) {
+    const from = places.includes(anchor) ? places.indexOf(anchor) : places.indexOf(place);
+    const to = places.indexOf(place);
+    if (!e.ctrlKey && !e.metaKey) now.clear();
+    for (const p of places.slice(Math.min(from, to), Math.max(from, to) + 1)) now.add(p);
+    anchor = places[from];
+  } else {
+    if (!now.delete(place)) now.add(place);
+    anchor = place;
+  }
+  picked = null;
+  choose(now);
+  focusName(mod);
+}
+
+const focusName = (mod) => document.querySelector(`[data-focus="${CSS.escape(`name ${placeOf(mod)}`)}"]`)?.focus();
+
+function drawChosen() {
+  const all = listedMods();
+  const mods = chosenMods();
+  const on = all.filter((m) => m.enabled).length;
+  const more = canTurnOn(all).length;
+  const box = $("all-on");
+  box.checked = on > 0 && !more;
+  box.indeterminate = on > 0 && more > 0;
+  box.disabled = view.running || !all.length;
+  const label = `${more ? "Turn on" : "Turn off"} ${$("filter").value.trim() ? "every mod listed" : "all mods"}`;
+  box.setAttribute("aria-label", label);
+  box.parentElement.title = label;
+  $("chosen").hidden = !mods.length;
+  $("chosen-count").textContent = mods.length ? `${count(mods.length, "mod")} selected` : "";
+  $("chosen-on").disabled = view.running || !canTurnOn(mods).length;
+  $("chosen-off").disabled = view.running || !mods.some((m) => m.enabled);
+}
+
 function status(mod) {
   if (mod.problem) return el("span", "warn", icon("warn"), "Won't load");
   if (!mod.enabled) return "Off";
   if (mod.missing.length) return el("span", "warn", icon("warn"), isOpen() ? "Missing" : "Missing a mod");
+  const down = takenDown(mod);
+  if (down) return el("span", "warn", icon("warn"), isOpen() ? "Check this" : down.flag);
   if (unasked(checkOf(mod)).length) return el("span", "warn", icon("warn"), "Check this");
   if (hasClash(mod)) return el("span", "warn", icon("warn"), "Clash");
   if (mod.enabled && otherVersion(mod)) return el("span", "new", icon("info"), "Other version");
@@ -409,6 +527,8 @@ function row(mod) {
   const open = pickedMod() === mod;
   tr.classList.toggle("off", !mod.enabled);
   tr.classList.toggle("picked", open);
+  const selected = !mod.problem && chosen.has(placeOf(mod));
+  tr.classList.toggle("chosen", selected);
   const place = loadable().indexOf(mod);
   const id = `${mod.root}/${mod.entry}`;
 
@@ -430,6 +550,12 @@ function row(mod) {
   const name = button(`name ${id}`, "name", null, mod.name);
   name.setAttribute("aria-expanded", open);
   name.title = mod.name;
+  if (selected) name.setAttribute("aria-description", "Selected");
+  name.onkeydown = (e) => {
+    if (![" ", "Enter"].includes(e.key) || !(e.shiftKey || e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    chooseWith(e, mod);
+  };
   tr.append(
     cell("td", "c-on", el("label", "", toggle)),
     cell("td", "c-order", el("span", "", grip, place < 0 ? "–" : String(place + 1))),
@@ -440,10 +566,17 @@ function row(mod) {
   );
   // Clicking the name button lands here too.
   tr.onclick = (e) => {
-    if (e.target.closest("label, .grip")) return;
+    if (e.target.closest(".grip")) return;
+    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      e.preventDefault(); // Keeps the box in this row as it was.
+      return chooseWith(e, mod);
+    }
+    if (e.target.closest("label")) return;
+    anchor = placeOf(mod);
+    chosen.clear();
     picked = open ? null : keyOf(mod);
     draw();
-    document.querySelector(`[data-focus="${CSS.escape(`name ${id}`)}"]`)?.focus();
+    focusName(mod);
   };
   return tr;
 }
@@ -510,15 +643,13 @@ function drag(start, mod, tr) {
 }
 
 function drawTable() {
-  const words = $("filter").value.trim().toLowerCase();
   const rows = [];
-  const add = (text, make) => text.toLowerCase().includes(words) && rows.push(make());
   // Each missing mod goes where it will load.
-  const addGone = (after) => gone().filter((g) => g.after === after).forEach((g) => add(g.name, () => goneRow(g)));
+  const addGone = (after) => gone().filter((g) => g.after === after).filter((g) => matches(g.name)).forEach((g) => rows.push(goneRow(g)));
   addGone(null);
   const seen = new Set();
   for (const m of view.mods) {
-    add(`${m.name} ${authorOf(m)}`, () => row(m));
+    if (inList(m)) rows.push(row(m));
     if (!m.problem && !seen.has(m.id)) addGone(m.id);
     seen.add(m.id);
   }
@@ -527,6 +658,7 @@ function drawTable() {
   $("scroll").scrollTop = scroll;
   $("table").classList.toggle("narrow", isOpen());
   $("table").hidden = rows.length === 0;
+  drawChosen();
   $("empty").hidden = rows.length > 0;
   $("empty-choose").hidden = Boolean(view.game);
   $("empty-text").textContent = !view.game
@@ -576,7 +708,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, view.developer, onNexus(mod), checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -672,6 +804,16 @@ function nexusRow(mod) {
     return el("p", "muted", text);
   }
   const { update } = known;
+  const trouble = TROUBLE[known.trouble];
+  if (trouble) {
+    const row = el("div", takenDown(mod) ? "alert" : "alert info", icon(takenDown(mod) ? "warn" : "info"),
+      el("span", "", `${trouble.said} this mod. ${trouble.more}`));
+    if (takenDown(mod)) row.append(button("keep", "link", () => run(() => invoke("keep_mod", { key: keyOf(mod), trouble: known.trouble })), "Hide warning"));
+    // Only a flagged file still has a page to look at.
+    if (known.trouble !== "quarantined") return row;
+    return el("div", "", row, el("div", update ? "order new" : "order", el("span", "", update ? `Update available, from ${dateOf(update.published)}` : "No newer file yet"),
+      button("page", "link", () => openModPage(mod), update ? "Get update" : "Open mod page")));
+  }
   // The file's number on Nexus often differs from the version the mod gives itself.
   const text = update ? `Update available, from ${dateOf(update.published)}` : "Up to date";
   return el("div", update ? "order new" : "order", el("span", "", text),
@@ -816,6 +958,8 @@ function drawIssues() {
       button("game-update-hide", "link", () => run(() => invoke("hide_game_update")), "Hide"));
   if (game && extender !== "installed")
     add(true, game.build === "mac" ? EXTENDER_MAC : EXTENDER[extender], button("extender", "link", () => openPage("extender"), "Get DefiladeSE"));
+  for (const mod of view.mods.filter((m) => m.enabled && takenDown(m)))
+    add(true, `${takenDown(mod).said} ${mod.name}.`, showButton(mod), !view.running && button(`off ${placeOf(mod)}`, "link", () => setEnabled(mod, false), "Turn off"));
   for (const mod of view.mods.filter((m) => m.enabled))
     for (const id of mod.missing) {
       const { text, action } = need(id, `${mod.name} needs`);
@@ -1201,6 +1345,8 @@ document.addEventListener("keydown", (e) => {
   if (opener) {
     closeMenus();
     opener.focus();
+  } else if (chosenMods().length && !e.target.matches("input[type=search]")) {
+    choose([]);
   } else if (clashes.open && !e.target.matches("input[type=search]")) {
     toggleClashes(false);
   } else if (picked && !e.target.matches("input[type=search]")) {
@@ -1209,9 +1355,20 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+document.addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() !== "a" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || occupied()) return;
+  // Where there is text to select, it keeps its usual meaning.
+  if (e.target.closest("#dev-log, select, textarea") || (e.target.matches("input:not([type=checkbox])") && e.target.value)) return;
+  e.preventDefault();
+  closeMenus();
+  choose(listedMods().map(placeOf));
+});
+
 // ---- Everything ----
 
 function draw() {
+  // Opening a mod's details ends a selection, wherever that was done.
+  if (picked) chosen.clear();
   const { game, extender, mods, running } = view;
   const on = mods.filter((m) => m.enabled).length;
   const modded = extender === "installed" && game.build === "windows";
@@ -1285,6 +1442,19 @@ $("check-all").onclick = () => {
 $("check-updates").onchange = (e) => run(() => invoke("set_check_updates", { on: e.target.checked }));
 $("open").onclick = () => run(() => invoke("open_mods"));
 $("filter").oninput = drawTable;
+$("all-on").onchange = async () => {
+  const mods = listedMods();
+  const changed = await setMany(mods, canTurnOn(mods).length > 0);
+  // Exactly these stay selected, so one more click takes it back.
+  choose(changed.map(placeOf));
+};
+for (const [id, other, enabled] of [["chosen-on", "chosen-off", true], ["chosen-off", "chosen-on", false]])
+  $(id).onclick = async () => {
+    await setMany(chosenMods(), enabled);
+    // The button that was used has nothing left to do, so the focus moves on.
+    if (document.activeElement === document.body) $(other).focus();
+  };
+$("chosen-clear").onclick = () => choose([]);
 $("message-close").onclick = () => say("");
 $("play").onclick = async () => {
   if (!(await checkedToPlay())) return;

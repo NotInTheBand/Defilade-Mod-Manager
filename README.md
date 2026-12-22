@@ -2,14 +2,14 @@
 
 A small desktop app that installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/) on Windows, Mac and Linux. It is an unofficial community project.
 
-**Status: early.** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
+**Status: early.** Back up your saves before modding. Only the Windows version has been used with the real game. The Mac and Linux versions install and open on test computers, but nobody has tried them with the game, or on a Steam Deck, yet.
 
 ## What it does
 
 - Finds Defilade in any Steam library, or lets you choose the folder.
 - Installs mods from the `.zip`, `.7z` and `.rar` files you download, including updates to mods you already have.
 - Adds a whole folder of mods at once, and points out duplicates before it installs anything.
-- Turns mods on and off, and removes them.
+- Turns mods on and off, one at a time or many at once, and removes them.
 - Saves presets, so you can switch between mod lists.
 - Shares a preset as text you can post in Discord, and makes a preset from one you paste.
 - Changes the order mods load in, and the mods' own settings.
@@ -28,7 +28,7 @@ It never changes `Defilade.exe` or `Defilade.pck`.
 
 ## Get it
 
-Download the file for your system from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases). Until the first release is out, use a test build, as described below.
+Download the file for your system from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases), or get it from [Nexus Mods](https://www.nexusmods.com/defilade/mods/208). If the version you want isn't there yet, use a test build, as described below.
 
 | System | File |
 | --- | --- |
@@ -53,7 +53,8 @@ For a test build of the newest code, open the latest successful run on the [Acti
 2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it. On Mac, pick the MacOS file under Optional files.
 3. In the manager, choose **Add mods** and pick that file.
 4. Install other mods the same way, or [a whole folder at once](#add-many-mods-at-once).
-5. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
+5. New mods start turned off. Tick the ones you want to play with.
+6. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
 
 Close the game before you change mods. The game reads them when it starts, and DefiladeSE can overwrite changes made while it is running.
 
@@ -84,10 +85,23 @@ If there is more than one mod, or something to point out, you see a list first a
 
 - If the same mod is in there more than once, the one that looks newest is ticked. That goes by the mod's version, then by the upload time in the name Nexus Mods gave the file, then by the file's date.
 - Mods you already have are marked as an update, older, or already installed. Older and already installed ones aren't ticked.
+- For a mod you already have, you see how many files the other copy changes, adds and leaves out. Pictures, sounds, settings and notes aren't counted. If it comes from another Nexus Mods page than your copy, it isn't ticked.
 - Mods that can do things outside the game are marked, and aren't ticked.
 - Files that can't be installed are listed with the reason, and don't stop the rest.
 
 The manager also tells you if a mod is already installed twice.
+
+### Turn many mods on or off
+
+A new mod is off until you turn it on. An update stays on or off as the old version was. The mods you just added are selected, so **Turn on** at the bottom of the list turns them all on.
+
+To select mods yourself:
+
+- **Ctrl+click** adds a mod to the selection or takes it out. On a Mac, use Cmd.
+- **Shift+click** selects everything from the last mod you clicked to this one.
+- **Ctrl+A** selects all mods, and **Esc** clears the selection.
+
+With the keyboard, use Ctrl or Shift with the space bar on a mod's name. The box at the top of the list turns all mods on or off. If you typed something in the filter, all of this only touches the mods that are listed.
 
 ### Presets
 
@@ -95,7 +109,7 @@ A preset remembers which mods are on and the order they load in. Your first one,
 
 If the file with your presets ever gets damaged, the manager offers **Start over**. That makes a new one and keeps the damaged file beside it.
 
-A preset can hold mods you don't have, for example from a list someone shared. They show up as **Required download**. Once you add such a mod, it takes its place in the load order. If you don't want it, open its row and choose **Take out of preset**.
+A preset can hold mods you don't have, for example from a list someone shared. They show up as **Required download**. Once you add such a mod, it takes its place in the load order. Like any new mod, it is off until you turn it on. If you don't want it, open its row and choose **Take out of preset**.
 
 ### Share a mod list
 
@@ -117,7 +131,7 @@ Open a mod to see the same settings as in the F9 menu. You can only change them 
 
 When two mods want the same key or replace the same game script, both are marked **Clash**. Choose the link at the bottom of the window to see why, and to settle it without giving up a whole mod:
 
-- **Same key:** pick another key for one of them. The manager uses the mod's own setting if it has one. Otherwise it adds a small helper mod, `mods/dmm_keys`, that changes the key while the game runs. The mod's own text can still name the old key. Keys that Defilade, DefiladeSE or Steam use by default, such as F11 for fullscreen, aren't offered. If you moved a mod to one of those with an earlier test build, the manager points it out and leaves the choice to you. It can't see keys you changed in the game's own options.
+- **Same key:** pick another key for one of them. The manager uses the mod's own setting if it has one. Otherwise it adds a small helper mod, `mods/dmm_keys`, that changes the key while the game runs. The mod's own text can still name the old key. Keys that Defilade, DefiladeSE or Steam use by default, such as F11 for fullscreen, aren't offered. It can't see keys you changed in the game's own options.
 - **Same value,** such as soldier health: turn off the part of a mod that changes it, if the mod has a setting for that. Many of these overlaps are fine as they are.
 - **Same game script:** the manager says so, but can't combine them yet.
 
@@ -172,7 +186,15 @@ This protects against mistakes, not against a mod that means harm. Such a mod co
 
 When it opens, and when you add or remove a mod, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new file and add it the same way.
 
-The manager learns which page a mod is from by the name of the file you add, so don't rename downloads. For a mod it doesn't recognise, or one you added before version 0.4.0, add the file again. Everything else about the mod still works without this.
+The same check tells you when Nexus Mods took a mod you have down:
+
+- **Staff removed it**, or are looking into it. The manager can't see why. It can be for breaking a rule as well as for being harmful.
+- **The virus scan flagged the file you have**, so nobody can download it for now. This happens to harmless mods too.
+- **The author removed or hid it.** This is only mentioned in the mod's details.
+
+Nothing is turned off for you. Choose **Turn off**, or **Hide warning** in the mod's details to keep using it. Turning a mod off doesn't undo what it already did.
+
+The manager learns which page a mod is from by the name of the file you add, so don't rename downloads. For a mod it doesn't recognise, or one you put in the folder yourself, add the file again. Everything else about the mod still works without this.
 
 DefiladeSE works the same way, and keeps your settings.
 

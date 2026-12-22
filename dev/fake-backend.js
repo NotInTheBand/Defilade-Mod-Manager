@@ -1,7 +1,7 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
 // githubonly, apart, badzip, twice, shared, risky, clash,
-// clashrunning, clashused, crash, quiet, updated, developer, devgame (running, with a log) or
+// clashrunning, clashused, takendown, crash, quiet, updated, developer, devgame (running, with a log) or
 // problem, damaged to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
@@ -108,6 +108,8 @@ const gameLog = state !== "devgame" ? [] : [
   said("21:16:30", "error", "drone", "Can't draw a path with <b>1</b> point", "path.gd", 92, { trace: [{ mod: "drone", file: "path.gd", line: 92, function: "draw_path" }, { mod: "drone", file: "main.gd", line: 140, function: "_on_drone_moved" }, { mod: "", file: "res://scripts/units/drone.gd", line: 510, function: "_process" }, { mod: "DefiladeSE", file: "core/DefiladeSE.gd", line: 1, function: "x" }] }),
 ];
 let checkUpdates = state !== "checksoff";
+const kept = [];
+const troubles = state === "takendown" ? { sight: "staff", drone: "quarantined", tunnel: "review", winter: "gone", night: "staff" } : {};
 const none = ["nogame", "noextender"].includes(state);
 const finding = (kind, text, asks, ...places) => ({ kind, text, asks, places });
 const online = finding("internet", "Can connect to the internet", true, "main.gd, line 12", "net/client.gd, line 3");
@@ -127,7 +129,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, running, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, kept, running, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
       guarded: running, report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
@@ -162,15 +164,16 @@ const commands = {
     // One with an update, one that isn't on its page, and the rest up to date.
     return mods.filter((m) => m.source && m.entry !== "names").map((m) => ({
       root: m.root, entry: m.entry, active_folder: m.active_folder,
-      details: { author: m.author, version: "3", update: m.entry === "radio" ? { version: "4", published: 1797900000 } : null },
+      details: { author: m.author, version: "3", update: m.entry === "radio" ? { version: "4", published: 1797900000 } : null, trouble: troubles[m.entry] ?? null },
     }));
   },
+  keep_mod: ({ key, trouble }) => { const { source } = find({ key }); kept.push(`${source.mod_id}/${source.size}/${trouble}`); },
   open_mod_page: () => {},
   choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => ({ battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] }),
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: change(({ paths }) => {
-    const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "smoke" || (id === "input_helper" && state === "risky") ? [online, deletes] : [], trusted: false });
+    const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "smoke" || (id === "input_helper" && state === "risky") ? [online, deletes] : [], changes: null, trusted: false });
     if (paths[0].endsWith(".zip")) return { mods: [found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0")], failed: [], other: [] };
     if (state === "badzip") return { mods: [], failed: [{ file: "broken.zip", problem: "Could not read the file as a .zip, .7z or .rar archive" }], other: [] };
     return {
@@ -180,10 +183,10 @@ const commands = {
         found("Better Smoke (unpacked)", "smoke", "Better Smoke", "1.2", "new", null, true, false),
         found("Drone Controls Plus.7z", "drone", "Drone Controls Plus", "2.0.3", "same", "2.0.3", false, false),
         found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0"),
-        found("sight.zip", "sight", "Longer Sight Ranges", "1.0", "newer", "0.9.1"),
+        { ...found("sight.zip", "sight", "Longer Sight Ranges", "1.0", "newer", "0.9.1"), findings: [locked], changes: { changed: 3, added: 1, gone: 0, new_kinds: ["packed"], pages: null } },
         found("radio.rar", "radio", "Quiet Radio Chatter", "1.0.0", "older", "1.1.0", false, false),
         found("Squad Names 5 7 2026-12-19T08-10Z aa82Hs.zip", "names", "Squad Names", "1.0.4", "adds_page", "1.0.4"),
-        found("winter.zip", "winter", "Winter Camouflage", "1.2.0", "different", "1.2.0"),
+        { ...found("winter.zip", "winter", "Winter Camouflage", "1.2.0", "different", "1.2.0"), changes: { changed: 0, added: 0, gone: 2, new_kinds: [], pages: [6, 131] } },
       ],
       failed: [{ file: "Map textures.zip", problem: "No mod.json found in this archive, so it can't be installed automatically. Check the mod's page for its own instructions." }],
       other: ["ModSetup.exe", "readme.txt"],
@@ -191,10 +194,10 @@ const commands = {
   }),
   install_mods: change(({ items }) => {
     const ids = items.flatMap((i) => i.ids);
-    for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, id === "smoke" ? "Better Smoke" : "Input Helper", "1.0.0", "Osprey9", ""));
+    for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, id === "smoke" ? "Better Smoke" : "Input Helper", "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
-  set_enabled: change((a) => { find(a).active_folder = a.enabled; }),
+  set_all_enabled: change((a) => { for (const m of a.keys.map((key) => find({ key }))) m.active_folder = a.enabled; }),
   remove: change((a) => { const m = find(a); mods = mods.filter((x) => x !== m); }),
   mod_settings: (a) => find(a).settings,
   change_setting: change((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),

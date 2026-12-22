@@ -19,7 +19,7 @@ use std::time::Duration;
 
 const API: &str = "https://api.nexusmods.com/v2/graphql";
 const QUERY: &str =
-    "{ modFiles(modId: 3, gameId: 11349) { name version category date sizeInBytes } }";
+    "{ modFiles(modId: 3, gameId: 11349) { name version category date sizeInBytes scannedV2 } }";
 
 /// The newest version when this app was built, and when it was uploaded.
 const KNOWN_VERSION: &str = "1.1.3";
@@ -57,6 +57,9 @@ pub(crate) struct Upload {
     pub date: i64,
     /// Nexus sends this number as text, and it can be missing.
     pub size_in_bytes: Option<String>,
+    /// What Nexus's virus scan made of it.
+    #[serde(default, rename = "scannedV2")]
+    pub scan: Option<String>,
 }
 
 impl Upload {
@@ -66,6 +69,11 @@ impl Upload {
             self.category.as_str(),
             "OLD_VERSION" | "ARCHIVED" | "REMOVED" | "DELETED"
         )
+    }
+
+    /// Nexus stops the download of a file that its virus scan flags.
+    pub fn is_quarantined(&self) -> bool {
+        self.scan.as_deref() == Some("QUARANTINED")
     }
 }
 
@@ -119,6 +127,7 @@ fn judge(uploads: &[Upload], version: &str, zip_size: Option<u64>, build: Build)
     };
     let newest = mine()
         .filter(|u| matches!(u.category.as_str(), "MAIN" | "OPTIONAL" | "UPDATE"))
+        .filter(|u| !u.is_quarantined())
         .map(|u| u.date)
         .max();
     let from_zip = zip_size.and_then(|size| {
@@ -157,6 +166,7 @@ mod tests {
             category: category.into(),
             date,
             size_in_bytes: Some(size.into()),
+            scan: None,
         }
     }
 
