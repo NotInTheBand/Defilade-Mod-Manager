@@ -25,7 +25,8 @@ pub(crate) const OFFERED: [&str; 11] = [
     "F1", "F2", "F5", "F6", "F7", "F10", "Insert", "Home", "End", "PageUp", "PageDown",
 ];
 /// Keys that are never on offer, with who uses them for what. The game's are its defaults, from
-/// its menu (F3, F11) and players' guides to v0.1.256 (F4, F8). F12 is Steam's default.
+/// its menu (F3, F11) and tried in it (F4, F8, F11). A mod on F11 stops it going fullscreen.
+/// F12 is Steam's default.
 pub(crate) const USED: [(&str, &str); 6] = [
     ("F3", "Defilade uses to show the frame time"),
     ("F4", "Defilade uses to hide what it shows over your units"),

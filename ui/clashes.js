@@ -85,7 +85,7 @@ function usedKeyCard(change) {
   const key = change.to ?? change.after;
   return el("section", "clash loud",
     el("h3", "", icon("warn"), `${key} key`),
-    el("p", "", `You moved ${change.mod_name} to ${key}, which ${clashes.found.changes.used[key]}. They can get in each other's way. To pick another key, undo this first.`),
+    el("p", "", `You moved ${change.mod_name} to ${key}, which ${clashes.found.changes.used[key]}. The key may then do only one of the two. To pick another key, undo this first.`),
     change.to ? keyUndo(change) : settingUndo(change));
 }
 
