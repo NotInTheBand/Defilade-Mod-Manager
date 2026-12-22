@@ -52,4 +52,7 @@ if (Test-Path "$trial\trial") { $bad++ }
 Compare-State 'after cleaning up'
 "`n===== Send this.txt"
 Get-Content "$trial\Send this.txt"
+$good = (Select-String 'with code 7 ' "$trial\Send this.txt").Count
+"rounds that ran to the end: $good of 4"
+if ($good -ne 4) { $bad++ }
 "problems: $bad"
