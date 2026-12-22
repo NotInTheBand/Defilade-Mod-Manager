@@ -7,7 +7,7 @@
 //!
 //! A restore never throws anything away: what is there at that moment becomes a copy too.
 
-use crate::{ctx, files::replace, game::Game, mods::sibling, session, Result};
+use crate::{ctx, files::replace, game::Game, mods::sibling, session, snapshots, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,7 +34,8 @@ const CAMPAIGNS: &str = "campaigns";
 const BATTLES: &str = "saved_games";
 /// What else is in Defilade's user folder: recordings and caches the game makes again, the
 /// messages between its menu and its battles (`solo_split`), and what belongs to mods.
-const SKIP: [&str; 13] = [
+const SKIP: [&str; 14] = [
+    snapshots::FOLDER,
     "defiladese_config.json",
     "defiladese_config.json.tmp",
     "defiladese_runtime.log",

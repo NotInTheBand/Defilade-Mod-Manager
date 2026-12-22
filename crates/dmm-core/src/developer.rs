@@ -11,6 +11,7 @@ use crate::{
     game::Game,
     install, keys,
     mods::{self, is_plain_name, read_json, Manifest, Mod},
+    snapshots,
     text::without_user_name,
     unpack::{holds, is_safe_name},
     write_json, Result,
@@ -318,7 +319,12 @@ fn id_from(name: &str) -> String {
 /// Where a new mod can go, if nothing has that id yet.
 fn free_place(game: &Game, id: &str) -> Result<PathBuf> {
     let root = game.mod_roots.first().ok_or("No mod folder found")?;
-    let reserved = [extender::EXTENDER_FOLDER, keys::FOLDER, FOLDER];
+    let reserved = [
+        extender::EXTENDER_FOLDER,
+        keys::FOLDER,
+        FOLDER,
+        snapshots::HELPER_FOLDER,
+    ];
     if reserved.iter().any(|r| id.eq_ignore_ascii_case(r)) {
         return Err(format!("A mod can't use the id \"{id}\""));
     }

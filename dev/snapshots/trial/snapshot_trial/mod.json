@@ -1,0 +1,1 @@
+{"id": "snapshot_trial", "name": "Snapshot trial", "version": "1", "author": "", "description": "Only for trying snapshots in a copy of the game.", "priority": 1000, "entry": "main.gd"}

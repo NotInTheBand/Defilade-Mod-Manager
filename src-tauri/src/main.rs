@@ -1,6 +1,8 @@
 // No console window behind the app in Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod command;
+
 use dmm_core::{
     changelog,
     check::{self, Finding, Trusted},
@@ -20,6 +22,7 @@ use dmm_core::{
     session,
     settings::{self, Setting, Switch},
     share::{self, Shared},
+    snapshots::{self, Ask, Snapshot},
     updates::{self, Check},
     Result,
 };
@@ -35,6 +38,9 @@ use tauri_plugin_opener::OpenerExt;
 const GUARD: &str = "--guard";
 const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3";
 const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
+/// As in `tauri.conf.json`. A test compares the two.
+const IDENTIFIER: &str = "io.github.notintheband.defilade-mod-manager";
+const SETTINGS: &str = "settings.json";
 const PRESETS: &str = "presets.json";
 /// What was changed to end clashes, for undoing it.
 const CLASHES: &str = "clashes.json";
@@ -115,12 +121,26 @@ fn config_dir(app: &AppHandle) -> Result<PathBuf> {
     }
 }
 
+/// The same folder, for when there is no window.
+fn config_dir_without_app() -> Result<PathBuf> {
+    match std::env::var_os(CONFIG_DIR) {
+        Some(dir) => Ok(dir.into()),
+        None => dirs::config_dir()
+            .map(|d| d.join(IDENTIFIER))
+            .ok_or_else(|| "Could not find the settings".into()),
+    }
+}
+
 fn settings_file(app: &AppHandle) -> Result<PathBuf> {
-    Ok(config_dir(app)?.join("settings.json"))
+    Ok(config_dir(app)?.join(SETTINGS))
 }
 
 fn read_settings(app: &AppHandle) -> Settings {
-    let Some(bytes) = settings_file(app).ok().and_then(|f| std::fs::read(f).ok()) else {
+    config_dir(app).map_or_else(|_| Settings::default(), |dir| read_settings_in(&dir))
+}
+
+fn read_settings_in(dir: &Path) -> Settings {
+    let Ok(bytes) = std::fs::read(dir.join(SETTINGS)) else {
         return Settings::default();
     };
     // If it is damaged, the person may have turned the update checks off, so don't go online.
@@ -559,7 +579,7 @@ fn developer_mode(app: AppHandle, busy: State<Busy>, on: bool) -> Result<()> {
         change_developer(&app, |c| c.on = on)?;
         match on {
             true => Ok(()), // The helper goes in when a game starts.
-            false => developer::clean(game),
+            false => developer::clean(game).and(snapshots::clean(game)),
         }
     })
 }
@@ -833,19 +853,71 @@ fn open_mods(app: AppHandle) -> Result<()> {
 #[tauri::command(async)]
 fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
-    let game = game(&app)?;
-    if !session::active(&game) {
-        developer::prepare(&game, &Config::read(&developer_file(&app)?))?;
+    start_game(&config_dir(&app)?, &game(&app)?, None, false)
+}
+
+/// `ask` is what the snapshot helper does once the game is up. `close` then closes the game.
+fn start_game(
+    config_dir: &Path,
+    game: &Game,
+    ask: Option<&Ask>,
+    close: bool,
+) -> Result<saves::LeftOut> {
+    if ask.is_some() && extender::status(game) != Status::Installed {
+        return Err("Snapshots need DefiladeSE".into());
+    }
+    if !session::active(game) {
+        let config = Config::read(&config_dir.join(DEVELOPER));
+        developer::prepare(game, &config)?;
+        snapshots::prepare(game, config.on, ask, close)?;
+    } else if ask.is_some() {
+        return Err("Defilade is already running or starting".into());
     }
     session::play(
-        &game,
-        || spawn_guard(&game),
+        game,
+        || spawn_guard(game),
         || {
-            app.opener()
-                .open_url(format!("steam://rungameid/{APP_ID}"), None::<&str>)
-                .map_err(|e| e.to_string())
+            let link = format!("steam://rungameid/{APP_ID}");
+            tauri_plugin_opener::open_url(link, None::<&str>).map_err(|e| e.to_string())
         },
     )
+}
+
+#[derive(Serialize)]
+struct Snapshots {
+    list: Vec<Snapshot>,
+    /// What the helper in the game is doing, while the game runs.
+    state: Option<snapshots::State>,
+}
+
+#[tauri::command(async)]
+fn snapshot_list(app: AppHandle) -> Result<Snapshots> {
+    let game = game(&app)?;
+    let running = session::game_running(game.build);
+    Ok(Snapshots {
+        list: snapshots::list(&game, &mods::list(&game)),
+        state: running.then(|| snapshots::state(&game)).flatten(),
+    })
+}
+
+/// Asks the game that is running, or starts it for this.
+#[tauri::command(async)]
+fn snapshot_ask(app: AppHandle, busy: State<Busy>, ask: Ask) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    match session::game_running(game.build) {
+        true => snapshots::request(&game, &ask, false).map(|_| ()),
+        false if matches!(ask, Ask::Make { .. } | Ask::Load { .. }) => {
+            start_game(&config_dir(&app)?, &game, Some(&ask), false).map(|_| ())
+        }
+        false => Err("Defilade isn't running".into()),
+    }
+}
+
+#[tauri::command(async)]
+fn snapshot_delete(app: AppHandle, busy: State<Busy>, id: String) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    snapshots::delete(&game(&app)?, &id)
 }
 
 /// How long the guard may take to start. Normally well under a second.
@@ -925,7 +997,12 @@ fn stay_here<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    if args.next().is_some_and(|a| a == GUARD) {
+    let first = args.next();
+    if first.as_ref().is_some_and(|a| a == command::NAME) {
+        let args: Vec<_> = args.map(|a| a.to_string_lossy().into_owned()).collect();
+        std::process::exit(command::run(&args));
+    }
+    if first.is_some_and(|a| a == GUARD) {
         let done = args.next().map(|dir| session::guard(dir.as_ref()));
         std::process::exit(i32::from(!matches!(done, Some(Ok(())))));
     }
@@ -976,6 +1053,9 @@ fn main() {
             hide_problems,
             hide_game_update,
             developer_mode,
+            snapshot_list,
+            snapshot_ask,
+            snapshot_delete,
             developer_reload_on_save,
             developer_work_on,
             developer_new_mod,
@@ -1006,4 +1086,14 @@ fn main() {
         ])
         .run(context)
         .expect("could not start Defilade Mod Management");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn finds_the_same_settings_without_a_window() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["identifier"], super::IDENTIFIER);
+    }
 }

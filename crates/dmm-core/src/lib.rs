@@ -27,6 +27,7 @@ mod script;
 pub mod session;
 pub mod settings;
 pub mod share;
+pub mod snapshots;
 mod text;
 mod unpack;
 pub mod updates;

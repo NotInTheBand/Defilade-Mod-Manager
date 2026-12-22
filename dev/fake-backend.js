@@ -107,6 +107,11 @@ const gameLog = state !== "devgame" ? [] : [
   said("21:16:11", "warn", "drone", "No waypoint set, so the drone hovers", "path.gd", 77, { skipped: 212 }),
   said("21:16:30", "error", "drone", "Can't draw a path with <b>1</b> point", "path.gd", 92, { trace: [{ mod: "drone", file: "path.gd", line: 92, function: "draw_path" }, { mod: "drone", file: "main.gd", line: 140, function: "_on_drone_moved" }, { mod: "", file: "res://scripts/units/drone.gd", line: 510, function: "_process" }, { mod: "DefiladeSE", file: "core/DefiladeSE.gd", line: 1, function: "x" }] }),
 ];
+let snapshots = [
+  { id: "0c", name: "Big fight at the bridge", men: 312, vehicles: 41, made: 1797900000, battle_time: 840, size: 61e6, other_game: false, other_mods: false },
+  { id: "0b", name: "<b>Trench</b> assault", men: 84, vehicles: 1, made: 1797800000, battle_time: 95, size: 24e6, other_game: true, other_mods: true },
+];
+let asked = { stage: "", text: "", men: 143, vehicles: 12, want: 0, in_battle: true, testing: false };
 let checkUpdates = state !== "checksoff";
 const none = ["nogame", "noextender"].includes(state);
 const finding = (kind, text, asks, ...places) => ({ kind, text, asks, places });
@@ -224,6 +229,12 @@ const commands = {
   developer_log: ({ position }) => ({ entries: gameLog.slice(position.log ?? 0), position: { log: gameLog.length }, fresh: false, more: false }),
   developer_reload: () => { gameLog.push(said(new Date().toTimeString().slice(0, 8), "info", "DefiladeSE", "Hot-reloading all mods...")); },
   developer_open: () => {},
+  snapshot_list: () => ({ list: snapshots, state: running ? asked : null }),
+  snapshot_ask: ({ ask }) => {
+    if (!running) return;
+    asked = ask.do === "stop" ? { ...asked, stage: "done" } : ask.do === "take" ? { ...asked, stage: "waiting", want: ask.men } : { ...asked, stage: "loading", testing: true };
+  },
+  snapshot_delete: ({ id }) => { snapshots = snapshots.filter((s) => s.id !== id); },
   find_clashes: () => { if (state === "problem") throw "Could not read your clash choices"; return findClashes(); },
   turn_off_part: change(({ key, setting }) => {
     const m = find({ key });

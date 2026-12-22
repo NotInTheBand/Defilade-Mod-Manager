@@ -8,7 +8,7 @@ use crate::{
     keys,
     mods::{self, is_plain_name, Manifest},
     nexus::{self, Source},
-    order,
+    order, snapshots,
     unpack::{copy_in, is_safe_name, unpack, unpack_some},
     Result,
 };
@@ -74,7 +74,12 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
             // Like the loader, fall back to the folder's name.
             m.id = dir.file_name().unwrap_or_default().to_string_lossy().into();
         }
-        let taken = [EXTENDER_FOLDER, keys::FOLDER, developer::FOLDER];
+        let taken = [
+            EXTENDER_FOLDER,
+            keys::FOLDER,
+            developer::FOLDER,
+            snapshots::HELPER_FOLDER,
+        ];
         if !is_plain_name(&m.id)
             || !is_safe_name(&m.id)
             || taken.iter().any(|t| m.id.eq_ignore_ascii_case(t))

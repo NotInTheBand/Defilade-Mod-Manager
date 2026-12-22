@@ -281,6 +281,18 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .line.warn .said { color: var(--warn); }
 .line.error { background: #2a1b1a; }
 .line.error .said { color: var(--bad); }
+#snapshot-list { max-height: calc(100vh - 380px); min-height: 40px; margin-top: 10px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font-size: 13px; }
+#snapshot-list li { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+#snapshot-list li:last-child { border: 0; }
+#snapshot-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#snapshot-list small { display: block; color: var(--muted); }
+#snapshot-form { margin-top: 14px; font-size: 13px; }
+#snapshot-form h3 { font-size: 14px; }
+#snapshot-form .pair { align-items: flex-end; margin: 8px 0; }
+#snapshot-form .pair span { flex: 1; min-width: 0; }
+#snapshot-form label { display: block; margin-bottom: 4px; }
+#snapshot-form input { width: 100%; }
+#snapshot-state { min-height: 1.4em; margin-top: 10px; font-size: 13px; }
 #new-mod-dialog { width: 400px; font-size: 13px; }
 #new-mod-dialog h2 { font-size: 16px; margin-bottom: 6px; }
 #new-mod-dialog label { display: block; margin: 12px 0 4px; }

@@ -10,7 +10,7 @@ use crate::{
     game::Game,
     keys,
     nexus::Source,
-    order,
+    order, snapshots,
     text::{one_line, paragraphs},
     write_json, Result,
 };
@@ -246,6 +246,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             || !path.is_dir()
             || keys::is_ours(&path)
             || developer::is_ours(&path)
+            || snapshots::is_ours(&path)
         {
             continue;
         }
