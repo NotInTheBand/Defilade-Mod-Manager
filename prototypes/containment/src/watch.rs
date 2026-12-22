@@ -1,17 +1,22 @@
 //! Finds out which shared objects of Steam's overlay the fenced game can't reach.
 
-use crate::import;
+use crate::overlay::{SHARED, USE_EVENT, USE_MUTEX, USE_SECTION};
+use crate::{import, wide};
 use std::ffi::c_void;
 use std::io::Write;
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
-use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, LocalFree, SetLastError, HANDLE};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GetLastError, LocalFree, SetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS,
+    HANDLE,
+};
 use windows_sys::Win32::Security::Authorization::{
     ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_KERNEL_OBJECT,
 };
 use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, LABEL_SECURITY_INFORMATION};
-use windows_sys::Win32::System::Memory::{VirtualProtect, PAGE_READWRITE};
+use windows_sys::Win32::System::Memory::{OpenFileMappingW, VirtualProtect, PAGE_READWRITE};
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows_sys::Win32::System::Threading::{OpenEventW, OpenMutexW};
 
 #[repr(C)]
 pub(crate) struct Text {
@@ -176,21 +181,56 @@ fn log(call: &str, name: &str, failed: bool) {
     unsafe { SetLastError(error) };
 }
 
+/// Steam's code asks for every right to what all games share, and the fenced game has only the
+/// ones needed to use it (see `overlay.rs`). This asks again for just those.
+unsafe fn ask_for_less(call: &str, name: &str) -> isize {
+    let name = wide(name);
+    let h = match call.trim_end_matches(['A', 'W']) {
+        "CreateMutex" => OpenMutexW(USE_MUTEX, 0, name.as_ptr()),
+        "CreateEvent" => OpenEventW(USE_EVENT, 0, name.as_ptr()),
+        "CreateFileMapping" => OpenFileMappingW(USE_SECTION, 0, name.as_ptr()),
+        _ => null_mut(),
+    };
+    if !h.is_null() {
+        // What the call it stands in for says about one that is there.
+        SetLastError(ERROR_ALREADY_EXISTS);
+    }
+    h as isize
+}
+
+/// Tries to get the right to change who may use what all games share. It should fail.
+pub fn try_to_keep_access() -> String {
+    const CHANGE_PERMISSIONS: u32 = 0x4_0000;
+    let mutex = wide(&format!("{SHARED}_mutex-IPCWrapper"));
+    unsafe {
+        let h = OpenMutexW(CHANGE_PERMISSIONS, 0, mutex.as_ptr());
+        if h.is_null() {
+            return format!("refused, {}", std::io::Error::last_os_error());
+        }
+        CloseHandle(h);
+        "ALLOWED".into()
+    }
+}
+
 /// Makes stand-ins that note the name and the result, then lists them for `spy`.
 macro_rules! spies {
     ($($name:ident $text:ident $which:tt ($($a:ident: $t:ty),*) $bad:expr;)*) => {
         #[allow(non_upper_case_globals)]
         mod was { use super::*; $(pub static $name: OnceLock<usize> = OnceLock::new();)* }
-        $(#[allow(non_snake_case, clippy::too_many_arguments)]
-        unsafe extern "system" fn $name($($a: $t),*) -> isize {
+        #[allow(non_snake_case, clippy::too_many_arguments)]
+        mod stand_in { use super::*; $(pub unsafe extern "system" fn $name($($a: $t),*) -> isize {
             type F = unsafe extern "system" fn($($t),*) -> isize;
             let f: F = std::mem::transmute(*was::$name.get().unwrap());
-            let r = f($($a),*);
-            log(stringify!($name), &$text($which.cast()), r == $bad);
+            let mut r = f($($a),*);
+            let name = $text($which.cast());
+            if r == $bad && GetLastError() == ERROR_ACCESS_DENIED && name.starts_with(SHARED) {
+                r = ask_for_less(stringify!($name), &name);
+            }
+            log(stringify!($name), &name, r == $bad);
             r
-        })*
+        })* }
         fn spy_list() -> Vec<(&'static str, usize, &'static OnceLock<usize>)> {
-            vec![$((stringify!($name), $name as *const () as usize, &was::$name)),*]
+            vec![$((stringify!($name), stand_in::$name as *const () as usize, &was::$name)),*]
         }
     };
 }

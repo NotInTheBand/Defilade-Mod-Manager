@@ -3,7 +3,11 @@
 //! The overlay's part inside the game and Steam's part outside it talk through shared memory
 //! and signals that only the signed-in person may open. In the fence that isn't enough, so a
 //! program outside the fence opens the overlay's own ones to the fenced game: those for this
-//! game's processes, and the two that all games share. Everything else of Steam stays closed.
+//! game's processes, and the one that all games share. Everything else of Steam stays closed.
+//!
+//! With the shared one the game may only read, write and wait. It can't change who may use it, so
+//! nothing remains once this program takes the game off it again. Steam's code asks for every
+//! right there is, so `watch.rs` has it ask again for only these.
 //! These objects live in memory only and `GAME_SID` belongs to nobody else, so nothing lasting
 //! changes.
 
@@ -16,8 +20,8 @@ use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, GENERIC_ALL, HANDLE};
 use windows_sys::Win32::Security::Authorization::{
-    GetSecurityInfo, SetEntriesInAclW, SetSecurityInfo, EXPLICIT_ACCESS_W, GRANT_ACCESS,
-    REVOKE_ACCESS, SE_KERNEL_OBJECT, TRUSTEE_IS_SID,
+    GetSecurityInfo, SetEntriesInAclW, SetSecurityInfo, EXPLICIT_ACCESS_W, REVOKE_ACCESS,
+    SET_ACCESS, SE_KERNEL_OBJECT, TRUSTEE_IS_SID,
 };
 use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
 use windows_sys::Win32::System::Threading::{
@@ -43,21 +47,29 @@ const PER_GAME: [&str; 7] = [
     "GameOverlay_GameExitingEvent_",
 ];
 
+/// How any game tells Steam that it wants the overlay.
+pub(crate) const SHARED: &str = "GameOverlayRender_PIDStream";
+/// Read, write and wait, for each kind of object.
+pub(crate) const USE_MUTEX: u32 = 0x10_0001;
+pub(crate) const USE_EVENT: u32 = 0x10_0002;
+pub(crate) const USE_SECTION: u32 = 0x7;
+
 #[derive(Debug, PartialEq)]
 enum Whose {
-    /// How a game tells Steam that it wants the overlay, and Steam that it is there.
     Shared,
+    /// Belongs to this game, whichever process.
+    Game,
     Process(u32),
 }
 
 fn whose(name: &str, app: &str) -> Option<Whose> {
     let name = name.strip_suffix("-IPCWrapper").unwrap_or(name);
     if name.strip_prefix("SteamOverlayRunning_") == Some(app) {
-        return Some(Whose::Shared);
+        return Some(Whose::Game);
     }
     let parts = ["_mem", "_mutex", "_avail", "_written"];
     let stem = parts.iter().find_map(|p| name.strip_suffix(p)).unwrap_or(name);
-    if stem == "GameOverlayRender_PIDStream" {
+    if stem == SHARED {
         return Some(Whose::Shared);
     }
     let id = PER_GAME.iter().find_map(|p| stem.strip_prefix(p))?;
@@ -91,7 +103,8 @@ unsafe fn real_name(h: HANDLE) -> String {
     String::from_utf16_lossy(std::slice::from_raw_parts(start, len))
 }
 
-unsafe fn change(h: HANDLE, allow: bool) -> Result<()> {
+/// Gives the game these rights and no others, or with 0 none.
+unsafe fn change(h: HANDLE, rights: u32) -> Result<()> {
     let ok = |e: u32| if e == 0 { Ok(()) } else { Err(Error::from_raw_os_error(e as i32)) };
     let (mut old, mut sd, mut new) = (null_mut(), null_mut(), null_mut());
     ok(GetSecurityInfo(
@@ -100,8 +113,8 @@ unsafe fn change(h: HANDLE, allow: bool) -> Result<()> {
     ))?;
     let who = sid(GAME_SID)?;
     let mut entry: EXPLICIT_ACCESS_W = zeroed();
-    entry.grfAccessPermissions = GENERIC_ALL; // what the overlay asks for
-    entry.grfAccessMode = if allow { GRANT_ACCESS } else { REVOKE_ACCESS };
+    entry.grfAccessPermissions = rights;
+    entry.grfAccessMode = if rights == 0 { REVOKE_ACCESS } else { SET_ACCESS };
     entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
     entry.Trustee.ptstrName = who.cast();
     // Without a list everyone has access already, and adding one would take that away.
@@ -160,10 +173,17 @@ impl Helper {
             if self.done.iter().any(|(n, _)| n == name) || self.refused.contains(name) {
                 continue;
             }
-            if matches!(whose, Whose::Process(id) if !self.is_game(id)) {
+            if matches!(&whose, Whose::Process(id) if !self.is_game(*id)) {
                 continue;
             }
             let Some(how) = opener(kind) else { continue };
+            let rights = match (whose, kind.as_str()) {
+                (Whose::Shared, "Mutant") => USE_MUTEX,
+                (Whose::Shared, "Event") => USE_EVENT,
+                (Whose::Shared, "Section") => USE_SECTION,
+                (Whose::Shared, _) => continue,
+                _ => GENERIC_ALL,
+            };
             let result = unsafe {
                 match open(how, root, name, PERMISSIONS) {
                     None => Err(Error::other("can't open it")),
@@ -171,7 +191,7 @@ impl Helper {
                         CloseHandle(h);
                         Err(Error::other("it leads somewhere else"))
                     }
-                    Some(h) => change(h, true).map(|()| h).inspect_err(|_| {
+                    Some(h) => change(h, rights).map(|()| h).inspect_err(|_| {
                         CloseHandle(h);
                     }),
                 }
@@ -197,7 +217,7 @@ impl Drop for Helper {
     fn drop(&mut self) {
         for (_, h) in self.done.drain(..) {
             unsafe {
-                let _ = change(h, false);
+                let _ = change(h, 0);
                 CloseHandle(h);
             }
         }
@@ -236,7 +256,7 @@ mod tests {
     fn knows_the_overlays_names() {
         let is = |n| whose(n, "5246700");
         assert_eq!(is("GameOverlayRender_PIDStream_mutex-IPCWrapper"), Some(Whose::Shared));
-        assert_eq!(is("SteamOverlayRunning_5246700-IPCWrapper"), Some(Whose::Shared));
+        assert_eq!(is("SteamOverlayRunning_5246700-IPCWrapper"), Some(Whose::Game));
         assert_eq!(is("GameOverlay_InputEventStream_12_mem-IPCWrapper"), Some(Whose::Process(12)));
         assert_eq!(is("GameOverlay_GameExitingEvent_12-IPCWrapper"), Some(Whose::Process(12)));
         for n in [
@@ -277,10 +297,13 @@ mod tests {
         assert_eq!(unsafe { real_name(through.unwrap()) }, target);
 
         let mut helper = Helper::new(&program_of(me).unwrap(), "5246700");
+        let shared = event(&format!("{SHARED}_avail-IPCWrapper"));
         helper.look();
+        let sddl = unsafe { permissions(shared) };
+        assert!(sddl.contains(&format!("(A;;0x100002;;;{GAME_SID})")), "{sddl}");
         assert!(is_open(mine));
         assert!(!is_open(other) && !is_open(secret));
         drop(helper);
-        assert!(!is_open(mine));
+        assert!(!is_open(mine) && !is_open(shared));
     }
 }

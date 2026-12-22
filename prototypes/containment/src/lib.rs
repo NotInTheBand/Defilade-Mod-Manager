@@ -491,6 +491,7 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
         let overlay = load(&path);
         if !overlay.is_null() {
             log(format!("watching {} overlay calls", watch::spy(overlay)));
+            log(format!("change who may use Steam's shared part: {}", watch::try_to_keep_access()));
         }
     }
     if let Ok(path) = std::env::var("DMM_TRIAL_GUARD") {

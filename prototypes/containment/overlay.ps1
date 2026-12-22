@@ -17,12 +17,24 @@ foreach ($f in 'GameOverlayRenderer64.dll', 'gameoverlayui64.exe', 'gameoverlayu
 }
 # With a person signed in, Steam holds this for as long as it runs. Only they may open it.
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
-$rules = [Security.AccessControl.MutexSecurity]::new()
-$rules.AddAccessRule([Security.AccessControl.MutexAccessRule]::new($me, 'FullControl', 'Allow'))
-$new = $false
-$mutex = [Threading.MutexAcl]::Create($false, 'GameOverlayRender_PIDStream_mutex-IPCWrapper', [ref]$new, $rules)
+Add-Type -Namespace W -Name K -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct SA { public int n; public IntPtr sd; public int inherit; }
+[DllImport("advapi32", CharSet=CharSet.Unicode, SetLastError=true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string s, int r, out IntPtr sd, IntPtr n);
+[DllImport("kernel32", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr CreateMutexW(ref SA a, bool own, string n);
+[DllImport("kernel32", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr CreateEventW(ref SA a, bool manual, bool set, string n);
+[DllImport("kernel32", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr CreateFileMappingW(IntPtr f, ref SA a, int p, int hi, int lo, string n);
+public static string Make(string sddl) {
+  var a = new SA(); a.n = Marshal.SizeOf(a);
+  ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, out a.sd, IntPtr.Zero);
+  string b = "GameOverlayRender_PIDStream_";
+  return CreateMutexW(ref a, false, b + "mutex-IPCWrapper") + " " + CreateEventW(ref a, false, false, b + "avail-IPCWrapper") + " " +
+    CreateEventW(ref a, false, false, b + "written-IPCWrapper") + " " + CreateFileMappingW(new IntPtr(-1), ref a, 4, 0, 1 << 20, b + "mem-IPCWrapper");
+}
+'@
+$made = [W.K]::Make("D:(A;;GA;;;$me)")
+$mutex = [Threading.Mutex]::OpenExisting('GameOverlayRender_PIDStream_mutex-IPCWrapper')
 function Steam-Mutex { "Steam's mutex: $([Threading.ThreadingAclExtensions]::GetAccessControl($mutex).GetSecurityDescriptorSddlForm('Access'))" }
-"made it: $new"; Steam-Mutex
+"made them: $made"; Steam-Mutex
 
 # Where the graphics driver would look for its folder.
 $old = $env:USERPROFILE; $env:USERPROFILE = 'D:\reports\home'; mkdir D:\reports\home\AppData\LocalLow -Force | Out-Null
