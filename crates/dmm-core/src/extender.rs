@@ -11,12 +11,14 @@
 
 use crate::{
     ctx,
+    files::{replace, unfinished, writable},
     game::{Build, Game},
-    mac, session, Result,
+    mac, mods, session, Result,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const EXTENDER_FOLDER: &str = "DefiladeSE";
@@ -162,19 +164,37 @@ fn is_loader(dll: &Path, parked: &Path) -> bool {
     is_ours(dll) || fs::read(dll).is_ok_and(|d| fs::read(parked).is_ok_and(|p| d == p))
 }
 
-/// Replaces a file in one step, so a crash can't leave half of it.
 fn put(from: &Path, to: &Path) -> Result<()> {
-    let tmp = to.with_extension("dmm-tmp");
-    replaced(fs::copy(from, &tmp).and_then(|_| fs::rename(&tmp, to)), to)
+    let copy = |out: &mut fs::File| {
+        std::io::copy(&mut fs::File::open(from)?, out)?;
+        Ok(())
+    };
+    replaced(replace(to, copy), to)
+}
+
+fn put_bytes(bytes: &[u8], to: &Path) -> Result<()> {
+    replaced(replace(to, |out| out.write_all(bytes)), to)
+}
+
+/// Nothing if the file isn't there. An empty one is what a crash can leave, and no library.
+/// Any other trouble is an error, because a file that can't be read may still be the loader.
+fn read(file: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::read(file) {
+        Ok(bytes) => Ok(Some(bytes).filter(|b| !b.is_empty())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("Could not read {}: {e}", name_of(file))),
+    }
+}
+
+fn name_of(file: &Path) -> String {
+    let name = file.file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
 }
 
 fn replaced(result: std::io::Result<()>, to: &Path) -> Result<()> {
     let blocked = matches!(&result, Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied);
-    let name = to.file_name().unwrap_or_default().to_string_lossy();
-    let result = ctx(
-        result,
-        format!("Could not replace {name} (is the game running?)"),
-    );
+    let what = format!("Could not replace {} (is the game running?)", name_of(to));
+    let result = ctx(result, what);
     if cfg!(target_os = "macos") && blocked {
         return result.map_err(|e| format!("{e}. If macOS blocked it, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Management."));
     }
@@ -193,16 +213,31 @@ fn park(game: &Game, loader: &Path, parked: &Path) -> Result<()> {
 /// Puts the game's own library back and parks the loader. `adopt` also takes in a loader
 /// that was installed by hand. Does nothing if the game is already vanilla.
 pub(crate) fn disarm(game: &Game, adopt: bool) -> Result<()> {
-    let Some(folder) = folder(game) else {
-        return Ok(());
-    };
     let (live, original) = places(game);
-    let parked = folder.join(PARKED);
-    if !is_loader(&live, &parked) {
+    for file in [&live, &original] {
+        // From a crash halfway. The second is what 0.5.0 called it.
+        for tmp in [unfinished(file), file.with_extension("dmm-tmp")] {
+            let _ = fs::remove_file(tmp);
+        }
+    }
+    let has_original = read(&original)?.is_some() && !is_stand_in(&original);
+    if read(&live)?.is_none() {
+        // Something took the loader away, such as a virus scanner.
+        return match has_original {
+            true => put_original_back(game),
+            false => Ok(()),
+        };
+    }
+    // Without its folder the loader is of no use, but it still has to go.
+    let parked = folder(game).map(|f| f.join(PARKED));
+    let loader = match &parked {
+        Some(parked) => is_loader(&live, parked),
+        None => is_ours(&live),
+    };
+    if !loader {
         // Steam replaced the loader, or arming stopped halfway. The spare copy of the
         // original would leave an extra file in the Mac app.
-        let spare = live.is_file() && !is_stand_in(&live) && original.is_file();
-        if game.build == Build::Mac && spare && !is_stand_in(&original) {
+        if game.build == Build::Mac && has_original && !is_stand_in(&live) {
             return ctx(
                 fs::remove_file(&original),
                 "Could not tidy up Defilade's app",
@@ -210,15 +245,111 @@ pub(crate) fn disarm(game: &Game, adopt: bool) -> Result<()> {
         }
         return Ok(());
     }
-    if !parked.is_file() || (adopt && fs::read(&live).ok() != fs::read(&parked).ok()) {
-        park(game, &live, &parked)?;
+    if let Some(parked) = parked {
+        if !parked.is_file() || (adopt && fs::read(&live).ok() != fs::read(&parked).ok()) {
+            park(game, &live, &parked)?;
+        }
     }
-    if !original.is_file() || is_stand_in(&original) {
+    if !has_original {
         return Err("Starting Defilade from Steam still loads mods, because the game's own libsentry file is missing. To fix it, open Defilade's Properties in Steam, then Installed Files, and choose Verify integrity of game files.".into());
     }
+    put_original_back(game)
+}
+
+fn put_original_back(game: &Game) -> Result<()> {
+    let (live, original) = places(game);
+    let moved = || {
+        writable(&live);
+        replaced(fs::rename(&original, &live), &live)
+    };
     match game.build {
-        Build::Windows => put(&original, &live),
-        Build::Mac => replaced(fs::rename(&original, &live), &live),
+        // Moving it needs no space, so that works on a full disk.
+        Build::Windows => put(&original, &live).or_else(|e| moved().map_err(|_| e)),
+        Build::Mac => moved(),
+    }
+}
+
+/// The files that decide what runs in the game, as they were before a modded game. Mods can
+/// change any file while they run, so the guard keeps these in its own memory.
+pub(crate) struct Before {
+    library: Vec<u8>,
+    loader: Vec<u8>,
+    settings: Option<Vec<u8>>,
+    steam_build: Option<String>,
+}
+
+/// Godot reads this file beside the program at every start, and it can name a script to run.
+fn override_file(game: &Game) -> PathBuf {
+    let dir = match game.build {
+        Build::Windows => game.dir.clone(),
+        Build::Mac => game.dir.join("Defilade.app/Contents/MacOS"),
+    };
+    dir.join("override.cfg")
+}
+
+impl Before {
+    /// Nothing if the loader isn't in place, or the game's own library is missing.
+    pub fn take(game: &Game) -> Option<Before> {
+        let (live, original) = places(game);
+        if !is_live(game) || is_stand_in(&original) {
+            return None;
+        }
+        Some(Before {
+            library: read(&original).ok()??,
+            loader: read(&live).ok()??,
+            settings: read(&override_file(game)).ok()?,
+            steam_build: game.steam_build(),
+        })
+    }
+
+    /// False if a Steam update can be why something is different now.
+    fn same_version(&self, game: &Game) -> bool {
+        game.steam_is_done() && game.steam_build() == self.steam_build
+    }
+
+    /// Makes sure that `disarm` puts the right library back. Adds the names of files that
+    /// something else had changed.
+    pub fn repair_library(&self, game: &Game, changed: &mut Vec<String>) -> Result<()> {
+        let (live, original) = places(game);
+        let now = read(&live)?;
+        let is_loader = now.as_ref() == Some(&self.loader) || is_ours(&live);
+        if now.is_none() || is_loader {
+            // Steam doesn't know this file, so an update never changes it.
+            let kept = read(&original)?;
+            if kept.as_ref() != Some(&self.library) {
+                put_bytes(&self.library, &original)?;
+                if kept.is_some() {
+                    changed.push(name_of(&original));
+                }
+            }
+        } else if now.as_ref() != Some(&self.library) && self.same_version(game) {
+            put_bytes(&self.library, &live)?;
+            changed.push(name_of(&live));
+        }
+        Ok(())
+    }
+
+    /// The same for the rest, which matters less than getting the loader out.
+    pub fn repair_rest(&self, game: &Game, changed: &mut Vec<String>) -> Result<()> {
+        if let Some(parked) = folder(game).map(|f| f.join(PARKED)) {
+            if read(&parked)?.as_ref() != Some(&self.loader) {
+                put_bytes(&self.loader, &parked)?;
+                changed.push(name_of(&parked));
+            }
+        }
+        let settings = override_file(game);
+        let now = read(&settings)?;
+        if now != self.settings && self.same_version(game) {
+            if now.is_some() {
+                // Kept in `mods_removed` in the game's folder, which is on the same drive.
+                mods::retire(&game.dir.join("mods"), &settings)?;
+            }
+            if let Some(before) = &self.settings {
+                put_bytes(before, &settings)?;
+            }
+            changed.push(name_of(&settings));
+        }
+        Ok(())
     }
 }
 
@@ -299,4 +430,160 @@ pub(crate) fn copy_over(from: &Path, to: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mods::tests::{game, mac_game};
+
+    const LOADER: &str = "DefiladeSE -> libsentry_orig";
+
+    /// Both kinds of game, with the loader in place.
+    fn while_playing(dir: &Path) -> [Game; 2] {
+        let games = [game(&dir.join("windows")), mac_game(&dir.join("mac"))];
+        for g in &games {
+            let folder = g.mod_roots[0].join(EXTENDER_FOLDER);
+            fs::create_dir_all(&folder).unwrap();
+            fs::create_dir_all(override_file(g).parent().unwrap()).unwrap();
+            fs::write(folder.join(PARKED), LOADER).unwrap();
+            fs::write(places(g).0, "game").unwrap();
+            arm(g).unwrap();
+            assert!(is_live(g));
+        }
+        games
+    }
+
+    fn live(g: &Game) -> String {
+        fs::read_to_string(places(g).0).unwrap()
+    }
+
+    /// What the guard does when the game has closed.
+    fn put_back(g: &Game, before: &Before) -> Vec<String> {
+        let mut changed = vec![];
+        before.repair_library(g, &mut changed).unwrap();
+        disarm(g, false).unwrap();
+        before.repair_rest(g, &mut changed).unwrap();
+        changed
+    }
+
+    #[test]
+    fn goes_back_to_vanilla_when_files_have_gone() {
+        let t = tempfile::tempdir().unwrap();
+        for g in while_playing(t.path()) {
+            fs::remove_dir_all(&g.mod_roots[0]).unwrap();
+            disarm(&g, false).unwrap();
+            assert_eq!(live(&g), "game");
+        }
+        for g in while_playing(t.path()) {
+            fs::remove_file(places(&g).0).unwrap();
+            disarm(&g, false).unwrap();
+            assert_eq!(live(&g), "game");
+        }
+        for g in while_playing(t.path()) {
+            let before = Before::take(&g).unwrap();
+            fs::remove_file(places(&g).1).unwrap();
+            assert!(put_back(&g, &before).is_empty());
+            assert_eq!(live(&g), "game");
+        }
+    }
+
+    #[test]
+    fn a_library_that_cannot_be_read_does_not_count_as_vanilla() {
+        let t = tempfile::tempdir().unwrap();
+        for g in while_playing(t.path()) {
+            let (live, _) = places(&g);
+            fs::remove_file(&live).unwrap();
+            // Reading a folder as a file fails on every system.
+            fs::create_dir(&live).unwrap();
+            assert!(disarm(&g, false).is_err());
+        }
+    }
+
+    #[test]
+    fn puts_back_the_files_from_before_the_game() {
+        let t = tempfile::tempdir().unwrap();
+        for g in while_playing(t.path()) {
+            let before = Before::take(&g).unwrap();
+            let (library, original) = places(&g);
+            let parked = folder(&g).unwrap().join(PARKED);
+            assert!(put_back(&g, &before).is_empty());
+            for file in [&library, &original, &parked, &override_file(&g)] {
+                arm(&g).unwrap();
+                fs::write(file, "changed").unwrap();
+                assert_eq!(put_back(&g, &before), [name_of(file)]);
+                assert_eq!(live(&g), "game");
+                assert_eq!(fs::read_to_string(&parked).unwrap(), LOADER);
+                assert!(!override_file(&g).exists());
+            }
+        }
+    }
+
+    #[test]
+    fn keeps_what_the_player_or_a_steam_update_changed() {
+        let t = tempfile::tempdir().unwrap();
+        let g = &while_playing(&t.path().join("steamapps/common"))[0];
+        // The test games are one folder deeper than real ones.
+        let g = &Game {
+            dir: t.path().join("steamapps/common/windows"),
+            ..g.clone()
+        };
+        let manifest = t.path().join("steamapps/appmanifest_5246700.acf");
+        let steam = |state: u32, build: u32| {
+            let acf = format!("\"StateFlags\"\t\t\"{state}\"\n\"buildid\"\t\t\"{build}\"\n");
+            fs::write(&manifest, acf).unwrap();
+        };
+        steam(4, 1);
+        fs::write(override_file(g), "the player's own").unwrap();
+        let before = Before::take(g).unwrap();
+        // In the middle of an update, and after it.
+        for (state, build) in [(1026, 1), (4, 2)] {
+            fs::write(places(g).0, "game v2").unwrap();
+            steam(state, build);
+            assert!(put_back(g, &before).is_empty());
+            assert_eq!(live(g), "game v2");
+        }
+        let settings = fs::read_to_string(override_file(g)).unwrap();
+        assert_eq!(settings, "the player's own");
+
+        steam(4, 1);
+        assert_eq!(put_back(g, &before), [DLL]);
+        assert_eq!(live(g), "game");
+    }
+
+    #[test]
+    fn replaces_read_only_files_and_clears_up_after_a_crash() {
+        let t = tempfile::tempdir().unwrap();
+        for g in while_playing(t.path()) {
+            let (library, original) = places(&g);
+            let mut permissions = fs::metadata(&library).unwrap().permissions();
+            permissions.set_readonly(true);
+            fs::set_permissions(&library, permissions).unwrap();
+            let left = [
+                library.with_extension("dmm-tmp"),
+                unfinished(&library),
+                unfinished(&original),
+            ];
+            for file in &left {
+                fs::write(file, "half").unwrap();
+            }
+            disarm(&g, false).unwrap();
+            assert_eq!(live(&g), "game");
+            assert!(!left.iter().any(|f| f.exists()));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn never_writes_through_a_link() {
+        let t = tempfile::tempdir().unwrap();
+        let g = &while_playing(t.path())[0];
+        disarm(g, false).unwrap();
+        let outside = t.path().join("outside");
+        fs::write(&outside, "private").unwrap();
+        std::os::unix::fs::symlink(&outside, unfinished(&places(g).0)).unwrap();
+        arm(g).unwrap();
+        assert_eq!(live(g), LOADER);
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "private");
+    }
 }

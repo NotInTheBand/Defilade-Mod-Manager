@@ -148,17 +148,21 @@ pub fn hide_update(game: &Game) -> Result<()> {
 
 /// Saves what the logs say about a game that has just closed. `started` is when its first
 /// process started, in seconds, `build` the version Steam had then, and `exits` how its
-/// processes ended, as far as we know.
+/// processes ended, as far as we know. `changed` names files of the game that had to be put back.
 pub(crate) fn record(
     game: &Game,
     started: u64,
     build: Option<String>,
     exits: &[Exit],
+    changed: &[String],
 ) -> Result<()> {
     let ended = now();
     let mods = mods::list(game);
     let logs = Logs::read(game, started);
-    let problems = logs.problems(&mods, ended.saturating_sub(started), exits);
+    let mut problems = logs.problems(&mods, ended.saturating_sub(started), exits);
+    if !changed.is_empty() {
+        problems.insert(0, put_back(changed));
+    }
     let text = write_up(
         game,
         &mods,
@@ -176,6 +180,16 @@ pub(crate) fn record(
         hidden: false,
     };
     write_record(game, &record)
+}
+
+fn put_back(changed: &[String]) -> Problem {
+    Problem {
+        title: "Something changed files that Defilade starts with".into(),
+        advice: "They were put back as they were before you played. Mods have no good reason to do this, so be careful with any you added lately.".into(),
+        serious: true,
+        entry: None,
+        line: shorten(&changed.join(", ")),
+    }
 }
 
 /// How DefiladeSE starts these messages.
@@ -198,8 +212,10 @@ struct Logs {
 impl Logs {
     fn read(game: &Game, started: u64) -> Logs {
         let fresh = |path: &Path| {
-            let changed = fs::metadata(path).and_then(|m| m.modified());
-            changed.is_ok_and(|t| seconds(t) >= started)
+            // Only real files, because reading something else, such as a pipe, may never end.
+            let file = fs::metadata(path).ok().filter(|m| m.is_file());
+            let changed = file.and_then(|m| m.modified().ok());
+            changed.is_some_and(|t| seconds(t) >= started)
         };
         let user_data = game.loader_config.as_ref().and_then(|c| c.parent());
         // It writes to the second place if it can't write to the first.
@@ -507,7 +523,7 @@ mod tests {
              [21:44:27] [ERROR] [DefiladeSE] Invalid JSON in: C:/g/mods/gone/mod.json\n"
         );
         let g = played(t.path(), &log);
-        record(&g, now() - 60, None, &[]).unwrap();
+        record(&g, now() - 60, None, &[], &[]).unwrap();
         // The one about `gone` isn't shown, because that mod isn't there any more.
         assert_eq!(
             titles(&g, true),
@@ -543,14 +559,14 @@ mod tests {
             t.path(),
             &format!("{START}{loaded}{reload}{wrong}{reload}{loaded}"),
         );
-        record(&g, now() - 60, None, &[]).unwrap();
+        record(&g, now() - 60, None, &[], &[]).unwrap();
         assert!(titles(&g, true).is_empty());
         assert_eq!(titles(&g, false), ["maps reported a problem"]);
 
         // Broken by the last reload, so none of it was running at the end.
         let t = tempfile::tempdir().unwrap();
         let g = played(t.path(), &format!("{START}{loaded}{reload}{wrong}"));
-        record(&g, now() - 60, None, &[]).unwrap();
+        record(&g, now() - 60, None, &[], &[]).unwrap();
         assert_eq!(
             titles(&g, true),
             [
@@ -565,7 +581,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let line = "[21:44:27] [ERROR] [DefiladeSE] Compile error (43) in: C:/g/mods/sight/main.gd";
         let g = played(t.path(), &format!("{START}{line}\n"));
-        record(&g, now() - 60, None, &[]).unwrap();
+        record(&g, now() - 60, None, &[], &[]).unwrap();
         assert_eq!(titles(&g, true).len(), 1);
         mods::set_enabled(&g, 0, "sight", true, false).unwrap();
         assert!(titles(&g, true).is_empty());
@@ -589,7 +605,7 @@ mod tests {
         let g = played(t.path(), START);
         let se = g.mod_roots[0].join(EXTENDER_FOLDER);
         let native = se.join("defiladese_native.log");
-        record(&g, now() - 600, None, &[]).unwrap();
+        record(&g, now() - 600, None, &[], &[]).unwrap();
         assert!(report(&g).problems.is_empty());
 
         // Logs from an earlier game don't count.
@@ -604,7 +620,7 @@ mod tests {
 
         fs::remove_file(se.join("defiladese_runtime.log")).unwrap();
         fs::write(&native, "Bootstrap initializing...\n").unwrap();
-        record(&g, now() - 60, None, &[]).unwrap();
+        record(&g, now() - 60, None, &[], &[]).unwrap();
         assert_eq!(titles(&g, true), ["DefiladeSE didn't finish starting"]);
         // Closed while it was still loading.
         fs::write(
@@ -612,7 +628,7 @@ mod tests {
             "Bootstrap initializing...\nMainLoop shutdown_func invoked.\n",
         )
         .unwrap();
-        record(&g, now() - 60, None, &[]).unwrap();
+        record(&g, now() - 60, None, &[], &[]).unwrap();
         assert!(report(&g).problems.is_empty());
     }
 
@@ -627,7 +643,7 @@ mod tests {
             b"\xff\nERROR: Vulkan device was lost.\n",
         )
         .unwrap();
-        record(&g, now() - 60, None, &[]).unwrap();
+        record(&g, now() - 60, None, &[], &[]).unwrap();
         assert_eq!(titles(&g, true), ["The graphics card stopped answering"]);
     }
 
@@ -640,12 +656,12 @@ mod tests {
             code: code.into(),
         };
         let normal = exit(false, "0");
-        record(&g, now() - 60, None, std::slice::from_ref(&normal)).unwrap();
+        record(&g, now() - 60, None, std::slice::from_ref(&normal), &[]).unwrap();
         assert!(report(&g).problems.is_empty());
         assert!(report(&g).text.contains("Exit codes: 0.\n"));
 
         let crash = exit(true, "0xC0000374, heap corruption");
-        record(&g, now() - 60, None, &[crash.clone(), normal]).unwrap();
+        record(&g, now() - 60, None, &[crash.clone(), normal], &[]).unwrap();
         assert_eq!(titles(&g, true), ["Defilade crashed"]);
         let text = report(&g).text;
         assert!(text.contains("Exit codes: 0xC0000374, heap corruption; 0.\n"));
@@ -653,10 +669,10 @@ mod tests {
         // A log that says why is worth more.
         let log = g.dir.join("user/logs/godot.log");
         fs::write(log, "ERROR: Vulkan device was lost.\n").unwrap();
-        record(&g, now() - 60, None, &[crash]).unwrap();
+        record(&g, now() - 60, None, &[crash], &[]).unwrap();
         assert_eq!(titles(&g, true), ["The graphics card stopped answering"]);
 
-        record(&g, now() - 60, None, &[]).unwrap();
+        record(&g, now() - 60, None, &[], &[]).unwrap();
         assert!(report(&g).text.contains("Exit codes: unknown.\n"));
     }
 
@@ -672,7 +688,7 @@ mod tests {
             fs::write(t.path().join("steamapps/appmanifest_5246700.acf"), acf).unwrap();
         };
         steam("100");
-        record(&g, now() - 60, g.steam_build(), &[]).unwrap();
+        record(&g, now() - 60, g.steam_build(), &[], &[]).unwrap();
         assert!(!report(&g).game_updated);
         steam("101");
         assert!(report(&g).game_updated);
@@ -693,7 +709,7 @@ mod tests {
         }
         log += "[x] [ERROR] [\n[] [ERROR] [] \n[x] [ERROR] [DefiladeSE] Compile error (1) in: \n";
         let g = played(t.path(), &log);
-        record(&g, now() - 60, None, &[]).unwrap();
+        record(&g, now() - 60, None, &[], &[]).unwrap();
         assert!(report(&g).text.len() < 500_000);
         fs::write(record_file(&g).unwrap(), "not json").unwrap();
         assert!(last(&g, &[]).is_none());
