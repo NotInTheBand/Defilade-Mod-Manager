@@ -97,6 +97,23 @@ jobs:
             target/release/bundle/appimage/*.AppImage
             target/universal-apple-darwin/release/bundle/dmg/*.dmg
 
+      # Again without the update checks, packed for Nexus Mods.
+      - name: Build the Nexus Mods file
+        shell: bash
+        run: |
+          rm -rf target/release/bundle target/universal-apple-darwin/release/bundle
+          case ${{ matrix.name }} in
+            windows) npx tauri build --no-bundle -- --no-default-features; file=target/release/defilade-mod-manager.exe ;;
+            mac) npx tauri build ${{ matrix.args }} --bundles dmg -- --no-default-features; file=target/universal-apple-darwin/release/bundle/dmg/*.dmg ;;
+            linux) npx tauri build --bundles appimage -- --no-default-features; file=target/release/bundle/appimage/*.AppImage ;;
+          esac
+          $(command -v python3 || command -v python) .github/nexus-zip.py ${{ matrix.name }} $file nexus
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-${{ matrix.name }}
+          if-no-files-found: error
+          path: nexus/*.zip
+
   # Only people who can edit the repository see a draft. Publishing it is done by hand.
   draft-release:
     if: github.event_name == 'workflow_dispatch' && inputs.draft_release
