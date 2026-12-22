@@ -203,12 +203,14 @@ pub fn add(
     }
 
     let installed = mods::list(game);
+    let off = mods::disabled_dir(root);
     let same = |id: &str, m: &Manifest| id.eq_ignore_ascii_case(&m.id);
     for (dir, m) in &plan {
         let name = if m.name.is_empty() { &m.id } else { &m.name };
         refuse_unless(trusted, &m.id, name, &check::folder(dir))?;
-        // Two mods in one folder would both break.
-        if root.join(&m.id).exists() && !installed.iter().any(|o| same(&o.id, m)) {
+        // Two mods in one folder would both break. It needs a free place to be turned on, too.
+        let taken = root.join(&m.id).exists() || off.join(&m.id).exists();
+        if taken && !installed.iter().any(|o| same(&o.id, m)) {
             return Err(format!("The folder \"{}\" in your mods folder belongs to another mod. Remove or rename that one first.", m.id));
         }
     }
@@ -224,13 +226,14 @@ pub fn add(
         nexus::record(dir, source)?;
     }
 
-    ctx(fs::create_dir_all(root), "Could not create the mods folder")?;
+    ctx(fs::create_dir_all(&off), "Could not create the mods folder")?;
     for (dir, m) in plan {
-        // An update keeps the mod on or off as it was; the old version goes to mods_removed.
+        // A new mod starts turned off. An update keeps the mod on or off as it was; the old
+        // version goes to mods_removed.
         let old = old_of(&m);
         let target = match old {
             Some(o) => mods::path_of(game, o),
-            None => root.join(&m.id),
+            None => off.join(&m.id),
         };
         let kept = match old {
             Some(o) => Some(mods::retire(&game.mod_roots[o.root], &target)?),
@@ -359,7 +362,7 @@ pub(crate) mod tests {
             let (json, gd) = (format!("{prefix}mod.json"), format!("{prefix}lib/main.gd"));
             make_zip(&z, &[(&json, r#"{"id":"cool","name":"Cool"}"#), (&gd, "x")]);
             assert_eq!(from_zip(&g, &z).unwrap(), ["Cool"], "{prefix}");
-            assert!(g.mod_roots[0].join("cool/lib/main.gd").is_file());
+            assert!(t.path().join("mods_disabled/cool/lib/main.gd").is_file());
             no_staging_left(t.path());
         }
     }
@@ -382,6 +385,19 @@ pub(crate) mod tests {
             let size = fs::metadata(&archive).unwrap().len();
             assert_eq!((source.mod_id, source.size), (id, size), "{kind}");
         }
+    }
+
+    #[test]
+    fn a_new_mod_starts_off_and_an_update_leaves_it_as_it_was() {
+        let t = tempfile::tempdir().unwrap();
+        let (g, z) = (game(t.path()), t.path().join("a.zip"));
+        make_zip(&z, &[("cool/mod.json", r#"{"id":"cool"}"#)]);
+        from_zip(&g, &z).unwrap();
+        assert!(!mods::list(&g)[0].enabled);
+        mods::set_enabled(&g, 0, "cool", false, true).unwrap();
+        from_zip(&g, &z).unwrap();
+        let list = mods::list(&g);
+        assert_eq!((list.len(), list[0].enabled), (1, true));
     }
 
     #[test]
@@ -450,7 +466,7 @@ pub(crate) mod tests {
             assert_eq!(page(&g), want, "{name}");
         }
         from_zip(&g, &t.path().join(known)).unwrap();
-        let json = g.mod_roots[0].join("cool/mod.json");
+        let json = t.path().join("mods_disabled/cool/mod.json");
         fs::write(json, r#"{"id":"cool","version":"3"}"#).unwrap();
         assert_eq!(page(&g), None);
     }
@@ -503,12 +519,15 @@ pub(crate) mod tests {
             make_zip(&z, &[("a/mod.json", &format!(r#"{{"id":"{id}"}}"#))]);
             assert!(from_zip(&g, &z).unwrap_err().contains("unusable"), "{id}");
         }
-        let taken = g.mod_roots[0].join("cool");
-        fs::create_dir_all(&taken).unwrap();
-        fs::write(taken.join("mod.json"), r#"{"id":"other"}"#).unwrap();
         make_zip(&z, &[("mod.json", r#"{"id":"cool"}"#), ("b.gd", "x")]);
-        assert!(from_zip(&g, &z).unwrap_err().contains("another mod"));
-        assert_eq!(fs::read_dir(&taken).unwrap().count(), 1);
+        for folder in ["mods", "mods_disabled"] {
+            let taken = t.path().join(folder).join("cool");
+            fs::create_dir_all(&taken).unwrap();
+            fs::write(taken.join("mod.json"), r#"{"id":"other"}"#).unwrap();
+            assert!(from_zip(&g, &z).unwrap_err().contains("another mod"));
+            assert_eq!(fs::read_dir(&taken).unwrap().count(), 1);
+            fs::remove_dir_all(&taken).unwrap();
+        }
     }
 
     #[test]

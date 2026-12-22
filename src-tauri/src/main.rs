@@ -393,9 +393,9 @@ fn refuse_while_running(game: &Game) -> Result<()> {
 }
 
 #[tauri::command(async)]
-fn set_enabled(app: AppHandle, busy: State<Busy>, key: Key, enabled: bool) -> Result<()> {
+fn set_all_enabled(app: AppHandle, busy: State<Busy>, keys: Vec<Key>, enabled: bool) -> Result<()> {
     change(&app, &busy, |game| {
-        mods::set_enabled(game, key.root, &key.entry, key.active_folder, enabled)
+        mods::set_all_enabled(game, &keys, enabled)
     })
 }
 
@@ -991,7 +991,7 @@ fn main() {
             choose_mods,
             scan_mods,
             install_mods,
-            set_enabled,
+            set_all_enabled,
             remove,
             reorder,
             mod_settings,
