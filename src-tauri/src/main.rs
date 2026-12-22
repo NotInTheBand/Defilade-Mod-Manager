@@ -6,12 +6,15 @@ use dmm_core::{
     game::{Game, APP_ID},
     install,
     mods::{self, Mod},
+    order::{self, Key},
+    presets::{self, Presets},
     session,
+    settings::{self, Setting},
     updates::{self, Check},
     Result,
 };
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -20,6 +23,10 @@ use tauri_plugin_opener::OpenerExt;
 /// `defilade-mod-manager --guard <game folder>` runs `session::guard` instead of the app.
 const GUARD: &str = "--guard";
 const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3";
+const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
+const PRESETS: &str = "presets.json";
+/// Set this to test without touching the person's own settings and presets.
+const CONFIG_DIR: &str = "DMM_CONFIG_DIR";
 
 /// Held for every change, so two clicks can't move the same files at once.
 #[derive(Default)]
@@ -36,13 +43,23 @@ struct View {
     game: Option<Game>,
     extender: Option<Status>,
     extender_version: Option<String>,
+    /// In load order.
     mods: Vec<Mod>,
     problem: Option<String>,
+    /// The game is open, so mods can't be changed now.
+    running: bool,
+    presets: Option<presets::View>,
+}
+
+fn config_dir(app: &AppHandle) -> Result<PathBuf> {
+    match std::env::var_os(CONFIG_DIR) {
+        Some(dir) => Ok(dir.into()),
+        None => app.path().app_config_dir().map_err(|e| e.to_string()),
+    }
 }
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf> {
-    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
-    Ok(dir.join("settings.json"))
+    Ok(config_dir(app)?.join("settings.json"))
 }
 
 fn find_game(app: &AppHandle) -> Option<Game> {
@@ -62,13 +79,40 @@ fn game(app: &AppHandle) -> Result<Game> {
 fn load(app: AppHandle, busy: State<Busy>) -> View {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = find_game(&app);
+    let mut problems = Vec::new();
+    if let Some(g) = &game {
+        problems.extend(session::tidy(g, || spawn_guard(g)).err());
+    }
+    let mods = game.as_ref().map(mods::list).unwrap_or_default();
+    let presets = match game.as_ref().map(|_| view_presets(&app, &mods)) {
+        Some(Ok(view)) => Some(view),
+        Some(Err(e)) => {
+            problems.push(e);
+            None
+        }
+        None => None,
+    };
     View {
-        problem: game.as_ref().and_then(|g| session::tidy(g).err()),
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
-        mods: game.as_ref().map(mods::list).unwrap_or_default(),
+        running: game
+            .as_ref()
+            .is_some_and(|g| session::game_running(g.build)),
+        problem: (!problems.is_empty()).then(|| problems.join("\n")),
+        mods,
+        presets,
         game,
     }
+}
+
+/// The first time there are mods, they become the first preset.
+fn view_presets(app: &AppHandle, mods: &[Mod]) -> Result<presets::View> {
+    let file = config_dir(app)?.join(PRESETS);
+    let presets = Presets::read(&file, mods)?;
+    if !file.exists() && mods.iter().any(|m| m.problem.is_none()) {
+        presets.write(&file)?;
+    }
+    Ok(presets.view(mods))
 }
 
 #[tauri::command(async)]
@@ -103,6 +147,7 @@ fn choose_game(app: AppHandle) -> Result<bool> {
 #[tauri::command(async)]
 fn install_mods(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
     let game = game(&app)?;
+    refuse_while_running(&game)?;
     let Some(files) = app
         .dialog()
         .file()
@@ -113,6 +158,7 @@ fn install_mods(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
         return Ok(vec![]);
     };
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    refuse_while_running(&game)?;
     let (mut done, mut failed) = (vec![], vec![]);
     for f in files {
         let path = f.into_path().map_err(|e| e.to_string())?;
@@ -133,29 +179,125 @@ fn install_mods(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
     Err(failed.join("\n"))
 }
 
-#[tauri::command(async)]
-fn set_enabled(
-    app: AppHandle,
-    busy: State<Busy>,
-    root: usize,
-    entry: String,
-    active_folder: bool,
-    enabled: bool,
-) -> Result<()> {
+/// Runs a change to the mods, one at a time, and never while the game is using them.
+fn change<T>(
+    app: &AppHandle,
+    busy: &State<Busy>,
+    action: impl FnOnce(&Game) -> Result<T>,
+) -> Result<T> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
-    mods::set_enabled(&game(&app)?, root, &entry, active_folder, enabled)
+    let game = game(app)?;
+    refuse_while_running(&game)?;
+    action(&game)
+}
+
+fn refuse_while_running(game: &Game) -> Result<()> {
+    if session::game_running(game.build) {
+        return Err("Close Defilade first. It reads mods when it starts, and can overwrite changes made while it runs.".into());
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
-fn remove(
+fn set_enabled(app: AppHandle, busy: State<Busy>, key: Key, enabled: bool) -> Result<()> {
+    change(&app, &busy, |game| {
+        mods::set_enabled(game, key.root, &key.entry, key.active_folder, enabled)
+    })
+}
+
+#[tauri::command(async)]
+fn remove(app: AppHandle, busy: State<Busy>, key: Key) -> Result<()> {
+    change(&app, &busy, |game| {
+        mods::remove(game, key.root, &key.entry, key.active_folder).map(|_| ())
+    })
+}
+
+/// `keys` names every readable mod, in the order they should load.
+#[tauri::command(async)]
+fn reorder(app: AppHandle, busy: State<Busy>, keys: Vec<Key>) -> Result<()> {
+    change(&app, &busy, |game| order::set(game, &keys))
+}
+
+#[tauri::command(async)]
+fn mod_settings(app: AppHandle, busy: State<Busy>, key: Key) -> Result<Vec<Setting>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    settings::list(&game(&app)?, &key)
+}
+
+#[tauri::command(async)]
+fn change_setting(
     app: AppHandle,
     busy: State<Busy>,
-    root: usize,
-    entry: String,
-    active_folder: bool,
+    key: Key,
+    setting: String,
+    value: serde_json::Value,
 ) -> Result<()> {
+    change(&app, &busy, |game| {
+        settings::set(game, &key, &setting, value)
+    })
+}
+
+/// Changes the saved presets, and writes them only if that worked.
+fn change_presets(
+    app: &AppHandle,
+    game: &Game,
+    action: impl FnOnce(&mut Presets, &[Mod]) -> Result<()>,
+) -> Result<()> {
+    let file = config_dir(app)?.join(PRESETS);
+    let mods = mods::list(game);
+    let mut presets = Presets::read(&file, &mods)?;
+    action(&mut presets, &mods)?;
+    presets.write(&file)
+}
+
+#[tauri::command(async)]
+fn preset_switch(app: AppHandle, busy: State<Busy>, name: String) -> Result<()> {
+    change(&app, &busy, |game| {
+        change_presets(&app, game, |p, _| p.switch(&name, game))
+    })
+}
+
+#[tauri::command(async)]
+fn preset_delete(app: AppHandle, busy: State<Busy>, name: String) -> Result<()> {
+    change(&app, &busy, |game| {
+        change_presets(&app, game, |p, _| p.delete(&name, game))
+    })
+}
+
+#[tauri::command(async)]
+fn preset_save(app: AppHandle, busy: State<Busy>) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
-    mods::remove(&game(&app)?, root, &entry, active_folder).map(|_| ())
+    change_presets(&app, &game(&app)?, |p, mods| {
+        p.save(mods);
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+fn preset_add(app: AppHandle, busy: State<Busy>, name: String) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    change_presets(&app, &game(&app)?, |p, mods| p.add(&name, mods))
+}
+
+#[tauri::command(async)]
+fn preset_rename(app: AppHandle, busy: State<Busy>, from: String, to: String) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    change_presets(&app, &game(&app)?, |p, _| p.rename(&from, &to))
+}
+
+#[tauri::command(async)]
+fn open_mod(app: AppHandle, key: Key) -> Result<()> {
+    let game = game(&app)?;
+    let mods = mods::list(&game);
+    let found = mods.iter().find(|m| Key::of(m) == key);
+    let found = found.ok_or_else(|| format!("\"{}\" is no longer there", key.entry))?;
+    open_folder(&app, &mods::path_of(&game, found))
+}
+
+fn open_folder(app: &AppHandle, dir: &Path) -> Result<()> {
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -163,9 +305,7 @@ fn open_mods(app: AppHandle) -> Result<()> {
     let game = game(&app)?;
     let dir = game.mod_roots.first().ok_or("No mod folder found")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    app.opener()
-        .open_path(dir.to_string_lossy(), None::<&str>)
-        .map_err(|e| e.to_string())
+    open_folder(&app, dir)
 }
 
 /// Starts the game through Steam, which also applies Proton on Linux. With DefiladeSE
@@ -203,10 +343,21 @@ fn spawn_guard(game: &Game) -> Result<()> {
         .map_err(|e| format!("Could not start a modded game: {e}"))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Page {
+    Extender,
+    Mods,
+}
+
 #[tauri::command(async)]
-fn open_extender_page(app: AppHandle) -> Result<()> {
+fn open_page(app: AppHandle, page: Page) -> Result<()> {
+    let url = match page {
+        Page::Extender => EXTENDER_PAGE,
+        Page::Mods => MODS_PAGE,
+    };
     app.opener()
-        .open_url(EXTENDER_PAGE, None::<&str>)
+        .open_url(url, None::<&str>)
         .map_err(|e| e.to_string())
 }
 
@@ -227,9 +378,18 @@ fn main() {
             install_mods,
             set_enabled,
             remove,
+            reorder,
+            mod_settings,
+            change_setting,
+            preset_switch,
+            preset_save,
+            preset_add,
+            preset_rename,
+            preset_delete,
+            open_mod,
             open_mods,
-            play,
-            open_extender_page
+            open_page,
+            play
         ])
         .run(tauri::generate_context!())
         .expect("could not start Defilade Mod Manager");
