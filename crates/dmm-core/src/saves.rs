@@ -7,7 +7,7 @@
 //!
 //! A restore never throws anything away: what is there at that moment becomes a copy too.
 
-use crate::{ctx, game::Game, mods::sibling, session, Result};
+use crate::{ctx, game::Game, mods::sibling, replace, session, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,9 +21,11 @@ const FOLDER: &str = "saves_backup";
 const STORE: &str = "files";
 /// Each copy is a different state. Without saved battles, one is about 0.2 MB.
 const KEEP: usize = 20;
-/// For saved battles and unknown files in all copies together. One battle was 22 MB in
+/// For saved battles in all copies together. One battle was 22 MB in
 /// December 2026.
 const MAX_BYTES: u64 = 500 << 20;
+/// Unknown files get this part of it on top, so a mod that writes a lot can't push out battles.
+const OTHER_PART: u64 = 5;
 /// From this size on, a file with the same size and time as in the newest copy isn't read again.
 const LARGE: u64 = 1 << 20;
 const CAMPAIGNS: &str = "campaigns";
@@ -138,10 +140,14 @@ fn seconds(time: SystemTime) -> u64 {
 /// What is never copied or changed.
 fn skipped(path: &str) -> bool {
     let top = path.split('/').next().unwrap_or_default();
+    // Windows and Mac see `Mods` as `mods`, and Windows also `mods.` and `mods::$DATA`.
+    let top = top.split(':').next().unwrap_or_default();
+    let top = top.trim_end_matches(['.', ' ']);
+    let is = |known: &str| top.eq_ignore_ascii_case(known);
     let name = path.rsplit('/').next().unwrap_or_default();
     // The game marks a saved battle as in use with a small file called "lock" beside it.
     let lock = Kind::of(path) == Kind::Battles && (name == "lock" || name.ends_with(".lock"));
-    top == FOLDER || SKIP.contains(&top) || lock
+    is(FOLDER) || SKIP.iter().any(|s| is(s)) || lock
 }
 
 /// Copies everything and returns its SHA-256.
@@ -166,9 +172,10 @@ fn hash(path: &Path) -> io::Result<String> {
 
 /// The files to look after. `known` is the newest copy, which saves reading large files again.
 fn list(root: &Path, known: &Files) -> Result<Files> {
-    fn walk(root: &Path, at: &str, known: &Files, out: &mut Files) -> io::Result<()> {
-        for entry in fs::read_dir(root.join(at))? {
-            let entry = entry?;
+    fn walk(root: &Path, at: &str, known: &Files, out: &mut Files) -> Result<()> {
+        let unreadable = |path: &str| format!("Could not read your saves ({path})");
+        for entry in ctx(fs::read_dir(root.join(at)), unreadable(at))? {
+            let entry = ctx(entry, unreadable(at))?;
             // The game doesn't make names that aren't text, so one is left alone.
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
@@ -182,15 +189,17 @@ fn list(root: &Path, known: &Files) -> Result<Files> {
                 continue;
             }
             // Doesn't follow links, so a mod can't point this at some other folder.
-            let meta = entry.metadata()?;
+            let meta = ctx(entry.metadata(), unreadable(&path))?;
             if meta.is_dir() {
                 walk(root, &path, known, out)?;
             } else if meta.is_file() {
-                let (size, modified) = (meta.len(), meta.modified()?);
+                let size = meta.len();
+                // A list can't hold a date before 1970, which Windows gives a file without one.
+                let modified = ctx(meta.modified(), unreadable(&path))?.max(UNIX_EPOCH);
                 let same = |f: &&File| size >= LARGE && f.size == size && f.modified == modified;
                 let sha256 = match known.get(&path).filter(same) {
                     Some(file) => file.sha256.clone(),
-                    None => hash(&entry.path())?,
+                    None => ctx(hash(&entry.path()), unreadable(&path))?,
                 };
                 let file = File {
                     size,
@@ -205,7 +214,7 @@ fn list(root: &Path, known: &Files) -> Result<Files> {
     }
     let mut out = Files::new();
     if root.is_dir() {
-        ctx(walk(root, "", known, &mut out), "Could not read your saves")?;
+        walk(root, "", known, &mut out)?;
     }
     Ok(out)
 }
@@ -284,28 +293,6 @@ fn intact(folder: &Path, file: &File) -> bool {
     hash(&stored(folder, file)).is_ok_and(|h| h == file.sha256)
 }
 
-/// Writes one file in a single step.
-fn replace(to: &Path, fill: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
-    let mut name = to.file_name().unwrap_or_default().to_os_string();
-    name.push(".dmm-tmp");
-    let tmp = to.with_file_name(name);
-    if let Some(dir) = to.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    // A new file, so nothing is written through a link left at this name.
-    let _ = fs::remove_file(&tmp);
-    let written = fs::File::create_new(&tmp).and_then(|mut file| {
-        fill(&mut file)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&tmp, to)
-    });
-    if written.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    written
-}
-
 /// Copies one file with the time it was saved, but only if it is the one we expect.
 fn put(from: &Path, to: &Path, file: &File) -> io::Result<()> {
     replace(to, |out| {
@@ -324,13 +311,17 @@ fn write(folder: &Path, id: &str, files: &Files) -> io::Result<()> {
 /// Shares out the space for large files. The same file in several copies takes its space once.
 struct Space {
     counted: BTreeSet<String>,
-    left: u64,
+    battles: u64,
+    other: u64,
 }
 
 impl Space {
     fn new(max: u64) -> Self {
-        let counted = BTreeSet::new();
-        Space { counted, left: max }
+        Space {
+            counted: BTreeSet::new(),
+            battles: max,
+            other: max / OTHER_PART,
+        }
     }
 
     /// Marks what doesn't fit as not kept. The files saved last go first. `needed` always fits.
@@ -344,9 +335,13 @@ impl Space {
             if self.counted.contains(&file.sha256) {
                 continue;
             }
-            file.kept = file.size <= self.left || needed.contains(path);
+            let left = match Kind::of(path) {
+                Kind::Battles => &mut self.battles,
+                _ => &mut self.other,
+            };
+            file.kept = file.size <= *left || needed.contains(path);
             if file.kept {
-                self.left = self.left.saturating_sub(file.size);
+                *left = left.saturating_sub(file.size);
                 self.counted.insert(file.sha256.clone());
             }
         }
@@ -438,11 +433,18 @@ pub(crate) fn keep(game: &Game) -> Result<usize> {
     };
     let before = newest(&folder);
     let known = before.as_ref().map(|(_, files)| files.clone());
-    let now = list(root, &known.unwrap_or_default())?;
-    if now.is_empty() {
+    let copy = |known: &Files| {
+        let now = list(root, known)?;
+        if now.is_empty() {
+            return Ok(None);
+        }
+        copy_all(root, now, &folder, Reason::Play, &[], MAX_BYTES).map(Some)
+    };
+    // If the newest list is wrong about a large file, reading everything again helps.
+    let made = copy(&known.unwrap_or_default()).or_else(|_| copy(&Files::new()))?;
+    let Some((_, now)) = made else {
         return Ok(0);
-    }
-    let (_, now) = copy_all(root, now, &folder, Reason::Play, &[], MAX_BYTES)?;
+    };
     // From here on there is a copy, so a failure to clean up shouldn't stop the game.
     if let Some((id, old)) = before {
         if differences(&now, &old).is_empty() {
@@ -945,5 +947,66 @@ mod tests {
         assert_eq!(text(&g, "display.cfg").as_deref(), Some("high"));
         put_back(&g, 1, &[Kind::Settings]).unwrap();
         assert_eq!(text(&g, "display.cfg").as_deref(), Some("low"));
+    }
+
+    #[test]
+    fn unknown_files_never_push_out_saved_battles() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let (root, dir) = (user_data(&g).unwrap(), folder(&g).unwrap());
+        let copy = || {
+            let now = list(root, &Files::new()).unwrap();
+            copy_all(root, now, &dir, Reason::Play, &[], 15).unwrap();
+            clean(&dir, 15).unwrap();
+        };
+        save(&g, BATTLE, "0123456789");
+        copy();
+        save(&g, BATTLE, "9");
+        save(&g, "from_a_mod.bin", "fits the space for battles");
+        save(&g, "small.sav", "abc");
+        copy();
+        let copies = ids(&dir);
+        assert!(read(&dir, &copies[1]).unwrap()[BATTLE].kept);
+        let new = read(&dir, &copies[0]).unwrap();
+        assert!(new[BATTLE].kept && new["small.sav"].kept && !new["from_a_mod.bin"].kept);
+    }
+
+    #[test]
+    fn odd_dates_and_a_wrong_list_do_not_stop_the_game() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        player(&g);
+        let file = user_data(&g).unwrap().join(CAMPAIGN);
+        let file = fs::File::options().write(true).open(file).unwrap();
+        let before_1970 = UNIX_EPOCH - Duration::from_secs(86400);
+        file.set_modified(before_1970).unwrap();
+        drop(file);
+        save(&g, BATTLE, &"x".repeat(LARGE as usize));
+        keep(&g).unwrap();
+        assert_eq!(view(&g).unwrap().copies[0].campaign.changes, 0);
+
+        let dir = folder(&g).unwrap();
+        let (id, mut files) = newest(&dir).unwrap();
+        files.get_mut(BATTLE).unwrap().sha256 = "0".repeat(64);
+        super::write(&dir, &id, &files).unwrap();
+        keep(&g).unwrap();
+        let hash = &newest(&dir).unwrap().1[BATTLE].sha256;
+        assert_ne!(*hash, "0".repeat(64));
+    }
+
+    #[test]
+    fn other_spellings_of_what_belongs_to_mods_are_left_alone_too() {
+        for path in [
+            "mods/x/main.gd",
+            "Mods/x/main.gd",
+            "mods./x/main.gd",
+            "mods /x/main.gd",
+            "mods::$INDEX_ALLOCATION/x/main.gd",
+            "Defiladese_Config.json",
+            "Saves_Backup/files/x",
+        ] {
+            assert!(skipped(path), "{path}");
+        }
+        assert!(!skipped(CAMPAIGN) && !skipped("mods_of_mine.cfg"));
     }
 }

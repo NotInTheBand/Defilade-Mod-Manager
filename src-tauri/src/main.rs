@@ -26,6 +26,7 @@ use dmm_core::{
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -815,7 +816,11 @@ fn play(app: AppHandle, busy: State<Busy>) -> Result<usize> {
     )
 }
 
-/// Runs this program again without a window, to clean up when the game closes.
+/// How long the guard may take to start. Normally well under a second.
+const GUARD_TIME: Duration = Duration::from_secs(20);
+
+/// Runs this program again without a window, to clean up when the game closes. Returns once
+/// that is at work.
 fn spawn_guard(game: &Game) -> Result<()> {
     // An AppImage's own files disappear when it closes, so start the AppImage itself.
     let exe = match std::env::var_os("APPIMAGE") {
@@ -823,18 +828,30 @@ fn spawn_guard(game: &Game) -> Result<()> {
         None => std::env::current_exe().map_err(|e| e.to_string())?,
     };
     let mut command = std::process::Command::new(exe);
-    // In its own group, so macOS doesn't close it along with the app.
-    #[cfg(target_os = "macos")]
+    // In its own group, so it isn't closed along with the app or the terminal it's in.
+    #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    command
+    let mut guard = command
         .arg(GUARD)
         .arg(&game.dir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Could not start a modded game: {e}"))
+        .map_err(|e| format!("Could not start a modded game: {e}"))?;
+    let begun = Instant::now();
+    while !session::taken_over(game) {
+        let ended = guard.try_wait().is_ok_and(|s| s.is_some());
+        if ended || begun.elapsed() > GUARD_TIME {
+            let _ = guard.kill();
+            let _ = guard.wait();
+            return Err("The part of the manager that takes mods out after a game didn't start, so Defilade wasn't started with mods. A virus scanner may have stopped it.".into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Takes notice when it ends. Until then Linux and Mac go on listing it.
+    std::thread::spawn(move || guard.wait());
+    Ok(())
 }
 
 #[derive(Deserialize)]
