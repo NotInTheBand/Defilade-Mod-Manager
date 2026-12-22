@@ -19,6 +19,14 @@ These builds aren't signed with a paid certificate, so your system may warn you 
 
 If you use the `.zip` version from Nexus Mods on Windows, delete that program after you install this one. Your mods, presets and settings stay.
 
+## Fixed since 0.5.0
+
+- On Windows, the game could start without your mods after you pressed **Play**.
+- Going back to vanilla after a game with mods is more reliable, also when the disk is full or files were moved or deleted.
+- Damaged presets no longer leave you stuck, and switching presets no longer stops halfway when you have two copies of a mod.
+
+The [changelog](https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/v{{version}}/CHANGELOG.md) lists everything that is new.
+
 ## What it does
 
 - Finds Defilade in your Steam libraries.
@@ -52,7 +60,7 @@ Mods are scripts that run with the same access to your computer as the game. Onl
 
 ## Internet use
 
-When it opens, the manager asks Nexus Mods and GitHub if there are newer versions of itself, DefiladeSE and your mods. It sends Nexus Mods the page numbers of your mods and the manager's own version, and nothing about you. It never downloads or installs anything by itself. To turn this off, open **Options** and untick **Look for updates by itself**.
+When it opens, the manager asks Nexus Mods and GitHub if there are newer versions of itself, DefiladeSE and your mods. It asks Nexus Mods again when you add or remove a mod. It sends Nexus Mods the page numbers of your mods and the manager's own version, and nothing about you. It never downloads or installs anything by itself. To turn this off, open **Options** and untick **Look for updates by itself**.
 
 `SHA256SUMS.txt` lists checksums, if you want to check a download.
 

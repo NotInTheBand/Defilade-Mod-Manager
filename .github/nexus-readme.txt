@@ -30,10 +30,11 @@ FIRST USE
 
 UPDATES
   When it opens, the manager asks Nexus Mods if there are newer versions
-  of itself, DefiladeSE and your mods. It sends the page numbers of your
-  mods and the manager's own version, and nothing about you. It never
-  downloads anything by itself. To turn this off, open Options and untick
-  "Look for updates by itself".
+  of itself, DefiladeSE and your mods. It asks about your mods again
+  when you add or remove one. It sends the page numbers of your mods and
+  the manager's own version, and nothing about you. It never downloads
+  anything by itself. To turn this off, open Options and untick "Look
+  for updates by itself".
 
 To update, replace the program with the newer one. Your presets and
 settings stay. To remove it, delete the program.
