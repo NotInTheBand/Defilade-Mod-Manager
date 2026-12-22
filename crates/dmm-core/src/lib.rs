@@ -5,6 +5,7 @@
 pub mod changelog;
 pub mod check;
 pub mod choices;
+mod closing;
 pub mod conflicts;
 pub mod developer;
 mod exits;

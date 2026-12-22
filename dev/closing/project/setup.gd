@@ -4,7 +4,7 @@ func _init() -> void:
 	var args := OS.get_cmdline_user_args()
 	var pack := PCKPacker.new()
 	pack.pck_start(args[0])
-	for file in ["project.godot", "main.tscn", "main.gd"]: pack.add_file("res://" + file, ProjectSettings.globalize_path("res://" + file))
+	for file in ["project.godot", "main.tscn", "main.gd", "spare.gd"]: pack.add_file("res://" + file, ProjectSettings.globalize_path("res://" + file))
 	pack.flush()
 	var top := Node3D.new()
 	var box := MeshInstance3D.new()

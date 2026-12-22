@@ -6,7 +6,7 @@
 //! it the next time the app opens.
 
 use crate::{
-    ctx, exits,
+    closing, ctx, exits,
     extender::{self, Status},
     game::{Build, Game},
     report, saves, Result,
@@ -145,6 +145,7 @@ fn restore(game: &Game) -> Result<()> {
     // With a marker, the loader in the game folder is one we put there, not a newer one.
     let ours = marker.as_ref().is_some_and(|m| m.is_file());
     extender::disarm(game, !ours)?;
+    closing::clean(game);
     if let Some(m) = marker {
         let _ = fs::remove_file(m);
     }
@@ -170,6 +171,8 @@ pub fn play(
     // Takes in a loader installed by hand. If the original is missing, mods still work.
     let _ = extender::disarm(game, true);
     mark(game)?;
+    // Mods also run without it.
+    let _ = closing::prepare(game);
     let started = extender::arm(game)
         .and_then(|()| spawn_guard())
         .and_then(|()| launch());
@@ -260,6 +263,7 @@ mod tests {
         assert_eq!(live(&g), "game");
         assert_eq!(extender::status(&g), Status::Installed);
 
+        let helper = g.mod_roots[0].join(closing::FOLDER);
         // A Steam update in between must survive the round trip.
         fs::write(t.path().join(DLL), "game v2").unwrap();
         play(
@@ -267,6 +271,7 @@ mod tests {
             || Ok(()),
             || {
                 assert_eq!(live(&g), LOADER);
+                assert!(helper.is_dir());
                 Ok(())
             },
         )
@@ -275,6 +280,7 @@ mod tests {
         assert!(guarded(&g));
         restore(&g).unwrap();
         assert_eq!(live(&g), "game v2");
+        assert!(!helper.exists());
         assert!(!guarded(&g));
     }
 

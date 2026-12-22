@@ -137,6 +137,8 @@ After a game with mods, the manager reads DefiladeSE's and the game's logs. If a
 
 Defilade doesn't record mistakes that mods make during a battle, so the report can't explain those.
 
+Some mods leave models behind when the game closes, and that can crash it. While you play with mods, a small helper mod called `dmm_closing` sits in your mods folder and clears those away once all mods are gone. It does nothing before that, and it is removed after the game. It misses models it can't tell from the game's own.
+
 Some crashes leave nothing in the logs, such as one while the game is closing. The manager notices those by the exit code the game ends with. That shows that Defilade crashed, not why or which mod did it. On Linux this needs kernel 6.15 or newer. On an older one, the copied report says `Exit codes: unknown`, and only crashes that the logs mention are found.
 
 It also tells you when Steam has updated Defilade since your last game with mods, because an update can break them.
@@ -184,6 +186,8 @@ Open the options and tick **Show tools for making mods**. It is off unless you t
 - **Check:** **Check my mods** looks for mistakes without running anything, and pressing Play does so too. It finds things like a misspelled DefiladeSE function or a missing file. Choose your own copy of [Godot 4.7.1](https://godotengine.org/download/archive/4.7.1-stable/) in the log's own options, and it also finds whatever would stop Godot from loading a script.
 
 The released game doesn't report mistakes in a script that is already running, and nothing can switch that on from outside. Calling something that doesn't exist, or using an empty variable, is skipped without a word. Using something that was already removed, such as a dead soldier, can crash the game. So check your scripts, use `is_instance_valid` for things you keep, and log what matters.
+
+If your mod still holds models when the game closes, the log names the variable they are in. Free them in `_exit_tree()`, because DefiladeSE 1.1.3 calls `_mod_unload()` only for a reload or when the mod is turned off.
 
 While developer mode is on, a small helper mod called `dmm_developer` sits in your mods folder. It writes the log and reloads mods, and turning developer mode off removes it.
 
