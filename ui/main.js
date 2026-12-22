@@ -1288,8 +1288,15 @@ $("filter").oninput = drawTable;
 $("message-close").onclick = () => say("");
 $("play").onclick = async () => {
   if (!(await checkedToPlay())) return;
-  run(() => invoke("play"), (leftOut) => "Starting Defilade" + (!leftOut ? ""
-    : `. Your ${leftOut === 1 ? "oldest saved battle wasn't" : `${leftOut} oldest saved battles weren't`} copied, because the copies would take too much space.`));
+  run(() => invoke("play"), ({ battles, unread }) => {
+    let text = "Starting Defilade";
+    if (battles) text += `. Your ${battles === 1 ? "oldest saved battle wasn't" : `${battles} oldest saved battles weren't`} copied, because the copies would take too much space`;
+    if (unread.length) {
+      const rest = unread.length - 3;
+      text += `. Not copied, because the manager couldn't read ${unread.length === 1 ? "it" : "them"}: ${unread.slice(0, 3).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+    }
+    return text + (battles || unread.length ? "." : "");
+  });
 };
 window.addEventListener("DOMContentLoaded", () => run(async () => {}));
 // Show what changed on disk while the window was in the background.

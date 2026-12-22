@@ -9,6 +9,7 @@ pub mod conflicts;
 pub mod developer;
 mod exits;
 pub mod extender;
+mod files;
 pub mod game;
 pub mod install;
 pub mod keys;

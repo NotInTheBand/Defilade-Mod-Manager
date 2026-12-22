@@ -131,6 +131,10 @@ This can miss clashes. The manager reads the scripts without running them, so it
 
 The manager does this by putting DefiladeSE's file in the game folder when you press Play, and putting the game's own file back when the game closes. It does the same if you open it while the game is already running with mods. A small background process handles this, so you can close the manager while you play. If the computer shuts down during a modded game, open the manager once before starting from Steam, so it can finish putting things back.
 
+It also checks a few files that decide what Defilade starts with, before and after each game with mods. If something else changed one while you played, the manager puts it back and says so in the report. Changes that come from a Steam update stay.
+
+The game only starts with mods once that background process is running. If a virus scanner blocks it, the manager says so, and you can still play without mods.
+
 This also applies if you installed DefiladeSE by hand or with Vortex: once you open this manager, starting from Steam runs the game without mods.
 
 ### When something goes wrong
@@ -158,7 +162,7 @@ It shows when your campaign and battles were last saved and how far back you wou
 
 Files the manager doesn't know, such as those of a newer Defilade or of a mod, are copied too. They have their own box that names them, and are left alone unless you tick it.
 
-The last 20 different copies are kept, usually about 5 MB in all without saved battles. A saved battle takes about 20 MB, and one that hasn't changed is stored once for all copies. Battles and files the manager doesn't know can take up to 500 MB together. When that is full, the ones saved last are kept. The manager tells you when it leaves out a battle, and putting back a copy never removes or replaces a battle that was left out of it. Every stored file is checked before it is used. Recordings and logs aren't copied. If the copy can't be made, for example because the disk is full, the game doesn't start and the manager says why.
+The last 20 different copies are kept, usually about 5 MB in all without saved battles. A saved battle takes about 20 MB, and one that hasn't changed is stored once for all copies. Battles can take up to 500 MB together, and files the manager doesn't know up to 100 MB. When that is full, the ones saved last are kept. The manager tells you when it leaves out a battle, and putting back a copy never removes or replaces a battle that was left out of it. Every stored file is checked before it is used. Recordings and logs aren't copied. If the copy can't be made, for example because the disk is full, the game doesn't start and the manager says why. A file it doesn't know and can't read doesn't stop the game. The manager names it, and leaves it alone when you put back saves.
 
 This protects against mistakes, not against a mod that means harm. Such a mod could delete the copies too.
 
