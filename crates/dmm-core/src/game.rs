@@ -56,6 +56,13 @@ impl Game {
         })
     }
 
+    /// Steam's number for the installed version of the game. It changes with every update.
+    pub fn steam_build(&self) -> Option<String> {
+        let apps = self.dir.parent()?.parent()?;
+        let acf = std::fs::read_to_string(manifest(apps)).ok()?;
+        vdf_values(&acf, "buildid").into_iter().next()
+    }
+
     pub fn detect() -> Option<Game> {
         steam_roots().iter().find_map(|r| find_in_steam(r))
     }
@@ -131,12 +138,17 @@ fn find_in_steam(steam: &Path) -> Option<Game> {
     }
     libraries.iter().find_map(|lib| {
         let apps = lib.join("steamapps");
-        let folder = std::fs::read_to_string(apps.join(format!("appmanifest_{APP_ID}.acf")))
+        let folder = std::fs::read_to_string(manifest(&apps))
             .ok()
             .and_then(|acf| vdf_values(&acf, "installdir").into_iter().next())
             .unwrap_or_else(|| GAME_FOLDER.into());
         Game::at(&apps.join("common").join(folder))
     })
+}
+
+/// Steam's own notes about the game, given a library's `steamapps` folder.
+fn manifest(apps: &Path) -> PathBuf {
+    apps.join(format!("appmanifest_{APP_ID}.acf"))
 }
 
 /// Reads every `"key"  "value"` line for one key from a Steam VDF file.

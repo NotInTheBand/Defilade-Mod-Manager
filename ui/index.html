@@ -62,6 +62,11 @@
     <h2>DefiladeSE</h2>
     <p id="se-text"></p>
     <button id="se-check">Check for updates</button>
+    <label class="switch"><input id="se-solo" type="checkbox"><span>Let mods change solo battles<small>Runs them in one process. Online games stay as they are.</small></span></label>
+    <label class="switch"><input id="se-badge" type="checkbox"><span>Show the Mods button in the game<small>F9 works either way.</small></span></label>
+    <h2>Last game with mods</h2>
+    <p id="last-text"></p>
+    <button id="last-open">See report</button>
   </div>
 
   <div id="message" role="status" hidden><p id="message-text"></p><button id="message-close" class="bare" aria-label="Dismiss"><svg><use href="#i-close"/></svg></button></div>
@@ -96,6 +101,20 @@
         <p id="review-note" class="muted">Versions you replace move to mods_removed.</p>
         <button value="no">Cancel</button>
         <button id="review-yes" value="yes" class="primary"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="report" aria-labelledby="report-title">
+    <form method="dialog">
+      <h2 id="report-title">Last game with mods</h2>
+      <p id="report-when" class="muted"></p>
+      <ul id="report-list"></ul>
+      <p id="report-note" class="muted">Copy report makes a text you can send to a mod's author. It lists your mods and DefiladeSE's log. Your user name is left out of folder names.</p>
+      <p id="report-copied" role="status"></p>
+      <div class="actions">
+        <button id="report-copy" type="button">Copy report</button>
+        <button value="close" class="primary">Close</button>
       </div>
     </form>
   </dialog>

@@ -1,5 +1,5 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, nomods, many, noextender, running, mac, offline, nexus, badzip, twice or problem to the address
+// Add ?state=nogame, nomods, many, noextender, running, mac, offline, nexus, badzip, twice, crash, quiet, updated or problem to the address
 // for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
@@ -33,6 +33,17 @@ const change = (action) => (args) => {
   if (state === "running") throw "Close Defilade first.";
   return action(args);
 };
+const wrong = (title, advice, serious = true) => ({ title, advice, serious });
+let report = {
+  ended: 1797900000, hidden: false, game_updated: state === "updated", text: "Played for 12 min on windows.\n\nProblems found:\n- made up",
+  problems: state === "crash" ? [
+    wrong("Longer Sight Ranges didn't load, because of a mistake in its script", "It may not fit this version of Defilade. Look for a newer version of the mod, and turn it off until then."),
+    wrong("Squad Names didn't load, because Longer Sight Ranges didn't", "It needs that mod."),
+    wrong("Quiet Radio Chatter reported a problem", "no <b>radio</b> found on this map", false),
+    wrong("The graphics card stopped answering", "This also happens without mods. Update the graphics driver, and try once with your mods off."),
+  ] : state === "quiet" ? [wrong("Quiet Radio Chatter reported a problem", "no radio found on this map", false)] : [],
+};
+let switches = ["single_process_sp", "show_corner_badge"];
 const none = ["nogame", "noextender"].includes(state);
 const commands = {
   load: () => {
@@ -43,6 +54,7 @@ const commands = {
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
       online: state !== "nexus", running: state === "running", problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      guarded: state === "running", report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), missing: needs.filter((n) => !on.has(n)) })),
@@ -97,6 +109,9 @@ const commands = {
   remove: change((a) => { const m = find(a); mods = mods.filter((x) => x !== m); }),
   mod_settings: (a) => find(a).settings,
   change_setting: change((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),
+  set_switch: change((a) => { switches = switches.filter((s) => s !== a.switch).concat(a.on ? a.switch : []); }),
+  hide_problems: () => { report.hidden = true; },
+  hide_game_update: () => { report.game_updated = false; },
   reorder: change(({ keys }) => { mods = [...keys.map((k) => find({ key: k })), ...mods.filter((m) => m.problem)]; }),
   preset_switch: change(({ name }) => {
     preset = presets.find((p) => p.name === name);
