@@ -54,7 +54,7 @@ struct Record {
 
 /// The last game with mods, for the window.
 #[derive(Debug, Serialize)]
-pub struct Report {
+pub struct LastGame {
     pub ended: u64,
     /// Without those about mods that were turned off, removed or updated since.
     pub problems: Vec<Problem>,
@@ -97,10 +97,10 @@ fn write_record(game: &Game, record: &Record) -> Result<()> {
 }
 
 /// The last game with mods, if there was one since DefiladeSE was installed.
-pub fn last(game: &Game, mods: &[Mod]) -> Option<Report> {
+pub fn last(game: &Game, mods: &[Mod]) -> Option<LastGame> {
     let record = read_record(game)?;
     let build = game.steam_build();
-    Some(Report {
+    Some(LastGame {
         game_updated: build.is_some() && record.build.is_some() && build != record.build,
         problems: record
             .problems
@@ -459,7 +459,7 @@ mod tests {
         g
     }
 
-    fn report(g: &Game) -> Report {
+    fn report(g: &Game) -> LastGame {
         last(g, &mods::list(g)).unwrap()
     }
 

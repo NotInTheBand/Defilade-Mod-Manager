@@ -9,6 +9,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Get a warning before you add or turn on a mod that can do things outside the game, such as going online or starting other programs.
 - Copy a preset as text for Discord, and make a preset from a list someone posted.
 - Presets keep a place for mods you don't have yet, and show which ones to download.
+- See mods that clash over a key or a value, and change just that part. You can undo each change.
 - Get told when a newer version of this manager is out, and where to download it.
 - The Nexus Mods download now also checks for updates to your mods and DefiladeSE. You can turn all update checks off in Options.
 - Read what changed in each version of the manager.

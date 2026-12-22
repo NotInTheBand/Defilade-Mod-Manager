@@ -6,6 +6,7 @@
   <title>Defilade Mod Management</title>
   <link rel="stylesheet" href="style.css">
   <script src="main.js" defer></script>
+  <script src="clashes.js" defer></script>
 </head>
 <body>
   <svg hidden aria-hidden="true">
@@ -94,9 +95,10 @@
       <section id="issues" hidden aria-labelledby="issues-title"><h2 id="issues-title"></h2><ul id="issue-list"></ul></section>
     </div>
     <aside id="details" aria-label="Mod details" hidden></aside>
+    <aside id="clashes" aria-label="Mods that clash" hidden></aside>
   </main>
 
-  <footer><span id="count"></span><span><span id="steam-note"></span><span id="version"></span></span></footer>
+  <footer><span id="count"></span><button id="clash-link" class="link" hidden></button><span><span id="steam-note"></span><span id="version"></span></span></footer>
 
   <dialog id="share" class="wide" aria-labelledby="share-title">
     <h2 id="share-title"></h2>

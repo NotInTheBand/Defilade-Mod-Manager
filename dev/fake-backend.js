@@ -1,7 +1,7 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, offline, checksoff,
-// githubonly, apart, badzip, twice, shared, risky, crash, quiet, updated or problem to the
-// address for other situations.
+// githubonly, apart, badzip, twice, shared, risky, clash,
+// clashrunning, crash, quiet, updated or problem to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -47,8 +47,33 @@ const find = ({ key }) => {
   if (!m) throw `"${key.entry}" is no longer there`;
   return m;
 };
+const running = ["running", "clashrunning"].includes(state);
+// Clashes, worked out from the settings and keys below.
+const made = { settings: [], keys: [] };
+const clashing = ["clash", "clashrunning"].includes(state);
+const keyFor = { names: "F10", radio: "F10" };
+const settingOf = (id, key) => mods.find((m) => m.id === id)?.settings.find((s) => s.key === key);
+const findClashes = () => {
+  const on = (id) => mods.find((m) => m.id === id && m.active_folder);
+  const part = (id, switches = [], hotkey = null) => ({
+    key: { root: 0, entry: id, active_folder: true }, name: on(id).name, places: ["main.gd:12"], hotkey,
+    switches: switches.map((k) => settingOf(id, k)).filter((s) => s.value === true),
+  });
+  const hotkey = (by, label, id) => ({ by, label, now: keyFor[id], free: ["F7", "F11", "Insert", "PageUp"] });
+  const list = [];
+  const add = (level, what, winner, order_decides, ids, ...parts) => ids.every(on) && list.push({ level, what, winner, order_decides, underneath: [], parts: parts.map((p) => p()) });
+  if (clashing) {
+    if (keyFor.names === keyFor.radio)
+      add("choose", [`key ${keyFor.names}`], "first", true, ["names", "radio"],
+        () => part("names", [], hotkey({ setting: "key" }, "Menu key", "names")), () => part("radio", [], hotkey({ action: "mute" }, "Mute the radio", "radio")));
+    add("merge", ["game.tunnels", "res://scripts/logistics/tunnel_net.gd"], "unclear", false, ["tunnel", "winter"], () => part("tunnel"), () => part("winter"));
+    if (settingOf("sight", "vehicles").value && settingOf("drone", "path").value)
+      add("order", ["vehicle.sight_range", "vehicle.hp"], "second", false, ["sight", "drone"], () => part("sight", ["vehicles"]), () => part("drone", ["path"]));
+  }
+  return { clashes: list, unread: clashing ? [{ key: { root: 0, entry: "winter", active_folder: true }, name: "Winter Camouflage", file: "winter.pck" }] : [], changes: made };
+};
 const change = (action) => (args) => {
-  if (state === "running") throw "Close Defilade first.";
+  if (running) throw "Close Defilade first.";
   return action(args);
 };
 const wrong = (title, advice, serious = true) => ({ title, advice, serious });
@@ -80,8 +105,8 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, running: state === "running", problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
-      guarded: state === "running", report: none || state === "nomods" ? null : report, switches,
+      version: "0.6.0-test.3", check_updates: checkUpdates, running, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      guarded: running, report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), missing: needs.filter((n) => !on.has(n)) })),
@@ -150,6 +175,26 @@ const commands = {
   remove: change((a) => { const m = find(a); mods = mods.filter((x) => x !== m); }),
   mod_settings: (a) => find(a).settings,
   change_setting: change((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),
+  find_clashes: () => { if (state === "problem") throw "Could not read your clash choices"; return findClashes(); },
+  turn_off_part: change(({ key, setting }) => {
+    const m = find({ key });
+    const s = settingOf(m.id, setting);
+    made.settings.push({ mod_id: m.id, mod_name: m.name, setting, label: s.label, shown: s.value, after: false });
+    s.value = false;
+  }),
+  move_key: change(({ key, by, to }) => {
+    const m = find({ key });
+    made.keys.push({ mod_id: m.id, mod_name: m.name, action: by.action ?? by.setting, label: by.action ? "Mute the radio" : "Menu key", from: keyFor[m.id], to });
+    keyFor[m.id] = to;
+  }),
+  undo_part: change(({ modId, setting }) => {
+    const i = made.settings.findIndex((s) => s.mod_id === modId && s.setting === setting);
+    settingOf(modId, setting).value = made.settings.splice(i, 1)[0].shown;
+  }),
+  undo_key: change(({ modId, action }) => {
+    const i = made.keys.findIndex((k) => k.mod_id === modId && k.action === action);
+    keyFor[modId] = made.keys.splice(i, 1)[0].from;
+  }),
   set_switch: change((a) => { switches = switches.filter((s) => s !== a.switch).concat(a.on ? a.switch : []); }),
   hide_problems: () => { report.hidden = true; },
   hide_game_update: () => { report.game_updated = false; },
