@@ -4,7 +4,7 @@
 //! there. DefiladeSE's F9 menu has its own off switch, which is read here too, and cleared
 //! when a mod is turned on, so both agree.
 
-use crate::{ctx, extender::EXTENDER_FOLDER, game::Game, Result};
+use crate::{ctx, extender::EXTENDER_FOLDER, game::Game, nexus::Source, order, write_json, Result};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -22,6 +22,9 @@ pub struct Manifest {
     pub author: String,
     pub description: String,
     pub depends: Vec<String>,
+    /// The part of `depends` that DefiladeSE reads.
+    pub after: Vec<String>,
+    pub priority: i64,
 }
 
 impl Manifest {
@@ -32,13 +35,14 @@ impl Manifest {
             Value::Number(n) => n.to_string(),
             _ => String::new(),
         };
+        let ids = |key: &str| -> Vec<String> {
+            let list = json[key].as_array().into_iter().flatten();
+            list.filter_map(|v| v.as_str().map(String::from)).collect()
+        };
         // The loader reads `depends`; some mods write `requires` instead.
-        let depends = ["depends", "requires"]
-            .iter()
-            .filter_map(|k| json[k].as_array())
-            .flatten()
-            .filter_map(|v| v.as_str().map(String::from))
-            .collect();
+        let after = ids("depends");
+        let mut depends = after.clone();
+        depends.extend(ids("requires"));
         Ok(Manifest {
             id: text("id"),
             name: text("name"),
@@ -46,11 +50,13 @@ impl Manifest {
             author: text("author"),
             description: text("description"),
             depends,
+            after,
+            priority: order::priority(&json),
         })
     }
 }
 
-fn read_json(path: &Path) -> Result<Value> {
+pub(crate) fn read_json(path: &Path) -> Result<Value> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let bytes = ctx(fs::read(path), format!("Could not read {name}"))?;
     let text = String::from_utf8_lossy(&bytes);
@@ -91,12 +97,7 @@ fn switch_on_in_game(game: &Game, id: &str) -> Result<()> {
     if let Some(ids) = config["disabled_mods"].as_array_mut() {
         ids.retain(|v| v.as_str() != Some(id));
     }
-    let tmp = path.with_extension("json.tmp");
-    let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
-    ctx(
-        fs::write(&tmp, text).and_then(|()| fs::rename(&tmp, path)),
-        "Could not update DefiladeSE's settings",
-    )
+    write_json(path, &config, "Could not update DefiladeSE's settings")
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -115,7 +116,13 @@ pub struct Mod {
     /// Will load: in `mods`, and not switched off in the F9 menu.
     pub enabled: bool,
     pub missing: Vec<String>,
+    #[serde(skip)]
+    pub(crate) after: Vec<String>,
+    #[serde(skip)]
+    pub(crate) priority: i64,
     pub problem: Option<String>,
+    /// The download it came from, if that is known.
+    pub source: Option<Source>,
 }
 
 pub(crate) fn sibling(root: &Path, name: &str) -> PathBuf {
@@ -126,6 +133,7 @@ fn disabled_dir(root: &Path) -> PathBuf {
     sibling(root, "mods_disabled")
 }
 
+/// Every mod, in the order it loads.
 pub fn list(game: &Game) -> Vec<Mod> {
     let mut found = Vec::new();
     for (i, root) in game.mod_roots.iter().enumerate() {
@@ -145,8 +153,7 @@ pub fn list(game: &Game) -> Vec<Mod> {
         m.missing
             .retain(|d| !d.eq_ignore_ascii_case(EXTENDER_FOLDER) && !active.contains(d));
     }
-    found.sort_by_key(|m| (m.name.to_lowercase(), m.entry.clone()));
-    found
+    order::sort(found)
 }
 
 fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
@@ -164,6 +171,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             Ok(m) => (m, None),
             Err(e) => (Manifest::default(), Some(format!("Won't load. {e}"))),
         };
+        let source = Source::read(&path, &manifest);
         let or_entry = |s: String| if s.is_empty() { entry.clone() } else { s };
         out.push(Mod {
             root,
@@ -175,7 +183,10 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             active_folder,
             enabled: false,
             missing: manifest.depends,
+            after: manifest.after,
+            priority: manifest.priority,
             problem,
+            source,
             entry,
         });
     }
@@ -200,7 +211,7 @@ fn find(game: &Game, root: usize, entry: &str, active_folder: bool) -> Result<Mo
         .ok_or_else(|| format!("\"{entry}\" is no longer there"))
 }
 
-pub(crate) fn path_of(game: &Game, m: &Mod) -> PathBuf {
+pub fn path_of(game: &Game, m: &Mod) -> PathBuf {
     let root = &game.mod_roots[m.root];
     if m.active_folder {
         root.join(&m.entry)
@@ -289,12 +300,12 @@ pub(crate) mod tests {
         add(&g.mod_roots[0], "addon", "\"base\"");
         fs::create_dir_all(g.mod_roots[0].join(EXTENDER_FOLDER)).unwrap();
         assert_eq!(list(&g).len(), 2);
-        assert!(list(&g)[0].missing.is_empty());
+        assert!(list(&g)[1].missing.is_empty());
 
         set_enabled(&g, 0, "base", true, false).unwrap();
         let mods = list(&g);
-        assert_eq!(mods[0].missing, ["base"]);
-        assert!(!mods[1].enabled);
+        assert_eq!(mods[1].missing, ["base"]);
+        assert!(!mods[0].enabled);
 
         set_enabled(&g, 0, "base", false, true).unwrap();
         assert!(list(&g).iter().all(|m| m.enabled));

@@ -3,7 +3,7 @@
 //!
 //! cargo run -p dmm-core --example try_install -- <game folder> <mod.zip>...
 
-use dmm_core::{extender, game::Game, install, mods, updates};
+use dmm_core::{extender, game::Game, install, mods, nexus, session, updates};
 use std::path::Path;
 
 fn main() {
@@ -13,8 +13,15 @@ fn main() {
     for z in zips {
         println!("{:?}", install::from_zip(&game, Path::new(z)));
     }
+    println!(
+        "make vanilla: {:?}",
+        session::tidy(&game, || Err("the game is running".into()))
+    );
     println!("DefiladeSE: {:?}", extender::status(&game));
     println!("version: {:?}", extender::version(&game));
     println!("update check: {:?}", updates::check(&game, "dev"));
-    println!("{:#?}", mods::list(&game));
+    for m in mods::list(&game) {
+        println!("{} | {} | {} | {:?}", m.name, m.version, m.author, m.source);
+    }
+    println!("{:#?}", nexus::check(&game, "dev"));
 }

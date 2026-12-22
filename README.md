@@ -2,14 +2,17 @@
 
 A small desktop app that installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/) on Windows, Mac and Linux. It is an unofficial community project.
 
-**Status: early (0.2.0).** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
+**Status: early (0.4.0).** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
 
 ## What it does
 
 - Finds Defilade in any Steam library, or lets you choose the folder.
 - Installs mods from the `.zip` files you download, including updates to mods you already have.
 - Turns mods on and off, and removes them.
+- Saves presets, so you can switch between mod lists.
+- Changes the order mods load in, and the mods' own settings.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
+- Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
 - Shows when a mod needs another mod that is missing or off.
 - Starts the game with mods, while starting it from Steam stays vanilla (Windows and Linux).
 
@@ -40,7 +43,7 @@ For a test build of the newest code, open the latest successful run on the [Acti
 
 1. Start Defilade once, then quit it.
 2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it.
-3. In the manager, choose **Install from .zip** and pick that file.
+3. In the manager, choose **Add .zip** and pick that file.
 4. Install other mods the same way.
 5. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
 
@@ -48,17 +51,33 @@ Close the game before you change mods. The game reads them when it starts, and D
 
 Mods are scripts that run with the same access to your computer as the game. Only install ones you trust.
 
+### Presets
+
+A preset remembers which mods are on and the order they load in. Your first one, **Default**, is made from the mods you have. When you change mods, **Save** appears next to the preset's name. Switching presets doesn't change any mod's settings. Mods the preset doesn't know are turned off.
+
+### Load order
+
+Mods load from the top of the list down. Drag a mod, or open it and use **Earlier** and **Later**. A mod always loads after the mods it needs. DefiladeSE takes the order from `priority` in each mod's `mod.json`, so that is what the manager changes. It keeps the mod's own value there as `dmm_own_priority`, and an update keeps the place you chose.
+
+### Mod settings
+
+Open a mod to see the same settings as in the F9 menu. You can only change them while the game is closed. The manager reads them from the mod's scripts without running them, so a few can only be changed in the game.
+
 ### With mods or without
 
 **Play with mods** turns mods on for that run only. Starting Defilade from Steam runs it without them.
 
-The manager does this by putting DefiladeSE's file in the game folder when you press Play, and putting the game's own file back when the game closes. A small background process handles this, so you can close the manager while you play. If the computer shuts down during a modded game, open the manager once before starting from Steam, so it can finish putting things back.
+The manager does this by putting DefiladeSE's file in the game folder when you press Play, and putting the game's own file back when the game closes. It does the same if you open it while the game is already running with mods. A small background process handles this, so you can close the manager while you play. If the computer shuts down during a modded game, open the manager once before starting from Steam, so it can finish putting things back.
 
 This also applies if you installed DefiladeSE by hand or with Vortex: once you open this manager, starting from Steam runs the game without mods. On Mac, mods still load whichever way you start the game.
 
-### DefiladeSE updates
+### Updates
 
-The manager asks Nexus Mods whether a newer DefiladeSE is out when it opens. You don't need an account for this, and it sends nothing about you or your mods. If there is a newer one, download its `.zip` and install it the same way. Your settings are kept.
+When it opens, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new `.zip` and add it the same way.
+
+The manager learns which page a mod is from by the name of the file you add, so don't rename downloads. For a mod it doesn't recognise, or one you added before version 0.4.0, add the file again. Everything else about the mod still works without this.
+
+DefiladeSE works the same way, and keeps your settings.
 
 ### Linux and Steam Deck
 
