@@ -266,6 +266,7 @@ mod system {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use std::process::Command;
     use std::time::{Duration, Instant};
 
@@ -301,21 +302,32 @@ mod tests {
         }
     }
 
-    /// Starts a process that ends after a second and isn't our child, like the game.
-    fn stranger(end: &str) -> u32 {
-        let out = if cfg!(windows) {
+    /// Starts a process that isn't our child, like the game. It ends once there is a file
+    /// called `go` in `dir`, or after a minute if this test fails before that.
+    fn stranger(dir: &Path, end: &str) -> u32 {
+        let mut command = if cfg!(windows) {
+            let wait = "@echo off\r\n\
+                        for /l %%i in (1,1,60) do (\r\n\
+                        if exist go exit %1\r\n\
+                        ping -n 2 127.0.0.1 >nul\r\n\
+                        )\r\n";
+            std::fs::write(dir.join("wait.cmd"), wait).unwrap();
             let start = format!(
-                "(Start-Process cmd -WindowStyle Hidden -PassThru -ArgumentList \
-                 '/c ping -n 3 127.0.0.1 >nul & exit {end}').Id"
+                "(Start-Process cmd -WindowStyle Hidden -PassThru \
+                 -ArgumentList '/c wait.cmd {end}').Id"
             );
-            Command::new("powershell")
-                .args(["-NoProfile", "-Command", &start])
-                .output()
+            let mut command = Command::new("powershell");
+            command.args(["-NoProfile", "-Command", &start]);
+            command
         } else {
-            let start = format!("sh -c 'sleep 1; {end}' >/dev/null 2>&1 & echo $!");
-            Command::new("sh").args(["-c", &start]).output()
+            let wait = "for i in $(seq 600); do [ -e go ] && break; sleep 0.1; done";
+            let start = format!("sh -c '{wait}; {end}' >/dev/null 2>&1 & echo $!");
+            let mut command = Command::new("sh");
+            command.args(["-c", &start]);
+            command
         };
-        let out = String::from_utf8(out.unwrap().stdout).unwrap();
+        let out = command.current_dir(dir).output().unwrap();
+        let out = String::from_utf8(out.stdout).unwrap();
         out.trim().parse().unwrap()
     }
 
@@ -326,8 +338,13 @@ mod tests {
             false => ("kill -SEGV $$", Build::Mac),
         };
         let normal = if cfg!(windows) { "0" } else { "exit 0" };
-        let pids = [stranger(crash), stranger(normal)];
+        let dir = tempfile::tempdir().unwrap();
+        let pids = [stranger(dir.path(), crash), stranger(dir.path(), normal)];
         let mut watcher = Watcher::default();
+        assert!(pids.iter().all(|pid| watcher.see(*pid, 0)));
+        // Only now, so that a slow computer can't let them end unwatched.
+        std::fs::write(dir.path().join("go"), "").unwrap();
+
         let begun = Instant::now();
         let mut system = sysinfo::System::new().unwrap();
         loop {
@@ -340,7 +357,7 @@ mod tests {
             if running == 0 {
                 break;
             }
-            assert!(begun.elapsed() < Duration::from_secs(30), "still running");
+            assert!(begun.elapsed() < Duration::from_secs(90), "still running");
             std::thread::sleep(Duration::from_millis(50));
         }
         assert_eq!(watcher.0.len(), 2);
