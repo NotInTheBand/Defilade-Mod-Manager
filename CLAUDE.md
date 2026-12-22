@@ -107,15 +107,15 @@ The game starts extra `Defilade.exe` processes for battles, so the loader has to
 
 ## Version numbers
 
-The user asked for a calm pace (December 2026). Published so far: 0.5.0 and 0.6.0, both on Nexus Mods on December 21 and 22.
+The user has asked twice for numbers that go up slowly (December 2026). Published so far: 0.5.0 and 0.6.0, both on Nexus Mods on December 21 and 22.
 
 - A number is used up only when a version is published for players, on Nexus Mods or as a GitHub release. Merging a feature or making a test build doesn't use one.
-- Only fixes: raise the last number (0.6.1). New features, published together: raise the middle one (0.7.0). 0.10 can follow 0.9. Only the user decides when it is 1.0.
-- Until then, `version` in `Cargo.toml` is the next public version with a test label, such as `0.6.0-test.3`. Raise only the count, on `main`, each time the user gets a new test build. Never change the version in a pull request.
+- The next release takes the smallest step, also when it brings new features: 0.6.1, then 0.6.2, and so on. 0.6.10 can follow 0.6.9. The middle number goes up only when the user says so, and so does the first.
+- Until then, `version` in `Cargo.toml` is the next public version with the label `-test.1`, such as `0.6.1-test.1`. Test builds keep it as it is and don't count up. Never change the version in a pull request.
 - The label comes off for the build that will be published. A draft release refuses a version that still has one. After publishing, go to the next version with `-test.1`.
 - The window shows the version at the bottom, so reports can be told apart.
 - Windows and semver put a test version before the final one. Debian doesn't, so `build.yml` writes `~test` in the `.deb`. An `.msi` can't hold such a label.
-- Main carried 0.6.0 and 0.7.0 for a day without publishing them, so older commits mention those.
+- Main carried higher numbers for a while without publishing them, such as 0.7.0, so some commits and pull requests mention those.
 
 ## Changelog
 

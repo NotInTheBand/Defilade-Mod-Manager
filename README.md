@@ -286,7 +286,7 @@ npm run build   # make an installer for your system
 1. Set `version` in `Cargo.toml` to the plain number players will see, such as `0.6.0`. A version with a test label, such as `0.6.0-test.1`, is refused. Run `cargo check` so `Cargo.lock` follows, add the date to that version in `CHANGELOG.md`, and update `.github/release-notes.md`. Push it all to `main`.
 2. On the Actions page, open **Build**, choose **Run workflow**, tick **Make a draft release** and run it.
 3. When it finishes, check the draft on the Releases page and publish it. Nobody else can see it until then.
-4. Set `version` to the next one with a test label, such as `0.7.0-test.1`.
+4. Set `version` to the next one with a test label, such as `0.6.1-test.1`.
 
 ## Licence
 
