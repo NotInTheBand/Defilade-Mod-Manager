@@ -4,9 +4,12 @@
 
 pub mod changelog;
 pub mod check;
+pub mod choices;
+pub mod conflicts;
 pub mod extender;
 pub mod game;
 pub mod install;
+pub mod keys;
 mod mac;
 pub mod manager;
 pub mod mods;
@@ -15,6 +18,7 @@ pub mod order;
 pub mod presets;
 pub mod saves;
 pub mod scan;
+mod script;
 pub mod session;
 pub mod settings;
 pub mod share;

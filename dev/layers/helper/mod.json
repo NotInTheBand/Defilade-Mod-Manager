@@ -1,0 +1,10 @@
+{
+  "id": "dmm_layers",
+  "name": "Mod layers",
+  "version": "0.1.0",
+  "author": "Defilade Mod Management",
+  "description": "Lets mods that replace the same game script work together. Made by the manager from the mods you have on.",
+  "priority": -100000,
+  "depends": [],
+  "entry": "main.gd"
+}

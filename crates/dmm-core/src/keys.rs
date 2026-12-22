@@ -1,0 +1,196 @@
+//! Gives a mod's action another key, without touching the mod.
+//!
+//! A mod's keys are written in its scripts. DefiladeSE keeps them in a list while the game
+//! runs, so a small helper mod can change them there. The helper is ours, exists only while
+//! there are moved keys, and `mods::list` leaves it out. It holds the moves itself, by mod
+//! and action, so they survive an update of the mod and go unused once the mod is gone.
+
+use crate::{
+    ctx,
+    game::Game,
+    mods::{self, read_json},
+    write_json, Result,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Also its id. `install` refuses a mod that calls itself this.
+pub(crate) const FOLDER: &str = "dmm_keys";
+const SCRIPT: &str = include_str!("../helper/main.gd");
+const PLAN: &str = "plan.json";
+/// The keys on offer: ones without a use while typing or playing in most games.
+pub(crate) const OFFERED: [&str; 17] = [
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Insert", "Home",
+    "End", "PageUp", "PageDown",
+];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Move {
+    pub mod_id: String,
+    pub action: String,
+    /// The names and the old key are only there to show the person.
+    pub mod_name: String,
+    pub label: String,
+    pub from: String,
+    pub to: String,
+}
+
+fn folder(game: &Game) -> Option<PathBuf> {
+    Some(game.mod_roots.first()?.join(FOLDER))
+}
+
+fn manifest() -> serde_json::Value {
+    json!({
+        "id": FOLDER,
+        "name": "Moved keys",
+        "version": "1",
+        "author": "Defilade Mod Management",
+        "description": "Gives other mods the keys you chose in Defilade Mod Management.",
+        "entry": "main.gd",
+    })
+}
+
+/// True only for exactly what we wrote. Anything else with this name has to stay visible.
+pub(crate) fn is_ours(dir: &Path) -> bool {
+    let known = |e: fs::DirEntry| {
+        let name = e.file_name();
+        ["mod.json", "main.gd", PLAN].iter().any(|n| name == *n)
+    };
+    dir.file_name().is_some_and(|n| n == FOLDER)
+        && fs::read_dir(dir).is_ok_and(|mut d| d.all(|e| e.is_ok_and(known)))
+        && fs::read_to_string(dir.join("main.gd")).is_ok_and(|s| s == SCRIPT)
+        && read_json(&dir.join("mod.json")).is_ok_and(|m| m == manifest())
+}
+
+/// Every moved key.
+pub fn moves(game: &Game) -> Vec<Move> {
+    let plan = folder(game).and_then(|dir| read_json(&dir.join(PLAN)).ok());
+    let moves = plan.and_then(|mut p| serde_json::from_value(p["moves"].take()).ok());
+    let mut moves: Vec<Move> = moves.unwrap_or_default();
+    moves.retain(|m| OFFERED.contains(&m.to.as_str()));
+    moves
+}
+
+/// The moves that count now. The helper can be switched off in the F9 menu, like any mod.
+pub(crate) fn active(game: &Game) -> Vec<Move> {
+    if mods::switched_off_in_game(game).iter().any(|d| d == FOLDER) {
+        return vec![];
+    }
+    moves(game)
+}
+
+pub(crate) fn set(game: &Game, new: Move) -> Result<()> {
+    if !OFFERED.contains(&new.to.as_str()) {
+        return Err("That key can't be used here".into());
+    }
+    let mut moves = moves(game);
+    let same = |m: &Move| m.mod_id == new.mod_id && m.action == new.action;
+    let old = moves.iter().position(same).map(|i| moves.remove(i));
+    let from = old.map_or(new.from.clone(), |m| m.from);
+    if from != new.to {
+        moves.push(Move { from, ..new });
+    }
+    write(game, &moves)
+}
+
+pub fn undo(game: &Game, mod_id: &str, action: &str) -> Result<()> {
+    let mut moves = moves(game);
+    moves.retain(|m| m.mod_id != mod_id || m.action != action);
+    write(game, &moves)
+}
+
+fn write(game: &Game, moves: &[Move]) -> Result<()> {
+    let what = "Could not change the keys";
+    let dir = folder(game).ok_or("No mod folder found")?;
+    if dir.exists() && !is_ours(&dir) {
+        // From another version of the app, or not ours at all. Either way it is kept.
+        mods::retire(&game.mod_roots[0], &dir)?;
+    }
+    if moves.is_empty() {
+        return match dir.exists() {
+            true => ctx(fs::remove_dir_all(&dir), what),
+            false => Ok(()),
+        };
+    }
+    ctx(fs::create_dir_all(&dir), what)?;
+    // The plan first: without a mod.json the folder does nothing yet.
+    write_json(&dir.join(PLAN), &json!({ "moves": moves }), what)?;
+    ctx(fs::write(dir.join("main.gd"), SCRIPT), what)?;
+    write_json(&dir.join("mod.json"), &manifest(), what)?;
+    mods::switch_on_in_game(game, FOLDER)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mods::tests::game;
+
+    fn to(key: &str) -> Move {
+        let s = String::from;
+        Move {
+            mod_id: s("undead"),
+            action: s("welcome"),
+            mod_name: s("The Undead"),
+            label: s("Welcome"),
+            from: s("F10"),
+            to: s(key),
+        }
+    }
+
+    #[test]
+    fn the_helper_comes_and_goes_with_the_moves() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let dir = g.mod_roots[0].join(FOLDER);
+        set(&g, to("F11")).unwrap();
+        assert!(is_ours(&dir) && mods::list(&g).is_empty());
+        // A second move remembers the mod's own key, and going back to that ends it.
+        let again = Move {
+            from: "F11".into(),
+            ..to("F12")
+        };
+        set(&g, again).unwrap();
+        assert_eq!(moves(&g), [to("F12")]);
+        assert!(set(&g, to("Escape")).is_err());
+        set(&g, to("F10")).unwrap();
+        assert!(!dir.exists());
+        set(&g, to("F11")).unwrap();
+        undo(&g, "undead", "welcome").unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn a_mod_posing_as_the_helper_stays_visible_and_is_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let dir = g.mod_roots[0].join(FOLDER);
+        for (file, text) in [
+            ("main.gd", "extends Node"),
+            ("mod.json", r#"{"id":"dmm_keys","entry":"other.gd"}"#),
+            ("other.gd", "extends Node"),
+        ] {
+            set(&g, to("F11")).unwrap();
+            assert!(mods::list(&g).is_empty());
+            fs::write(dir.join(file), text).unwrap();
+            assert_eq!(mods::list(&g).len(), 1, "{file}");
+        }
+        set(&g, to("F12")).unwrap();
+        assert!(is_ours(&dir));
+        assert!(t.path().join("mods_removed").is_dir());
+    }
+
+    #[test]
+    fn switching_the_helper_off_in_the_game_ends_the_moves() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        set(&g, to("F11")).unwrap();
+        let config = g.loader_config.clone().unwrap();
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, r#"{"disabled_mods":["dmm_keys"]}"#).unwrap();
+        assert!(active(&g).is_empty() && moves(&g).len() == 1);
+        set(&g, to("F12")).unwrap();
+        assert_eq!(active(&g).len(), 1);
+    }
+}
