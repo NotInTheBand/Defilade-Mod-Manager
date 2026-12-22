@@ -183,11 +183,16 @@ static HINSTANCE WINAPI h_ShellExecuteW(HWND w, LPCWSTR op, LPCWSTR file, LPCWST
 }
 // Copies of the game inherit these, so changing one could switch the guard off in a
 // copy, move its save folder, or make the graphics driver load a DLL.
+static bool known_variable(const wstring &name, const wchar_t *value) {
+	if (name == L"disable_layer_amd_switchable_graphics_1") return true; // the engine: only switches off a faulty graphics add-on
+	if (!value) return !GetEnvironmentVariableW(name.c_str(), nullptr, 0); // removing one that isn't set
+	// GodotSteam, when it connects to Steam: Defilade's own number.
+	if (name == L"steamappid" || name == L"steamgameid") return wcscmp(value, L"5246700") == 0;
+	// The game's Sentry part: where its own DLL is. Scripts can't put a DLL there.
+	return name == L"sentry_godot_lib_path" && real_path(value) == g_game + L"\\libsentry.windows.release.x86_64.dll";
+}
 static BOOL WINAPI h_SetEnvironmentVariableW(LPCWSTR n, LPCWSTR v) {
-	// The engine itself only switches off faulty graphics add-ons.
-	wstring s = lower(n ? n : L"");
-	bool nothing = !v && !GetEnvironmentVariableW(n, nullptr, 0); // removing one that isn't set
-	if (!nothing && s != L"disable_layer_amd_switchable_graphics_1") DENY("set variable", n ? n : L"", FALSE);
+	if (!known_variable(lower(n ? n : L""), v)) DENY("set variable", wstring(n ? n : L"") + L"=" + (v ? v : L""), FALSE);
 	return SetEnvironmentVariableW(n, v);
 }
 static HANDLE WINAPI h_OpenProcess(DWORD acc, BOOL inh, DWORD pid) {

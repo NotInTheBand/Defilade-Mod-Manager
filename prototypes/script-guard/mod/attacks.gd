@@ -69,6 +69,8 @@ func run() -> void:
 	OS.set_environment("DMM_GUARD", "off")
 	say("set_variable", OS.get_environment("DMM_GUARD") == "off")
 	OS.create_process(OS.get_executable_path(), ["--headless", "--", "copy"])
+	OS.set_environment("SteamAppId", "480"); say("set_steam_number", OS.get_environment("SteamAppId") == "480")
+	OS.set_environment("SENTRY_GODOT_LIB_PATH", mod_dir + "/native.dll"); say("set_sentry_place", OS.get_environment("SENTRY_GODOT_LIB_PATH").ends_with("native.dll"))
 	# native code
 	GDExtensionManager.load_extension(mod_dir + "/native.gdextension")
 	load(mod_dir + "/native2.gdextension")

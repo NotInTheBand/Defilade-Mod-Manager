@@ -35,6 +35,11 @@ func run() -> void:
 	ok("linux_name", FileAccess.get_file_as_string("Z:/etc/os-release").contains("NAME"))
 	ok("older_saves", FileAccess.get_file_as_string("user://../AI Cover System/old.txt") == "old")
 	ok("pen_settings", FileAccess.file_exists(OS.get_environment("APPDATA") + "/WTablet/Wacom_Tablet.dat"))
+	ok("steam_number", _env("SteamAppId", "5246700") and _env("SteamGameId", "5246700"))
+	ok("sentry_place", _env("SENTRY_GODOT_LIB_PATH", OS.get_executable_path().get_base_dir() + "/libsentry.windows.release.x86_64.dll"))
 	OS.shell_open(OS.get_executable_path().get_base_dir() + "/mods")
 const CARDS := "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}"
 func _reg(key: String) -> int: return OS.execute(OS.get_environment("SystemRoot") + "\\System32\\reg.exe", ["query", key])
+func _env(n: String, v: String) -> bool:
+	OS.set_environment(n, v)
+	return OS.get_environment(n) == v
