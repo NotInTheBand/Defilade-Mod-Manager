@@ -1,0 +1,658 @@
+//! Mod settings, the same ones as in DefiladeSE's F9 menu.
+//!
+//! DefiladeSE saves only the values. Names, types and limits exist only in the mods' own
+//! scripts, as `register_setting("key", { "type": ..., "label": ... })`. Those calls are
+//! read here, never run, so whatever a script works out while running is left out.
+
+use crate::{
+    ctx,
+    game::Game,
+    mods::{self, read_json, Mod},
+    order::Key,
+    write_json, Result,
+};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const MAX_SCRIPT: u64 = 4 * 1024 * 1024;
+const MAX_SCRIPTS: usize = 500;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Bool,
+    Int,
+    Float,
+    Text,
+    Choice,
+    /// Exists, but its choices are only known while the game runs.
+    InGame,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Setting {
+    pub key: String,
+    pub kind: Kind,
+    pub label: String,
+    pub description: String,
+    pub value: Value,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
+    pub options: Vec<String>,
+}
+
+fn find(game: &Game, key: &Key) -> Result<Mod> {
+    let mods = mods::list(game);
+    mods.into_iter()
+        .find(|m| Key::of(m) == *key)
+        .ok_or_else(|| format!("\"{}\" is no longer there", key.entry))
+}
+
+pub fn list(game: &Game, key: &Key) -> Result<Vec<Setting>> {
+    let m = find(game, key)?;
+    let config = game.loader_config.as_ref().filter(|p| p.exists());
+    let config = config.map_or(Ok(Value::Null), |p| read_json(p))?;
+    let saved = &config["mod_settings"][&m.id];
+    Ok(describe(&scripts(&mods::path_of(game, &m)), saved))
+}
+
+/// Saves one value. The game has to be closed, because it overwrites this file.
+pub fn set(game: &Game, key: &Key, setting: &str, value: Value) -> Result<()> {
+    let path = game.loader_config.as_ref();
+    let path = path.ok_or("Could not find where the game keeps its settings")?;
+    let known = list(game, key)?.into_iter().find(|s| s.key == setting);
+    let known = known.ok_or("That setting is no longer there")?;
+    let value = known.accept(value)?;
+    let id = find(game, key)?.id;
+
+    let mut config = if path.exists() {
+        read_json(path)?
+    } else {
+        json!({})
+    };
+    for part in [&config["mod_settings"], &config["mod_settings"][&id]] {
+        if !part.is_object() && !part.is_null() {
+            return Err("DefiladeSE's settings file isn't in the expected form".into());
+        }
+    }
+    config["mod_settings"][&id][setting] = value;
+    if let Some(dir) = path.parent() {
+        ctx(fs::create_dir_all(dir), "Could not save the setting")?;
+    }
+    write_json(path, &config, "Could not save the setting")
+}
+
+impl Setting {
+    fn accept(&self, value: Value) -> Result<Value> {
+        let bad = || format!("That value doesn't work for \"{}\"", self.label);
+        match self.kind {
+            Kind::Bool if value.is_boolean() => Ok(value),
+            Kind::Text if value.is_string() => Ok(value),
+            Kind::Choice if self.options.iter().any(|o| value == **o) => Ok(value),
+            Kind::Int | Kind::Float => {
+                let n = value.as_f64().filter(|n| n.is_finite()).ok_or_else(bad)?;
+                match (self.min, self.max) {
+                    (Some(min), _) if n < min => {
+                        Err(format!("{} can't be below {min}", self.label))
+                    }
+                    (_, Some(max)) if n > max => {
+                        Err(format!("{} can't be above {max}", self.label))
+                    }
+                    _ if self.kind == Kind::Int => Ok(json!(n.round() as i64)),
+                    _ => Ok(json!(n)),
+                }
+            }
+            _ => Err(bad()),
+        }
+    }
+}
+
+/// The text of every script in a mod, in a steady order.
+fn scripts(dir: &Path) -> Vec<String> {
+    let (mut dirs, mut files) = (vec![(dir.to_path_buf(), 0)], Vec::<PathBuf>::new());
+    while let Some((dir, depth)) = dirs.pop() {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let Ok(kind) = e.file_type() else { continue };
+            let path = e.path();
+            if kind.is_dir() && depth < 6 {
+                dirs.push((path, depth + 1));
+            } else if kind.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("gd"))
+                && e.metadata().is_ok_and(|m| m.len() <= MAX_SCRIPT)
+            {
+                files.push(path);
+            }
+        }
+    }
+    files.sort_by_key(|p| (p.components().count(), p.clone()));
+    files.truncate(MAX_SCRIPTS);
+    let read = |p: &PathBuf| fs::read(p).ok();
+    let files = files.iter().filter_map(read);
+    files.map(|b| String::from_utf8_lossy(&b).into()).collect()
+}
+
+fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
+    let (mut found, mut buttons) = (Vec::<Setting>::new(), Vec::new());
+    let mut unclear = false;
+    for text in scripts {
+        for call in calls(text) {
+            let Some((key, spec)) = call else {
+                unclear = true;
+                continue;
+            };
+            if found.iter().any(|s| s.key == key) {
+                continue;
+            }
+            match setting(text, &key, &spec, saved.get(&key)) {
+                Some(s) => found.push(s),
+                None => buttons.push(key),
+            }
+        }
+    }
+    // Anything registered in a way that can't be read still shows up once it has a value.
+    if unclear || found.is_empty() {
+        for (key, value) in saved.as_object().into_iter().flatten() {
+            let kind = match value {
+                Value::Bool(_) => Kind::Bool,
+                Value::Number(_) => Kind::Float,
+                Value::String(_) => Kind::Text,
+                _ => continue,
+            };
+            if !buttons.contains(key) && !found.iter().any(|s| s.key == *key) {
+                found.push(Setting {
+                    key: key.clone(),
+                    kind,
+                    label: readable(key),
+                    description: String::new(),
+                    value: value.clone(),
+                    min: None,
+                    max: None,
+                    step: None,
+                    options: vec![],
+                });
+            }
+        }
+    }
+    found
+}
+
+/// "camera_pitch" becomes "Camera pitch".
+fn readable(key: &str) -> String {
+    let text = key.replace('_', " ");
+    let mut chars = text.trim().chars();
+    let first = chars.next().map(|c| c.to_uppercase().to_string());
+    first.unwrap_or_default() + chars.as_str()
+}
+
+/// None for an "action", which is a button and has no value.
+fn setting(
+    text: &str,
+    key: &str,
+    spec: &[(String, Lit)],
+    saved: Option<&Value>,
+) -> Option<Setting> {
+    let get = |name: &str| {
+        let value = spec.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+        match value {
+            Some(Lit::Name(n)) => constant(text, &n),
+            other => other,
+        }
+    };
+    let words = |name: &str| match get(name) {
+        Some(Lit::Str(s)) => Some(s),
+        _ => None,
+    };
+    let number = |name: &str| match get(name) {
+        Some(Lit::Num(n)) => Some(n),
+        _ => None,
+    };
+    let options: Vec<String> = match get("options") {
+        Some(Lit::List(l)) => {
+            let names = l.iter().map(|o| match o {
+                Lit::Str(s) => Some(s.clone()),
+                _ => None,
+            });
+            names.collect::<Option<_>>().unwrap_or_default()
+        }
+        _ => vec![],
+    };
+    let kind = match (get("type"), words("type").as_deref()) {
+        (_, Some("action")) => return None,
+        (None, _) | (_, Some("bool")) => Kind::Bool,
+        (_, Some("int")) => Kind::Int,
+        (_, Some("float")) => Kind::Float,
+        (_, Some("string")) => Kind::Text,
+        (_, Some("choice")) if !options.is_empty() => Kind::Choice,
+        _ => Kind::InGame,
+    };
+    let value = saved.cloned().or_else(|| match get("default") {
+        Some(Lit::Str(s)) => Some(json!(s)),
+        Some(Lit::Num(n)) => Some(json!(n)),
+        Some(Lit::Bool(b)) => Some(json!(b)),
+        _ => None,
+    });
+    let value = match kind {
+        Kind::Bool => json!(value.is_some_and(|v| v.as_bool().unwrap_or(v.as_f64() != Some(0.0)))),
+        // Without a known value, the field stays empty instead of showing a wrong one.
+        Kind::Int | Kind::Float => value.filter(Value::is_number).unwrap_or_default(),
+        _ => value.filter(Value::is_string).unwrap_or_default(),
+    };
+    Some(Setting {
+        key: key.into(),
+        kind,
+        label: words("label").unwrap_or_else(|| readable(key)),
+        description: words("description").unwrap_or_default(),
+        value,
+        min: number("min"),
+        max: number("max"),
+        step: number("step"),
+        options,
+    })
+}
+
+type Call = Option<(String, Vec<(String, Lit)>)>;
+
+/// Every `register_setting(...)` in a script. None for one whose key or details are not
+/// written out in place.
+fn calls(text: &str) -> Vec<Call> {
+    let mut out = Vec::new();
+    for (at, name) in text.match_indices("register_setting") {
+        let line = text[..at].rsplit('\n').next().unwrap_or_default();
+        let after = &text[at + name.len()..];
+        if line.trim_start().starts_with('#')
+            || line.trim_end().ends_with("func")
+            || !after.starts_with('(')
+        {
+            continue;
+        }
+        let Lit::List(args) = Parser::new(after).list(b')') else {
+            continue;
+        };
+        let named = |arg| match arg {
+            Lit::Name(name) => constant(text, &name).unwrap_or(Lit::Name(name)),
+            other => other,
+        };
+        let args: Vec<Lit> = args.into_iter().map(named).collect();
+        // Mods call the API as (key, details). DefiladeSE itself takes the mod's id first.
+        out.push(match args.as_slice() {
+            [Lit::Str(key), Lit::Dict(d)] | [_, Lit::Str(key), Lit::Dict(d)] => {
+                Some((key.clone(), d.clone()))
+            }
+            _ => None,
+        });
+    }
+    out
+}
+
+/// The value of `const NAME := ...` in the same script.
+fn constant(text: &str, name: &str) -> Option<Lit> {
+    text.lines().find_map(|line| {
+        let rest = line
+            .trim_start()
+            .strip_prefix("const ")?
+            .trim_start()
+            .strip_prefix(name)?;
+        if rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        let from = rest.as_ptr() as usize - text.as_ptr() as usize + rest.find('=')? + 1;
+        let mut p = Parser::new(&text[from..]);
+        let value = p.primary();
+        let left = text[from + p.at..]
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .trim();
+        (left.is_empty() || left.starts_with('#')).then_some(value)
+    })
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Lit {
+    Str(String),
+    Num(f64),
+    Bool(bool),
+    List(Vec<Lit>),
+    Dict(Vec<(String, Lit)>),
+    Name(String),
+    /// Anything that would have to be run to know its value.
+    Other,
+}
+
+/// Reads plain GDScript values and skips over everything else.
+struct Parser<'a> {
+    text: &'a str,
+    at: usize,
+    depth: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn new(text: &'a str) -> Self {
+        Parser {
+            text,
+            at: 0,
+            depth: 0,
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+
+    fn space(&mut self) {
+        while let Some(c) = self.peek() {
+            match c {
+                b'#' => self.comment(),
+                _ if c.is_ascii_whitespace() || c == b'\\' => self.at += 1,
+                _ => break,
+            }
+        }
+    }
+
+    fn comment(&mut self) {
+        let rest = &self.text[self.at..];
+        self.at += rest.find('\n').unwrap_or(rest.len());
+    }
+
+    fn value(&mut self) -> Lit {
+        self.space();
+        let value = self.primary();
+        self.space();
+        match self.peek() {
+            None | Some(b',' | b')' | b']' | b'}' | b':') => value,
+            Some(b'=') if !self.text[self.at..].starts_with("==") => value,
+            _ => {
+                self.skip();
+                Lit::Other
+            }
+        }
+    }
+
+    fn primary(&mut self) -> Lit {
+        self.space();
+        match self.peek() {
+            Some(b'"' | b'\'') => self.string(),
+            Some(b'[') => self.list(b']'),
+            Some(b'{') => self.dict(),
+            Some(c) if c.is_ascii_digit() || matches!(c, b'-' | b'+' | b'.') => self.number(),
+            Some(c) if c.is_ascii_alphabetic() || c == b'_' => {
+                let name = self.take(|c| c.is_ascii_alphanumeric() || c == b'_');
+                match name {
+                    "true" => Lit::Bool(true),
+                    "false" => Lit::Bool(false),
+                    // Marks text for translation.
+                    "tr" if self.peek() == Some(b'(') => match self.list(b')') {
+                        Lit::List(args) => args.into_iter().next().unwrap_or(Lit::Other),
+                        other => other,
+                    },
+                    _ => Lit::Name(name.into()),
+                }
+            }
+            _ => Lit::Other,
+        }
+    }
+
+    fn take(&mut self, keep: impl Fn(u8) -> bool) -> &'a str {
+        let from = self.at;
+        while self.peek().is_some_and(&keep) {
+            self.at += 1;
+        }
+        &self.text[from..self.at]
+    }
+
+    fn number(&mut self) -> Lit {
+        let from = self.at;
+        self.at += 1;
+        self.take(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_'));
+        let text = self.text[from..self.at].replace('_', "");
+        text.parse().map_or(Lit::Other, Lit::Num)
+    }
+
+    fn string(&mut self) -> Lit {
+        let rest = &self.text[self.at..];
+        let quote = ["\"\"\"", "'''", "\"", "'"];
+        let Some(quote) = quote.into_iter().find(|q| rest.starts_with(q)) else {
+            return Lit::Other;
+        };
+        self.at += quote.len();
+        let mut out = String::new();
+        while let Some(c) = self.text[self.at..].chars().next() {
+            if self.text[self.at..].starts_with(quote) {
+                self.at += quote.len();
+                break;
+            }
+            self.at += c.len_utf8();
+            if c != '\\' {
+                out.push(c);
+                continue;
+            }
+            if let Some(c) = self.text[self.at..].chars().next() {
+                self.at += c.len_utf8();
+                out.push(match c {
+                    'n' => '\n',
+                    't' => '\t',
+                    c => c,
+                });
+            }
+        }
+        Lit::Str(out)
+    }
+
+    /// Reads `[a, b]`, or the arguments of a call.
+    fn list(&mut self, end: u8) -> Lit {
+        self.nested(|p| {
+            let mut out = Vec::new();
+            while !p.ends(end) {
+                out.push(p.value());
+                if !p.next_item(end) {
+                    break;
+                }
+            }
+            Lit::List(out)
+        })
+    }
+
+    fn dict(&mut self) -> Lit {
+        self.nested(|p| {
+            let mut out = Vec::new();
+            while !p.ends(b'}') {
+                let (Lit::Str(key) | Lit::Name(key)) = p.value() else {
+                    break;
+                };
+                if !matches!(p.peek(), Some(b':' | b'=')) {
+                    break;
+                }
+                p.at += 1;
+                let value = p.value();
+                out.push((key, value));
+                if !p.next_item(b'}') {
+                    break;
+                }
+            }
+            Lit::Dict(out)
+        })
+    }
+
+    fn nested(&mut self, read: impl FnOnce(&mut Self) -> Lit) -> Lit {
+        if self.depth > 20 {
+            self.skip();
+            return Lit::Other;
+        }
+        self.at += 1;
+        self.depth += 1;
+        let out = read(self);
+        self.depth -= 1;
+        out
+    }
+
+    /// Steps over the closing bracket, if this is it.
+    fn ends(&mut self, end: u8) -> bool {
+        self.space();
+        let done = self.peek().is_none_or(|c| c == end);
+        self.at += usize::from(done && self.peek().is_some());
+        done
+    }
+
+    fn next_item(&mut self, end: u8) -> bool {
+        let more = self.peek() == Some(b',');
+        self.at += usize::from(more);
+        more || self.peek() == Some(end)
+    }
+
+    /// Moves to the comma or bracket that ends the current value.
+    fn skip(&mut self) {
+        let mut open = 0;
+        while let Some(c) = self.peek() {
+            match c {
+                b'"' | b'\'' => {
+                    self.string();
+                    continue;
+                }
+                b'#' => {
+                    self.comment();
+                    continue;
+                }
+                b'(' | b'[' | b'{' => open += 1,
+                b')' | b']' | b'}' if open == 0 => return,
+                b')' | b']' | b'}' => open -= 1,
+                b',' if open == 0 => return,
+                _ => {}
+            }
+            self.at += self.text[self.at..]
+                .chars()
+                .next()
+                .map_or(1, char::len_utf8);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mods::tests::{add, game};
+
+    const SCRIPT: &str = r##"
+const MODES: Array[String] = [
+	"Slow", # first
+	"Fast (it's \"quick\")",
+]
+const MODES_2 := make()
+const FLAG := "plain_flag"
+func register_setting(key, spec): pass
+	# _api.register_setting("old", {})
+	_api.register_setting("pitch", {
+		"type": "float", "label": "Pitch (deg)", "description": "Default ~35.3°, or so.",
+		"default": 35.3, "min": -20.0, "max": 1_00.0, "step": .5,
+		"callback": func(v):
+			if x == [1, 2]:
+				_go(float(v), {"a": ")"}),
+	})
+	_api.register_setting("mode", { type = "choice", options = MODES, label = tr("Mode"), default = "Slow" })
+	_api.register_setting("late", { "type": "choice", "options": MODES_2 })
+	_api.register_setting('go', { "type": "action", "label": "Go" })
+	se.register_setting("me", "count", { "type": "int", "default": BASE + 1, "max": 9, })
+	_api.register_setting(FLAG, {})
+"##;
+
+    #[test]
+    fn reads_settings_from_a_script() {
+        let list = describe(
+            &[SCRIPT.into()],
+            &json!({"mode": "Fast (it's \"quick\")", "stale": 1}),
+        );
+        let keys: Vec<_> = list.iter().map(|s| s.key.as_str()).collect();
+        assert_eq!(keys, ["pitch", "mode", "late", "count", "plain_flag"]);
+        let [pitch, mode, late, count, flag] = &list[..] else {
+            panic!()
+        };
+        assert_eq!((pitch.kind, &pitch.value), (Kind::Float, &json!(35.3)));
+        assert_eq!(
+            (pitch.min, pitch.max, pitch.step),
+            (Some(-20.0), Some(100.0), Some(0.5))
+        );
+        assert_eq!(pitch.description, "Default ~35.3°, or so.");
+        assert_eq!(
+            (mode.kind, mode.options.len(), mode.label.as_str()),
+            (Kind::Choice, 2, "Mode")
+        );
+        assert_eq!(mode.value, json!(mode.options[1]));
+        assert_eq!(late.kind, Kind::InGame);
+        assert_eq!((count.kind, &count.value), (Kind::Int, &Value::Null));
+        assert_eq!(
+            (flag.label.as_str(), &flag.value),
+            ("Plain flag", &json!(false))
+        );
+    }
+
+    #[test]
+    fn falls_back_to_saved_values() {
+        let script = "for k in KEYS:\n\tapi.register_setting(k, {})\napi.register_setting(\"b\", {\"type\": \"action\"})";
+        let list = describe(
+            &[script.into()],
+            &json!({"b": false, "fog_on": true, "n": 2.5, "x": []}),
+        );
+        let shown: Vec<_> = list.iter().map(|s| (s.label.as_str(), s.kind)).collect();
+        assert_eq!(shown, [("Fog on", Kind::Bool), ("N", Kind::Float)]);
+        assert!(describe(&[], &Value::Null).is_empty());
+    }
+
+    #[test]
+    fn survives_broken_scripts() {
+        let deep = format!("register_setting({}", "[".repeat(100_000));
+        for text in [
+            "register_setting(",
+            "register_setting(\"a",
+            "register_setting(\"a\",{\"b\":",
+            "register_setting(é, {é})",
+            &deep,
+        ] {
+            describe(&[text.to_string()], &Value::Null);
+        }
+        for end in 0..SCRIPT.len() {
+            if SCRIPT.is_char_boundary(end) {
+                describe(&[SCRIPT[..end].to_string()], &Value::Null);
+            }
+        }
+    }
+
+    #[test]
+    fn saves_a_value_and_keeps_the_rest() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "cam", "");
+        fs::write(g.mod_roots[0].join("cam/main.gd"), SCRIPT).unwrap();
+        let key = Key::of(&mods::list(&g)[0]);
+        let config = g.loader_config.clone().unwrap();
+        set(&g, &key, "pitch", json!(40)).unwrap();
+        let text = r#"{"z":1.0,"disabled_mods":["x"],"mod_settings":{"other":{"a":1},"cam":{"pitch":1.0}},"a":2}"#;
+        fs::write(&config, text).unwrap();
+        set(&g, &key, "pitch", json!(41.5)).unwrap();
+        set(&g, &key, "count", json!(3.0)).unwrap();
+        let after = fs::read_to_string(&config).unwrap();
+        assert!(after.find("\"z\": 1.0") < after.find("\"a\": 2"));
+        let after = read_json(&config).unwrap();
+        assert_eq!(
+            after["mod_settings"],
+            json!({"other":{"a":1},"cam":{"pitch":41.5,"count":3}})
+        );
+        assert_eq!(list(&g, &key).unwrap()[0].value, json!(41.5));
+
+        let bad = [
+            ("pitch", json!(500)),
+            ("pitch", json!("x")),
+            ("mode", json!("Nope")),
+            ("late", json!("x")),
+            ("nope", json!(1)),
+        ];
+        for (name, value) in bad {
+            assert!(set(&g, &key, name, value).is_err(), "{name}");
+        }
+        fs::write(&config, r#"{"mod_settings":[]}"#).unwrap();
+        assert!(set(&g, &key, "pitch", json!(40)).is_err());
+    }
+}

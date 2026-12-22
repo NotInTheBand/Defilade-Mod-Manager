@@ -5,7 +5,7 @@ use crate::{
     extender::EXTENDER_FOLDER,
     game::{Build, Game},
     mods::{self, is_plain_name, Manifest},
-    Result,
+    order, Result,
 };
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -103,6 +103,7 @@ pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
         }
         if let Some(kept) = &kept {
             keep_settings(kept, &target)?;
+            order::carry_over(kept, &target)?;
         }
         done.push(if m.name.is_empty() { m.id } else { m.name });
     }

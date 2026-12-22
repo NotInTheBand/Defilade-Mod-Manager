@@ -140,6 +140,15 @@ fn replaced(result: std::io::Result<()>, to: &Path) -> Result<()> {
     result
 }
 
+/// Keeps a copy of the loader, ready to be put in place.
+fn park(game: &Game, loader: &Path, parked: &Path) -> Result<()> {
+    put(loader, parked)?;
+    match game.build {
+        Build::Windows => Ok(()),
+        Build::Mac => mac::make_loadable(parked),
+    }
+}
+
 /// Puts the game's own library back and parks the loader. `adopt` also takes in a loader
 /// that was installed by hand. Does nothing if the game is already vanilla.
 pub(crate) fn disarm(game: &Game, adopt: bool) -> Result<()> {
@@ -161,10 +170,7 @@ pub(crate) fn disarm(game: &Game, adopt: bool) -> Result<()> {
         return Ok(());
     }
     if !parked.is_file() || (adopt && fs::read(&live).ok() != fs::read(&parked).ok()) {
-        put(&live, &parked)?;
-        if game.build == Build::Mac {
-            mac::make_loadable(&parked)?;
-        }
+        park(game, &live, &parked)?;
     }
     if !original.is_file() || is_stand_in(&original) {
         return Err("Starting Defilade from Steam still loads mods, because the game's own libsentry file is missing. To fix it, open Defilade's Properties in Steam, then Installed Files, and choose Verify integrity of game files.".into());
@@ -173,6 +179,17 @@ pub(crate) fn disarm(game: &Game, adopt: bool) -> Result<()> {
         Build::Windows => put(&original, &live),
         Build::Mac => replaced(fs::rename(&original, &live), &live),
     }
+}
+
+/// The loader is in the game folder, so the game loads mods however it is started.
+pub(crate) fn is_live(game: &Game) -> bool {
+    folder(game).is_some_and(|f| is_loader(&places(game).0, &f.join(PARKED)))
+}
+
+/// Parks a copy of a loader that was installed by hand. Safe while the game uses it.
+pub(crate) fn adopt(game: &Game) -> Result<()> {
+    let folder = folder(game).ok_or("DefiladeSE isn't installed")?;
+    park(game, &places(game).0, &folder.join(PARKED))
 }
 
 /// Puts the loader in place for a modded game.
@@ -209,10 +226,7 @@ pub(crate) fn install(game: &Game, loader: &Path, from: &Path, zip_size: u64) ->
     let (live, _) = places(game);
     // Only when the original is missing, so the loader could not be taken out.
     let still_live = is_loader(&live, &parked);
-    put(loader, &parked)?;
-    if game.build == Build::Mac {
-        mac::make_loadable(&parked)?;
-    }
+    park(game, loader, &parked)?;
     if still_live {
         put(&parked, &live)?;
     }

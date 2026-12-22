@@ -6,7 +6,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 
 ## Layout
 
-- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `install.rs` handles zips, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
+- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `settings.rs` mod settings, `install.rs` handles zips, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
 - `src-tauri`: thin Tauri commands over the core.
 - `ui`: the page. Mod text is untrusted, so set it with `textContent`, never `innerHTML`.
 - `.github/workflows/build.yml`: lints, tests and builds on all three systems.
@@ -14,8 +14,10 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 ## Commands
 
 - `npm run dev`, `npm test`, `npm run build`
+- `npm run preview` serves the window at http://127.0.0.1:5178 with made-up mods, for looking at it in a browser. `dev/fake-backend.js` lists the other situations it can show. Keep it in step with the commands in `src-tauri/src/main.rs`.
 - Before pushing: `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings` (CI enforces both)
-- Try real archives safely: `cargo run -p dmm-core --example try_install -- <fake game folder> <zip>...`. The fake folder needs empty `Defilade.exe` and `Defilade.pck` files. Don't test against the real install. For the app itself, pick the fake folder with Change folder. On Windows the app also reads the real `%APPDATA%` mods folder, whichever game folder is chosen.
+- Try real archives safely: `cargo run -p dmm-core --example try_install -- <fake game folder> <zip>...`. The fake folder needs empty `Defilade.exe` and `Defilade.pck` files. Don't test against the real install. For the app itself, set `DMM_CONFIG_DIR` to a throwaway folder (it holds `settings.json` with `game_dir`, and `presets.json`), and on Windows point `APPDATA` at another one, or the app reads the real mods folder and DefiladeSE settings there.
+- Keep one test build for the user, at `target/release`. Two copies side by side led them to test the old one.
 
 ## How Defilade modding works
 
@@ -30,9 +32,13 @@ Checked against the game (v0.1.261) and DefiladeSE 1.1.3's source in December 20
 - Nexus upload numbers (6) don't match DefiladeSE's own version (1.1.3), so `updates.rs` compares upload dates. It finds the installed copy's date from the size of the zip it came from, or from `KNOWN_VERSION`; raise that constant when a new DefiladeSE is checked. Nexus's file listing (`modFileContents`) lags by a week or more, so don't rely on it. It uses the public `api.nexusmods.com/v2/graphql`, which needed no key in December 2026 but isn't officially documented, so a failed check must never block anything.
 - Mac loader: `Defilade.app/Contents/Frameworks/libsentry.macos.release.dylib`, original kept as `libsentry_orig.macos.release.dylib`. The Mac instructions on DefiladeSE's page say the same (December 2026), and make keeping the original optional. Not checked against the real Mac files.
 
+Load order: DefiladeSE sorts by `priority`, then id, then puts `depends` first. Nothing else sets it, so `order.rs` edits `priority` in as few `mod.json` files as it can and keeps the original as `dmm_own_priority`. That key also marks a place the person chose, which `install.rs` carries over on update.
+
+Settings: the config holds only values. Types and labels exist only in `register_setting(...)` calls in the mods' scripts, so `settings.rs` parses those as text and never runs them. Choices built at run time come back as `in_game`.
+
 ## Vanilla from Steam, modded from the manager
 
-The user asked for this. At rest the game folder holds the game's own DLL, and the loader is parked as `mods/DefiladeSE/dmm-loader.dll`. Play puts it in place, writes `dmm-session` with a process id, starts a second copy of the app with `--guard <game folder>`, and opens the Steam link. The guard waits until the game has been gone for a few seconds and restores the original. `tidy` runs whenever the window refreshes and repairs a run that was cut short, unless a guard or the game is alive.
+The user asked for this. At rest the game folder holds the game's own DLL, and the loader is parked as `mods/DefiladeSE/dmm-loader.dll`. Play puts it in place, writes `dmm-session` with a process id, starts a second copy of the app with `--guard <game folder>`, and opens the Steam link. The guard waits until the game has been gone for a few seconds and restores the original. `tidy` runs whenever the window refreshes and repairs a run that was cut short, unless a guard is alive. If the game is already running with mods and has no guard, `tidy` starts one.
 
 Mac works the same way inside `Defilade.app`, with these differences. The kept original is moved back rather than copied, because an extra file would break the app's signature. The loader is signed for the local Mac if it has no valid signature. If the game is signed with the hardened runtime and no `disable-library-validation`, macOS refuses any loader, so Play stops with an explanation instead of re-signing the game. A test in `mac.rs` checks all this with a small real app on the Mac builder. Nobody has tried it with the real game yet.
 

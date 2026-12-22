@@ -95,12 +95,29 @@ pub fn active(game: &Game) -> bool {
 }
 
 /// Makes the game vanilla again if a modded run was cut short, or if DefiladeSE was
-/// installed by hand. Leaves a running game alone.
-pub fn tidy(game: &Game) -> Result<()> {
-    if extender::folder(game).is_none() || active(game) {
+/// installed by hand. If the game is running with mods and nothing is looking after it,
+/// `spawn_guard` starts a process that calls `guard`, which does this when it closes.
+pub fn tidy(game: &Game, spawn_guard: impl FnOnce() -> Result<()>) -> Result<()> {
+    tidy_when(game, game_running(game.build), spawn_guard)
+}
+
+fn tidy_when(game: &Game, running: bool, spawn_guard: impl FnOnce() -> Result<()>) -> Result<()> {
+    if extender::folder(game).is_none() || guarded(game) {
         return Ok(());
     }
-    restore(game)
+    if !running {
+        return restore(game);
+    }
+    if !extender::is_live(game) {
+        return Ok(());
+    }
+    extender::adopt(game)?;
+    mark(game)?;
+    let started = spawn_guard();
+    if let (Err(_), Some(m)) = (&started, marker(game)) {
+        let _ = fs::remove_file(m);
+    }
+    started
 }
 
 fn restore(game: &Game) -> Result<()> {
@@ -222,6 +239,27 @@ mod tests {
     }
 
     #[test]
+    fn looks_after_a_game_that_was_already_running_with_mods() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        let guards = Cell::new(0);
+        let spawn = || {
+            guards.set(guards.get() + 1);
+            Ok(())
+        };
+        assert!(tidy_when(&g, true, || Err("no guard".into())).is_err());
+        for _ in 0..2 {
+            tidy_when(&g, true, spawn).unwrap();
+            assert_eq!((live(&g).as_str(), guards.get()), (LOADER, 1));
+        }
+        // What the guard does once the game has closed.
+        restore(&g).unwrap();
+        assert_eq!(live(&g), "game");
+        assert_eq!(extender::status(&g), Status::Installed);
+        tidy_when(&g, true, || panic!("already vanilla")).unwrap();
+    }
+
+    #[test]
     fn goes_back_to_vanilla_when_starting_fails() {
         let t = tempfile::tempdir().unwrap();
         let g = by_hand(t.path());
@@ -278,6 +316,20 @@ mod tests {
         restore(&g).unwrap();
         assert_eq!((read(&live).as_str(), original.exists()), ("game", false));
         assert_eq!(extender::status(&g), Status::Installed);
+
+        // The same, but found while the game is already running with mods.
+        fs::rename(&live, &original).unwrap();
+        fs::write(&live, LOADER).unwrap();
+        let spawned = Cell::new(false);
+        let spawn = || {
+            spawned.set(true);
+            Ok(())
+        };
+        tidy_when(&g, true, spawn).unwrap();
+        assert!(spawned.get() && guarded(&g));
+        assert_eq!(read(&live), LOADER);
+        restore(&g).unwrap();
+        assert_eq!((read(&live).as_str(), original.exists()), ("game", false));
 
         play(
             &g,
