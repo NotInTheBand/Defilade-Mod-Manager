@@ -161,6 +161,124 @@ async function deletePreset(preset) {
   if (await ask(question, "Delete")) run(() => invoke("preset_delete", { name: preset.name }));
 }
 
+// ---- Adding mods ----
+
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const occupied = () => document.body.inert || Boolean(document.querySelector("dialog[open]"));
+
+// Looks at what was chosen first. A single mod with nothing to flag goes straight in.
+async function addMods(getPaths) {
+  closeMenus();
+  let found;
+  await run(async () => {
+    const paths = await getPaths();
+    if (!paths.length) return;
+    say("Looking for mods…");
+    found = await invoke("scan_mods", { paths });
+  });
+  if (!found) return;
+  const { mods, failed, other } = found;
+  if (!mods.length) return say(nothingFound(failed, other), true);
+  const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick;
+  const chosen = simple ? mods : await review(found);
+  if (!chosen.length) return;
+  // One archive can hold several mods.
+  const items = new Map();
+  for (const { path, id } of chosen) items.set(path, [...(items.get(path) ?? []), id]);
+  run(() => {
+    say(`Adding ${count(chosen.length, "mod")}…`);
+    return invoke("install_mods", { items: [...items].map(([path, ids]) => ({ path, ids })) });
+  }, (names) => `Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`);
+}
+
+function nothingFound(failed, other) {
+  if (failed.length) return failed.map((f) => `${f.file}: ${f.problem}`).join("\n");
+  return other.length ? `No mods found. Mods are .zip, .7z or .rar files, or folders with a mod.json. Found ${someOf(other)}.` : "No mods found there.";
+}
+
+const someOf = (names) => (names.length > 12 ? `${names.slice(0, 12).join(", ")} and ${names.length - 12} more` : names.join(", "));
+
+function stateOf(mod) {
+  const yours = mod.installed ? `your ${mod.installed}` : "your copy";
+  switch (mod.state) {
+    case "new": return "New";
+    case "newer": return `Updates ${yours}`;
+    case "older": return `Older than ${yours}`;
+    case "same": return "Already installed";
+    case "adds_page": return "Already installed, but adding it again finds its Nexus Mods page";
+    default: return mod.installed === mod.version ? "Same version as yours, but a different file" : `Replaces ${yours}`;
+  }
+}
+
+// Shows what was found and resolves to the mods to install.
+function review({ mods, failed, other }) {
+  const boxes = new Map();
+  const copies = (mod) => mods.filter((m) => m.id.toLowerCase() === mod.id.toLowerCase());
+  const chosen = () => mods.filter((m) => boxes.get(m).checked);
+  const update = () => {
+    const n = chosen().length;
+    $("review-yes").textContent = n ? `Add ${count(n, "mod")}` : "Add";
+    $("review-yes").disabled = !n;
+    $("review-note").hidden = !chosen().some((m) => m.installed !== null && m.id !== "DefiladeSE");
+  };
+  $("review-mods").replaceChildren(...mods.map((mod) => {
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = mod.pick;
+    box.onchange = () => {
+      // Only one copy of a mod can be installed.
+      if (box.checked) for (const m of copies(mod)) boxes.get(m).checked = m === mod;
+      update();
+    };
+    boxes.set(mod, box);
+    const first = copies(mod)[0] === mod;
+    const repeat = mod.repeated && el("span", "warn", icon("warn"), first ? `Found ${copies(mod).length} times, this looks newest` : "Duplicate");
+    const known = mod.state !== "new" && el("span", mod.state === "newer" ? "new" : "muted", stateOf(mod));
+    const li = el("li", mod.repeated && !first ? "copy" : "",
+      el("label", "", box,
+        el("span", "what", el("b", "", mod.name, mod.version && el("span", "muted", ` ${mod.version}`)), el("small", "", mod.file)),
+        el("span", "flags", repeat, known, !repeat && !known && el("span", "muted", "New"))));
+    li.title = mod.path;
+    return li;
+  }));
+  const ids = new Set(mods.map((m) => m.id.toLowerCase()));
+  const twice = new Set(mods.filter((m) => m.repeated).map((m) => m.id.toLowerCase())).size;
+  const have = new Set(mods.filter((m) => ["same", "adds_page"].includes(m.state)).map((m) => m.id.toLowerCase())).size;
+  $("review-title").textContent = `Found ${count(ids.size, "mod")}`;
+  $("review-text").textContent = [
+    twice && `${twice} ${twice === 1 ? "is" : "are"} in there more than once.`,
+    have && `${have} ${have === 1 ? "is" : "are"} already installed.`,
+    failed.length && `${count(failed.length, "file")} can't be added, listed at the end.`,
+  ].filter(Boolean).join(" ");
+  $("review-text").hidden = !$("review-text").textContent;
+  $("review-rest").replaceChildren(...[
+    failed.length && el("h3", "", "Can't be added"),
+    failed.length && el("ul", "", ...failed.map((f) => el("li", "", el("b", "", f.file), ` ${f.problem}`))),
+    other.length && el("h3", "", "Not mods, so left out"),
+    other.length && el("p", "muted", someOf(other)),
+  ].filter(Boolean));
+  update();
+  const dialog = $("review");
+  dialog.returnValue = "no";
+  dialog.showModal();
+  $("review-body").scrollTop = 0;
+  return new Promise((done) => (dialog.onclose = () => done(dialog.returnValue === "yes" ? chosen() : [])));
+}
+
+function onDrag({ payload }) {
+  const { type, paths } = payload;
+  if (type === "over") return;
+  // Nothing in `paths` means it isn't a file, such as text dragged from a browser.
+  const allowed = !occupied() && paths?.length;
+  $("drop").hidden = type !== "enter" || !allowed;
+  $("drop-text").textContent = view.running ? "Close Defilade to add mods" : "Drop to add mods";
+  if (type === "drop" && allowed) addMods(async () => paths);
+}
+
+$("add-files").onclick = () => addMods(() => invoke("choose_mods", { folder: false }));
+$("add-folder").onclick = () => addMods(() => invoke("choose_mods", { folder: true }));
+window.__TAURI__.webview.getCurrentWebview().onDragDropEvent(onDrag);
+
 // ---- Mod list ----
 
 function status(mod) {
@@ -305,7 +423,7 @@ function drawTable() {
   $("empty-choose").hidden = Boolean(view.game);
   $("empty-text").textContent = !view.game
     ? "Defilade wasn't found. Choose the folder it is installed in."
-    : view.mods.length || gone().length ? "No mods match that filter." : "No mods yet. Download one, then choose Add mods and pick the .zip, .7z or .rar file.";
+    : view.mods.length || gone().length ? "No mods match that filter." : "No mods yet. Download one, then choose Add mods and pick the .zip, .7z or .rar file. You can also drag files or a whole folder here.";
 }
 
 // ---- Details panel ----
@@ -518,6 +636,12 @@ function need(id, start) {
 
 const openPage = (page) => run(() => invoke("open_page", { page }));
 
+const showButton = (mod) => button(`show ${mod.root}/${mod.active_folder}/${mod.entry}`, "link", () => {
+  picked = keyOf(mod);
+  draw();
+  document.querySelector("tr.picked")?.scrollIntoView({ block: "nearest" });
+}, "Show it");
+
 function drawIssues() {
   const { game, extender, presets } = view;
   const issues = [];
@@ -535,11 +659,13 @@ function drawIssues() {
       add(true, text, action);
     }
   for (const mod of view.mods.filter((m) => m.problem))
-    add(true, `${mod.name} won't load.`, button(`show ${mod.root}/${mod.entry}`, "link", () => {
-      picked = keyOf(mod);
-      draw();
-      document.querySelector("tr.picked")?.scrollIntoView({ block: "nearest" });
-    }, "Show it"));
+    add(true, `${mod.name} won't load.`, showButton(mod));
+  const seen = new Set();
+  for (const mod of loadable()) {
+    const id = mod.id.toLowerCase();
+    if (seen.has(id)) add(true, `${mod.name} is installed more than once, and only one copy can load. Remove the one you don't need.`, showButton(mod));
+    seen.add(id);
+  }
   for (const mod of view.mods) {
     const update = onNexus(mod)?.update;
     if (update) add(false, `${mod.name} has an update from ${dateOf(update.published)}.`, button(`update ${placeOf(mod)}`, "link", () => openModPage(mod), "Get update"));
@@ -608,7 +734,6 @@ async function checkMods(again = false) {
 
 // ---- Sharing ----
 
-const count = (n) => (n === 1 ? "1 mod" : `${n} mods`);
 const note = (text) => el("li", "", text);
 
 async function shareList() {
@@ -669,8 +794,8 @@ async function readList() {
   if (!list) return;
   const missing = list.mods.filter((m) => !m.installed);
   $("paste-summary").textContent = missing.length
-    ? `${count(list.mods.length)}. You have ${list.mods.length - missing.length} and need to download ${missing.length}.`
-    : `${count(list.mods.length)}. You have ${list.mods.length === 1 ? "it" : "all of them"}.`;
+    ? `${count(list.mods.length, "mod")}. You have ${list.mods.length - missing.length} and need to download ${missing.length}.`
+    : `${count(list.mods.length, "mod")}. You have ${list.mods.length === 1 ? "it" : "all of them"}.`;
   // What needs doing comes first.
   const urgency = (m) => (!m.installed ? 0 : m.have != null ? 1 : 2);
   const sorted = [...list.mods].sort((a, b) => urgency(a) - urgency(b));
@@ -682,7 +807,7 @@ async function readList() {
   }));
   const current = view.presets.list.find((p) => p.current);
   const notes = [];
-  if (list.lost) notes.push(note(`${count(list.lost)} from this list ${list.lost === 1 ? "is" : "are"} missing in the text. Try copying the whole message again.`));
+  if (list.lost) notes.push(note(`${count(list.lost, "mod")} from this list ${list.lost === 1 ? "is" : "are"} missing in the text. Try copying the whole message again.`));
   if (view.presets.edited) notes.push(note(`Your changes to ${current.name} aren't saved. Making this preset loses them.`));
   notes.push(note("The new preset turns off every mod that isn't on the list. Nothing is downloaded for you."));
   $("paste-notes").replaceChildren(...notes);
@@ -792,6 +917,8 @@ for (const opener of document.querySelectorAll("[data-menu]"))
     menu.hidden = !open;
     opener.setAttribute("aria-expanded", open);
     if (open) drawPresets();
+    // Save, beside it, comes and goes.
+    $("adding").style.left = `${$("install").offsetLeft}px`;
   };
 document.addEventListener("pointerdown", (e) => {
   if (!e.target.closest(".menu, [data-menu], dialog")) closeMenus();
@@ -857,7 +984,6 @@ $("preset-new").onsubmit = (e) => {
 };
 $("new-name").oninput = () => ($("new-save").disabled = !$("new-name").value.trim());
 $("choose").onclick = $("empty-choose").onclick = () => run(() => invoke("choose_game"));
-$("install").onclick = () => run(() => invoke("install_mods"), (names) => (names.length ? `Added ${names.join(", ")}` : ""));
 $("se-check").onclick = checkExtender;
 $("refresh").onclick = async () => {
   await run(async () => {});

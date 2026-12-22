@@ -70,6 +70,10 @@ header { height: 52px; flex: none; display: flex; align-items: center; gap: 8px;
 #preset-new input { flex: 1; }
 #preset-share { display: flex; gap: 6px; margin: 8px 2px 2px; padding: 10px 6px 4px; border-top: 1px solid var(--edge); }
 #preset-share button { flex: 1; }
+#adding { width: 250px; }
+#adding .row { width: 100%; padding: 0 8px; gap: 8px; }
+#adding .row:hover:enabled { background: var(--panel); text-decoration: none; }
+#adding p { margin: 4px 2px 0; padding: 8px 6px 4px; border-top: 1px solid var(--edge); font-size: 12px; color: #b3bac5; }
 #options { left: 270px; padding: 12px 14px 14px; }
 #options h2 { font-size: 12px; color: #b3bac5; }
 #options p { margin: 2px 0 8px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
@@ -168,6 +172,27 @@ dialog p { white-space: pre-line; }
 #paste-found label { display: block; margin: 12px 0 4px; font-size: 13px; }
 #paste-found input { width: 100%; }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
+#review { width: 660px; max-width: calc(100vw - 40px); font-size: 13px; }
+#review h2 { font-size: 16px; }
+#review form { max-height: calc(100vh - 80px); display: flex; flex-direction: column; }
+#review-body { min-height: 0; overflow-y: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); overflow-wrap: anywhere; }
+#review-mods li + li { border-top: 1px solid var(--faint); }
+#review-mods label { display: flex; align-items: center; gap: 10px; padding: 6px 10px; cursor: pointer; }
+#review-mods label:hover { background: #1f2227; }
+#review-mods .copy label { padding-left: 36px; }
+#review b { font-weight: 500; }
+.what { flex: 1; min-width: 0; }
+.what small { display: block; font-size: 12px; color: var(--muted); }
+.flags { flex: none; max-width: 45%; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.flags .warn { display: flex; align-items: center; gap: 6px; }
+.flags .new { color: var(--accent); }
+#review-rest:not(:empty) { padding: 10px; border-top: 1px solid var(--line); }
+#review-rest ul + h3 { margin-top: 12px; }
+#review-rest li + li { margin-top: 4px; }
+#review .actions { align-items: center; margin-top: 14px; }
+#review-note { flex: 1; font-size: 12px; }
+#drop { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; background: rgb(18 20 23 / .85); font-size: 18px; font-weight: 600; pointer-events: none; }
+#drop::before { content: ""; position: absolute; inset: 12px; border: 2px dashed var(--accent); border-radius: 8px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
 /* Room for the Save button, and for the list beside the details. */

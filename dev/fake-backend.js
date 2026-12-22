@@ -1,6 +1,6 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, offline, nexus, badzip,
-// shared or problem to the address for other situations.
+// twice, shared or problem to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -19,6 +19,7 @@ let mods = [
 ];
 if (state === "nomods" || state === "nogame") mods = [];
 if (state === "many") for (let i = 30; i--; ) mods.push(mod(`extra${i}`, `Extra mod ${i} with a rather long name <b>x</b>`, "1.0.0-beta.12", "Someone With A Long Name", "Text. ".repeat(80), [], i ? {} : { problem: "Won't load. mod.json is not valid: EOF while parsing" }));
+if (state === "twice") mods.push(mod("Winter camo", "Winter Camouflage", "1.1.0", "Kestrel", "", [], { id: "winter", root: 1 }));
 const snapshot = () => ({ on: mods.filter((m) => m.active_folder).map((m) => m.entry), order: mods.map((m) => m.entry) });
 const all = snapshot();
 let presets = [{ name: "Everyday", ...all }, { name: "Realism", on: ["sight", "radio", "winter", "night"], order: all.order }, { name: "With friends", on: ["names", "maps", "gone"], order: [...all.order].reverse() }];
@@ -83,10 +84,32 @@ const commands = {
   },
   open_mod_page: () => {},
   choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => {},
-  install_mods: change(() => {
-    if (state === "badzip") throw "broken.zip: this isn't a zip file\nother.zip: no mod.json inside";
-    mods.push(mod("input_helper", "Input Helper", "1.0.0", "Osprey9", "Shared key handling for other mods."));
-    return ["Input Helper"];
+  choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
+  // One file is a simple new mod. A folder has some of everything.
+  scan_mods: change(({ paths }) => {
+    const found = (file, id, name, version, state = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state, installed, repeated, pick });
+    if (paths[0].endsWith(".zip")) return { mods: [found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0")], failed: [], other: [] };
+    if (state === "badzip") return { mods: [], failed: [{ file: "broken.zip", problem: "Could not read the file as a .zip, .7z or .rar archive" }], other: [] };
+    return {
+      mods: [
+        found("Better Smoke 41 1.3 2026-12-19T08-10Z kd82Hs.zip", "smoke", "Better Smoke", "1.3", "new", null, true),
+        found("old\\Better Smoke 41 1.2 2026-12-02T18-44Z p0Lq1x.zip", "smoke", "Better Smoke", "1.2", "new", null, true, false),
+        found("Better Smoke (unpacked)", "smoke", "Better Smoke", "1.2", "new", null, true, false),
+        found("Drone Controls Plus.7z", "drone", "Drone Controls Plus", "2.0.3", "same", "2.0.3", false, false),
+        found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0"),
+        found("sight.zip", "sight", "Longer Sight Ranges", "1.0", "newer", "0.9.1"),
+        found("radio.rar", "radio", "Quiet Radio Chatter", "1.0.0", "older", "1.1.0", false, false),
+        found("Squad Names 5 7 2026-12-19T08-10Z aa82Hs.zip", "names", "Squad Names", "1.0.4", "adds_page", "1.0.4"),
+        found("winter.zip", "winter", "Winter Camouflage", "1.2.0", "different", "1.2.0"),
+      ],
+      failed: [{ file: "Map textures.zip", problem: "No mod.json found in this archive, so it can't be installed automatically. Check the mod's page for its own instructions." }],
+      other: ["ModSetup.exe", "readme.txt"],
+    };
+  }),
+  install_mods: change(({ items }) => {
+    const ids = items.flatMap((i) => i.ids);
+    for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, id === "smoke" ? "Better Smoke" : "Input Helper", "1.0.0", "Osprey9", ""));
+    return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
   set_enabled: change((a) => { find(a).active_folder = a.enabled; }),
   remove: change((a) => { const m = find(a); mods = mods.filter((x) => x !== m); }),
@@ -132,7 +155,9 @@ const commands = {
   }),
 };
 window.calls = [];
-window.__TAURI__ = { core: { invoke: async (name, args = {}) => {
+// Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
+const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
+window.__TAURI__ = { webview, core: { invoke: async (name, args = {}) => {
   await new Promise((r) => setTimeout(r, 15));
   window.calls.push([name, args]);
   if (!commands[name]) throw `Unknown command ${name}`;

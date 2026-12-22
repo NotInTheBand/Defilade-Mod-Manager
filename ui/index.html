@@ -36,7 +36,7 @@
   <header>
     <button id="preset" data-menu="presets" aria-expanded="false"><span class="muted">Preset</span><span id="preset-name"></span><svg><use href="#i-down"/></svg></button>
     <button id="save" class="accent" title="Save these changes to the preset" hidden><svg><use href="#i-save"/></svg>Save</button>
-    <button id="install"><svg><use href="#i-add"/></svg>Add mods</button>
+    <button id="install" data-menu="adding" aria-expanded="false"><svg><use href="#i-add"/></svg>Add mods</button>
     <button id="open" aria-label="Open mods folder" title="Open mods folder"><svg><use href="#i-folder"/></svg></button>
     <button id="refresh" aria-label="Refresh" title="Refresh"><svg><use href="#i-refresh"/></svg></button>
     <button id="options-button" data-menu="options" aria-expanded="false" aria-label="Options" title="Options"><svg><use href="#i-options"/></svg></button>
@@ -54,6 +54,12 @@
       <button id="copy-list"><svg><use href="#i-copy"/></svg>Copy for Discord</button>
       <button id="paste-list"><svg><use href="#i-paste"/></svg>Paste a list</button>
     </div>
+  </div>
+
+  <div id="adding" class="menu" hidden>
+    <button id="add-files" class="row"><svg><use href="#i-add"/></svg>Choose files…</button>
+    <button id="add-folder" class="row"><svg><use href="#i-folder"/></svg>Choose a folder…</button>
+    <p>Or drag files or folders onto this window.</p>
   </div>
 
   <div id="options" class="menu" hidden>
@@ -109,6 +115,24 @@
       <div class="actions">
         <button id="paste-close" type="button">Cancel</button>
         <button id="paste-use" class="primary" disabled>Make preset</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="drop" hidden><p id="drop-text"></p></div>
+
+  <dialog id="review" aria-labelledby="review-title">
+    <form method="dialog">
+      <h2 id="review-title"></h2>
+      <p id="review-text" class="muted"></p>
+      <div id="review-body">
+        <ul id="review-mods"></ul>
+        <div id="review-rest"></div>
+      </div>
+      <div class="actions">
+        <p id="review-note" class="muted">Versions you replace move to mods_removed.</p>
+        <button value="no">Cancel</button>
+        <button id="review-yes" value="yes" class="primary"></button>
       </div>
     </form>
   </dialog>

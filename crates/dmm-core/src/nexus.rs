@@ -40,7 +40,7 @@ impl Source {
     /// None if the file doesn't have the name Nexus gave it.
     pub(crate) fn of(archive: &Path, version: &str) -> Option<Source> {
         Some(Source {
-            mod_id: mod_id(archive.file_stem()?.to_str()?)?,
+            mod_id: name_parts(archive.file_stem()?.to_str()?)?.0,
             size: fs::metadata(archive).ok()?.len(),
             version: version.into(),
         })
@@ -78,7 +78,13 @@ pub(crate) fn record(mod_dir: &Path, source: Option<Source>) -> Result<()> {
     }
 }
 
-fn mod_id(name: &str) -> Option<u32> {
+/// When a download was uploaded, going by its name. Later ones sort last.
+pub(crate) fn uploaded(archive: &Path) -> Option<String> {
+    Some(name_parts(archive.file_stem()?.to_str()?)?.1.into())
+}
+
+/// The mod number and upload time in a download's name.
+fn name_parts(name: &str) -> Option<(u32, &str)> {
     let mut words: Vec<&str> = name.split_whitespace().collect();
     // Browsers add "(1)" to a second copy.
     if words.last()?.starts_with('(') {
@@ -92,7 +98,8 @@ fn mod_id(name: &str) -> Option<u32> {
         .map(|c| if c.is_ascii_digit() { '0' } else { c })
         .collect();
     let fits = shape == "0000-00-00T00-00Z" && code.chars().all(|c| c.is_ascii_alphanumeric());
-    fits.then(|| id.parse().ok()).flatten()
+    let id = id.parse().ok().filter(|_| fits)?;
+    Some((id, time))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -222,7 +229,7 @@ mod tests {
                 29,
             ),
         ] {
-            assert_eq!(mod_id(name), Some(id), "{name}");
+            assert_eq!(name_parts(name).map(|p| p.0), Some(id), "{name}");
         }
         for name in [
             "",
@@ -232,7 +239,7 @@ mod tests {
             "GlassUI x 0.18.1 2026-12-21T00-23Z lFH2U6TA0",
             "GlassUI 187 0.18.1 2026-12-21 lFH2U6TA0",
         ] {
-            assert_eq!(mod_id(name), None, "{name}");
+            assert_eq!(name_parts(name), None, "{name}");
         }
     }
 

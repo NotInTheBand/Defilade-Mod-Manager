@@ -19,6 +19,7 @@ These builds aren't signed with a paid certificate, so your system may warn you 
 
 - Finds Defilade in your Steam libraries.
 - Installs mods from the `.zip`, `.7z` and `.rar` files you download, and updates ones you already have.
+- Adds a whole folder of mods at once, and points out duplicates before it installs anything.
 - Turns mods on and off, and removes them.
 - Saves presets, so you can switch between mod lists.
 - Shares a preset as text you can post in Discord, and makes a preset from one you paste.
