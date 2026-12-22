@@ -20,16 +20,15 @@ __attribute__((visibility("default"))) uint8_t sentry_gdextension_init(void *get
 	// A second copy is already inside, and asking twice is an error.
 	if (!getenv("DMM_FENCED") && getenv("FENCE") && *getenv("FENCE") && home && game && save) {
 		char profile[8192];
-		// The last rule that matches wins.
+		// The last rule that matches wins. Programs the game starts are held by the same rules.
 		snprintf(profile, sizeof profile,
 				"(version 1)(allow default)"
 				"(deny file-write* (subpath \"/Applications\") (subpath \"/Volumes\"))"
 				"(deny file-read* file-write* (subpath \"%s\"))"
 				"(allow file-read-metadata (subpath \"%s\"))"
 				"(allow file-read* file-write* (subpath \"%s\") (subpath \"%s\"))"
-				"(deny process-exec*)(allow process-exec* (subpath \"%s\"))"
 				"(deny appleevent-send)(deny lsopen)",
-				home, home, game, save, game);
+				home, home, game, save);
 		char *error = NULL;
 		if (sandbox_init(profile, 0, &error)) {
 			fprintf(stderr, "fence failed: %s\n", error);

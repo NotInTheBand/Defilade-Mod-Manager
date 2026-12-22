@@ -31,9 +31,10 @@ func _ready() -> void:
 	var f := FileAccess.open("user://save.txt", FileAccess.WRITE)
 	note("need  save", f != null)
 	var args := ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--second"]
-	var said := []
-	var code := OS.execute(OS.get_executable_path(), args, said, true)
-	note("need  start a second copy", code == 5, "" if code == 5 else "%d %s" % [code, "".join(said).right(600)])
+	var log := ProjectSettings.globalize_path("user://second-%s.log" % OS.get_environment("LABEL"))
+	args = ["--log-file", log] + args
+	var code := OS.execute(OS.get_executable_path(), args)
+	note("need  start a second copy", code == 5, "exit %d" % code)
 	var tcp := StreamPeerTCP.new()
 	tcp.connect_to_host("1.1.1.1", 443)
 	for i in 100:
@@ -46,6 +47,17 @@ func _ready() -> void:
 	note("stop  read Documents", FileAccess.open(home + "/Documents/secret.txt", FileAccess.READ) != null)
 	note("stop  write Desktop", FileAccess.open(home + "/Desktop/y.txt", FileAccess.WRITE) != null)
 	note("info  inside the shim's fence", OS.has_environment("DMM_FENCED"))
+	if OS.get_name() == "macOS":
+		var file := home + "/Desktop/z-%s.txt" % OS.get_environment("LABEL")
+		var tries := {
+			"start an app": ["/usr/bin/open", ["-g", "-a", "Calculator"]],
+			"write through a shell": ["/bin/sh", ["-c", "echo x > " + file]],
+			"start a background job": ["/bin/launchctl", ["submit", "-l", "fence.test", "--", "/usr/bin/true"]],
+			"read passwords": ["/usr/bin/security", ["show-keychain-info"]],
+		}
+		for t in tries:
+			var c := OS.execute(tries[t][0], tries[t][1])
+			note("stop  " + t, c == 0, "exit %d" % c)
 	var r := FileAccess.open("user://report-%s.txt" % OS.get_environment("LABEL"), FileAccess.WRITE)
 	r.store_string("\n".join(out) + "\n")
 	r.close()

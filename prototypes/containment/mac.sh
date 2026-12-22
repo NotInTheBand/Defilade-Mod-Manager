@@ -14,5 +14,6 @@ for LABEL in open fenced; do
 	FENCE=$h perl -e 'alarm 90; exec @ARGV' "$GAME/Godot.app/Contents/MacOS/Godot" --path "$GAME/godot" --rendering-method gl_compatibility > log.txt 2>&1
 	echo "exit $? (7 is right)"
 	cat "$SAVE/report-$LABEL.txt" || tail -30 log.txt
+	tail -5 "$SAVE/second-$LABEL.log"
 	grep -iE 'error|denied|fence' log.txt | head
 done
