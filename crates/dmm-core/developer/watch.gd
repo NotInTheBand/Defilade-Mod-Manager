@@ -34,6 +34,8 @@ var _builtins: Dictionary
 var _sites: Array[Dictionary] = []
 var _arguments := {}
 var _made := {}
+# What was there at least once, of the names a mod isn't sure about.
+var _met := {}
 var _main := OS.get_main_thread_id()
 
 var _strings := RegEx.create_from_string("\"\"\"[\\s\\S]*?(?:\"\"\"|$(?![\\s\\S]))|'''[\\s\\S]*?(?:'''|$(?![\\s\\S]))|\"(?:\\\\[\\s\\S]|[^\"\\\\])*\"?|'(?:\\\\[\\s\\S]|[^'\\\\])*'?|#[^\\n]*")
@@ -51,6 +53,12 @@ var _simple := RegEx.create_from_string("^(?:[a-z_]\\w*|\\d+|\"[^\"\\\\]*\")$")
 var _literal := RegEx.create_from_string("^\\s*&?\"(\\w+)\"")
 var _object_and_name := RegEx.create_from_string("^\\s*([a-z_]\\w*)\\s*,\\s*\"(\\w+)\"")
 var _asks := RegEx.create_from_string("\\bhas_(?:method|signal|prop)\\([^\\n\"]*\"(\\w+)\"\\)|\"(\\w+)\" in\\b")
+var _maybe := RegEx.create_from_string("\\b(?:and|or)\\b|&&|\\|\\||^\\s*(?:if|while|for)\\b.*:")
+var _choice := RegEx.create_from_string("\\bif\\b[^\\n]*\\belse\\b")
+var _null_test := RegEx.create_from_string("[=!]=\\s*null\\b|\\btypeof\\(|\\bis\\b|\\bis_instance_valid\\(")
+var _kept_in := RegEx.create_from_string("^\\s*(?:var\\s+)?(\\w+)\\s*(?::\\s*\\w*\\s*)?=(?!=)")
+# Name -> how a script finds out what kind of thing it holds.
+var _kind_tests := {}
 # Names the script asks about before it uses them, as good mods do.
 var _asked_for := {}
 var _assigned := RegEx.create_from_string("^\\s*=(?!=)")
@@ -217,6 +225,8 @@ func _checks(code: String, text: String, from: int, to: int, pairs: Dictionary) 
 			if name:
 				fresh[name.get_string()] = true
 	var guarded := _guard.search(statement) != null
+	var choice := _choice.search(statement) != null
+	var tested := _tests_result(code, statement, from, to)
 	var found: Array[Dictionary] = []
 	var seen := {}
 	# Searching only this part matters: Godot goes through the whole text for every search.
@@ -270,11 +280,12 @@ func _checks(code: String, text: String, from: int, to: int, pairs: Dictionary) 
 				if literal and BY_NAME.has(word):
 					last = [BY_NAME[word] + "_named", literal.get_string(1), count - 1 if BY_NAME[word] == "call" else 0]
 				elif literal and API_GAME.has(word):
-					last = [API_GAME[word] + "_game", literal.get_string(1), 0]
+					last = [API_GAME[word] + "_game", literal.get_string(1), maxi(count - 1, 0)]
 				elif API.has(word):
 					var other := _object_and_name.search(args)
 					if other and not fresh.has(other.get_string(1)) and not other.get_string(1) in WORDS:
-						found.append({"root": other.get_string(1), "steps": [], "values": PackedStringArray(), "last": [API[word] + "_named", other.get_string(2), 0], "guarded": guarded, "asked": false})
+						found.append({"root": other.get_string(1), "steps": [], "values": PackedStringArray(), "last": [API[word] + "_named", other.get_string(2), 0], "guarded": guarded, "asked": false,
+							"quiet": API[word] == "get" and (tested or count > 2) or _sorted_out(statement, m.get_start(), other.get_string(1), choice)})
 				break
 			last = ["prop", word]
 			steps.append(last)
@@ -287,9 +298,34 @@ func _checks(code: String, text: String, from: int, to: int, pairs: Dictionary) 
 		if seen.has(id):
 			continue
 		seen[id] = true
+		var reads: bool = not last.is_empty() and last[0] in ["get_named", "get_game"]
+		var quiet: bool = reads and (tested or last[2] > 0) or _sorted_out(statement, m.get_start(), root, choice)
 		var asked: bool = not last.is_empty() and last[0] != "index" and _asked_for.has(last[1])
-		found.append({"root": root, "steps": steps, "values": values, "last": last, "guarded": guarded, "asked": asked})
+		found.append({"root": root, "steps": steps, "values": values, "last": last, "guarded": guarded, "asked": asked, "quiet": quiet})
 	return found
+
+## True if the code looks at what it got by name, so it expects that there may be nothing.
+func _tests_result(code: String, statement: String, from: int, to: int) -> bool:
+	if not (".get(" in statement or "get_prop(" in statement or "get_game_prop(" in statement):
+		return false
+	if _null_test.search(statement):
+		return true
+	var kept := _kept_in.search(statement)
+	if not kept:
+		return false
+	var name := kept.get_string(1)
+	var next := code.substr(to, 2000).get_slice("\nfunc ", 0)
+	return RegEx.create_from_string("\\b%s\\s*(?:[=!]=\\s*null\\b|is\\b)|\\b(?:typeof|is_instance_valid)\\(\\s*%s\\b|\\bif\\s+(?:not\\s+)?%s\\s*(?::|and\\b|or\\b)" % [name, name, name]).search(next) != null
+
+## True if the same statement first finds out what kind of thing `root` is, as in
+## `if unit is Tank and unit.turret`. A check comes before all of it, so it can't tell.
+func _sorted_out(statement: String, at: int, root: String, choice: bool) -> bool:
+	var before := statement if choice else statement.left(at)
+	if not choice and not _maybe.search(before):
+		return false
+	if not _kind_tests.has(root):
+		_kind_tests[root] = RegEx.create_from_string("\\b%s\\s+is\\b|\\b%s\\.(?:has_\\w+|is_class|is_in_group|get_class|get_script|get)\\(|\\bin\\s+%s\\b|\\b(?!(?:is_instance_valid|str|and|or|not|if|in)\\b)\\w+\\([^()]*\\b%s\\b(?!\\s*[.\\[(])" % [root, root, root, root])
+	return _kind_tests[root].search(before) != null
 
 
 # ---- While the mod runs ----
@@ -346,14 +382,14 @@ func at(site: int, root: Variant, values: Array) -> void:
 			elif last[0] == "call":
 				_builtin(s, on, name, last[1], last[2])
 		"get_named":
-			if on is Object and not last[1] in on and not s["asked"]:
+			if on is Object and _missing(s, on, last[1]) and not s["asked"]:
 				_tell(s, "warn", "%s has no \"%s\", so this gives nothing%s" % [_what(on, name), last[1], _near(on, last[1])])
 		"set_named":
-			if on is Object and not last[1] in on and not s["asked"]:
+			if on is Object and _missing(s, on, last[1]) and not s["asked"]:
 				_tell(s, "error", "%s has no \"%s\", so nothing is set%s" % [_what(on, name), last[1], _near(on, last[1])])
 		"get_game", "set_game":
 			var game = on.get_game() if on is Object and on.has_method("get_game") else null
-			if game and not last[1] in game:
+			if game and _missing(s, game, last[1]):
 				_tell(s, "error" if last[0] == "set_game" else "warn", "The game has no \"%s\"%s" % [last[1], _near(game, last[1])])
 
 ## False when there is nothing to look at.
@@ -373,8 +409,10 @@ func _has(s: Dictionary, on: Variant, name: String, wanted: String) -> bool:
 		if not s["guarded"]:
 			_tell(s, "error", "%s has no \"%s\"" % [name, wanted])
 		return false
-	if not on is Object or wanted in on:
+	if not on is Object:
 		return true
+	if not _missing(s, on, wanted):
+		return wanted in on
 	if s["asked"] or on.has_method(wanted) or on.has_signal(wanted):
 		return false
 	var script: Script = on if on is Script else on.get_script()
@@ -383,6 +421,19 @@ func _has(s: Dictionary, on: Variant, name: String, wanted: String) -> bool:
 			return false
 		script = script.get_base_script()
 	_tell(s, "error", "%s has no \"%s\"%s" % [_what(on, name), wanted, _near(on, wanted)])
+	return false
+
+## True if this is worth telling. Where the mod itself finds out whether it is there, it is
+## only kept for the end.
+func _missing(s: Dictionary, on: Object, wanted: String) -> bool:
+	if wanted in on:
+		if s["quiet"]:
+			_met["%s/%s/%s" % [s["mod"], s["file"], wanted]] = true
+		return false
+	if not s["quiet"]:
+		return true
+	if not s["asked"]:
+		s.get_or_add("missed", {})[wanted] = true
 	return false
 
 func _in_range(s: Dictionary, on: Variant, name: String, key: Variant) -> bool:
@@ -401,7 +452,9 @@ func _in_range(s: Dictionary, on: Variant, name: String, key: Variant) -> bool:
 
 func _can_call(s: Dictionary, on: Object, name: String, method: String, given: int) -> void:
 	if not on.has_method(method):
-		if not s["asked"] and not (on is Script and method == "new"):
+		if s["quiet"]:
+			s.get_or_add("missed", {})[method] = true
+		elif not s["asked"] and not (on is Script and method == "new"):
 			_tell(s, "error", "%s has no %s(), so this does nothing%s" % [_what(on, name), method, _near(on, method)])
 		return
 	var key := [on.get_script(), on.get_class(), method]
@@ -449,13 +502,27 @@ func _tell(s: Dictionary, level: String, text: String) -> void:
 	s["done"] = true
 	_recorder.found({"level": level, "mod": s["mod"], "file": s["file"], "line": s["line"], "text": text})
 
-## Names the functions that never ran, which is how a misspelled event shows.
+## Names the functions that never ran, which is how a misspelled event shows, and what the mod
+## looked for with care but never found, which can be a misspelled name.
 func finish() -> void:
 	var never := {}
+	var missed := {}
 	for s in _sites:
+		var place := [s["mod"], s["file"]]
 		if s.has("ran") and not s["ran"]:
-			never.get_or_add([s["mod"], s["file"]], []).append("%s (line %d)" % [s["name"], s["line"]])
-	for place in never:
-		var names: Array = never[place]
+			never.get_or_add(place, []).append("%s (line %d)" % [s["name"], s["line"]])
+		for name in s.get("missed", {}):
+			var names: Array = missed.get_or_add(place, [])
+			var text := "\"%s\" (line %d)" % [name, s["line"]]
+			if not _met.has("%s/%s/%s" % [s["mod"], s["file"], name]) and not text in names:
+				names.append(text)
+	_list(never, "Never ran: ")
+	_list(missed, "Looked for but never found, which may be on purpose: ")
+
+func _list(places: Dictionary, title: String) -> void:
+	for place in places:
+		var names: Array = places[place]
+		if names.is_empty():
+			continue
 		var more := " and %d more" % (names.size() - MAX_NEVER) if names.size() > MAX_NEVER else ""
-		_recorder.found({"level": "info", "mod": place[0], "file": place[1], "line": 0, "text": "Never ran: %s%s" % [", ".join(names.slice(0, MAX_NEVER)), more]})
+		_recorder.found({"level": "info", "mod": place[0], "file": place[1], "line": 0, "text": "%s%s%s" % [title, ", ".join(names.slice(0, MAX_NEVER)), more]})

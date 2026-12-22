@@ -42,23 +42,36 @@ func _process(_delta: float) -> void:
 		return
 	_next_poll = now + POLL_MS
 	var request := _request()
+	if request.is_empty():
+		return  # The manager is writing it right now.
 	var asked := int(request.get("reload", 0))
 	var stamp := _stamp(request.get("watch", [])) if request.get("auto", false) else ""
-	var reload := asked != _state.asked
+	var why := "the manager asked for it" if asked != _state.asked else ""
 	_state.asked = asked
 	if stamp == "" or _state.stamp == "":
 		_state.stamp = stamp
 	elif stamp != _state.stamp and stamp == _state.pending:
 		# Unchanged since the last look, so the editor has finished saving.
-		reload = true
+		why = _changed(_state.stamp, stamp)
 	_state.pending = stamp
-	if not reload:
+	if why == "":
 		return
 	_state.stamp = stamp
 	if _api.is_online_mp():
 		_api.log_warn("Not reloaded, because this is an online game.")
 		return
+	_api.log_info("Reloading, because %s." % why)
 	_se.reload_all_mods.call_deferred()
+
+func _changed(before: String, after: String) -> String:
+	var old := before.split("\n")
+	var new := after.split("\n")
+	if old[0] != new[0]:
+		return "the list of mods you work on changed"
+	for line in new:
+		if not line in old:
+			return "%s changed" % line.get_slice("\t", 1).get_file()
+	return "a file was removed"
 
 func _exit_tree() -> void:
 	if _watch:
@@ -166,7 +179,7 @@ func _stamp(ids: Array) -> String:
 			var dir: String = _se.mods[id]["dir"]
 			for file in Recorder.scripts_in(dir, ["gd", "gdshader"]) + ["mod.json"]:
 				var path := dir.path_join(file)
-				parts.append("%s %d" % [path, FileAccess.get_modified_time(path)])
+				parts.append("%s\t%s\t%d" % [id, path, FileAccess.get_modified_time(path)])
 	return "\n".join(parts)
 
 
