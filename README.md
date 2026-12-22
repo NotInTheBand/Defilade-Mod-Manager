@@ -137,7 +137,7 @@ It shows when your campaign and battles were last saved and how far back you wou
 
 Files the manager doesn't know, such as those of a newer Defilade or of a mod, are copied too. They have their own box that names them, and are left alone unless you tick it.
 
-The last 20 different copies are kept, usually about 5 MB in all without saved battles. A battle that hasn't changed takes its space once on most disks. Above about 500 MB, older copies go sooner, but the last three always stay. Recordings and logs aren't copied. If the copy can't be made, for example because the disk is full, the game doesn't start and the manager says why.
+The last 20 different copies are kept, usually about 5 MB in all without saved battles. A saved battle takes about 20 MB, and one that hasn't changed is stored once for all copies. Battles and files the manager doesn't know can take up to 500 MB together. When that is full, the ones saved last are kept. The manager tells you when it leaves out a battle, and putting back a copy never removes or replaces a battle that was left out of it. Every stored file is checked before it is used. Recordings and logs aren't copied. If the copy can't be made, for example because the disk is full, the game doesn't start and the manager says why.
 
 This protects against mistakes, not against a mod that means harm. Such a mod could delete the copies too.
 

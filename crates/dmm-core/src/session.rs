@@ -132,20 +132,21 @@ fn restore(game: &Game) -> Result<()> {
 }
 
 /// Starts the game, with mods if DefiladeSE is installed. `spawn_guard` starts a process
-/// that calls `guard`; `launch` asks Steam to start the game.
+/// that calls `guard`; `launch` asks Steam to start the game. Returns how many saved battles
+/// were too much to copy.
 pub fn play(
     game: &Game,
     spawn_guard: impl FnOnce() -> Result<()>,
     launch: impl FnOnce() -> Result<()>,
-) -> Result<()> {
+) -> Result<usize> {
     if active(game) {
         return Err("Defilade is already running or starting".into());
     }
     if extender::status(game) != Status::Installed {
-        return launch();
+        return launch().map(|()| 0);
     }
     // First, so that a full disk stops this before anything else has changed.
-    saves::keep(game)?;
+    let left_out = saves::keep(game)?;
     // Takes in a loader installed by hand. If the original is missing, mods still work.
     let _ = extender::disarm(game, true);
     mark(game)?;
@@ -155,7 +156,7 @@ pub fn play(
     if started.is_err() {
         let _ = restore(game);
     }
-    started
+    started.map(|()| left_out)
 }
 
 /// Waits for the game to start and close again, then makes it vanilla.

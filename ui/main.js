@@ -222,16 +222,17 @@ async function putBackSaves() {
   const show = () => {
     const copy = chosen();
     for (const [name, box] of Object.entries(parts)) {
-      const { changes, names, now, then } = copy[name];
+      const { changes, names, missing, now, then } = copy[name];
       box.disabled = !changes;
       box.checked = name === "campaign" && changes > 0;
       // Most people have none of these.
-      box.parentElement.hidden = (name === "battles" && !now && !then) || (name === "other" && !changes);
+      box.parentElement.hidden = (name === "battles" && !now && !then) || (name === "other" && !changes && !missing);
       const some = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
-      $(`saves-${name}-text`).textContent = !changes ? "The same as now"
-        : name === "settings" ? `${changes} ${changes === 1 ? "file differs" : "files differ"} from now`
-        : name === "other" ? `Not known to the manager: ${some.join(", ")}`
-        : `Now: ${now ? `saved ${momentOf(now)}` : "none"}. Then: ${then ? `saved ${momentOf(then)}` : "none"}.`;
+      const lost = !missing ? "" : ` ${missing} ${missing === 1 ? "file isn't in this copy and stays as it is" : "files aren't in this copy and stay as they are"}.`;
+      $(`saves-${name}-text`).textContent = !changes ? lost.trim() || "The same as now"
+        : name === "settings" ? `${changes} ${changes === 1 ? "file differs" : "files differ"} from now.${lost}`
+        : name === "other" ? `Not known to the manager: ${some.join(", ")}.${lost}`
+        : `Now: ${now ? `saved ${momentOf(now)}` : "none"}. Then: ${then ? `saved ${momentOf(then)}` : "none"}.${lost}`;
     }
     check();
   };
@@ -241,7 +242,8 @@ async function putBackSaves() {
   dialog.returnValue = "no";
   dialog.onclose = () => {
     if (dialog.returnValue !== "yes") return;
-    run(() => invoke("restore_saves", { id: pick.value, parts: ticked(), seen }), "Your saves are back");
+    run(() => invoke("restore_saves", { id: pick.value, parts: ticked(), seen }), (missing) => !missing.length ? "Your saves are back"
+      : `Your saves are back, except ${missing.length === 1 ? "one file that isn't" : `${missing.length} files that aren't`} in that copy or ${missing.length === 1 ? "is" : "are"} damaged there: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? " and more" : ""}`);
   };
   dialog.showModal();
 }
@@ -1211,7 +1213,8 @@ $("check-updates").onchange = (e) => run(() => invoke("set_check_updates", { on:
 $("open").onclick = () => run(() => invoke("open_mods"));
 $("filter").oninput = drawTable;
 $("message-close").onclick = () => say("");
-$("play").onclick = () => run(() => invoke("play"), "Starting Defilade");
+$("play").onclick = () => run(() => invoke("play"), (leftOut) => "Starting Defilade" + (!leftOut ? ""
+  : `. Your ${leftOut === 1 ? "oldest saved battle wasn't" : `${leftOut} oldest saved battles weren't`} copied, because the copies would take too much space.`));
 window.addEventListener("DOMContentLoaded", () => run(async () => {}));
 // Show what changed on disk while the window was in the background.
 function refreshQuietly() {

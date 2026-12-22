@@ -501,7 +501,7 @@ fn restore_saves(
     id: String,
     parts: Vec<saves::Kind>,
     seen: String,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     change(&app, &busy, |game| saves::restore(game, &id, &parts, &seen))
 }
 
@@ -599,9 +599,9 @@ fn open_mods(app: AppHandle) -> Result<()> {
 }
 
 /// Starts the game through Steam, which also applies Proton on Linux. With DefiladeSE
-/// installed, mods are on for this run only.
+/// installed, mods are on for this run only. Returns how many saved battles weren't copied.
 #[tauri::command(async)]
-fn play(app: AppHandle, busy: State<Busy>) -> Result<()> {
+fn play(app: AppHandle, busy: State<Busy>) -> Result<usize> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
     session::play(
