@@ -108,6 +108,36 @@ pub struct Details {
     /// Version Nexus shows for the installed file.
     pub version: String,
     pub update: Option<Update>,
+    pub trouble: Option<Trouble>,
+}
+
+/// Why the installed file can't be downloaded any more. None of these say that a mod is
+/// harmful: staff also remove mods for breaking a rule, and the scan flags harmless ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Trouble {
+    /// Nexus Mods staff removed the page.
+    Staff,
+    /// Staff are looking at the page.
+    Review,
+    /// The virus scan flagged this file.
+    Quarantined,
+    /// The author removed or hid the page.
+    Gone,
+}
+
+impl Trouble {
+    /// `status` is the page's. Checked in December 2026 against what Nexus's v3 interface
+    /// says about the same pages: `wastebinned` is by staff, and `removed` by the author.
+    fn of(status: &str, mine: Option<&Upload>) -> Option<Trouble> {
+        match status {
+            "wastebinned" => Some(Trouble::Staff),
+            "under_moderation" => Some(Trouble::Review),
+            _ if mine.is_some_and(Upload::is_quarantined) => Some(Trouble::Quarantined),
+            "removed" | "hidden" | "not_published" => Some(Trouble::Gone),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -132,6 +162,7 @@ struct Nodes {
 #[derive(Deserialize)]
 struct Page {
     author: Option<String>,
+    status: Option<String>,
 }
 
 /// Looks up every mod whose page is known. Mods that Nexus doesn't recognise are left out.
@@ -142,39 +173,58 @@ pub fn check(game: &Game, app_version: &str) -> Result<Vec<Found>> {
         .collect();
     let ids: BTreeSet<u32> = mods.iter().map(|(_, s)| s.mod_id).collect();
     let ids: Vec<u32> = ids.into_iter().collect();
-    let mut pages = HashMap::new();
+    let mut pages = Pages::new();
     for ids in ids.chunks(AT_ONCE) {
         let mut data: HashMap<String, serde_json::Value> = ask(&query(ids), app_version)?;
-        for id in ids {
-            let mut take = |part: &str| data.remove(&format!("{part}{id}")).unwrap_or_default();
-            // A hidden or deleted page gives nothing useful. The others still count.
-            let page = serde_json::from_value::<Nodes>(take("page")).ok();
-            let files = serde_json::from_value::<Vec<Upload>>(take("files")).ok();
-            if let (Some(page), Some(files)) = (page, files) {
-                let author = page.nodes.into_iter().next().and_then(|p| p.author);
-                pages.insert(*id, (author.unwrap_or_default(), files));
-            }
-        }
+        read(&mut data, ids, &mut pages);
     }
     let found = mods.into_iter().filter_map(|(key, source)| {
-        let (author, files) = pages.get(&source.mod_id)?;
-        let details = judge(author, files, source.size)?;
+        let (author, status, files) = pages.get(&source.mod_id)?;
+        let details = judge(author, status, files, source.size)?;
         Some(Found { key, details })
     });
     Ok(found.collect())
 }
 
+/// Author, status and files of each page.
+type Pages = HashMap<u32, (String, String, Vec<Upload>)>;
+
+/// Takes the answer to `query` apart.
+fn read(data: &mut HashMap<String, serde_json::Value>, ids: &[u32], pages: &mut Pages) {
+    for id in ids {
+        let mut take = |part: &str| data.remove(&format!("{part}{id}")).unwrap_or_default();
+        // A page that Nexus doesn't know gives nothing useful. The others still count.
+        let page = serde_json::from_value::<Nodes>(take("page")).ok();
+        let files = serde_json::from_value::<Vec<Upload>>(take("files")).ok();
+        if let (Some(page), Some(files)) = (page, files) {
+            let page = page.nodes.into_iter().next();
+            let (author, status) = page.map_or((None, None), |p| (p.author, p.status));
+            let (author, status) = (author.unwrap_or_default(), status.unwrap_or_default());
+            pages.insert(*id, (author, status, files));
+        }
+    }
+}
+
 fn query(ids: &[u32]) -> String {
     let parts = ids.iter().map(|id| {
         format!(
-            "page{id}: legacyMods(ids: [{{ gameId: 11349, modId: {id} }}]) {{ nodes {{ author }} }} \
-             files{id}: modFiles(modId: {id}, gameId: 11349) {{ name version category date sizeInBytes }} "
+            "page{id}: legacyMods(ids: [{{ gameId: 11349, modId: {id} }}]) {{ nodes {{ author status }} }} \
+             files{id}: modFiles(modId: {id}, gameId: 11349) {{ name version category date sizeInBytes scannedV2 }} "
         )
     });
     format!("{{ {}}}", parts.collect::<String>())
 }
 
-fn judge(author: &str, files: &[Upload], size: u64) -> Option<Details> {
+fn judge(author: &str, status: &str, files: &[Upload], size: u64) -> Option<Details> {
+    if files.is_empty() {
+        // A removed page can lose its files too, and then only its number is left to go by.
+        return Some(Details {
+            author: author.into(),
+            version: String::new(),
+            update: None,
+            trouble: Some(Trouble::of(status, None)?),
+        });
+    }
     let size = size.to_string();
     let ours = files
         .iter()
@@ -184,10 +234,14 @@ fn judge(author: &str, files: &[Upload], size: u64) -> Option<Details> {
     // offered, only a newer one of the same name replaces it.
     let replaces = |f: &&Upload| {
         f.is_live()
+            && !f.is_quarantined()
             && f.date > mine.date
             && (!mine.is_live() || plain_name(&f.name) == plain_name(&mine.name))
     };
-    let newer = files.iter().filter(replaces);
+    let trouble = Trouble::of(status, Some(mine));
+    // Nothing can be downloaded from a page that is closed.
+    let open = Trouble::of(status, None).is_none();
+    let newer = files.iter().filter(replaces).filter(|_| open);
     let best = newer.max_by_key(|f| (plain_name(&f.name) == plain_name(&mine.name), f.date));
     Some(Details {
         author: author.into(),
@@ -196,6 +250,7 @@ fn judge(author: &str, files: &[Upload], size: u64) -> Option<Details> {
             version: f.version.clone().unwrap_or_default(),
             published: f.date,
         }),
+        trouble,
     })
 }
 
@@ -250,7 +305,74 @@ mod tests {
             category: category.into(),
             date,
             size_in_bytes: Some(size.to_string()),
+            scan: Some("VERIFIED".into()),
         }
+    }
+
+    #[test]
+    fn tells_who_took_a_mod_down() {
+        let mut files = [
+            file("Mod V1", "OLD_VERSION", 1, 10),
+            file("Mod V2", "MAIN", 2, 20),
+        ];
+        let look = |status, files: &[Upload]| {
+            let d = judge("A", status, files, 10)?;
+            Some((d.trouble, d.update.is_some()))
+        };
+        assert_eq!(look("published", &files), Some((None, true)));
+        for (status, trouble) in [
+            ("wastebinned", Trouble::Staff),
+            ("under_moderation", Trouble::Review),
+            ("removed", Trouble::Gone),
+            ("hidden", Trouble::Gone),
+        ] {
+            assert_eq!(look(status, &files), Some((Some(trouble), false)));
+            assert_eq!(look(status, &[]), Some((Some(trouble), false)));
+        }
+        assert_eq!(look("published", &[]), None);
+        // The number in the file's name was misleading.
+        assert!(judge("A", "wastebinned", &files, 99).is_none());
+
+        // Only our own file counts, and a flagged one is never offered as an update.
+        files[1].scan = Some("QUARANTINED".into());
+        assert_eq!(look("published", &files), Some((None, false)));
+        files.swap(0, 1);
+        files[0].size_in_bytes = Some("10".into());
+        files[1].size_in_bytes = Some("20".into());
+        assert_eq!(
+            look("published", &files),
+            Some((Some(Trouble::Quarantined), false))
+        );
+    }
+
+    #[test]
+    fn reads_what_nexus_answers() {
+        // Real answers from December 2026, without the names.
+        let answer = serde_json::json!({
+            "page168": { "nodes": [{ "author": "a", "status": "wastebinned" }] },
+            "files168": [{ "name": "Menu", "version": "1", "category": "REMOVED", "date": 1797670719, "sizeInBytes": "11931356", "scannedV2": "QUARANTINED" }],
+            "page207": { "nodes": [{ "author": "b", "status": "removed" }] },
+            "files207": [],
+            "page187": { "nodes": [{ "author": "c", "status": "published" }] },
+            "files187": [{ "name": "GlassUI V0.18.1", "version": "0.18.1", "category": "MAIN", "date": 1797812601, "sizeInBytes": "171632", "scannedV2": "VERIFIED" }],
+            "page157": { "nodes": [{ "author": "d", "status": "published" }] },
+            "files157": [{ "name": "Rail", "version": "2.0.14", "category": "MAIN", "date": 1797604307, "sizeInBytes": "124076", "scannedV2": "QUARANTINED" }],
+            "page61": { "nodes": [] },
+            "files61": [],
+        });
+        let mut data = serde_json::from_value(answer).unwrap();
+        let mut pages = Pages::new();
+        read(&mut data, &[168, 207, 187, 157, 61, 5], &mut pages);
+        let trouble = |id, size| {
+            let (author, status, files) = pages.get(&id)?;
+            judge(author, status, files, size).map(|d| d.trouble)
+        };
+        assert_eq!(trouble(168, 11_931_356), Some(Some(Trouble::Staff)));
+        assert_eq!(trouble(207, 1), Some(Some(Trouble::Gone)));
+        assert_eq!(trouble(187, 171_632), Some(None));
+        assert_eq!(trouble(157, 124_076), Some(Some(Trouble::Quarantined)));
+        assert_eq!(trouble(61, 1), None);
+        assert_eq!(trouble(5, 1), None);
     }
 
     #[test]
@@ -262,7 +384,8 @@ mod tests {
             file("Foot Soldier 0.2 Standalone", "MAIN", 4, 40),
             file("Extras", "OLD_VERSION", 5, 50),
         ];
-        let update = |size| judge("A", &files, size).map(|d| d.update.map(|u| u.published));
+        let update =
+            |size| judge("A", "published", &files, size).map(|d| d.update.map(|u| u.published));
         assert_eq!(update(10), Some(Some(3)));
         assert_eq!(update(20), Some(Some(4)));
         assert_eq!(update(30), Some(None));
@@ -277,6 +400,6 @@ mod tests {
             file("Mod V1.0", "MAIN", 1, 1),
             file("Mod V1.1", "MAIN", 2, 2),
         ];
-        assert!(judge("A", &both, 1).unwrap().update.is_some());
+        assert!(judge("A", "published", &both, 1).unwrap().update.is_some());
     }
 }

@@ -2,6 +2,7 @@
 //! more than once, and mods that are installed already, so the person can choose.
 
 use crate::{
+    changes::{self, Changes},
     check::{self, Finding},
     ctx,
     extender::{self, Status, EXTENDER_FOLDER},
@@ -51,6 +52,8 @@ pub struct Candidate {
     pub pick: bool,
     /// What it can do beyond the game.
     pub findings: Vec<Finding>,
+    /// How it differs from the installed copy, if it would replace that.
+    pub changes: Option<Changes>,
     /// The person accepted all of that before. Filled in by the caller, who knows.
     pub trusted: bool,
 }
@@ -236,6 +239,7 @@ fn candidates(
         repeated: false,
         pick: !matches!(state, State::Same | State::Older),
         findings,
+        changes: None,
         trusted: false,
     };
     install::look(game, path, |found| {
@@ -274,15 +278,18 @@ fn candidates(
                 }
             };
             let name = if m.name.is_empty() { &m.id } else { &m.name };
+            let findings = check::folder(dir);
+            let replaces = !matches!(state, State::Same | State::AddsPage);
+            let changes = old.filter(|_| replaces).map(|o| {
+                let source = size.and_then(|_| Source::of(path, &m.version));
+                changes::between(game, o, dir, source, &findings)
+            });
             let old = old.map(|o| o.version.clone());
-            make(
-                &m.id,
-                name,
-                m.version.clone(),
-                state,
-                old,
-                check::folder(dir),
-            )
+            let version = m.version.clone();
+            Candidate {
+                changes,
+                ..make(&m.id, name, version, state, old, findings)
+            }
         });
         Ok(mods.collect())
     })
@@ -531,6 +538,50 @@ mod tests {
         let files = [("mod.json", json("page", "2.0")), ("more.gd", "x".into())];
         make_zip(&other, &files.each_ref().map(|(n, b)| (*n, b.as_str())));
         assert_eq!(scan(&g, &[other]).unwrap().mods[0].state, State::Different);
+    }
+
+    #[test]
+    fn tells_what_an_update_changes() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        let (one, two) = (json("a", "1"), json("a", "2"));
+        let old = t.path().join("A 5 1 2026-12-01T00-00Z aaa.zip");
+        make_zip(
+            &old,
+            &[
+                ("a/mod.json", &one),
+                ("a/main.gd", "x"),
+                ("a/Same.gd", "same"),
+                ("a/gone.gd", "x"),
+            ],
+        );
+        add(&g, &old, None).unwrap();
+        // Written by the mod itself, so not part of what changes.
+        let dir = mods::path_of(&g, &mods::list(&g)[0]);
+        fs::write(dir.join("settings.json"), "{}").unwrap();
+
+        let new = t.path().join("A 6 2 2026-12-02T00-00Z bbb.zip");
+        make_zip(
+            &new,
+            &[
+                ("a/mod.json", &two),
+                ("a/main.gd", "y"),
+                ("a/same.gd", "same"),
+                ("a/net.gd", "var h := HTTPRequest.new()"),
+                ("a/icon.png", "x"),
+            ],
+        );
+        let s = scan(&g, &[new, old]).unwrap();
+        let changes = Changes {
+            changed: 1,
+            added: 1,
+            gone: 1,
+            new_kinds: vec![check::Kind::Internet],
+            pages: Some((5, 6)),
+        };
+        assert_eq!(s.mods[0].changes, Some(changes));
+        // The installed one itself has nothing to tell.
+        assert_eq!((s.mods[1].state, &s.mods[1].changes), (State::Same, &None));
     }
 
     #[test]

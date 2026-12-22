@@ -13,7 +13,7 @@ use dmm_core::{
     game::{Game, APP_ID},
     install, keys, manager, mistakes,
     mods::{self, Mod},
-    nexus,
+    nexus::{self, Source, Trouble},
     order::{self, Key},
     presets::{self, Presets},
     report::{self, LastGame},
@@ -60,6 +60,8 @@ struct Settings {
     game_dir: Option<PathBuf>,
     /// Look for updates without being asked.
     check_updates: bool,
+    /// Mods the person keeps although Nexus Mods took them down, as `kept_name` writes them.
+    kept: Vec<String>,
 }
 
 impl Default for Settings {
@@ -67,6 +69,7 @@ impl Default for Settings {
         Settings {
             game_dir: None,
             check_updates: true,
+            kept: vec![],
         }
     }
 }
@@ -76,6 +79,7 @@ struct View {
     /// This app's own version.
     version: &'static str,
     check_updates: bool,
+    kept: Vec<String>,
     game: Option<Game>,
     extender: Option<Status>,
     extender_version: Option<String>,
@@ -147,6 +151,7 @@ fn read_settings_in(dir: &Path) -> Settings {
     serde_json::from_slice(&bytes).unwrap_or(Settings {
         game_dir: None,
         check_updates: false,
+        kept: vec![],
     })
 }
 
@@ -192,10 +197,12 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         }
         None => None,
     };
+    let settings = read_settings(&app);
     View {
         developer: game.as_ref().and_then(|g| view_developer(&app, g, &mods)),
         version: env!("CARGO_PKG_VERSION"),
-        check_updates: read_settings(&app).check_updates,
+        check_updates: settings.check_updates,
+        kept: settings.kept,
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
         running: game
@@ -270,10 +277,32 @@ fn check_extender(app: AppHandle) -> Result<Check> {
     updates::check(&game(&app)?, env!("CARGO_PKG_VERSION"))
 }
 
-/// Author, version and update of each mod whose Nexus Mods page is known.
+/// Author, version, update and any trouble of each mod whose Nexus Mods page is known.
 #[tauri::command(async)]
 fn check_mods(app: AppHandle) -> Result<Vec<nexus::Found>> {
     nexus::check(&game(&app)?, env!("CARGO_PKG_VERSION"))
+}
+
+/// Hides the warning that Nexus Mods took this file down. Another file, or another reason,
+/// gives a new one.
+#[tauri::command(async)]
+fn keep_mod(app: AppHandle, busy: State<Busy>, key: Key, trouble: Trouble) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let source = find_mod(&game(&app)?, &key)?.source;
+    let source = source.ok_or("This mod's Nexus Mods page isn't known")?;
+    let name = kept_name(&source, trouble)?;
+    change_settings(&app, |s| {
+        if !s.kept.contains(&name) {
+            s.kept.push(name);
+        }
+    })
+}
+
+/// Such as "168/11931356/staff". The window writes it the same way.
+fn kept_name(source: &Source, trouble: Trouble) -> Result<String> {
+    let trouble = serde_json::to_value(trouble).map_err(|e| e.to_string())?;
+    let trouble = trouble.as_str().unwrap_or_default();
+    Ok(format!("{}/{}/{trouble}", source.mod_id, source.size))
 }
 
 /// Whether a newer version of this app is out.
@@ -1029,6 +1058,7 @@ fn main() {
             load,
             check_extender,
             check_mods,
+            keep_mod,
             check_files,
             trust_mod,
             check_manager,
