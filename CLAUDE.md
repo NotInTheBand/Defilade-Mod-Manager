@@ -91,7 +91,7 @@ The game starts extra `Defilade.exe` processes for battles, so the loader has to
 
 ## Version numbers
 
-The user asked for a calm pace (December 2026). 0.5.0 is the only version published so far.
+The user asked for a calm pace (December 2026). Published so far: 0.5.0 and 0.6.0, both on Nexus Mods on December 21 and 22.
 
 - A number is used up only when a version is published for players, on Nexus Mods or as a GitHub release. Merging a feature or making a test build doesn't use one.
 - Only fixes: raise the last number (0.6.1). New features, published together: raise the middle one (0.7.0). 0.10 can follow 0.9. Only the user decides when it is 1.0.
