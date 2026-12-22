@@ -9,10 +9,12 @@
 //! didn't load and games that crashed, not a mod that misbehaves in the middle of a battle.
 
 use crate::{
+    beside,
     exits::Exit,
     extender,
     game::Game,
     mods::{self, Mod},
+    newest::{self, Lineup, Newest},
     text::without_user_name,
     write_json, Result,
 };
@@ -31,6 +33,11 @@ const MAX_LINES: usize = 300;
 const MAX_LINE: usize = 500;
 /// The loader starts well within this. In a shorter game its logs may not exist yet.
 const LOADER_TIME: u64 = 120;
+/// More than this at once is no accident, and moving the rest out can wait for another round.
+const MAX_NEW: usize = 100;
+/// A game this long without trouble counts as one that went well. A shorter one says little,
+/// because loading alone can take minutes and many mods only act in a battle.
+const GOOD_TIME: u64 = 600;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Problem {
@@ -40,6 +47,9 @@ pub struct Problem {
     pub serious: bool,
     /// Folder name of the mod it is about.
     pub entry: Option<String>,
+    /// New files beside the game, which `take_out_files` can move away.
+    #[serde(default)]
+    pub files: Vec<String>,
     line: String,
 }
 
@@ -53,6 +63,16 @@ struct Record {
     /// The person has hidden the problems.
     #[serde(default)]
     hidden: bool,
+    /// The person ended it with this app's Stop button.
+    #[serde(default)]
+    stopped: bool,
+    #[serde(default)]
+    crashed: bool,
+    #[serde(default)]
+    played: Lineup,
+    /// The mods in the last game that went well, if there was one.
+    #[serde(default)]
+    good: Option<Lineup>,
 }
 
 /// The last game with mods, for the window.
@@ -64,6 +84,10 @@ pub struct LastGame {
     /// To send to a mod's author.
     pub text: String,
     pub hidden: bool,
+    pub stopped: bool,
+    /// After a crash or a stop, the mods that are new or changed since the last game that
+    /// went well, and those that need them. Empty if there was no such game.
+    pub newest: Vec<Newest>,
     /// Steam has updated Defilade since.
     pub game_updated: bool,
 }
@@ -103,7 +127,16 @@ fn write_record(game: &Game, record: &Record) -> Result<()> {
 pub fn last(game: &Game, mods: &[Mod]) -> Option<LastGame> {
     let record = read_record(game)?;
     let build = game.steam_build();
+    let newest = match &record.good {
+        Some(good) if record.crashed || record.stopped => {
+            let changed = newest::changed(&record.played, good);
+            newest::still_there(game, mods, &record.played, &changed)
+        }
+        _ => vec![],
+    };
     Some(LastGame {
+        newest,
+        stopped: record.stopped,
         game_updated: build.is_some() && record.build.is_some() && build != record.build,
         problems: record
             .problems
@@ -118,6 +151,9 @@ pub fn last(game: &Game, mods: &[Mod]) -> Option<LastGame> {
 }
 
 fn still_applies(problem: &Problem, game: &Game, mods: &[Mod], ended: u64) -> bool {
+    if !problem.files.is_empty() {
+        return problem.files.iter().any(|f| beside::is_there(game, f));
+    }
     let Some(entry) = &problem.entry else {
         return true;
     };
@@ -139,6 +175,13 @@ pub fn hide_problems(game: &Game) -> Result<()> {
     write_record(game, &record)
 }
 
+/// Moves the new files that the last game left beside Defilade to `mods_removed`.
+pub fn take_out_files(game: &Game) -> Result<()> {
+    let record = read_record(game).ok_or("There is no report any more")?;
+    let files: Vec<_> = record.problems.into_iter().flat_map(|p| p.files).collect();
+    beside::take_out(game, &files)
+}
+
 /// Stops saying that the game was updated, until the next update.
 pub fn hide_update(game: &Game) -> Result<()> {
     let mut record = read_record(game).ok_or("There is no report any more")?;
@@ -146,52 +189,115 @@ pub fn hide_update(game: &Game) -> Result<()> {
     write_record(game, &record)
 }
 
-/// Saves what the logs say about a game that has just closed. `started` is when its first
-/// process started, in seconds, `build` the version Steam had then, and `exits` how its
-/// processes ended, as far as we know. `changed` names files of the game that had to be put back.
-pub(crate) fn record(
-    game: &Game,
-    started: u64,
-    build: Option<String>,
-    exits: &[Exit],
-    changed: &[String],
-) -> Result<()> {
+/// What the guard saw of a game.
+#[derive(Default)]
+pub(crate) struct Seen {
+    /// When its first process started, in seconds.
+    pub started: u64,
+    /// The version Steam had then.
+    pub build: Option<String>,
+    /// How its processes ended, as far as we know.
+    pub exits: Vec<Exit>,
+    /// The mods it started with.
+    pub played: Lineup,
+    /// The person ended it with the Stop button.
+    pub stopped: bool,
+    /// Files of the game that had to be put back.
+    pub changed: Vec<String>,
+    /// What else is different beside the game.
+    pub beside: beside::Changes,
+}
+
+/// Saves what the logs say about a game that has just closed.
+pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
+    let Seen {
+        started,
+        build,
+        exits,
+        played,
+        stopped,
+        changed,
+        beside,
+    } = seen;
     let ended = now();
+    let length = ended.saturating_sub(started);
     let mods = mods::list(game);
     let logs = Logs::read(game, started);
-    let mut problems = logs.problems(&mods, ended.saturating_sub(started), exits);
-    if !changed.is_empty() {
-        problems.insert(0, put_back(changed));
+    let mut problems = logs.problems(&mods, length, &exits);
+    problems.splice(0..0, tampering(&changed, beside));
+    let crashed = logs.crash(&exits).is_some();
+    let good = read_record(game).and_then(|r| r.good);
+    let mut changes = String::new();
+    if let (Some(good), true) = (&good, crashed || stopped) {
+        let changed = newest::changed(&played, good);
+        if !changed.is_empty() {
+            let changed: Vec<_> = changed.into_iter().collect();
+            changes = format!(
+                "New or changed since the last game that went well: {}.\n",
+                changed.join(", ")
+            );
+        }
     }
+    let mut notes = String::new();
+    if stopped {
+        notes.push_str("Ended with the manager's Stop button.\n");
+    }
+    notes.push_str(&changes);
     let text = write_up(
         game,
         &mods,
         &logs,
         &problems,
         build.as_deref(),
-        ended - started.min(ended),
-        exits,
+        length,
+        &exits,
+        &notes,
     );
+    let went_well = !stopped
+        && length >= GOOD_TIME
+        && logs.runtime.contains(STARTED)
+        && !problems.iter().any(|p| p.serious);
     let record = Record {
         ended,
         build,
         problems,
         text,
         hidden: false,
+        stopped,
+        crashed,
+        good: match went_well {
+            true => Some(played.clone()),
+            false => good,
+        },
+        played,
     };
     write_record(game, &record)
 }
 
-fn put_back(changed: &[String]) -> Problem {
-    Problem {
-        title: "Something changed files that Defilade starts with".into(),
-        advice: "They were put back as they were before you played. Mods have no good reason to do this, so be careful with any you added lately.".into(),
-        serious: true,
-        entry: None,
-        line: shorten(&changed.join(", ")),
-    }
+/// Files of the game that aren't as they were before it started.
+fn tampering(changed: &[String], beside: beside::Changes) -> Vec<Problem> {
+    let mut found = vec![];
+    let mut add = |title: &str, advice: &str, names: &[String], files: Vec<String>| {
+        if !names.is_empty() {
+            found.push(Problem {
+                title: title.into(),
+                advice: advice.into(),
+                serious: true,
+                entry: None,
+                files,
+                line: shorten(&names.join(", ")),
+            });
+        }
+    };
+    add("Something changed files that Defilade starts with", "They were put back as they were before you played. Mods have no good reason to do this, so be careful with any you added lately.", changed, vec![]);
+    let new = &beside.new;
+    add("New program files turned up in Defilade's folder while you played", "They can run every time Defilade starts, also without mods. If you didn't add them yourself, move them out and be careful with mods you added lately.", new, new.iter().take(MAX_NEW).cloned().collect());
+    add("Something changed Defilade's program files while you played", "The manager has no copy of these. Close Defilade, open its Properties in Steam, then Installed Files, and choose Verify integrity of game files.", &beside.different, vec![]);
+    found
 }
 
+/// What DefiladeSE logs once its scripts run.
+const STARTED: &str = "Initialized v";
 /// How DefiladeSE starts these messages.
 const RELOAD: &str = "[INFO] [DefiladeSE] Hot-reloading all mods...";
 const NEEDS: &str = "Missing or inactive dependency: ";
@@ -264,17 +370,26 @@ impl Logs {
                 mod_line(&mut found, mods, source, message, line);
             }
         }
+        if let Some((title, advice, line)) = self.crash(exits) {
+            found.add(None, true, title, advice, line);
+        }
+        found.0
+    }
+
+    /// What to say about a crash, and the line that shows it.
+    fn crash(&self, exits: &[Exit]) -> Option<(&'static str, &'static str, &str)> {
         let mut lines = self.game.iter().flat_map(|l| l.lines());
         let lost =
             |l: &&str| l.contains("VK_ERROR_DEVICE_LOST") || l.contains("Vulkan device was lost");
         if let Some(line) = lines.clone().find(lost) {
-            found.add(None, true, "The graphics card stopped answering", "This can also happen without mods. Update the graphics driver, and try once with your mods off.", line);
+            Some(("The graphics card stopped answering", "This can also happen without mods. Update the graphics driver, and try once with your mods off.", line))
         } else if let Some(line) = lines.find(|l| l.contains("Program crashed")) {
-            found.add(None, true, "Defilade crashed", "This can also happen without mods. If it keeps happening, turn half of your mods off to find out if one of them causes it.", line);
+            Some(("Defilade crashed", "This can also happen without mods. If it keeps happening, turn half of your mods off to find out if one of them causes it.", line))
         } else if exits.iter().any(|e| e.crashed) {
-            found.add(None, true, "Defilade crashed", "It may have happened while the game was closing, so you might not have noticed. This can also happen without mods. If it keeps happening, turn half of your mods off to find out if one of them causes it.", "");
+            Some(("Defilade crashed", "It may have happened while the game was closing, so you might not have noticed. This can also happen without mods. If it keeps happening, turn half of your mods off to find out if one of them causes it.", ""))
+        } else {
+            None
         }
-        found.0
     }
 
     /// Where DefiladeSE last loaded all mods again during the game, or the start.
@@ -284,7 +399,7 @@ impl Logs {
 
     /// Whether DefiladeSE itself started.
     fn loader(&self, found: &mut Found, length: u64) {
-        if self.runtime.contains("Initialized v") || self.native.contains("SUCCESS: Mounted") {
+        if self.runtime.contains(STARTED) || self.native.contains("SUCCESS: Mounted") {
             return;
         }
         let again = "No mod could load. Add DefiladeSE's download again, then try once more.";
@@ -405,6 +520,7 @@ impl Found {
                 advice: shorten(advice),
                 serious,
                 entry,
+                files: vec![],
                 line: shorten(line.trim()),
             });
         }
@@ -418,6 +534,7 @@ fn shorten(line: &str) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_up(
     game: &Game,
     mods: &[Mod],
@@ -426,6 +543,7 @@ fn write_up(
     build: Option<&str>,
     length: u64,
     exits: &[Exit],
+    notes: &str,
 ) -> String {
     let mut out = String::new();
     // Writing to a String can't fail.
@@ -443,6 +561,7 @@ fn write_up(
         codes.push("unknown");
     }
     let _ = writeln!(out, "Exit codes: {}.", codes.join("; "));
+    out.push_str(notes);
     out.push_str("\nProblems found:\n");
     if problems.is_empty() {
         out.push_str("None.\n");
@@ -499,6 +618,16 @@ mod tests {
         g
     }
 
+    fn record_with(g: &Game, started: u64, build: Option<String>, exits: &[Exit]) -> Result<()> {
+        let seen = Seen {
+            started,
+            build,
+            exits: exits.to_vec(),
+            ..Seen::default()
+        };
+        record(g, seen)
+    }
+
     fn report(g: &Game) -> LastGame {
         last(g, &mods::list(g)).unwrap()
     }
@@ -523,7 +652,7 @@ mod tests {
              [21:44:27] [ERROR] [DefiladeSE] Invalid JSON in: C:/g/mods/gone/mod.json\n"
         );
         let g = played(t.path(), &log);
-        record(&g, now() - 60, None, &[], &[]).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
         // The one about `gone` isn't shown, because that mod isn't there any more.
         assert_eq!(
             titles(&g, true),
@@ -559,14 +688,14 @@ mod tests {
             t.path(),
             &format!("{START}{loaded}{reload}{wrong}{reload}{loaded}"),
         );
-        record(&g, now() - 60, None, &[], &[]).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
         assert!(titles(&g, true).is_empty());
         assert_eq!(titles(&g, false), ["maps reported a problem"]);
 
         // Broken by the last reload, so none of it was running at the end.
         let t = tempfile::tempdir().unwrap();
         let g = played(t.path(), &format!("{START}{loaded}{reload}{wrong}"));
-        record(&g, now() - 60, None, &[], &[]).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
         assert_eq!(
             titles(&g, true),
             [
@@ -581,7 +710,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let line = "[21:44:27] [ERROR] [DefiladeSE] Compile error (43) in: C:/g/mods/sight/main.gd";
         let g = played(t.path(), &format!("{START}{line}\n"));
-        record(&g, now() - 60, None, &[], &[]).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
         assert_eq!(titles(&g, true).len(), 1);
         mods::set_enabled(&g, 0, "sight", true, false).unwrap();
         assert!(titles(&g, true).is_empty());
@@ -605,7 +734,7 @@ mod tests {
         let g = played(t.path(), START);
         let se = g.mod_roots[0].join(EXTENDER_FOLDER);
         let native = se.join("defiladese_native.log");
-        record(&g, now() - 600, None, &[], &[]).unwrap();
+        record_with(&g, now() - 600, None, &[]).unwrap();
         assert!(report(&g).problems.is_empty());
 
         // Logs from an earlier game don't count.
@@ -620,7 +749,7 @@ mod tests {
 
         fs::remove_file(se.join("defiladese_runtime.log")).unwrap();
         fs::write(&native, "Bootstrap initializing...\n").unwrap();
-        record(&g, now() - 60, None, &[], &[]).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
         assert_eq!(titles(&g, true), ["DefiladeSE didn't finish starting"]);
         // Closed while it was still loading.
         fs::write(
@@ -628,7 +757,7 @@ mod tests {
             "Bootstrap initializing...\nMainLoop shutdown_func invoked.\n",
         )
         .unwrap();
-        record(&g, now() - 60, None, &[], &[]).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
         assert!(report(&g).problems.is_empty());
     }
 
@@ -643,7 +772,7 @@ mod tests {
             b"\xff\nERROR: Vulkan device was lost.\n",
         )
         .unwrap();
-        record(&g, now() - 60, None, &[], &[]).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
         assert_eq!(titles(&g, true), ["The graphics card stopped answering"]);
     }
 
@@ -656,12 +785,12 @@ mod tests {
             code: code.into(),
         };
         let normal = exit(false, "0");
-        record(&g, now() - 60, None, std::slice::from_ref(&normal), &[]).unwrap();
+        record_with(&g, now() - 60, None, std::slice::from_ref(&normal)).unwrap();
         assert!(report(&g).problems.is_empty());
         assert!(report(&g).text.contains("Exit codes: 0.\n"));
 
         let crash = exit(true, "0xC0000374, heap corruption");
-        record(&g, now() - 60, None, &[crash.clone(), normal], &[]).unwrap();
+        record_with(&g, now() - 60, None, &[crash.clone(), normal]).unwrap();
         assert_eq!(titles(&g, true), ["Defilade crashed"]);
         let text = report(&g).text;
         assert!(text.contains("Exit codes: 0xC0000374, heap corruption; 0.\n"));
@@ -669,10 +798,10 @@ mod tests {
         // A log that says why is worth more.
         let log = g.dir.join("user/logs/godot.log");
         fs::write(log, "ERROR: Vulkan device was lost.\n").unwrap();
-        record(&g, now() - 60, None, &[crash], &[]).unwrap();
+        record_with(&g, now() - 60, None, &[crash]).unwrap();
         assert_eq!(titles(&g, true), ["The graphics card stopped answering"]);
 
-        record(&g, now() - 60, None, &[], &[]).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
         assert!(report(&g).text.contains("Exit codes: unknown.\n"));
     }
 
@@ -688,7 +817,7 @@ mod tests {
             fs::write(t.path().join("steamapps/appmanifest_5246700.acf"), acf).unwrap();
         };
         steam("100");
-        record(&g, now() - 60, g.steam_build(), &[], &[]).unwrap();
+        record_with(&g, now() - 60, g.steam_build(), &[]).unwrap();
         assert!(!report(&g).game_updated);
         steam("101");
         assert!(report(&g).game_updated);
@@ -709,9 +838,85 @@ mod tests {
         }
         log += "[x] [ERROR] [\n[] [ERROR] [] \n[x] [ERROR] [DefiladeSE] Compile error (1) in: \n";
         let g = played(t.path(), &log);
-        record(&g, now() - 60, None, &[], &[]).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
         assert!(report(&g).text.len() < 500_000);
         fs::write(record_file(&g).unwrap(), "not json").unwrap();
         assert!(last(&g, &[]).is_none());
+    }
+
+    #[test]
+    fn names_what_is_new_only_after_a_game_that_went_wrong() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        let play = |minutes: u64, crashed: bool, stopped: bool| {
+            let code = String::new();
+            let seen = Seen {
+                started: now() - minutes * 60,
+                exits: vec![Exit { crashed, code }],
+                played: newest::lineup(&g, &mods::list(&g)),
+                stopped,
+                ..Seen::default()
+            };
+            record(&g, seen).unwrap();
+            let newest = report(&g).newest.into_iter();
+            newest.map(|n| n.name).collect::<Vec<_>>()
+        };
+        let changed = "New or changed since the last game that went well: fresh.";
+        // Nothing to compare with yet.
+        assert!(play(60, true, false).is_empty());
+        assert!(play(60, false, false).is_empty());
+
+        add(&g.mod_roots[0], "fresh", "");
+        // Too short to say that the new one is fine, but nothing went wrong either.
+        assert!(play(2, false, false).is_empty());
+        assert_eq!(play(2, false, true), ["fresh"]);
+        assert!(report(&g).stopped && report(&g).problems.is_empty());
+        assert!(report(&g).text.contains(changed), "{}", report(&g).text);
+        assert_eq!(play(60, true, false), ["fresh"]);
+        // Hiding the problems keeps what is known.
+        hide_problems(&g).unwrap();
+        assert_eq!(report(&g).newest.len(), 1);
+
+        mods::set_enabled(&g, 0, "fresh", true, false).unwrap();
+        assert!(report(&g).newest.is_empty());
+        mods::set_enabled(&g, 0, "fresh", false, true).unwrap();
+        assert!(play(10, false, false).is_empty());
+        assert!(play(60, true, false).is_empty());
+        assert!(!report(&g).text.contains("New or changed"));
+    }
+
+    #[test]
+    fn reads_a_report_from_before_mods_were_compared() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        let old = r#"{"ended":5,"build":"1","problems":[],"text":"x","hidden":false}"#;
+        fs::write(record_file(&g).unwrap(), old).unwrap();
+        assert!(report(&g).newest.is_empty() && !report(&g).stopped);
+    }
+
+    #[test]
+    fn tells_of_files_left_beside_the_game_until_they_are_gone() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        fs::write(g.dir.join("version.dll"), "x").unwrap();
+        let seen = || Seen {
+            started: now() - 3600,
+            changed: vec!["override.cfg".into()],
+            beside: beside::Changes {
+                new: vec!["version.dll".into()],
+                different: vec!["steam_api64.dll".into()],
+            },
+            ..Seen::default()
+        };
+        record(&g, seen()).unwrap();
+        assert_eq!(titles(&g, true).len(), 3);
+        assert!(report(&g).text.contains("  version.dll\n"));
+        assert!(read_record(&g).unwrap().good.is_none());
+        take_out_files(&g).unwrap();
+        assert!(!g.dir.join("version.dll").exists());
+        assert!(titles(&g, true)
+            .iter()
+            .all(|t| !t.contains("New program files")));
+        assert_eq!(titles(&g, true).len(), 2);
     }
 }
