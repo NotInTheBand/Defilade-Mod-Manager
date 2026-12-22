@@ -312,8 +312,8 @@ mod tests {
                 .args(["-NoProfile", "-Command", &start])
                 .output()
         } else {
-            let start = format!("(sleep 1; {end}) >/dev/null 2>&1 & echo $!");
-            Command::new("bash").args(["-c", &start]).output()
+            let start = format!("sh -c 'sleep 1; {end}' >/dev/null 2>&1 & echo $!");
+            Command::new("sh").args(["-c", &start]).output()
         };
         let out = String::from_utf8(out.unwrap().stdout).unwrap();
         out.trim().parse().unwrap()
@@ -323,7 +323,7 @@ mod tests {
     fn learns_how_a_process_we_did_not_start_ended() {
         let (crash, build) = match cfg!(windows) {
             true => ("-1073740940", Build::Windows),
-            false => ("kill -SEGV $BASHPID", Build::Mac),
+            false => ("kill -SEGV $$", Build::Mac),
         };
         let normal = if cfg!(windows) { "0" } else { "exit 0" };
         let pids = [stranger(crash), stranger(normal)];
