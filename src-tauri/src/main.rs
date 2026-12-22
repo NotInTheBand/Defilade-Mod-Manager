@@ -6,6 +6,8 @@ use dmm_core::{
     game::{Game, APP_ID},
     install,
     mods::{self, Mod},
+    session,
+    updates::{self, Check},
     Result,
 };
 use serde::{Deserialize, Serialize};
@@ -15,6 +17,8 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
+/// `defilade-mod-manager --guard <game folder>` runs `session::guard` instead of the app.
+const GUARD: &str = "--guard";
 const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3";
 
 /// Held for every change, so two clicks can't move the same files at once.
@@ -31,7 +35,9 @@ struct Settings {
 struct View {
     game: Option<Game>,
     extender: Option<Status>,
+    extender_version: Option<String>,
     mods: Vec<Mod>,
+    problem: Option<String>,
 }
 
 fn settings_file(app: &AppHandle) -> Result<PathBuf> {
@@ -53,13 +59,21 @@ fn game(app: &AppHandle) -> Result<Game> {
 }
 
 #[tauri::command(async)]
-fn load(app: AppHandle) -> View {
+fn load(app: AppHandle, busy: State<Busy>) -> View {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = find_game(&app);
     View {
+        problem: game.as_ref().and_then(|g| session::tidy(g).err()),
         extender: game.as_ref().map(extender::status),
+        extender_version: game.as_ref().and_then(extender::version),
         mods: game.as_ref().map(mods::list).unwrap_or_default(),
         game,
     }
+}
+
+#[tauri::command(async)]
+fn check_extender(app: AppHandle) -> Result<Check> {
+    updates::check(&game(&app)?, env!("CARGO_PKG_VERSION"))
 }
 
 /// Returns false if the person closed the picker.
@@ -154,12 +168,39 @@ fn open_mods(app: AppHandle) -> Result<()> {
         .map_err(|e| e.to_string())
 }
 
-/// Starts the game through Steam, which also applies Proton on Linux.
+/// Starts the game through Steam, which also applies Proton on Linux. With DefiladeSE
+/// installed, mods are on for this run only.
 #[tauri::command(async)]
-fn play(app: AppHandle) -> Result<()> {
-    app.opener()
-        .open_url(format!("steam://rungameid/{APP_ID}"), None::<&str>)
-        .map_err(|e| e.to_string())
+fn play(app: AppHandle, busy: State<Busy>) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    session::play(
+        &game,
+        || spawn_guard(&game),
+        || {
+            app.opener()
+                .open_url(format!("steam://rungameid/{APP_ID}"), None::<&str>)
+                .map_err(|e| e.to_string())
+        },
+    )
+}
+
+/// Runs this program again without a window, to clean up when the game closes.
+fn spawn_guard(game: &Game) -> Result<()> {
+    // An AppImage's own files disappear when it closes, so start the AppImage itself.
+    let exe = match std::env::var_os("APPIMAGE") {
+        Some(path) => PathBuf::from(path),
+        None => std::env::current_exe().map_err(|e| e.to_string())?,
+    };
+    std::process::Command::new(exe)
+        .arg(GUARD)
+        .arg(&game.dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not start a modded game: {e}"))
 }
 
 #[tauri::command(async)]
@@ -170,12 +211,18 @@ fn open_extender_page(app: AppHandle) -> Result<()> {
 }
 
 fn main() {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|a| a == GUARD) {
+        let done = args.next().map(|dir| session::guard(dir.as_ref()));
+        std::process::exit(i32::from(!matches!(done, Some(Ok(())))));
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Busy::default())
         .invoke_handler(tauri::generate_handler![
             load,
+            check_extender,
             choose_game,
             install_mods,
             set_enabled,

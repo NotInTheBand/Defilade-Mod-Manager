@@ -1,0 +1,278 @@
+//! Starting the game with mods, and making sure it goes back to vanilla afterwards.
+//!
+//! The loader is only in the game folder while a modded game runs. A separate guard process
+//! waits for the game to close and then takes it out, so closing or crashing the app or the
+//! game doesn't matter. If the guard itself is cut short (say, by a power cut), `tidy` does
+//! it the next time the app opens.
+
+use crate::{
+    ctx,
+    extender::{self, Status},
+    game::{Build, Game},
+    Result,
+};
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+/// Holds the id of the process that will put things back.
+const MARKER: &str = "dmm-session";
+
+fn marker(game: &Game) -> Option<PathBuf> {
+    extender::folder(game).map(|d| d.join(MARKER))
+}
+
+fn mark(game: &Game) -> Result<()> {
+    let path = marker(game).ok_or("DefiladeSE isn't installed")?;
+    ctx(
+        fs::write(path, std::process::id().to_string()),
+        "Could not start a modded game",
+    )
+}
+
+fn is_game(arg: &OsStr, build: Build) -> bool {
+    let arg = arg.to_string_lossy();
+    let name = arg.rsplit(['/', '\\']).next().unwrap_or_default();
+    match build {
+        // Under Proton this also matches Steam's wrappers, which live as long as the game.
+        Build::Windows => name.eq_ignore_ascii_case("Defilade.exe"),
+        Build::Mac => name == "Defilade",
+    }
+}
+
+pub fn game_running(build: Build) -> bool {
+    let Ok(mut system) = System::new() else {
+        return false;
+    };
+    let cmd = ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always);
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, cmd);
+    system
+        .processes()
+        .values()
+        .any(|p| is_game(p.name(), build) || p.cmd().iter().any(|a| is_game(a, build)))
+}
+
+/// True while a guard, or an app about to start one, is looking after a modded game.
+fn guarded(game: &Game) -> bool {
+    let Some(pid) = marker(game)
+        .and_then(|m| fs::read_to_string(m).ok())
+        .and_then(|t| t.trim().parse::<u32>().ok())
+    else {
+        return false;
+    };
+    let pid = Pid::from_u32(pid);
+    let Ok(mut system) = System::new() else {
+        return false;
+    };
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    // The id may have been reused by some other program. Linux cuts names to 15 letters.
+    system.process(pid).is_some_and(|p| {
+        let name = p.name().to_string_lossy().to_lowercase();
+        name.starts_with("defilade-mod") || pid.as_u32() == std::process::id()
+    })
+}
+
+pub fn active(game: &Game) -> bool {
+    guarded(game) || game_running(game.build)
+}
+
+/// Makes the game vanilla again if a modded run was cut short, or if DefiladeSE was
+/// installed by hand. Leaves a running game alone.
+pub fn tidy(game: &Game) -> Result<()> {
+    if extender::folder(game).is_none() || active(game) {
+        return Ok(());
+    }
+    restore(game)
+}
+
+fn restore(game: &Game) -> Result<()> {
+    let marker = marker(game);
+    // With a marker, the loader in the game folder is one we put there, not a newer one.
+    let ours = marker.as_ref().is_some_and(|m| m.is_file());
+    extender::disarm(game, !ours)?;
+    if let Some(m) = marker {
+        let _ = fs::remove_file(m);
+    }
+    Ok(())
+}
+
+/// Starts the game, with mods if DefiladeSE is installed. `spawn_guard` starts a process
+/// that calls `guard`; `launch` asks Steam to start the game.
+pub fn play(
+    game: &Game,
+    spawn_guard: impl FnOnce() -> Result<()>,
+    launch: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    if active(game) {
+        return Err("Defilade is already running or starting".into());
+    }
+    if game.build != Build::Windows || extender::status(game) != Status::Installed {
+        return launch();
+    }
+    // Takes in a loader installed by hand. If the original is missing, mods still work.
+    let _ = extender::disarm(game, true);
+    mark(game)?;
+    let started = extender::arm(game)
+        .and_then(|()| spawn_guard())
+        .and_then(|()| launch());
+    if started.is_err() {
+        let _ = restore(game);
+    }
+    started
+}
+
+/// Waits for the game to start and close again, then makes it vanilla.
+pub fn guard(dir: &Path) -> Result<()> {
+    let game = Game::at(dir).ok_or("Defilade isn't in that folder")?;
+    mark(&game)?;
+    let running = || game_running(game.build);
+    wait_for_end(running, Duration::from_secs(300), Duration::from_secs(2));
+    let mut result = restore(&game);
+    for _ in 0..15 {
+        if result.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+        result = restore(&game);
+    }
+    result
+}
+
+/// `start_limit` is how long Steam may take to start the game before giving up.
+fn wait_for_end(running: impl Fn() -> bool, start_limit: Duration, step: Duration) {
+    let begun = Instant::now();
+    while !running() {
+        if begun.elapsed() > start_limit {
+            return;
+        }
+        std::thread::sleep(step);
+    }
+    // The game can close and reopen itself, so wait until it has stayed closed.
+    let mut quiet = 0;
+    while quiet < 3 {
+        std::thread::sleep(step);
+        quiet = if running() { 0 } else { quiet + 1 };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::extender::{DLL, EXTENDER_FOLDER};
+    use crate::mods::tests::game;
+    use std::cell::Cell;
+
+    const LOADER: &str = "DefiladeSE -> libsentry_orig";
+
+    /// A game with DefiladeSE installed by hand, the way its own guide describes.
+    fn by_hand(dir: &Path) -> Game {
+        let g = game(dir);
+        fs::create_dir_all(g.mod_roots[0].join(EXTENDER_FOLDER)).unwrap();
+        fs::write(dir.join(DLL), LOADER).unwrap();
+        fs::write(dir.join("libsentry_orig.dll"), "game").unwrap();
+        g
+    }
+
+    fn live(g: &Game) -> String {
+        fs::read_to_string(g.dir.join(DLL)).unwrap()
+    }
+
+    #[test]
+    fn is_vanilla_except_while_playing() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        restore(&g).unwrap();
+        assert_eq!(live(&g), "game");
+        assert_eq!(extender::status(&g), Status::Installed);
+
+        // A Steam update in between must survive the round trip.
+        fs::write(t.path().join(DLL), "game v2").unwrap();
+        play(
+            &g,
+            || Ok(()),
+            || {
+                assert_eq!(live(&g), LOADER);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(live(&g), LOADER);
+        assert!(guarded(&g));
+        restore(&g).unwrap();
+        assert_eq!(live(&g), "game v2");
+        assert!(!guarded(&g));
+    }
+
+    #[test]
+    fn goes_back_to_vanilla_when_starting_fails() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        assert!(play(&g, || Err("no guard".into()), || Ok(())).is_err());
+        assert_eq!(live(&g), "game");
+        assert!(play(&g, || Ok(()), || Err("no Steam".into())).is_err());
+        assert_eq!(live(&g), "game");
+        assert!(!guarded(&g));
+    }
+
+    #[test]
+    fn recovers_after_the_guard_was_cut_short() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        play(&g, || Ok(()), || Ok(())).unwrap();
+        // No process has this id.
+        fs::write(marker(&g).unwrap(), "4294967290").unwrap();
+        assert!(!guarded(&g));
+        restore(&g).unwrap();
+        assert_eq!(live(&g), "game");
+    }
+
+    #[test]
+    fn never_loses_the_loader_or_another_mods_file() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        fs::remove_file(t.path().join("libsentry_orig.dll")).unwrap();
+        assert!(restore(&g).is_err());
+        assert_eq!(live(&g), LOADER);
+
+        restore(&by_hand(t.path())).unwrap();
+        fs::write(t.path().join(DLL), "other mod -> libsentry_orig").unwrap();
+        restore(&g).unwrap();
+        assert!(play(&g, || Ok(()), || Ok(())).is_err());
+        assert_eq!(live(&g), "other mod -> libsentry_orig");
+    }
+
+    #[test]
+    fn waits_through_a_restart_and_gives_up_on_a_failed_start() {
+        let ms = Duration::from_millis;
+        let step = Cell::new(0);
+        let running = || {
+            step.set(step.get() + 1);
+            matches!(step.get(), 3..=5 | 7..=9)
+        };
+        wait_for_end(running, ms(5000), ms(1));
+        assert_eq!(step.get(), 12);
+        wait_for_end(|| false, ms(5), ms(1));
+    }
+
+    #[test]
+    fn recognises_the_game_process() {
+        let yes = [
+            "Defilade.exe",
+            "/games/Defilade/Defilade.exe",
+            "Z:\\g\\Defilade.exe",
+        ];
+        assert!(yes.iter().all(|a| is_game(OsStr::new(a), Build::Windows)));
+        let no = [
+            "defilade-mod-manager.exe",
+            "/games/Defilade",
+            "NotDefilade.exe",
+        ];
+        assert!(!no.iter().any(|a| is_game(OsStr::new(a), Build::Windows)));
+    }
+}

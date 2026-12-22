@@ -61,7 +61,8 @@ pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
     let mut done = Vec::new();
     match (found.dll, found.extender) {
         (Some(dll), Some(folder)) => {
-            extender::install(game, &dll, &folder)?;
+            let size = ctx(fs::metadata(archive), "Could not read the file")?.len();
+            extender::install(game, &dll, &folder, size)?;
             done.push("Defilade Script Extender".to_string());
             // The download also carries an example mod for modders. Leave it out.
             plan.clear();
@@ -267,36 +268,38 @@ mod tests {
     }
 
     #[test]
-    fn installs_and_repairs_the_extender() {
+    fn installs_and_updates_the_extender_without_arming_it() {
         let t = tempfile::tempdir().unwrap();
         let (g, z) = (game(t.path()), t.path().join("se.zip"));
-        let (live, orig) = (t.path().join(DLL), t.path().join("libsentry_orig.dll"));
-        fs::write(&live, "game v1").unwrap();
+        let live = t.path().join(DLL);
+        fs::write(&live, "game").unwrap();
         assert_eq!(status(&g), Status::Missing);
         make_zip(
             &z,
             &[
-                (DLL, "loader -> libsentry_orig.dll"),
-                ("mods/DefiladeSE/core/a.gd", "x"),
+                (DLL, "DefiladeSE -> libsentry_orig.dll"),
+                (
+                    "mods/DefiladeSE/core/DefiladeSE.gd",
+                    "const SE_VERSION := \"1.2\"",
+                ),
                 ("mods/example/mod.json", r#"{"id":"example"}"#),
             ],
         );
-        from_zip(&g, &z).unwrap();
-        assert_eq!(status(&g), Status::Installed);
-        assert_eq!(fs::read_to_string(&orig).unwrap(), "game v1");
-        assert!(mods::list(&g).is_empty());
-
-        // Installing twice must not replace the backup with the loader.
-        from_zip(&g, &z).unwrap();
-        assert_eq!(fs::read_to_string(&orig).unwrap(), "game v1");
-
-        // A Steam update restores the game's library.
-        fs::write(&live, "game v2").unwrap();
-        fs::write(g.mod_roots[0].join("DefiladeSE/settings.cfg"), "mine").unwrap();
-        assert_eq!(status(&g), Status::NeedsReinstall);
-        from_zip(&g, &z).unwrap();
-        assert_eq!(status(&g), Status::Installed);
-        assert_eq!(fs::read_to_string(&orig).unwrap(), "game v2");
+        for _ in 0..2 {
+            from_zip(&g, &z).unwrap();
+            assert_eq!(status(&g), Status::Installed);
+            assert_eq!(fs::read_to_string(&live).unwrap(), "game");
+            assert!(mods::list(&g).is_empty());
+            fs::write(g.mod_roots[0].join("DefiladeSE/settings.cfg"), "mine").unwrap();
+        }
         assert!(g.mod_roots[0].join("DefiladeSE/settings.cfg").is_file());
+        assert_eq!(extender::version(&g).unwrap(), "1.2");
+        let size = fs::metadata(&z).unwrap().len();
+        assert_eq!(extender::installed_zip_size(&g), Some(size));
+
+        // A copy put there by hand no longer matches the record.
+        let script = g.mod_roots[0].join("DefiladeSE/core/DefiladeSE.gd");
+        fs::write(script, "const SE_VERSION := \"1.3\"").unwrap();
+        assert_eq!(extender::installed_zip_size(&g), None);
     }
 }

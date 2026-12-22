@@ -3,9 +3,46 @@ const $ = (id) => document.getElementById(id);
 
 const EXTENDER = {
   missing: "Most mods need Defilade Script Extender (DefiladeSE). Download its .zip from Nexus Mods, then install it here like any mod.",
-  needs_reinstall: "DefiladeSE is switched off, which usually follows a game update. Install its .zip again to turn mods back on.",
+  needs_reinstall: "Part of DefiladeSE is missing, so mods won't load. Install its .zip again to fix it.",
 };
 const EXTENDER_MAC = "Most mods need Defilade Script Extender (DefiladeSE). On Mac it has to be installed by hand for now. Its Nexus Mods page has the Mac version.";
+
+let update = { state: "checking" };
+let checkedVersion;
+
+function showExtender({ game, extender, extender_version: version }) {
+  const outdated = update.state === "outdated" && extender === "installed";
+  $("extender").hidden = !game || (extender === "installed" && !outdated);
+  if (outdated) {
+    const date = new Date(update.published * 1000).toLocaleDateString(undefined, { dateStyle: "long" });
+    $("extender-text").textContent = `A newer DefiladeSE came out on ${date}. ${
+      game.build === "mac" ? "Its Nexus Mods page has the Mac version." : "Download its .zip, then install it here. Your settings are kept."
+    }`;
+  } else {
+    $("extender-text").textContent = game?.build === "mac" ? EXTENDER_MAC : EXTENDER[extender] ?? "";
+  }
+  $("se").hidden = !game || extender === "missing";
+  $("se-text").textContent = `DefiladeSE ${version ?? ""}: ${
+    { checking: "checking for updates…", current: "up to date.", outdated: "update available.", unknown: "can't tell if it's up to date, because its files don't match a published version.", failed: "couldn't check for updates." }[update.state]
+  }`;
+}
+
+// Runs in the background, so being offline never holds up the rest of the app.
+async function checkExtender(view) {
+  update = { state: "checking" };
+  showExtender(view);
+  const version = (checkedVersion = view.extender_version ?? "");
+  let result;
+  try {
+    result = await invoke("check_extender");
+  } catch (e) {
+    console.warn(e);
+    result = { state: "failed" };
+  }
+  if (version !== checkedVersion) return; // Replaced by a newer check.
+  update = result;
+  showExtender(await invoke("load"));
+}
 
 function say(text, error = false) {
   $("message").textContent = text;
@@ -60,13 +97,18 @@ function row(mod) {
 }
 
 async function refresh() {
-  const { game, mods, extender } = await invoke("load");
+  const view = await invoke("load");
+  const { game, mods, extender } = view;
+  $("problem").hidden = !view.problem;
+  $("problem-text").textContent = view.problem ?? "";
+  const modded = extender === "installed" && game.build === "windows";
+  $("play").textContent = modded ? "Play with mods" : "Play";
   $("path").textContent = game ? game.dir : "Defilade wasn't found.";
   $("choose").textContent = game ? "Change folder" : "Choose folder";
   for (const id of ["play", "open", "install"]) $(id).disabled = !game;
 
-  $("extender").hidden = !game || extender === "installed";
-  $("extender-text").textContent = game?.build === "mac" ? EXTENDER_MAC : EXTENDER[extender] ?? "";
+  showExtender(view);
+  if (game && extender !== "missing" && checkedVersion !== (view.extender_version ?? "")) checkExtender(view);
 
   const on = mods.filter((m) => m.enabled).length;
   $("count").textContent = mods.length ? `${mods.length} installed, ${on} on` : "Mods";
@@ -95,8 +137,14 @@ async function run(action, done = "") {
 $("choose").onclick = () => run(() => invoke("choose_game"));
 $("install").onclick = () =>
   run(() => invoke("install_mods"), (names) => (names.length ? `Installed ${names.join(", ")}` : ""));
+$("se-check").onclick = async () => checkExtender(await invoke("load"));
 $("refresh").onclick = () => run(async () => {});
 $("open").onclick = () => run(() => invoke("open_mods"));
-$("play").onclick = () => run(() => invoke("play"), "Starting Defilade through Steam");
+$("play").onclick = () => {
+  const modded = $("play").textContent !== "Play";
+  run(() => invoke("play"), modded ? "Starting Defilade with mods. Starting it from Steam runs it without them." : "Starting Defilade");
+};
 $("extender-page").onclick = () => run(() => invoke("open_extender_page"));
 run(async () => {});
+// Show what changed on disk while the window was in the background.
+window.addEventListener("focus", () => { if (!document.body.inert) refresh().catch((e) => say(String(e), true)); });
