@@ -117,6 +117,8 @@ jobs:
           Start-Process .\steam.exe /S -Wait
       - name: Start Steam as an ordinary user
         run: D:\tools\fence.exe medium 0 '"C:\Program Files (x86)\Steam\steam.exe" -silent'
+      - if: matrix.script == 'overlay'
+        uses: LABSN/sound-ci-helpers@v1
       - name: Run the trial as an ordinary user
         run: |
           D:\tools\fence.exe medium 600 "cmd.exe /c pwsh -NoProfile -File $PWD\${{ matrix.script }}.ps1 > D:\reports\all.txt 2>&1"

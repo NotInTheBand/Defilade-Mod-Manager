@@ -118,11 +118,11 @@ mod trial {
             }
             self.clean()?;
             println!("Copying the game's small files, your mods and your saves...");
-            for folder in ["game\\mods", "data\\Godot\\app_userdata\\Defilade", "local", "temp"] {
+            for folder in ["game\\mods", "data\\Godot\\app_userdata\\Defilade", "local", "temp", "home\\AppData\\LocalLow", "home\\AppData\\Local", "home\\AppData\\Roaming"] {
                 fs::create_dir_all(self.at(folder))?;
             }
             // Only new, empty folders of our own. The link comes later and is never included.
-            for folder in ["game\\mods", "data", "local", "temp"] {
+            for folder in ["game\\mods", "data", "local", "temp", "home"] {
                 grant(&text(&self.at(folder)), Access::Change)?;
             }
             grant(&text(&self.at("game")), Access::Read)?;
@@ -280,6 +280,12 @@ mod trial {
             // The fenced game can't open Explorer, so it asks this program to.
             let event = format!("Local\\defilade-ask-{}", std::process::id());
             let mut asked = containment::ask::Listener::new(&event, &game.join("mods"))?;
+            // The graphics driver keeps compiled shaders in the person's profile, which is closed
+            // to the fenced game. This leads it to a folder of the copy instead.
+            let profile = env::var_os("USERPROFILE").unwrap_or_default();
+            if fence && env::var_os("DMM_TRIAL_NO_FIX").is_none() {
+                env::set_var("USERPROFILE", self.at("home"));
+            }
             if fence {
                 env::set_var("DMM_ASK", &event);
             } else {
@@ -307,6 +313,7 @@ mod trial {
             let since = SystemTime::now();
             let mode = if fence { Mode::Tight } else { Mode::Medium };
             let launched = launch(mode, &command, Some(&text(game)));
+            env::set_var("USERPROFILE", &profile);
             if launched.is_err() {
                 stop.store(true, Ordering::Relaxed);
             }
@@ -342,11 +349,40 @@ mod trial {
             Ok((
                 check,
                 format!(
-                    "closed after {seconds}s with code {code} (0 = normal){requests}\n\n---- overlay objects opened to the game\n{opened}\n\n---- Steam objects\n{}\n\n---- Steam's overlay logs\n{}",
+                    "closed after {seconds}s with code {code} (0 = normal){requests}\n\n---- overlay objects opened to the game\n{opened}\n\n---- shader caches changed in this round\n{}\n\n---- Steam objects\n{}\n\n---- Steam's overlay logs\n{}",
+                    self.shader_caches(Path::new(&profile), since),
                     objects.join("\n"),
                     self.overlay_logs(since)
                 ),
             ))
+        }
+
+        /// Where the graphics driver kept shaders, to see whether it can in the fence.
+        fn shader_caches(&self, profile: &Path, since: SystemTime) -> String {
+            let real = profile.join("AppData");
+            let mut said = String::new();
+            for (name, folder) in [
+                ("yours, LocalLow", real.join("LocalLow/NVIDIA")),
+                ("yours, Local", real.join("Local/NVIDIA")),
+                ("the copy's, home", self.at("home")),
+                ("the copy's, local", self.at("local")),
+                ("the copy's, game data", self.at("data")),
+            ] {
+                let mut found = Vec::new();
+                changed(&folder, since, &mut found);
+                found.retain(|(p, _)| text(p).to_lowercase().contains("cache"));
+                let size: u64 = found.iter().map(|(_, s)| s).sum();
+                said += &format!("{name}: {} files, {size} bytes\n", found.len());
+                let mut folders: Vec<_> = found
+                    .iter()
+                    .filter_map(|(p, _)| p.strip_prefix(&folder).ok()?.parent().map(text))
+                    .collect();
+                folders.dedup();
+                for f in folders.iter().take(5) {
+                    said += &format!("   {f}\n");
+                }
+            }
+            said
         }
 
         /// What Steam's overlay wrote about this round, without its lists of loaded files.
@@ -372,6 +408,17 @@ mod trial {
             match fs::remove_dir_all(self.folder()) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
+            }
+        }
+    }
+
+    fn changed(folder: &Path, since: SystemTime, found: &mut Vec<(PathBuf, u64)>) {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let Ok(about) = entry.metadata() else { continue };
+            if about.is_dir() {
+                changed(&entry.path(), since, found);
+            } else if about.modified().is_ok_and(|t| t >= since) {
+                found.push((entry.path(), about.len()));
             }
         }
     }

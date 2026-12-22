@@ -3,8 +3,10 @@
 #![cfg(windows)]
 
 pub mod ask;
+pub mod certificates;
 pub mod crash;
 pub mod overlay;
+pub mod sound;
 pub mod watch;
 
 use std::ffi::c_void;
@@ -503,6 +505,8 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
         let sentry = load(&sentry.to_string_lossy());
         if !sentry.is_null() && std::env::var_os("DMM_TRIAL_NO_FIX").is_none() {
             log(format!("crash reporting: {:?}", crash::install(sentry)));
+            log(format!("web certificates: {:?}", certificates::install()));
+            log(format!("sound device changes: {:?}", sound::install()));
         }
     }
     let loader = std::env::var("DMM_TRIAL_LOADER").unwrap_or_default();

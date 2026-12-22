@@ -15,6 +15,25 @@ foreach ($f in 'GameOverlayRenderer64.dll', 'gameoverlayui64.exe', 'gameoverlayu
     [regex]::Matches($text, '[\x20-\x7e]{6,200}').Value | Select-String 'Stream|Mutex|Shared|Local\\|Global\\|-steampid|-pid|_%|Overlay.*Event|Overlay.*Mem' | Select-Object -Unique -First 70 | ForEach-Object { "$f`: $_" }
   }
 }
+# With a person signed in, Steam holds this for as long as it runs. Only they may open it.
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$rules = [Security.AccessControl.MutexSecurity]::new()
+$rules.AddAccessRule([Security.AccessControl.MutexAccessRule]::new($me, 'FullControl', 'Allow'))
+$new = $false
+$mutex = [Threading.MutexAcl]::Create($false, 'GameOverlayRender_PIDStream_mutex-IPCWrapper', [ref]$new, $rules)
+function Steam-Mutex { "Steam's mutex: $([Threading.ThreadingAclExtensions]::GetAccessControl($mutex).GetSecurityDescriptorSddlForm('Access'))" }
+"made it: $new"; Steam-Mutex
+
+# Where the graphics driver would look for its folder.
+$old = $env:USERPROFILE; $env:USERPROFILE = 'D:\reports\home'; mkdir D:\reports\home\AppData\LocalLow -Force | Out-Null
+& pwsh -NoProfile -Command {
+  Add-Type -Name F -Namespace W -MemberDefinition '[DllImport("shell32.dll")] public static extern int SHGetKnownFolderPath(ref System.Guid id, uint flags, System.IntPtr token, out System.IntPtr path);'
+  foreach ($id in 'A520A1A4-1780-4FF6-BD18-167343C5AF16', 'F1B32785-6FBA-4FCF-9D55-7B8E7F157091') {
+    $g = [Guid]$id; $p = [IntPtr]::Zero; $r = [W.F]::SHGetKnownFolderPath([ref]$g, 0, [IntPtr]::Zero, [ref]$p)
+    "known folder $r $([Runtime.InteropServices.Marshal]::PtrToStringUni($p))"
+  }
+}
+$env:USERPROFILE = $old
 function Round($label, $letter) {
   "`n===== $label"
   Remove-Item "$trial\Send this.txt" -ErrorAction SilentlyContinue
@@ -37,6 +56,7 @@ function Round($label, $letter) {
   if ($ui) { "overlay program ended: $($ui.HasExited)"; $ui | Stop-Process -Force -ErrorAction SilentlyContinue }
   if (-not $p.HasExited) { 'STILL RUNNING'; Get-Process Defilade, trial, 'Fence trial', crashpad_handler -ErrorAction SilentlyContinue | Stop-Process -Force; $p | Stop-Process -Force }
   Get-Content "$trial\Send this.txt" | Where-Object { $_ -and $_ -notmatch '^Did|^(need|stop|info) ' } | Select-Object -First 420
+  Steam-Mutex
   "crash dumps: $((Get-ChildItem "$trial\trial\data" -Recurse -Include *.dmp -ErrorAction SilentlyContinue).FullName)"
   Get-ChildItem "$trial\trial\data" -Recurse -Filter *.dmp -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction Continue
 }
