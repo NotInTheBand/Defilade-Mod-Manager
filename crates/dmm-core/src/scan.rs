@@ -462,7 +462,7 @@ mod tests {
             add(&g, &m.path, Some(std::slice::from_ref(&m.id))).unwrap();
         }
         assert_eq!(mods::list(&g).len(), 5);
-        assert!(g.mod_roots[0].join("c/big.pck").is_file());
+        assert!(g.dir.join("mods_disabled/c/big.pck").is_file());
         assert!(d.join("unpacked/e/mod.json").is_file());
     }
 
@@ -557,7 +557,8 @@ mod tests {
         );
         add(&g, &old, None).unwrap();
         // Written by the mod itself, so not part of what changes.
-        fs::write(g.mod_roots[0].join("a/settings.json"), "{}").unwrap();
+        let dir = mods::path_of(&g, &mods::list(&g)[0]);
+        fs::write(dir.join("settings.json"), "{}").unwrap();
 
         let new = t.path().join("A 6 2 2026-12-02T00-00Z bbb.zip");
         make_zip(

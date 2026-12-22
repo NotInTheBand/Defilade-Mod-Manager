@@ -9,7 +9,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Finds Defilade in any Steam library, or lets you choose the folder.
 - Installs mods from the `.zip`, `.7z` and `.rar` files you download, including updates to mods you already have.
 - Adds a whole folder of mods at once, and points out duplicates before it installs anything.
-- Turns mods on and off, and removes them.
+- Turns mods on and off, one at a time or many at once, and removes them.
 - Saves presets, so you can switch between mod lists.
 - Shares a preset as text you can post in Discord, and makes a preset from one you paste.
 - Changes the order mods load in, and the mods' own settings.
@@ -53,7 +53,8 @@ For a test build of the newest code, open the latest successful run on the [Acti
 2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it. On Mac, pick the MacOS file under Optional files.
 3. In the manager, choose **Add mods** and pick that file.
 4. Install other mods the same way, or [a whole folder at once](#add-many-mods-at-once).
-5. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
+5. New mods start turned off. Tick the ones you want to play with.
+6. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
 
 Close the game before you change mods. The game reads them when it starts, and DefiladeSE can overwrite changes made while it is running.
 
@@ -90,13 +91,25 @@ If there is more than one mod, or something to point out, you see a list first a
 
 The manager also tells you if a mod is already installed twice.
 
+### Turn many mods on or off
+
+A new mod is off until you turn it on. An update stays on or off as the old version was. The mods you just added are selected, so **Turn on** at the bottom of the list turns them all on.
+
+To select mods yourself:
+
+- **Ctrl+click** adds a mod to the selection or takes it out. On a Mac, use Cmd.
+- **Shift+click** selects everything from the last mod you clicked to this one.
+- **Ctrl+A** selects all mods, and **Esc** clears the selection.
+
+With the keyboard, use Ctrl or Shift with the space bar on a mod's name. The box at the top of the list turns all mods on or off. If you typed something in the filter, all of this only touches the mods that are listed.
+
 ### Presets
 
 A preset remembers which mods are on and the order they load in. Your first one, **Default**, is made from the mods you have. When you change mods, **Save** appears next to the preset's name. Switching presets doesn't change any mod's settings. Mods the preset doesn't know are turned off.
 
 If the file with your presets ever gets damaged, the manager offers **Start over**. That makes a new one and keeps the damaged file beside it.
 
-A preset can hold mods you don't have, for example from a list someone shared. They show up as **Required download**. Once you add such a mod, it takes its place in the load order. If you don't want it, open its row and choose **Take out of preset**.
+A preset can hold mods you don't have, for example from a list someone shared. They show up as **Required download**. Once you add such a mod, it takes its place in the load order. Like any new mod, it is off until you turn it on. If you don't want it, open its row and choose **Take out of preset**.
 
 ### Share a mod list
 
