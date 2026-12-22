@@ -58,6 +58,18 @@ Mac works the same way inside `Defilade.app`, with these differences. The kept o
 
 The game starts extra `Defilade.exe` processes for battles, so the loader has to stay until the last one closes.
 
+## Version numbers
+
+The user asked for a calm pace (December 2026). 0.5.0 is the only version published so far.
+
+- A number is used up only when a version is published for players, on Nexus Mods or as a GitHub release. Merging a feature or making a test build doesn't use one.
+- Only fixes: raise the last number (0.6.1). New features, published together: raise the middle one (0.7.0). 0.10 can follow 0.9. Only the user decides when it is 1.0.
+- Until then, `version` in `Cargo.toml` is the next public version with a test label, such as `0.6.0-test.3`. Raise only the count, on `main`, each time the user gets a new test build. Never change the version in a pull request.
+- The label comes off for the build that will be published. A draft release refuses a version that still has one. After publishing, go to the next version with `-test.1`.
+- The window shows the version at the bottom, so reports can be told apart.
+- Windows and semver put a test version before the final one. Debian doesn't, so `build.yml` writes `~test` in the `.deb`. An `.msi` can't hold such a label.
+- Main carried 0.6.0 and 0.7.0 for a day without publishing them, so older commits mention those.
+
 ## Rules
 
 - Never modify `Defilade.exe` or `Defilade.pck`.
