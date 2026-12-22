@@ -3,7 +3,7 @@
 use crate::{
     ctx, extender,
     extender::EXTENDER_FOLDER,
-    game::Game,
+    game::{Build, Game},
     mods::{self, is_plain_name, Manifest},
     nexus::{self, Source},
     order, Result,
@@ -41,7 +41,7 @@ pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
     unpack(archive, &staging.0)?;
 
     let mut found = Found::default();
-    search(&staging.0, 0, &mut found)?;
+    search(&staging.0, 0, game.build, &mut found)?;
 
     let mut plan = Vec::new();
     for dir in found.mods {
@@ -60,10 +60,17 @@ pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
     }
 
     let mut done = Vec::new();
-    match (found.dll, found.extender) {
-        (Some(dll), Some(folder)) => {
+    if let (None, Some(build)) = (&found.loader, found.other_build) {
+        let (this, needed) = match build {
+            Build::Windows => ("Windows", "Mac"),
+            Build::Mac => ("Mac", "Windows"),
+        };
+        return Err(format!("This is the {this} version of DefiladeSE. Download the {needed} version from its Nexus Mods page."));
+    }
+    match (found.loader, found.extender) {
+        (Some(loader), Some(folder)) => {
             let size = ctx(fs::metadata(archive), "Could not read the file")?.len();
-            extender::install(game, &dll, &folder, size)?;
+            extender::install(game, &loader, &folder, size)?;
             done.push("Defilade Script Extender".to_string());
             // The download also carries an example mod for modders. Leave it out.
             plan.clear();
@@ -174,11 +181,14 @@ fn unpack(archive: &Path, to: &Path) -> Result<()> {
 #[derive(Default)]
 struct Found {
     mods: Vec<PathBuf>,
-    dll: Option<PathBuf>,
+    /// DefiladeSE's stand-in library for this build of the game.
+    loader: Option<PathBuf>,
+    /// Set when there is a stand-in for another build.
+    other_build: Option<Build>,
     extender: Option<PathBuf>,
 }
 
-fn search(dir: &Path, depth: usize, found: &mut Found) -> Result<()> {
+fn search(dir: &Path, depth: usize, build: Build, found: &mut Found) -> Result<()> {
     if depth > 6 {
         return Ok(());
     }
@@ -189,13 +199,26 @@ fn search(dir: &Path, depth: usize, found: &mut Found) -> Result<()> {
     for e in ctx(fs::read_dir(dir), "Could not read the unpacked files")?.flatten() {
         let (path, name) = (e.path(), e.file_name());
         if path.is_dir() {
-            if name.eq_ignore_ascii_case(EXTENDER_FOLDER) && !path.join("mods").is_dir() {
+            // The download's own top folder can have the same name.
+            let wraps = ["mods", EXTENDER_FOLDER, extender::library(build)]
+                .iter()
+                .any(|n| path.join(n).exists());
+            if name.eq_ignore_ascii_case(EXTENDER_FOLDER) && !wraps {
                 found.extender = Some(path);
             } else if name != "__MACOSX" {
-                search(&path, depth + 1, found)?;
+                search(&path, depth + 1, build, found)?;
             }
-        } else if name.eq_ignore_ascii_case(extender::DLL) {
-            found.dll = Some(path);
+        } else {
+            for b in [Build::Windows, Build::Mac] {
+                if !name.eq_ignore_ascii_case(extender::library(b)) {
+                    continue;
+                }
+                if b == build {
+                    found.loader = Some(path.clone());
+                } else {
+                    found.other_build = Some(b);
+                }
+            }
         }
     }
     Ok(())
@@ -204,9 +227,11 @@ fn search(dir: &Path, depth: usize, found: &mut Found) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::extender::{status, Status, DLL};
-    use crate::mods::tests::{add, game};
+    use crate::extender::{status, Status, DLL, MAC_DYLIB, MAC_FRAMEWORKS};
+    use crate::mods::tests::{add, game, mac_game};
     use zip::{write::SimpleFileOptions, ZipWriter};
+
+    const LOADER: &str = "DefiladeSE -> libsentry_orig";
 
     fn make_zip(path: &Path, files: &[(&str, &str)]) {
         let mut z = ZipWriter::new(File::create(path).unwrap());
@@ -296,6 +321,42 @@ mod tests {
             assert!(!t.path().parent().unwrap().join("evil.txt").exists());
             no_staging_left(t.path());
         }
+    }
+
+    #[test]
+    fn installs_the_mac_extender_and_refuses_the_other_version() {
+        let script = "const SE_VERSION := \"1.2\"";
+        for prefix in ["", "DefiladeSE/", "DefiladeSE-Mac/"] {
+            let t = tempfile::tempdir().unwrap();
+            let (g, z) = (mac_game(t.path()), t.path().join("se.zip"));
+            let file = |name: &str| format!("{prefix}{name}");
+            let gd = file("DefiladeSE/core/DefiladeSE.gd");
+            let resource_fork = format!("__MACOSX/{prefix}._{MAC_DYLIB}");
+
+            make_zip(&z, &[(&file(DLL), LOADER), (&gd, script)]);
+            assert!(from_zip(&g, &z).unwrap_err().contains("Windows version"));
+            assert_eq!(status(&g), Status::Missing);
+
+            make_zip(
+                &z,
+                &[
+                    (&file(MAC_DYLIB), LOADER),
+                    (&gd, script),
+                    (&resource_fork, "x"),
+                ],
+            );
+            from_zip(&g, &z).unwrap();
+            assert_eq!(status(&g), Status::Installed, "{prefix}");
+            assert_eq!(extender::version(&g).unwrap(), "1.2");
+            let frameworks = t.path().join(MAC_FRAMEWORKS);
+            let live = fs::read_to_string(frameworks.join(MAC_DYLIB)).unwrap();
+            assert_eq!(live, "game");
+            assert_eq!(fs::read_dir(frameworks).unwrap().count(), 1);
+        }
+        let t = tempfile::tempdir().unwrap();
+        let (g, z) = (game(t.path()), t.path().join("se.zip"));
+        make_zip(&z, &[(MAC_DYLIB, LOADER), ("DefiladeSE/a.gd", "x")]);
+        assert!(from_zip(&g, &z).unwrap_err().contains("Mac version"));
     }
 
     #[test]

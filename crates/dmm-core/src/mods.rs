@@ -263,7 +263,11 @@ pub(crate) fn retire(root: &Path, path: &Path) -> Result<PathBuf> {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let to = bin.join(format!("{stamp}-{name}"));
+    // The same mod can be replaced twice within one millisecond.
+    let to = (stamp..)
+        .map(|n| bin.join(format!("{n}-{name}")))
+        .find(|p| !p.exists())
+        .ok_or("Could not find a free name in mods_removed")?;
     ctx(
         fs::rename(path, &to),
         format!("Could not remove \"{name}\" (is the game running?)"),
@@ -282,6 +286,18 @@ pub(crate) mod tests {
             build: Build::Windows,
             mod_roots: vec![dir.join("mods"), dir.join("user/mods")],
             loader_config: Some(dir.join("user/defiladese_config.json")),
+        }
+    }
+
+    /// A Mac game as Steam installs it, without mods.
+    pub fn mac_game(dir: &Path) -> Game {
+        let frameworks = dir.join(crate::extender::MAC_FRAMEWORKS);
+        fs::create_dir_all(&frameworks).unwrap();
+        fs::write(frameworks.join(crate::extender::MAC_DYLIB), "game").unwrap();
+        Game {
+            build: Build::Mac,
+            mod_roots: vec![dir.join("user/mods"), dir.join("mods")],
+            ..game(dir)
         }
     }
 

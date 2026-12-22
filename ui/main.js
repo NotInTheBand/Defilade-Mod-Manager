@@ -5,7 +5,7 @@ const EXTENDER = {
   missing: "Most mods need DefiladeSE. Download its .zip from Nexus Mods, then add it here like any mod.",
   needs_reinstall: "Part of DefiladeSE is missing, so mods won't load. Add its .zip again to fix it.",
 };
-const EXTENDER_MAC = "Most mods need DefiladeSE. On Mac it has to be installed by hand for now. Its Nexus Mods page has the Mac version.";
+const EXTENDER_MAC = "Most mods need the Mac version of DefiladeSE. Download its .zip from Nexus Mods, then add it here like any mod.";
 
 let view = { mods: [] };
 let picked = null; // Key of the mod shown in the details panel.
@@ -472,7 +472,7 @@ function drawIssues() {
   if (presets?.gone.length)
     add(true, `This preset also uses ${presets.gone.join(", ")}, which ${presets.gone.length > 1 ? "aren't" : "isn't"} installed.`);
   if (game && extender === "installed" && update.state === "outdated") {
-    add(false, `A newer DefiladeSE came out on ${dateOf(update.published)}. ${game.build === "mac" ? "Its page has the Mac version." : "Download its .zip, then add it here."}`,
+    add(false, `A newer DefiladeSE came out on ${dateOf(update.published)}. ${game.build === "mac" ? "Download the .zip of its Mac version, then add it here." : "Download its .zip, then add it here."}`,
       button("update", "link", () => openPage("extender"), "Get update"));
   }
   $("issues").hidden = !issues.length;
