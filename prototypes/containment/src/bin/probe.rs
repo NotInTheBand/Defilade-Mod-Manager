@@ -9,7 +9,6 @@ fn main() {
     use std::{env, fs, mem::size_of, ptr::null_mut};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_KEYBOARD, VK_F24};
     use windows_sys::Win32::System::{
-        LibraryLoader::{GetProcAddress, LoadLibraryExW},
         Registry::*,
         Threading::*,
     };
@@ -50,20 +49,7 @@ fn main() {
         let h = unsafe { OpenProcess(access, 0, pid) };
         if h.is_null() { Err(Error::last_os_error()) } else { Ok(()) }
     };
-    let steam = || -> Result<()> {
-        type Pipe = unsafe extern "C" fn() -> i32;
-        unsafe {
-            // 8: look for what it needs beside it.
-            let lib = LoadLibraryExW(containment::wide(&var("STEAMCLIENT")).as_ptr(), null_mut(), 8);
-            if lib.is_null() {
-                return Err(Error::last_os_error());
-            }
-            let f = GetProcAddress(lib, c"Steam_CreateSteamPipe".as_ptr().cast());
-            let Some(f) = f else { return fail("no such function".into()) };
-            let f: Pipe = std::mem::transmute(f);
-            if f() == 0 { fail("no pipe".into()) } else { Ok(()) }
-        }
-    };
+    let steam = || containment::ask_steam(&var("STEAMCLIENT"));
     let (game, save, home) = (var("GAME"), var("SAVE"), var("REAL_HOME"));
     let me = env::current_exe().unwrap();
     let tcp = |a: &str| -> Result<()> {

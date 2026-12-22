@@ -11,3 +11,12 @@ working and without administrator rights? This is an experiment. The app doesn't
 - `windows.ps1` and `.github/workflows/containment.yml`: run it all on GitHub's machines, on this branch only.
 
 In the reports, every `need` should say YES and every `stop` should say no.
+
+## The trial with the real game
+
+`src/bin/trial.rs` is a program for one person to play Defilade in the fence and report back. `STEPS.txt`
+is their guide. It works on copies in its own folder, links the game's big file there only while the game
+runs, and changes no permissions anywhere else. `guard.sh` adds the script guard from the branch
+`claude/project-thread-whv0n6`, set to only watch. `trial.ps1` checks on GitHub that nothing outside the
+folder changes, also when it is stopped halfway. DefiladeSE itself was only tried by hand, under Wine.
+The other tests run when a commit message contains `[all]`.

@@ -18,6 +18,7 @@ use windows_sys::Win32::Security::Isolation::{
 };
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::System::Environment::GetCommandLineW;
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW};
 use windows_sys::Win32::System::StationsAndDesktops::{GetProcessWindowStation, GetThreadDesktop};
 use windows_sys::Win32::System::Threading::*;
 
@@ -296,6 +297,15 @@ pub enum Access {
 /// Sets what the fenced game may do with a folder and everything in it. Needs no
 /// administrator rights where the person has full control.
 pub fn grant(folder: &str, access: Access) -> Result<()> {
+    grant_to(folder, access, sid(GAME_SID)?)
+}
+
+/// The same for the app sandbox. Leaves a profile for it on the computer.
+pub fn grant_app_container(folder: &str, access: Access) -> Result<()> {
+    grant_to(folder, access, app_container_sid()?)
+}
+
+fn grant_to(folder: &str, access: Access, who: PSID) -> Result<()> {
     let ok = |e: u32| if e == 0 { Ok(()) } else { Err(Error::from_raw_os_error(e as i32)) };
     unsafe {
         let (path, mut old, mut sd) = (wide(folder), null_mut(), null_mut());
@@ -303,20 +313,18 @@ pub fn grant(folder: &str, access: Access) -> Result<()> {
             path.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
             null_mut(), null_mut(), &mut old, null_mut(), &mut sd,
         ))?;
-        let mut entries: [EXPLICIT_ACCESS_W; 2] = zeroed();
-        for (entry, sid) in entries.iter_mut().zip([sid(GAME_SID)?, app_container_sid()?]) {
-            (entry.grfAccessMode, entry.grfAccessPermissions) = match access {
-                Access::Read => (GRANT_ACCESS, 0x1200A9),
-                Access::Change => (GRANT_ACCESS, 0x1301BF),
-                // Write, append, attributes, delete, permissions and owner.
-                Access::NoChange => (DENY_ACCESS, 0xD0156),
-            };
-            entry.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
-            entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-            entry.Trustee.ptstrName = sid.cast();
-        }
+        let mut entry: EXPLICIT_ACCESS_W = zeroed();
+        (entry.grfAccessMode, entry.grfAccessPermissions) = match access {
+            Access::Read => (GRANT_ACCESS, 0x1200A9),
+            Access::Change => (GRANT_ACCESS, 0x1301BF),
+            // Write, append, attributes, delete, permissions and owner.
+            Access::NoChange => (DENY_ACCESS, 0xD0156),
+        };
+        entry.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+        entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        entry.Trustee.ptstrName = who.cast();
         let mut new = null_mut();
-        ok(SetEntriesInAclW(2, entries.as_ptr(), old, &mut new))?;
+        ok(SetEntriesInAclW(1, &entry, old, &mut new))?;
         ok(SetNamedSecurityInfoW(
             path.as_ptr().cast_mut(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
             null_mut(), null_mut(), new, null(),
@@ -331,6 +339,34 @@ pub fn wait(process: HANDLE, ms: u32) -> Option<u32> {
         let done = WaitForSingleObject(process, ms) == 0;
         GetExitCodeProcess(process, &mut code);
         done.then_some(code)
+    }
+}
+
+/// Whether the running Steam answers this program. Takes the path of steamclient64.dll.
+pub fn ask_steam(client: &str) -> Result<()> {
+    unsafe {
+        // 8: look for what it needs beside it.
+        let lib = LoadLibraryExW(wide(client).as_ptr(), null_mut(), 8);
+        if lib.is_null() {
+            return Err(Error::last_os_error());
+        }
+        let connect = GetProcAddress(lib, c"Steam_CreateSteamPipe".as_ptr().cast())
+            .ok_or_else(|| Error::other("no such function"))?;
+        let connect: unsafe extern "C" fn() -> i32 = std::mem::transmute(connect);
+        if connect() == 0 {
+            return Err(Error::other("no answer"));
+        }
+        Ok(())
+    }
+}
+
+/// Programs started by an administrator can't talk to a Steam that wasn't.
+pub fn is_administrator() -> bool {
+    unsafe {
+        let mut own = null_mut();
+        check(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut own))
+            .and_then(|()| token_info(own, TokenElevation))
+            .is_ok_and(|t| t[0] as u32 != 0)
     }
 }
 
@@ -351,11 +387,11 @@ extern "C" fn nothing(_: *mut c_void, _: i32) {}
 /// Only for Godot to call.
 #[no_mangle]
 pub unsafe extern "C" fn sentry_gdextension_init(
-    _get_proc_address: *mut c_void,
-    _library: *mut c_void,
+    get_proc_address: *mut c_void,
+    library: *mut c_void,
     init: *mut GdInit,
 ) -> u8 {
-    if std::env::var_os("DMM_FENCED").is_none() {
+    if std::env::var_os("DMM_FENCED").is_none() && std::env::var_os("DMM_TRIAL").is_none() {
         std::env::set_var("DMM_FENCED", "1");
         let line = GetCommandLineW();
         let len = (0..).take_while(|&i| *line.add(i) != 0).count();
@@ -371,9 +407,56 @@ pub unsafe extern "C" fn sentry_gdextension_init(
         };
         std::process::exit(code as i32);
     }
+    if std::env::var_os("DMM_TRIAL").is_some() {
+        return trial_init(get_proc_address, library, init);
+    }
     (*init).minimum_level = 0;
     (*init).userdata = null_mut();
     (*init).initialize = nothing;
     (*init).deinitialize = nothing;
     1
+}
+
+type EntryPoint = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut GdInit) -> u8;
+
+/// In the trial: loads the Steam overlay and the script guard if asked to, then hands over to
+/// DefiladeSE, which hands over to the game's own library.
+unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) -> u8 {
+    let log = |text: String| {
+        use std::io::Write;
+        let Some(path) = std::env::var_os("DMM_TRIAL_LOG") else { return };
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(path) {
+            let _ = writeln!(f, "[{}] {text}", std::process::id());
+        }
+    };
+    let load = |path: &str| {
+        // 8: look for what it needs beside it.
+        let lib = LoadLibraryExW(wide(path).as_ptr(), null_mut(), 8);
+        let result = if lib.is_null() { Error::last_os_error().to_string() } else { "ok".into() };
+        log(format!("load {path}: {result}"));
+        lib
+    };
+    let entry = |lib: *mut c_void, name: &std::ffi::CStr| {
+        (!lib.is_null())
+            .then(|| GetProcAddress(lib, name.as_ptr().cast()))
+            .flatten()
+            .map(|f| std::mem::transmute::<_, EntryPoint>(f))
+    };
+    if let Ok(path) = std::env::var("DMM_TRIAL_OVERLAY") {
+        load(&path);
+    }
+    if let Ok(path) = std::env::var("DMM_TRIAL_GUARD") {
+        match entry(load(&path), c"guard_init") {
+            Some(f) => log(format!("guard said {}", f(get, library, init))),
+            None => log("no guard".into()),
+        }
+    }
+    let loader = std::env::var("DMM_TRIAL_LOADER").unwrap_or_default();
+    let Some(f) = entry(load(&loader), c"sentry_gdextension_init") else {
+        log("DefiladeSE didn't load, so the game was closed".into());
+        std::process::exit(96);
+    };
+    let said = f(get, library, init);
+    log(format!("DefiladeSE said {said}"));
+    said
 }

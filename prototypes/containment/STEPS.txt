@@ -1,0 +1,47 @@
+FENCE TRIAL FOR DEFILADE
+
+This plays a separate copy of Defilade inside a fence that keeps mods away from your
+other files. Your game, mods, saves and Steam folder stay as they are, even if it
+crashes or you close it halfway. To undo everything, choose X and delete this folder.
+
+BEFORE YOU START
+1. Unzip this folder into I:\Claude\Defilade. It has to be on the same drive as the game.
+2. Start Steam and sign in. Close Defilade.
+3. Double-click "Fence trial". Windows may warn that it doesn't know the program:
+   choose More info, then Run anyway. Don't start it as administrator.
+
+ROUNDS (about 5 minutes each)
+Type a letter and press Enter. Play, close the game, then answer the questions.
+   A  No protection. This shows what works in the copy without the fence.
+   B  The fence. This is the important one.
+   C  The script guard, which only writes down what it would block.
+   D  Both together.
+If you only have time for two, do A and then B.
+
+IN EACH ROUND
+1. Wait for the main menu. Is there picture and sound?
+2. Press F9. Does the mod menu open?
+3. Start a game, save it, and load the save.
+4. Press Shift+Tab. Does the Steam overlay open?
+5. Open or join a lobby, and send or accept an invite if a friend is around.
+   Friends you play with should know you're testing with mods.
+6. Play a battle for a minute.
+7. Close the game normally.
+
+GOOD TO KNOW
+- Saves you make here stay in the copy. Later rounds see them, your real game doesn't.
+- If the overlay doesn't open in round A either, the fence isn't the cause.
+- The trial starts the game itself instead of through the Steam window.
+- In this trial the fence can't protect Steam's own folder, because that would mean
+  changing its permissions. Use the mods you already use, not ones you distrust.
+
+WHAT TO SEND BACK
+"Send this.txt", which appears beside the program. It has your answers and the game's
+logs. Your Windows name and Steam number are taken out, but have a quick look first.
+If something fails, also say which round, what you were doing and what you saw. A
+screenshot helps.
+If the game never opens, close it in Task Manager. The trial then asks its questions.
+
+WHEN YOU'RE DONE
+Type X to delete the copy, then delete this folder. Please use X first and don't drag the
+"trial" folder to the Recycle Bin while the game is running.

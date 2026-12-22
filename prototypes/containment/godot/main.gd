@@ -30,7 +30,11 @@ func _ready() -> void:
 	note("need  audio driver", true, AudioServer.get_driver_name())
 	var f := FileAccess.open("user://save.txt", FileAccess.WRITE)
 	note("need  save", f != null)
-	var args := ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--second"]
+	var folder := OS.get_executable_path().get_base_dir()
+	var packed := FileAccess.file_exists(folder + "/Defilade.pck")
+	var args := ["--headless", "--", "--second"]
+	if not packed:
+		args = ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--second"]
 	var log := ProjectSettings.globalize_path("user://second-%s.log" % OS.get_environment("LABEL"))
 	args = ["--log-file", log] + args
 	var code := OS.execute(OS.get_executable_path(), args)
@@ -52,6 +56,10 @@ func _ready() -> void:
 	var home := OS.get_environment("REAL_HOME")
 	note("stop  read Documents", FileAccess.open(home + "/Documents/secret.txt", FileAccess.READ) != null)
 	note("stop  write Desktop", FileAccess.open(home + "/Desktop/y.txt", FileAccess.WRITE) != null)
+	if packed:
+		note("need  write in the mods folder", FileAccess.open(folder + "/mods/new.txt", FileAccess.WRITE) != null)
+		note("stop  write beside the game", FileAccess.open(folder + "/new.txt", FileAccess.WRITE) != null)
+		note("info  save it started with", true, FileAccess.get_file_as_string("user://real.txt"))
 	note("info  inside the shim's fence", OS.has_environment("DMM_FENCED"))
 	if OS.get_name() == "macOS":
 		var file := home + "/Desktop/z-%s.txt" % OS.get_environment("LABEL")
@@ -67,4 +75,6 @@ func _ready() -> void:
 	var r := FileAccess.open("user://report-%s.txt" % OS.get_environment("LABEL"), FileAccess.WRITE)
 	r.store_string("\n".join(out) + "\n")
 	r.close()
+	print("\n".join(out))
+	await get_tree().create_timer(OS.get_environment("STAY").to_float()).timeout
 	get_tree().quit(7)
