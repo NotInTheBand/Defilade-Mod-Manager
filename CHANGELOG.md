@@ -15,6 +15,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Developer mode can find mistakes that Defilade itself never reports. Turn on "Find hidden mistakes" in the log's options, play with your mod, and the log names the file and line.
 - Developer mode can write notes for an AI assistant into your mod's folder, with what works in DefiladeSE and what to avoid.
 - Those notes come with a guide to how Defilade is built, for AI assistants and for people. You can also copy it from the log's options and paste it into a chat.
+- A picture shows while Defilade starts, and tells you if the game didn't open. You can turn it off in Options.
 
 ## 0.6.0 (2026-12-22)
 

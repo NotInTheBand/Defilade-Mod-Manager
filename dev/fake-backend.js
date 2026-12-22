@@ -4,6 +4,7 @@
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, updated,
 // broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
+// /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -127,6 +128,8 @@ const gameLog = state !== "devgame" ? [] : [
   said("21:16:30", "error", "drone", "Can't draw a path with <b>1</b> point", "path.gd", 92, { trace: [{ mod: "drone", file: "path.gd", line: 92, function: "draw_path" }, { mod: "drone", file: "main.gd", line: 140, function: "_on_drone_moved" }, { mod: "", file: "res://scripts/units/drone.gd", line: 510, function: "_process" }, { mod: "DefiladeSE", file: "core/DefiladeSE.gd", line: 1, function: "x" }] }),
 ];
 let checkUpdates = state !== "checksoff";
+let showSplash = true;
+const opened = Date.now() - (state === "long" ? 95000 : 0);
 const kept = [];
 const troubles = state === "takendown" ? { sight: "staff", drone: "quarantined", tunnel: "review", winter: "gone", night: "staff" } : {};
 const none = ["nogame", "noextender"].includes(state);
@@ -148,7 +151,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, kept, running, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
       guarded: running, report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
@@ -174,6 +177,12 @@ const commands = {
     return { newer: [nexus, { site: "github", version: "0.6.0" }], failed: [] };
   },
   set_check_updates: ({ on }) => { checkUpdates = on; },
+  set_splash: ({ on }) => { showSplash = on; },
+  splash_state: () => ({
+    seconds: Math.floor((Date.now() - opened) / 1000), mods: state === "nomods" ? null : { preset: "Everyday", on: 6 },
+    failed: ["failed", "never"].includes(state), lasted: state === "failed" ? 38 : null, report: state === "failed",
+  }),
+  splash_close: () => {}, splash_report: () => {},
   changelog: () => [
     { version: "0.6.0", date: null, changes: ["Add a whole folder of mods at once, or drag files and folders onto the window.", "See duplicates, older versions and files that can't be installed before anything is added.", "Copy a preset as text for Discord, and make a preset from a list someone posted.", "Get told when a newer version of this manager is out, and where to download it."] },
     { version: "0.5.0", date: "2026-12-21", changes: ["The first public version.", "Install mods from .zip, .7z and .rar files, turn them on and off, and remove them.", "Save presets to switch between mod lists."] },
@@ -336,7 +345,7 @@ commands.restore_saves = change(({ id, parts }) => {
 window.calls = [];
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
-window.__TAURI__ = { webview, core: { invoke: async (name, args = {}) => {
+window.__TAURI__ = { webview, event: { listen: async () => {} }, core: { invoke: async (name, args = {}) => {
   await new Promise((r) => setTimeout(r, 15));
   window.calls.push([name, args]);
   if (!commands[name]) throw `Unknown command ${name}`;
