@@ -226,8 +226,8 @@ function developerSection(mod) {
   const notes = el("button", "", "Add notes for an AI assistant");
   notes.dataset.focus = "notes";
   notes.className = "after";
-  notes.title = "Puts AGENTS.md in the mod's folder, with how Defilade mods work and what often goes wrong";
-  notes.onclick = () => run(() => invoke("developer_notes", { key: keyOf(mod) }), "Added AGENTS.md to the mod's folder");
+  notes.title = "Puts AGENTS.md and DEFILADE.md in the mod's folder, with how Defilade and its mods work and what often goes wrong";
+  notes.onclick = () => run(() => invoke("developer_notes", { key: keyOf(mod) }), "Added AGENTS.md and DEFILADE.md to the mod's folder");
   return el("section", "", el("h3", "", "Developer"), el("label", "setting", about, box), box.checked && notes, folder && el("p", "note", `Loaded from ${folder}`));
 }
 
@@ -237,6 +237,16 @@ $("dev-on").onchange = () => run(() => invoke("developer_mode", { on: $("dev-on"
 $("dev-reload-on-save").onchange = () => run(() => invoke("developer_reload_on_save", { on: $("dev-reload-on-save").checked }));
 $("dev-find-mistakes").onchange = () => run(() => invoke("developer_find_mistakes", { on: $("dev-find-mistakes").checked }), view.running ? "Choose Reload in game to start with this" : undefined);
 $("dev-choose-godot").onclick = () => run(() => invoke("developer_choose_godot"));
+// Fetched before it's needed, because a Mac only lets a page copy right at the click.
+let guide = "";
+$("dev-guide").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(guide);
+    say("Copied the guide. Paste it into your chat with the AI.");
+  } catch {
+    say("Couldn't copy the guide. Add the notes for an AI assistant to a mod instead, and take DEFILADE.md from its folder.", true);
+  }
+};
 $("dev-get-godot").onclick = () => openPage("godot");
 
 function drawDeveloper() {
@@ -252,6 +262,7 @@ function drawDeveloper() {
   $("dev-godot").textContent = developer.godot
     ? `Scripts are checked with ${developer.godot.split(/[\\/]/).pop()}.`
     : "With Godot itself, the check finds many more mistakes in scripts. It never runs them.";
+  if (!guide) invoke("developer_guide").then((text) => { guide = text; });
   $("dev-get-godot").hidden = Boolean(developer.godot);
   $("dev-check").disabled = !working().length;
   $("dev-check").title = working().length ? "" : "Open a mod and tick \"I'm working on this mod\" first";

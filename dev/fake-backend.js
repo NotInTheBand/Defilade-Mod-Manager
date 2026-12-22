@@ -210,6 +210,7 @@ const commands = {
     return id;
   }),
   developer_notes: () => {},
+  developer_guide: () => "# How Defilade is put together",
   developer_look: change(() => ({ path: "D:\\Projects\\my-radio", id: "my_radio", name: "My Radio", findings: [online] })),
   developer_link: change(({ path }) => {
     mods.push(mod("my_radio", "My Radio", "0.2.0", "Osprey9", "", [], { source: null }));

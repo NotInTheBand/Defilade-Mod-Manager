@@ -615,6 +615,12 @@ fn developer_notes(app: AppHandle, busy: State<Busy>, key: Key) -> Result<()> {
     notes::write(&game, &mods::path_of(&game, &m))
 }
 
+/// How the game is built, to paste into an assistant that can't read files.
+#[tauri::command]
+fn developer_guide() -> &'static str {
+    notes::GUIDE
+}
+
 /// Asks for the folder of a mod and looks at it. Nothing if the person closed the picker.
 #[tauri::command(async)]
 fn developer_look(app: AppHandle, busy: State<Busy>) -> Result<Option<Linkable>> {
@@ -1004,6 +1010,7 @@ fn main() {
             developer_work_on,
             developer_new_mod,
             developer_notes,
+            developer_guide,
             developer_look,
             developer_link,
             developer_choose_godot,
