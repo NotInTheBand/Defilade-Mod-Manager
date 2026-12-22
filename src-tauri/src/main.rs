@@ -9,6 +9,7 @@ use dmm_core::{
     nexus,
     order::{self, Key},
     presets::{self, Presets},
+    scan::{self, Scan},
     session,
     settings::{self, Setting},
     updates::{self, Check},
@@ -154,39 +155,56 @@ fn choose_game(app: AppHandle) -> Result<bool> {
     Ok(true)
 }
 
+/// Files or a folder to look for mods in. Empty if the person closed the picker.
 #[tauri::command(async)]
-fn install_mods(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
-    let game = game(&app)?;
-    refuse_while_running(&game)?;
-    let Some(files) = app
-        .dialog()
-        .file()
-        .set_title("Choose mod files")
-        .add_filter("Mod archives", &["zip", "7z", "rar"])
-        .blocking_pick_files()
-    else {
-        return Ok(vec![]);
+fn choose_mods(app: AppHandle, folder: bool) -> Result<Vec<PathBuf>> {
+    let picker = app.dialog().file();
+    let picked = if folder {
+        let picker = picker.set_title("Choose a folder with mods in it");
+        picker.blocking_pick_folder().map(|f| vec![f])
+    } else {
+        let picker = picker.set_title("Choose mod files");
+        let picker = picker.add_filter("Mod archives", &["zip", "7z", "rar"]);
+        picker.blocking_pick_files()
     };
-    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
-    refuse_while_running(&game)?;
-    let (mut done, mut failed) = (vec![], vec![]);
-    for f in files {
-        let path = f.into_path().map_err(|e| e.to_string())?;
-        match install::from_zip(&game, &path) {
-            Ok(names) => done.extend(names),
-            Err(e) => {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                failed.push(format!("{name}: {e}"));
+    let paths = picked.into_iter().flatten().map(|f| f.into_path());
+    paths.map(|p| p.map_err(|e| e.to_string())).collect()
+}
+
+/// Looks for mods in files and folders. Installs nothing.
+#[tauri::command(async)]
+fn scan_mods(app: AppHandle, busy: State<Busy>, paths: Vec<PathBuf>) -> Result<Scan> {
+    change(&app, &busy, |game| scan::scan(game, &paths))
+}
+
+/// An archive or folder that `scan_mods` found, and which mods to install from it.
+#[derive(Deserialize)]
+struct Item {
+    path: PathBuf,
+    ids: Vec<String>,
+}
+
+#[tauri::command(async)]
+fn install_mods(app: AppHandle, busy: State<Busy>, items: Vec<Item>) -> Result<Vec<String>> {
+    change(&app, &busy, |game| {
+        let (mut done, mut failed) = (vec![], vec![]);
+        for Item { path, ids } in items {
+            match install::add(game, &path, Some(&ids)) {
+                Ok(names) => done.extend(names),
+                Err(e) => {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    failed.push(format!("{name}: {e}"));
+                }
             }
         }
-    }
-    if failed.is_empty() {
-        return Ok(done);
-    }
-    if !done.is_empty() {
-        failed.push(format!("Installed: {}", done.join(", ")));
-    }
-    Err(failed.join("\n"))
+        if failed.is_empty() {
+            return Ok(done);
+        }
+        if !done.is_empty() {
+            failed.push(format!("Installed: {}", done.join(", ")));
+        }
+        Err(failed.join("\n"))
+    })
 }
 
 /// Runs a change to the mods, one at a time, and never while the game is using them.
@@ -403,6 +421,8 @@ fn main() {
             check_mods,
             open_mod_page,
             choose_game,
+            choose_mods,
+            scan_mods,
             install_mods,
             set_enabled,
             remove,
