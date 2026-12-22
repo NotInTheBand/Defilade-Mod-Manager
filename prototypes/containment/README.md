@@ -27,3 +27,7 @@ the game runs. `guard.sh` adds the script guard from the branch
 folder changes, also when it is stopped halfway. DefiladeSE itself was only tried by hand, under Wine.
 `overlay.ps1` checks the overlay and
 the game's real crash reporter. The other tests run when a commit message contains `[all]`.
+
+Not solved: inside the fence the game's crash reports are saved, but sending them fails (Windows' own web
+library answers "access denied"). Not using automatic proxy detection made no difference. The graphics
+driver's cache in `AppData/LocalLow` can't be moved with `USERPROFILE`, only the one in `AppData/Local`.
