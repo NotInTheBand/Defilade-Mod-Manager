@@ -313,7 +313,7 @@ mod tests {
         play(&g, || Ok(()), launch).unwrap();
         // The game counts as starting until the guard is done.
         let v = saves::view(&g).unwrap();
-        let undo = || saves::restore(&g, &v.copies[0].id, true, false, &v.seen);
+        let undo = || saves::restore(&g, &v.copies[0].id, &[saves::Kind::Campaign], &v.seen);
         assert!(undo().is_err());
         restore(&g).unwrap();
         undo().unwrap();

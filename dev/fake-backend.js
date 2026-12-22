@@ -178,11 +178,11 @@ const commands = {
 };
 const hour = 3600;
 const today = Math.floor(Date.now() / 1000);
-const part = (changes, now, then) => ({ changes, now: now && today - now * hour, then: then && today - then * hour });
+const part = (changes, now, then, names = []) => ({ changes, names, now: now && today - now * hour, then: then && today - then * hour });
 let copies = [
-  { id: "3-play", made: today - 3 * hour, reason: "play", campaign: part(1, 1, 20), settings: part(3, 1, 4) },
-  { id: "2-restore", made: today - 50 * hour, reason: "restore", campaign: part(0, 1, 1), settings: part(1, 1, 51) },
-  { id: "1-play", made: today - 90 * hour, reason: "play", campaign: part(1, 1, null), settings: part(4, 1, 91) },
+  { id: "3-play", made: today - 3 * hour, reason: "play", campaign: part(1, 1, 20), battles: part(2, 1, 30), settings: part(3, 1, 4), other: part(2, 1, 40, ["mod_stats.json", "skirmishes"]) },
+  { id: "2-restore", made: today - 50 * hour, reason: "restore", campaign: part(0, 1, 1), battles: part(0, 1, 1), settings: part(1, 1, 51), other: part(0, 1, 1) },
+  { id: "1-play", made: today - 90 * hour, reason: "play", campaign: part(1, 1, null), battles: part(1, 1, null), settings: part(4, 1, 91), other: part(0, null, null) },
 ];
 commands.list_saves = () => ({ copies: state === "nosaves" ? [] : copies, seen: "a" });
 commands.restore_saves = change(({ id }) => { if (!copies.some((c) => c.id === id)) throw "That copy is no longer there"; });

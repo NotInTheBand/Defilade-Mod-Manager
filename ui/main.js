@@ -199,37 +199,49 @@ async function putBackSaves() {
   if (!copies.length) return say("There are no copies yet. The first one is made when you play with mods.");
   const dialog = $("saves");
   const pick = $("saves-pick");
-  const parts = { campaign: $("saves-campaign"), settings: $("saves-settings") };
+  const parts = { campaign: $("saves-campaign"), battles: $("saves-battles"), settings: $("saves-settings"), other: $("saves-other") };
+  const ticked = () => Object.keys(parts).filter((name) => parts[name].checked);
   pick.replaceChildren(...copies.map((c) => new Option(`${momentOf(c.made)}, before ${c.reason === "play" ? "playing with mods" : "putting back saves"}`, c.id)));
   const chosen = () => copies.find((c) => c.id === pick.value);
   const check = () => {
-    const { campaign } = chosen();
-    $("saves-yes").disabled = !parts.campaign.checked && !parts.settings.checked;
-    // The one thing a person could regret, so it says exactly how far back this goes.
-    $("saves-warning").textContent = !parts.campaign.checked ? ""
-      : !campaign.then ? "There was no campaign then, so yours will be taken out."
-      : campaign.now > campaign.then ? `This undoes all campaign progress since ${momentOf(campaign.then)}, made with or without mods.`
-      : campaign.now ? "This replaces the campaign you have now." : "";
+    const copy = chosen();
+    $("saves-yes").disabled = !ticked().length;
+    // The things a person could regret, so it says exactly how far back this goes.
+    const warnings = {
+      campaign: ({ now, then }) => !then ? "There was no campaign then, so yours will be taken out."
+        : now > then ? `This undoes all campaign progress since ${momentOf(then)}, made with or without mods.`
+        : now ? "This replaces the campaign you have now." : "",
+      battles: ({ now, then }) => !then ? "There were no saved battles then, so yours will be taken out."
+        : now > then ? `This undoes every battle saved since ${momentOf(then)}, with or without mods.`
+        : now ? "This replaces the saved battles you have now." : "",
+      settings: () => "",
+      other: () => "The manager doesn't know what the other files are for. Newer ones will be replaced or taken out.",
+    };
+    $("saves-warning").textContent = ticked().map((name) => warnings[name](copy[name])).filter(Boolean).join("\n");
   };
   const show = () => {
     const copy = chosen();
     for (const [name, box] of Object.entries(parts)) {
-      const { changes, now, then } = copy[name];
+      const { changes, names, now, then } = copy[name];
       box.disabled = !changes;
       box.checked = name === "campaign" && changes > 0;
+      // Most people have none of these.
+      box.parentElement.hidden = (name === "battles" && !now && !then) || (name === "other" && !changes);
+      const some = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
       $(`saves-${name}-text`).textContent = !changes ? "The same as now"
         : name === "settings" ? `${changes} ${changes === 1 ? "file differs" : "files differ"} from now`
+        : name === "other" ? `Not known to the manager: ${some.join(", ")}`
         : `Now: ${now ? `saved ${momentOf(now)}` : "none"}. Then: ${then ? `saved ${momentOf(then)}` : "none"}.`;
     }
     check();
   };
   pick.onchange = show;
-  parts.campaign.onchange = parts.settings.onchange = check;
+  for (const box of Object.values(parts)) box.onchange = check;
   show();
   dialog.returnValue = "no";
   dialog.onclose = () => {
     if (dialog.returnValue !== "yes") return;
-    run(() => invoke("restore_saves", { id: pick.value, campaign: parts.campaign.checked, settings: parts.settings.checked, seen }), "Your saves are back");
+    run(() => invoke("restore_saves", { id: pick.value, parts: ticked(), seen }), "Your saves are back");
   };
   dialog.showModal();
 }

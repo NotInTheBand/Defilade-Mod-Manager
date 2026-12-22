@@ -211,13 +211,15 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #drop::before { content: ""; position: absolute; inset: 12px; border: 2px dashed var(--accent); border-radius: 8px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
-#saves { width: 440px; max-width: none; }
+#saves { width: 560px; max-width: none; }
 #saves h2 { margin-bottom: 12px; font-size: 16px; }
 #saves select { width: 100%; margin: 4px 0 8px; }
 #saves p { margin-top: 10px; font-size: 13px; }
+#saves-warning { white-space: pre-line; }
 .part { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; }
 .part input { margin-top: 2px; }
-.part small { display: block; font-size: 12px; color: var(--muted); }
+.part[hidden] { display: none; }
+.part small { display: block; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
 
 /* Room for the Save button, and for the list beside the details. */
 @media (max-width: 820px) {

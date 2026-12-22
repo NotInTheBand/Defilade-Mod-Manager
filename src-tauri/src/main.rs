@@ -445,13 +445,10 @@ fn restore_saves(
     app: AppHandle,
     busy: State<Busy>,
     id: String,
-    campaign: bool,
-    settings: bool,
+    parts: Vec<saves::Kind>,
     seen: String,
 ) -> Result<()> {
-    change(&app, &busy, |game| {
-        saves::restore(game, &id, campaign, settings, &seen)
-    })
+    change(&app, &busy, |game| saves::restore(game, &id, &parts, &seen))
 }
 
 /// The current mods as text to paste in Discord.

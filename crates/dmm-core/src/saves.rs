@@ -1,21 +1,27 @@
-//! Copies the player's campaign and game settings before each game with mods, and puts them
-//! back when asked.
+//! Copies the player's campaign, saved battles and game settings before each game with mods, and
+//! puts them back when asked.
 //!
 //! A restore never throws anything away: what is there at that moment becomes a copy too.
 
 use crate::{ctx, game::Game, mods::sibling, session, Result};
-use serde::Serialize;
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::Write;
+use std::io::{self, BufRead, BufReader};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const FOLDER: &str = "saves_backup";
-/// Of copies made before playing. Each is a different state, about 0.2 MB.
+/// Each copy is a different state. Without saved battles, one is about 0.2 MB.
 const KEEP: usize = 20;
+/// Older copies go sooner when all of them together take more than this, except the newest few.
+const MAX_BYTES: u64 = 500 << 20;
+const KEEP_ALWAYS: usize = 3;
+/// From this size on, the same size and time count as the same file, without reading it.
+const LARGE: u64 = 1 << 20;
 const CAMPAIGNS: &str = "campaigns";
+const BATTLES: &str = "saved_games";
 /// What else is in Defilade's user folder: recordings and caches the game makes again, the
 /// messages between its menu and its battles (`solo_split`), and what belongs to mods.
 const SKIP: [&str; 13] = [
@@ -43,11 +49,41 @@ pub enum Reason {
     Restore,
 }
 
+/// What a file in the user folder belongs to. The player chooses each of these separately.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Campaign,
+    Battles,
+    Settings,
+    /// Anything we don't recognise, such as saves of a newer Defilade or of a mod. Never put back
+    /// without naming it.
+    Other,
+}
+
+impl Kind {
+    fn of(path: &Path) -> Kind {
+        let mut parts = path.components();
+        let top = parts.next().map(|c| c.as_os_str().to_string_lossy());
+        let top = top.unwrap_or_default();
+        let inside = parts.next().is_some();
+        match &*top {
+            CAMPAIGNS if inside => Kind::Campaign,
+            BATTLES if inside => Kind::Battles,
+            _ if inside && top.ends_with("_presets") => Kind::Settings,
+            _ if !inside && top.ends_with(".cfg") => Kind::Settings,
+            _ => Kind::Other,
+        }
+    }
+}
+
 /// What putting back one part of a copy would do.
 #[derive(Debug, Serialize)]
 pub struct Part {
     /// Files that would be replaced, added or taken out.
     pub changes: usize,
+    /// The files and folders at the top of the user folder that those are in.
+    pub names: BTreeSet<String>,
     /// When the newest file was saved, in seconds. None if there are no files.
     pub now: Option<u64>,
     pub then: Option<u64>,
@@ -59,7 +95,9 @@ pub struct Copy {
     pub made: u64,
     pub reason: Reason,
     pub campaign: Part,
+    pub battles: Part,
     pub settings: Part,
+    pub other: Part,
 }
 
 #[derive(Debug, Serialize)]
@@ -79,10 +117,6 @@ struct File {
 
 /// By path inside the folder.
 type Files = BTreeMap<PathBuf, File>;
-
-fn is_campaign(path: &Path) -> bool {
-    path.starts_with(CAMPAIGNS)
-}
 
 fn seconds(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -125,15 +159,30 @@ fn fingerprint(files: &Files) -> String {
     format!("{:x}", hasher.finish())
 }
 
+fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
+    let mut a = BufReader::new(fs::File::open(a)?);
+    let mut b = BufReader::new(fs::File::open(b)?);
+    loop {
+        let (x, y) = (a.fill_buf()?, b.fill_buf()?);
+        let n = x.len().min(y.len());
+        if n == 0 {
+            return Ok(x.is_empty() && y.is_empty());
+        }
+        if x[..n] != y[..n] {
+            return Ok(false);
+        }
+        a.consume(n);
+        b.consume(n);
+    }
+}
+
 /// The files that differ between two folders.
 fn differences<'a>(a: (&Path, &'a Files), b: (&Path, &'a Files)) -> Vec<&'a Path> {
     let same = |path: &PathBuf, file: &File| {
         b.1.get(path).is_some_and(|other| {
             other.size == file.size
-                && matches!(
-                    (fs::read(a.0.join(path)), fs::read(b.0.join(path))),
-                    (Ok(x), Ok(y)) if x == y
-                )
+                && ((file.size >= LARGE && other.modified == file.modified)
+                    || same_bytes(&a.0.join(path), &b.0.join(path)).unwrap_or(false))
         })
     };
     let changed = a.1.iter().filter(|(path, file)| !same(path, file));
@@ -182,11 +231,11 @@ fn put(from: &Path, to: &Path, modified: SystemTime) -> std::io::Result<()> {
     if let Some(dir) = to.parent() {
         fs::create_dir_all(dir)?;
     }
-    let written = fs::read(from).and_then(|bytes| {
+    let written = fs::File::open(from).and_then(|mut from| {
         // A new file, so nothing is written through a link left at this name.
         let _ = fs::remove_file(&tmp);
         let mut file = fs::File::create_new(&tmp)?;
-        file.write_all(&bytes)?;
+        io::copy(&mut from, &mut file)?;
         file.set_modified(modified)?;
         file.sync_all()?;
         drop(file);
@@ -198,6 +247,9 @@ fn put(from: &Path, to: &Path, modified: SystemTime) -> std::io::Result<()> {
     written
 }
 
+/// A file that hasn't changed since the newest copy shares its place on the disk with that one,
+/// because saved battles can be large and there can be many. `put` always makes a new file, so
+/// nothing here writes into a shared one.
 fn copy_all(root: &Path, files: &Files, folder: &Path, reason: Reason) -> Result<String> {
     const WHAT: &str = "Could not copy your saves";
     let partial = folder.join("partial");
@@ -205,11 +257,23 @@ fn copy_all(root: &Path, files: &Files, folder: &Path, reason: Reason) -> Result
         ctx(fs::remove_dir_all(&partial), WHAT)?;
     }
     ctx(fs::create_dir_all(&partial), WHAT)?;
+    let last = ids(folder).into_iter().next().map(|id| folder.join(id));
+    let last = last.and_then(|dir| Some((list(&dir).ok()?, dir)));
+    let changed: BTreeSet<_> = match &last {
+        Some((old, dir)) => differences((root, files), (dir, old)).into_iter().collect(),
+        None => BTreeSet::new(),
+    };
     for (path, file) in files {
-        ctx(
-            put(&root.join(path), &partial.join(path), file.modified),
-            WHAT,
-        )?;
+        let to = partial.join(path);
+        let shared = last.as_ref().is_some_and(|(old, dir)| {
+            old.get(path) == Some(file)
+                && !changed.contains(path.as_path())
+                && to.parent().is_some_and(|d| fs::create_dir_all(d).is_ok())
+                && fs::hard_link(dir.join(path), &to).is_ok()
+        });
+        if !shared {
+            ctx(put(&root.join(path), &to, file.modified), WHAT)?;
+        }
     }
     // Always newer than the others, even if the computer's clock was set back.
     let newest = ids(folder).first().and_then(|id| parse(id)).map(|p| p.0);
@@ -224,6 +288,25 @@ fn copy_all(root: &Path, files: &Files, folder: &Path, reason: Reason) -> Result
     let id = format!("{made}-{reason}");
     ctx(fs::rename(&partial, folder.join(&id)), WHAT)?;
     Ok(id)
+}
+
+/// Copies that are too many or, with the newer ones, take more than `max` bytes.
+fn too_old(folder: &Path, max: u64) -> Vec<PathBuf> {
+    let (mut seen, mut total) = (BTreeSet::new(), 0);
+    let mut old = vec![];
+    for (i, id) in ids(folder).iter().enumerate() {
+        let dir = folder.join(id);
+        for (path, file) in list(&dir).unwrap_or_default() {
+            // The same file in several copies takes its space once.
+            if seen.insert((path, file.size, file.modified)) {
+                total += file.size;
+            }
+        }
+        if i >= KEEP || (i >= KEEP_ALWAYS && total > max) {
+            old.push(dir);
+        }
+    }
+    old
 }
 
 /// Called before a game with mods. The same saves aren't kept twice in a row.
@@ -243,8 +326,8 @@ pub(crate) fn keep(game: &Game) -> Result<()> {
             let _ = fs::remove_dir_all(dir);
         }
     }
-    for id in ids(&folder).iter().skip(KEEP) {
-        let _ = fs::remove_dir_all(folder.join(id));
+    for dir in too_old(&folder, MAX_BYTES) {
+        let _ = fs::remove_dir_all(dir);
     }
     Ok(())
 }
@@ -262,16 +345,16 @@ pub fn view(game: &Game) -> Result<Saves> {
         let dir = folder.join(&id);
         let then = list(&dir)?;
         let changed = differences((root, &now), (&dir, &then));
-        let part = |campaign: bool| {
+        let part = |kind: Kind| {
             let newest = |files: &Files| {
-                let files = files.iter().filter(|(p, _)| is_campaign(p) == campaign);
+                let files = files.iter().filter(|(p, _)| Kind::of(p) == kind);
                 files.map(|(_, f)| seconds(f.modified)).max()
             };
+            let changed: Vec<_> = changed.iter().filter(|p| Kind::of(p) == kind).collect();
+            let top = |p: &&&Path| p.iter().next().map(|n| n.to_string_lossy().into_owned());
             Part {
-                changes: changed
-                    .iter()
-                    .filter(|p| is_campaign(p) == campaign)
-                    .count(),
+                changes: changed.len(),
+                names: changed.iter().filter_map(top).collect(),
                 now: newest(&now),
                 then: newest(&then),
             }
@@ -279,8 +362,10 @@ pub fn view(game: &Game) -> Result<Saves> {
         copies.push(Copy {
             made: Duration::from_millis(made).as_secs(),
             reason,
-            campaign: part(true),
-            settings: part(false),
+            campaign: part(Kind::Campaign),
+            battles: part(Kind::Battles),
+            settings: part(Kind::Settings),
+            other: part(Kind::Other),
             id,
         });
     }
@@ -317,12 +402,11 @@ fn check_target(root: &Path, path: &Path) -> Result<()> {
 }
 
 /// Makes the chosen parts of the user folder the same as in the copy.
-fn apply(root: &Path, dir: &Path, campaign: bool, settings: bool) -> Result<()> {
-    let chosen = |p: &Path| if is_campaign(p) { campaign } else { settings };
+fn apply(root: &Path, dir: &Path, kinds: &[Kind]) -> Result<()> {
     let (now, then) = (list(root)?, list(dir)?);
     let changed: Vec<_> = differences((root, &now), (dir, &then))
         .into_iter()
-        .filter(|p| chosen(p))
+        .filter(|p| kinds.contains(&Kind::of(p)))
         .collect();
     for path in &changed {
         check_target(root, path)?;
@@ -338,9 +422,9 @@ fn apply(root: &Path, dir: &Path, campaign: bool, settings: bool) -> Result<()> 
     Ok(())
 }
 
-/// Puts back the campaign, the game settings or both. `seen` is from the `view` the player
+/// Puts back the chosen kinds of files and leaves the rest alone. `seen` is from the `view` the player
 /// decided on.
-pub fn restore(game: &Game, id: &str, campaign: bool, settings: bool, seen: &str) -> Result<()> {
+pub fn restore(game: &Game, id: &str, kinds: &[Kind], seen: &str) -> Result<()> {
     // Also covers the time between Play and the game's start.
     if session::active(game) {
         return Err("Defilade is running, or has only just closed. Try again when it has been closed for a few seconds.".into());
@@ -356,9 +440,9 @@ pub fn restore(game: &Game, id: &str, campaign: bool, settings: bool, seen: &str
         return Err("Your saves have changed since you opened that window, so nothing was put back. Open it again to see the newer ones.".into());
     }
     let kept = folder.join(copy_all(root, &now, &folder, Reason::Restore)?);
-    apply(root, &folder.join(id), campaign, settings).map_err(|e| {
+    apply(root, &folder.join(id), kinds).map_err(|e| {
         // Don't leave a mix of old and new files.
-        match apply(root, &kept, campaign, settings) {
+        match apply(root, &kept, kinds) {
             Ok(()) => format!("{e}. Your saves are as they were."),
             Err(_) => format!("{e}. A copy of your saves is in {}", kept.display()),
         }
@@ -371,6 +455,8 @@ mod tests {
     use crate::mods::tests::{game, mac_game};
 
     const CAMPAIGN: &str = "campaigns/front.json";
+    const BATTLE: &str = "saved_games/game/0123456789abcdef/g1.dsav";
+    const ALL: &[Kind] = &[Kind::Campaign, Kind::Battles, Kind::Settings, Kind::Other];
 
     fn write(g: &Game, path: &str, text: &str) {
         let to = user_data(g).unwrap().join(path);
@@ -388,9 +474,9 @@ mod tests {
         write(g, "help.cfg", "seen");
     }
 
-    fn put_back(g: &Game, copy: usize, campaign: bool, settings: bool) -> Result<()> {
+    fn put_back(g: &Game, copy: usize, kinds: &[Kind]) -> Result<()> {
         let v = view(g).unwrap();
-        restore(g, &v.copies[copy].id, campaign, settings, &v.seen)
+        restore(g, &v.copies[copy].id, kinds, &v.seen)
     }
 
     #[test]
@@ -416,7 +502,7 @@ mod tests {
             assert_eq!(c.campaign.then, Some(seconds(old)));
             assert!(c.campaign.now > c.campaign.then);
 
-            put_back(&g, 0, true, false).unwrap();
+            put_back(&g, 0, &[Kind::Campaign]).unwrap();
             assert_eq!(read(&g, CAMPAIGN).as_deref(), Some("day 1"));
             assert_eq!(read(&g, "campaigns/extra.json"), None);
             assert_eq!(read(&g, "display.cfg").as_deref(), Some("high"));
@@ -427,12 +513,89 @@ mod tests {
             // The undo can be undone.
             let v = view(&g).unwrap();
             assert_eq!(v.copies[0].reason, Reason::Restore);
-            put_back(&g, 0, true, true).unwrap();
+            put_back(&g, 0, ALL).unwrap();
             assert_eq!(read(&g, CAMPAIGN).as_deref(), Some("broken by a mod"));
             assert_eq!(
                 read(&g, "campaigns/extra.json").as_deref(),
                 Some("from a mod")
             );
+        }
+    }
+
+    #[test]
+    fn saved_battles_and_unknown_files_are_only_put_back_when_chosen() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        player(&g);
+        write(&g, "ui_presets/mine.json", "small");
+        write(&g, BATTLE, "turn 1");
+        write(&g, "new_in_2027/a.sav", "old");
+        keep(&g).unwrap();
+        let later = "saved_games/game/fedcba9876543210/g1.dsav";
+        write(&g, CAMPAIGN, "day 2");
+        write(&g, "display.cfg", "high");
+        write(&g, "ui_presets/mine.json", "large");
+        write(&g, BATTLE, "turn 9");
+        write(&g, later, "saved since");
+        write(&g, "new_in_2027/a.sav", "new");
+        write(&g, "mod_save.json", "from a mod");
+
+        let v = view(&g).unwrap();
+        let c = &v.copies[0];
+        assert_eq!((c.campaign.changes, c.battles.changes), (1, 2));
+        assert_eq!((c.settings.changes, c.other.changes), (2, 2));
+        let names: Vec<_> = c.other.names.iter().map(String::as_str).collect();
+        assert_eq!(names, ["mod_save.json", "new_in_2027"]);
+
+        put_back(&g, 0, &[Kind::Campaign, Kind::Settings]).unwrap();
+        assert_eq!(read(&g, CAMPAIGN).as_deref(), Some("day 1"));
+        assert_eq!(read(&g, "ui_presets/mine.json").as_deref(), Some("small"));
+        assert_eq!(read(&g, BATTLE).as_deref(), Some("turn 9"));
+        assert_eq!(read(&g, later).as_deref(), Some("saved since"));
+        assert_eq!(read(&g, "new_in_2027/a.sav").as_deref(), Some("new"));
+        assert_eq!(read(&g, "mod_save.json").as_deref(), Some("from a mod"));
+
+        put_back(&g, 1, &[Kind::Battles]).unwrap();
+        assert_eq!(read(&g, BATTLE).as_deref(), Some("turn 1"));
+        assert_eq!(read(&g, later), None);
+        assert_eq!(read(&g, "new_in_2027/a.sav").as_deref(), Some("new"));
+
+        // The battle saved since is in the copy made on the way.
+        put_back(&g, 0, &[Kind::Battles]).unwrap();
+        assert_eq!(read(&g, later).as_deref(), Some("saved since"));
+        put_back(&g, 3, &[Kind::Other]).unwrap();
+        assert_eq!(read(&g, "new_in_2027/a.sav").as_deref(), Some("old"));
+        assert_eq!(read(&g, "mod_save.json"), None);
+    }
+
+    #[test]
+    fn unchanged_battles_take_their_space_once() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let dir = folder(&g).unwrap();
+        write(&g, BATTLE, &"x".repeat(1000));
+        for day in 1..=6 {
+            write(&g, CAMPAIGN, &"x".repeat(day));
+            keep(&g).unwrap();
+        }
+        assert_eq!(ids(&dir).len(), 6);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let kept = fs::metadata(dir.join(&ids(&dir)[0]).join(BATTLE)).unwrap();
+            assert_eq!(kept.nlink(), 6);
+        }
+        // Campaigns of 1 to 6 bytes and one battle of 1000.
+        assert!(too_old(&dir, 1021).is_empty());
+        assert_eq!(too_old(&dir, 1020).len(), 1);
+        // The newest few stay, however large they are.
+        assert_eq!(too_old(&dir, 0).len(), 6 - KEEP_ALWAYS);
+
+        // Playing on changes the player's file and none of the copies.
+        write(&g, BATTLE, "turn 2");
+        for id in ids(&dir) {
+            let size = fs::metadata(dir.join(id).join(BATTLE)).unwrap().len();
+            assert_eq!(size, 1000);
         }
     }
 
@@ -445,7 +608,7 @@ mod tests {
         write(&g, CAMPAIGN, "day 2");
         let v = view(&g).unwrap();
         write(&g, CAMPAIGN, "day 30, much later");
-        let e = restore(&g, &v.copies[0].id, true, true, &v.seen).unwrap_err();
+        let e = restore(&g, &v.copies[0].id, ALL, &v.seen).unwrap_err();
         assert!(e.contains("changed since"), "{e}");
         assert_eq!(read(&g, CAMPAIGN).as_deref(), Some("day 30, much later"));
         assert_eq!(view(&g).unwrap().copies.len(), 1);
@@ -468,7 +631,7 @@ mod tests {
         keep(&g).unwrap();
         let copies = folder(&g).unwrap();
         assert_eq!(list(&copies.join(&ids(&copies)[0])).unwrap().len(), 3);
-        put_back(&g, 1, true, true).unwrap();
+        put_back(&g, 1, ALL).unwrap();
         for skipped in SKIP {
             assert_eq!(read(&g, skipped).as_deref(), Some("changed"));
         }
@@ -510,7 +673,7 @@ mod tests {
             "1-play/../..",
             "1-play",
         ] {
-            assert!(restore(&g, bad, true, true, &seen).is_err(), "{bad}");
+            assert!(restore(&g, bad, ALL, &seen).is_err(), "{bad}");
         }
         assert_eq!(read(&g, CAMPAIGN).as_deref(), Some("day 1"));
     }
@@ -530,11 +693,11 @@ mod tests {
         std::os::unix::fs::symlink(&outside, &campaigns).unwrap();
         write(&g, "display.cfg", "high");
 
-        assert!(put_back(&g, 0, true, true).is_err());
+        assert!(put_back(&g, 0, ALL).is_err());
         let kept = fs::read_to_string(outside.join("front.json")).unwrap();
         assert_eq!(kept, "private");
         assert_eq!(read(&g, "display.cfg").as_deref(), Some("high"));
-        put_back(&g, 1, false, true).unwrap();
+        put_back(&g, 1, &[Kind::Settings]).unwrap();
         assert_eq!(read(&g, "display.cfg").as_deref(), Some("low"));
     }
 }

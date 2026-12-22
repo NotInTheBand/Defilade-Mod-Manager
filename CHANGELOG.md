@@ -9,7 +9,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Get a warning before you add or turn on a mod that can do things outside the game, such as going online or starting other programs.
 - Copy a preset as text for Discord, and make a preset from a list someone posted.
 - Presets keep a place for mods you don't have yet, and show which ones to download.
-- Undo damage to your saves: your campaign and game settings are copied before each game with mods, and you can put them back.
+- Undo damage to your saves: your campaign, saved battles and game settings are copied before each game with mods, and you can choose which to put back.
 - Get told when a newer version of this manager is out, and where to download it.
 - The Nexus Mods download now also checks for updates to your mods and DefiladeSE. You can turn all update checks off in Options.
 - Read what changed in each version of the manager.
