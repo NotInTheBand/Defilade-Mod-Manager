@@ -16,6 +16,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 const DEFAULT: i64 = 100;
+/// The furthest a mod may be from zero before it is brought closer. A mod that asks for the
+/// highest number there is would otherwise leave no room for one after it.
+const FURTHEST: i64 = 1 << 40;
 /// Our own key in `mod.json`. DefiladeSE ignores keys it doesn't know.
 const OWN: &str = "dmm_own_priority";
 
@@ -142,9 +145,10 @@ fn readable(game: &Game) -> Vec<Mod> {
 fn write(game: &Game, sorted: &[Mod]) -> Result<()> {
     let mut last: Option<(i64, &str)> = None;
     for m in sorted {
+        let own = m.priority.clamp(-FURTHEST, FURTHEST);
         let priority = match last {
-            Some(l) if (m.priority, m.id.as_str()) <= l => l.0 + i64::from(m.id.as_str() <= l.1),
-            _ => m.priority,
+            Some(l) if (own, m.id.as_str()) <= l => l.0 + i64::from(m.id.as_str() <= l.1),
+            _ => own,
         };
         if priority != m.priority {
             let path = mods::path_of(game, m).join("mod.json");
@@ -232,6 +236,27 @@ mod tests {
         assert_eq!(json["name"], "d");
         assert!(set(&g, &keys(&g, &["a", "b"])).is_err());
         assert!(set(&g, &keys(&g, &["a", "a", "b", "c"])).is_err());
+    }
+
+    #[test]
+    fn orders_around_a_mod_with_the_highest_priority() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for (id, priority) in [
+            ("a", 100),
+            ("b", 100),
+            ("last", i64::MAX),
+            ("first", i64::MIN),
+        ] {
+            add(&g.mod_roots[0], id, "");
+            let json = format!(r#"{{"id":"{id}","priority":{priority}}}"#);
+            std::fs::write(g.mod_roots[0].join(id).join("mod.json"), json).unwrap();
+        }
+        assert_eq!(ids(&g), ["first", "a", "b", "last"]);
+        for want in [["last", "b", "a", "first"], ["first", "last", "a", "b"]] {
+            set(&g, &keys(&g, &want)).unwrap();
+            assert_eq!(ids(&g), want);
+        }
     }
 
     #[test]

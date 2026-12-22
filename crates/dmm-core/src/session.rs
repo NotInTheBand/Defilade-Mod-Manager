@@ -7,16 +7,18 @@
 
 use crate::{
     closing, ctx, exits,
-    extender::{self, Status},
+    extender::{self, Before, Status},
     game::{Build, Game},
-    report, saves, Result,
+    report,
+    saves::{self, LeftOut},
+    Result,
 };
 use std::cell::{OnceCell, RefCell};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
 
 /// Holds the id of the process that will put things back.
 const MARKER: &str = "dmm-session";
@@ -73,7 +75,10 @@ fn processes(build: Build) -> Vec<Process> {
         Build::Windows => usize::MAX,
         Build::Mac => 1,
     };
-    let game = system.processes().values().filter(|p| {
+    let there = system.processes().values();
+    // One that has ended can stay listed until the program that started it takes notice.
+    let there = there.filter(|p| p.status() != ProcessStatus::Zombie);
+    let game = there.filter(|p| {
         is_game(p.name(), build)
             || p.exe().is_some_and(|e| is_game(e.as_os_str(), build))
             || p.cmd().iter().take(args).any(|a| is_game(a, build))
@@ -113,6 +118,18 @@ pub fn guarded(game: &Game) -> bool {
     })
 }
 
+/// The process that will put things back.
+fn holder(game: &Game) -> Option<u32> {
+    let text = fs::read_to_string(marker(game)?).ok()?;
+    text.split_whitespace().next()?.parse().ok()
+}
+
+/// Whether the guard this process started is at work. Only then can the game start with mods,
+/// because nothing else would take them out again.
+pub fn taken_over(game: &Game) -> bool {
+    holder(game).is_some_and(|pid| pid != std::process::id())
+}
+
 /// Whether a program is this app. Its file name differs between the downloads, and people
 /// can rename it, so `own`, the name this copy runs under, counts too.
 fn is_manager(program: &OsStr, own: Option<&OsStr>) -> bool {
@@ -133,12 +150,13 @@ pub fn tidy(game: &Game, spawn_guard: impl FnOnce() -> Result<()>) -> Result<()>
 }
 
 fn tidy_when(game: &Game, running: bool, spawn_guard: impl FnOnce() -> Result<()>) -> Result<()> {
-    if extender::folder(game).is_none() || guarded(game) {
+    if guarded(game) {
         return Ok(());
     }
     if !running {
         return restore(game);
     }
+    // Without its folder there is no place to mark, so that waits until the game closes.
     if !extender::is_live(game) {
         return Ok(());
     }
@@ -164,18 +182,18 @@ fn restore(game: &Game) -> Result<()> {
 }
 
 /// Starts the game, with mods if DefiladeSE is installed. `spawn_guard` starts a process
-/// that calls `guard`; `launch` asks Steam to start the game. Returns how many saved battles
-/// were too much to copy.
+/// that calls `guard`; `launch` asks Steam to start the game. Returns what
+/// the copy of the saves doesn't have.
 pub fn play(
     game: &Game,
     spawn_guard: impl FnOnce() -> Result<()>,
     launch: impl FnOnce() -> Result<()>,
-) -> Result<usize> {
+) -> Result<LeftOut> {
     if active(game) {
         return Err("Defilade is already running or starting".into());
     }
     if extender::status(game) != Status::Installed {
-        return launch().map(|()| 0);
+        return launch().map(|()| LeftOut::default());
     }
     // First, so that a full disk stops this before anything else has changed.
     let left_out = saves::keep(game)?;
@@ -196,6 +214,8 @@ pub fn play(
 /// Waits for the game to start and close again, then makes it vanilla.
 pub fn guard(dir: &Path) -> Result<()> {
     let game = Game::at(dir).ok_or("Defilade isn't in that folder")?;
+    // Before `play` hears from us and starts the game, so before any mod runs.
+    let before = Before::take(&game);
     mark(&game)?;
     // When the game started, and which version of it. Steam may update it before that.
     let first = OnceCell::new();
@@ -211,27 +231,59 @@ pub fn guard(dir: &Path) -> Result<()> {
         }
         since.is_some()
     };
-    wait_for_end(running, Duration::from_secs(300), Duration::from_secs(2));
-    // Before restoring, because the window stops watching once that is done.
-    if let Some((since, build)) = first.into_inner() {
-        let _ = report::record(&game, since, build, &watcher.into_inner().exits(game.build));
+    let wanted = || {
+        let there = marker(&game).is_some_and(|m| m.is_file());
+        // Not being able to read it for a moment means nothing.
+        there && holder(&game).is_none_or(|pid| pid == std::process::id())
+    };
+    wait_for_end(
+        running,
+        wanted,
+        Duration::from_secs(300),
+        Duration::from_secs(2),
+    );
+    if first.get().is_none() && holder(&game).is_some() && !wanted() {
+        return Ok(()); // Starting the game failed, and another guard has the next try.
     }
-    let mut result = restore(&game);
+    let mut changed = Vec::new();
+    let mut put_back = || {
+        if let Some(before) = &before {
+            before.repair_library(&game, &mut changed)?;
+        }
+        extender::disarm(&game, false)?;
+        match &before {
+            Some(before) => before.repair_rest(&game, &mut changed),
+            None => Ok(()),
+        }
+    };
+    let mut result = put_back();
     for _ in 0..15 {
         if result.is_ok() {
             break;
         }
         std::thread::sleep(Duration::from_secs(2));
-        result = restore(&game);
+        result = put_back();
     }
-    result
+    // Only now, because this reads what mods wrote and nothing in there may get in the way of
+    // the above. The window goes on watching until the marker is gone.
+    if let Some((since, build)) = first.into_inner() {
+        let exits = watcher.into_inner().exits(game.build);
+        let _ = report::record(&game, since, build, &exits, &changed);
+    }
+    result.and_then(|()| restore(&game))
 }
 
-/// `start_limit` is how long Steam may take to start the game before giving up.
-fn wait_for_end(running: impl Fn() -> bool, start_limit: Duration, step: Duration) {
+/// `start_limit` is how long Steam may take to start the game before giving up. Until then it
+/// also stops once this isn't `wanted` any more.
+fn wait_for_end(
+    running: impl Fn() -> bool,
+    wanted: impl Fn() -> bool,
+    start_limit: Duration,
+    step: Duration,
+) {
     let begun = Instant::now();
     while !running() {
-        if begun.elapsed() > start_limit {
+        if begun.elapsed() > start_limit || !wanted() {
             return;
         }
         std::thread::sleep(step);
@@ -500,9 +552,10 @@ mod tests {
             step.set(step.get() + 1);
             matches!(step.get(), 3..=5 | 7..=9)
         };
-        wait_for_end(running, ms(5000), ms(1));
+        wait_for_end(running, || true, ms(5000), ms(1));
         assert_eq!(step.get(), 12);
-        wait_for_end(|| false, ms(5), ms(1));
+        wait_for_end(|| false, || true, ms(5), ms(1));
+        wait_for_end(|| false, || false, ms(60_000), ms(1));
     }
 
     #[test]
