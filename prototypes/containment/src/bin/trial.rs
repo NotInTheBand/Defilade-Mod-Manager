@@ -233,6 +233,7 @@ mod trial {
             for q in [
                 "Did the game open and look right?",
                 "Did the F9 mod menu open?",
+                "Did \"Open mods/ Folder\" in the F9 menu open the folder?",
                 "Did saving and loading work?",
                 "Did sound work?",
                 "Did the Steam overlay open (Shift+Tab)?",
@@ -274,12 +275,25 @@ mod trial {
                 return fail("The fence didn't pass its check, so the game wasn't started. Please send back \"Send this.txt\".");
             }
             let command = format!("\"{}\"", text(&game.join("Defilade.exe")));
+            // The fenced game can't open Explorer, so it asks this program to.
+            let event = format!("Local\\defilade-ask-{}", std::process::id());
+            let mut asked = containment::ask::Listener::new(&event, &game.join("mods"))?;
+            if fence {
+                env::set_var("DMM_ASK", &event);
+            } else {
+                env::remove_var("DMM_ASK");
+            }
             let mode = if fence { Mode::Tight } else { Mode::Medium };
             let begun = Instant::now();
             let (process, _) = launch(mode, &command, Some(&text(game)))?;
             println!("The game is starting. Keep this window open until you have closed the game.");
+            let mut requests = String::new();
             let code = loop {
-                if let Some(code) = wait(process, 1000) {
+                if let Some(what) = asked.answer() {
+                    println!("{what}");
+                    requests += &format!("\n{what}");
+                }
+                if let Some(code) = wait(process, 300) {
                     break code;
                 }
             };
@@ -288,7 +302,7 @@ mod trial {
                 std::thread::sleep(std::time::Duration::from_secs(1));
             }
             let seconds = begun.elapsed().as_secs();
-            Ok((check, format!("closed after {seconds}s with code {code} (0 = normal)")))
+            Ok((check, format!("closed after {seconds}s with code {code} (0 = normal){requests}")))
         }
 
         fn clean(&self) -> Result<()> {

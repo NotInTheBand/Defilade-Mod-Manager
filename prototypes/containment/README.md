@@ -6,6 +6,7 @@ working and without administrator rights? This is an experiment. The app doesn't
 - `src/lib.rs`: the Windows fences. `Mode::Tight` is the one to build on. Its last function stands in for
   the library the loader replaces: the game Steam started starts itself again inside the fence and waits.
 - `src/bin/probe.rs`: tries what a hostile mod might, and what the game needs.
+- `src/ask.rs`: how the fenced game asks for the mods folder to be opened from outside.
 - `mac.c`, `mac.sh`: the same for Mac. `linux.sh`: for Linux, with a stand-in for Proton.
 - `godot`: a small game for the engine version Defilade uses.
 - `windows.ps1` and `.github/workflows/containment.yml`: run it all on GitHub's machines, on this branch only.

@@ -20,7 +20,8 @@ If you only have time for two, do A and then B.
 
 IN EACH ROUND
 1. Wait for the main menu. Is there picture and sound?
-2. Press F9. Does the mod menu open?
+2. Press F9. Does the mod menu open? Does "Open mods/ Folder" show the folder? It is
+   the copy's folder. In B and D this program opens it for the game.
 3. Start a game, save it, and load the save.
 4. Press Shift+Tab. Does the Steam overlay open?
 5. Open or join a lobby, and send or accept an invite if a friend is around.

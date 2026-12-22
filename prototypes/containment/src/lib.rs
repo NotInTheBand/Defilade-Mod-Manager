@@ -2,6 +2,8 @@
 //! None of them needs administrator rights.
 #![cfg(windows)]
 
+pub mod ask;
+
 use std::ffi::c_void;
 use std::io::{Error, Result};
 use std::mem::{size_of, zeroed};
@@ -108,6 +110,16 @@ fn user_and_logon(token: HANDLE) -> Result<(String, Option<String>)> {
             .filter_map(|g| sid_text(g.Sid).ok())
             .find(|s| s.starts_with("S-1-5-5-"));
         Ok((user, logon))
+    }
+}
+
+fn own_user() -> Result<String> {
+    unsafe {
+        let mut own = null_mut();
+        check(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut own))?;
+        let user = user_and_logon(own)?.0;
+        CloseHandle(own);
+        Ok(user)
     }
 }
 
@@ -450,6 +462,9 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
             Some(f) => log(format!("guard said {}", f(get, library, init))),
             None => log("no guard".into()),
         }
+    }
+    if std::env::var_os("DMM_ASK").is_some() {
+        log(format!("mods folder button: {:?}", ask::install()));
     }
     let loader = std::env::var("DMM_TRIAL_LOADER").unwrap_or_default();
     let Some(f) = entry(load(&loader), c"sentry_gdextension_init") else {

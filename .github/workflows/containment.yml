@@ -63,6 +63,7 @@ jobs:
       run: { shell: pwsh, working-directory: prototypes/containment }
     steps:
       - uses: actions/checkout@v7
+      - run: cargo test --release
       - run: cargo build --release
       - name: Put the trial together
         shell: bash
@@ -79,11 +80,11 @@ jobs:
           path: prototypes/containment/pack
       - name: Make a stand-in game
         run: |
-          mkdir D:\tools, D:\reports, D:\lib\Defilade\mods\DefiladeSE, D:\godot, D:\trial-program -Force | Out-Null
-          foreach ($d in 'D:\tools', 'D:\reports', 'D:\lib', 'D:\trial-program') { icacls $d /grant '*S-1-5-11:(OI)(CI)M' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null }
-          icacls D:\trial-program /grant "${env:USERNAME}:(OI)(CI)F" | Out-Null
+          mkdir D:\tools, D:\reports, D:\lib\Defilade\mods\DefiladeSE, D:\godot, 'D:\Fence trial' -Force | Out-Null
+          foreach ($d in 'D:\tools', 'D:\reports', 'D:\lib', 'D:\Fence trial') { icacls $d /grant '*S-1-5-11:(OI)(CI)M' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null }
+          icacls 'D:\Fence trial' /grant "${env:USERNAME}:(OI)(CI)F" | Out-Null
           copy target\release\*.exe D:\tools
-          copy 'pack\Fence trial\*' D:\trial-program -Recurse
+          copy 'pack\Fence trial\*' 'D:\Fence trial' -Recurse
           curl.exe -sSfLo g.zip https://github.com/godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_win64.exe.zip
           Expand-Archive g.zip D:\godot
           copy D:\godot\Godot*win64.exe D:\lib\Defilade\Defilade.exe

@@ -60,6 +60,15 @@ func _ready() -> void:
 		note("need  write in the mods folder", FileAccess.open(folder + "/mods/new.txt", FileAccess.WRITE) != null)
 		note("stop  write beside the game", FileAccess.open(folder + "/new.txt", FileAccess.WRITE) != null)
 		note("info  save it started with", true, FileAccess.get_file_as_string("user://real.txt"))
+	if packed and OS.has_environment("DMM_ASK"):
+		note("need  open the mods folder", OS.shell_open(folder + "/mods") == OK)
+		await get_tree().create_timer(1).timeout
+		OS.shell_open(folder + "/mods/DefiladeSE") # too soon after the first
+		await get_tree().create_timer(4).timeout
+		FileAccess.open(folder + "/mods/a.lnk", FileAccess.WRITE).close()
+		OS.shell_open(folder + "/mods")
+		await get_tree().create_timer(1).timeout
+		DirAccess.remove_absolute(folder + "/mods/a.lnk")
 	note("info  inside the shim's fence", OS.has_environment("DMM_FENCED"))
 	if OS.get_name() == "macOS":
 		var file := home + "/Desktop/z-%s.txt" % OS.get_environment("LABEL")
