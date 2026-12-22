@@ -8,7 +8,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 
 ## Layout
 
-- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `settings.rs` mod settings, `install.rs` installs what an archive holds, `unpack.rs` safely unpacks `.zip`, `.7z` and `.rar`, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `nexus.rs` does the same for mods and finds their author and page, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
+- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `settings.rs` mod settings, `scan.rs` looks through files and folders for mods and flags duplicates before anything is installed, `install.rs` installs what an archive or unpacked folder holds, `unpack.rs` safely unpacks `.zip`, `.7z` and `.rar`, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `nexus.rs` does the same for mods and finds their author and page, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
 - `src-tauri`: thin Tauri commands over the core.
 - `ui`: the page. Mod text is untrusted, so set it with `textContent`, never `innerHTML`.
 - `.github/workflows/build.yml`: lints, tests, builds and test-installs on all three systems. Run by hand with `draft_release` ticked, it also makes a draft GitHub release with the text in `.github/release-notes.md`. Only the user publishes it.

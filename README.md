@@ -8,6 +8,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 
 - Finds Defilade in any Steam library, or lets you choose the folder.
 - Installs mods from the `.zip`, `.7z` and `.rar` files you download, including updates to mods you already have.
+- Adds a whole folder of mods at once, and points out duplicates before it installs anything.
 - Turns mods on and off, and removes them.
 - Saves presets, so you can switch between mod lists.
 - Changes the order mods load in, and the mods' own settings.
@@ -44,12 +45,24 @@ For a test build of the newest code, open the latest successful run on the [Acti
 1. Start Defilade once, then quit it.
 2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it. On Mac, pick the MacOS file under Optional files.
 3. In the manager, choose **Add mods** and pick that file.
-4. Install other mods the same way.
+4. Install other mods the same way, or [a whole folder at once](#add-many-mods-at-once).
 5. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
 
 Close the game before you change mods. The game reads them when it starts, and DefiladeSE can overwrite changes made while it is running.
 
 Mods are scripts that run with the same access to your computer as the game. Only install ones you trust.
+
+### Add many mods at once
+
+Drag files or folders onto the window, or choose **Add mods**, then **Choose a folder**. The manager looks through the folder and the ones inside it for `.zip`, `.7z` and `.rar` files and for mods that are already unpacked. Your own files stay where they are.
+
+If there is more than one mod, or something to point out, you see a list first and nothing is installed until you choose **Add**:
+
+- If the same mod is in there more than once, the one that looks newest is ticked. That goes by the mod's version, then by the upload time in the name Nexus Mods gave the file, then by the file's date.
+- Mods you already have are marked as an update, older, or already installed. Older and already installed ones aren't ticked.
+- Files that can't be installed are listed with the reason, and don't stop the rest.
+
+The manager also tells you if a mod is already installed twice.
 
 ### Presets
 
