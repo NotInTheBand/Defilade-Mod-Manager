@@ -32,3 +32,10 @@ func set_cam_pitch(_v: float) -> void:
 
 func spawn_dust(_at: Vector3, _size: float = 1.0) -> void:
 	pass
+
+func go_online() -> void:
+	net_game = Node.new()
+	add_child(net_game)
+	var session: Node = load("res://net_session.gd").new()
+	session.name = "NetSession"
+	net_game.add_child(session)

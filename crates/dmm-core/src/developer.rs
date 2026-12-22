@@ -24,6 +24,11 @@ use std::path::{Path, PathBuf};
 /// Also its id. `install` refuses a mod that calls itself this.
 pub(crate) const FOLDER: &str = "dmm_developer";
 const HELPER: &str = include_str!("../developer/helper.gd");
+/// What finds hidden mistakes, in the helper's folder too.
+const PARTS: [(&str, &str); 2] = [
+    ("watch.gd", include_str!("../developer/watch.gd")),
+    ("builtins.json", include_str!("../developer/builtins.json")),
+];
 const TEMPLATE: &str = include_str!("../developer/template.gd");
 const REQUEST: &str = "request.json";
 /// How much of a log is handed over at a time.
@@ -35,6 +40,8 @@ pub struct Config {
     pub on: bool,
     /// Reload mods in the running game when one of `mods` changes.
     pub reload: bool,
+    /// Load `mods` with checks for what the released game passes over without a word.
+    pub find_mistakes: bool,
     /// Ids of the mods the person is working on.
     pub mods: Vec<String>,
     /// The person's own Godot, for checking scripts.
@@ -46,6 +53,7 @@ impl Default for Config {
         Config {
             on: false,
             reload: true,
+            find_mistakes: false,
             mods: vec![],
             godot: None,
         }
@@ -105,6 +113,7 @@ pub(crate) fn is_ours(dir: &Path) -> bool {
     let known = |e: fs::DirEntry| {
         let name = e.file_name().to_string_lossy().into_owned();
         ["mod.json", "main.gd", REQUEST, "request.json.tmp"].contains(&name.as_str())
+            || PARTS.iter().any(|(part, _)| *part == name)
             || is_log(&name)
     };
     dir.file_name().is_some_and(|n| n == FOLDER)
@@ -139,7 +148,9 @@ pub fn prepare(game: &Game, config: &Config) -> Result<()> {
     }
     ctx(fs::create_dir_all(&dir), what)?;
     write_json(&dir.join("mod.json"), &manifest(), what)?;
-    ctx(fs::write(dir.join("main.gd"), HELPER), what)?;
+    for (name, text) in PARTS.into_iter().chain([("main.gd", HELPER)]) {
+        ctx(fs::write(dir.join(name), text), what)?;
+    }
     // It can be switched off in the F9 menu like any mod, but here it was just asked for.
     mods::switch_on_in_game(game, FOLDER)?;
     request(game, config, false)
@@ -159,6 +170,7 @@ pub fn request(game: &Game, config: &Config, now: bool) -> Result<()> {
         "reload": last.unwrap_or(0) + u64::from(now),
         "auto": config.reload,
         "watch": config.mods,
+        "find_mistakes": config.find_mistakes,
     });
     write_json(&file, &request, "Could not reach the developer helper")
 }
@@ -455,7 +467,7 @@ mod tests {
         request(&g, &on(), false).unwrap();
         assert_eq!(
             asked(),
-            json!({"reload": 1, "auto": true, "watch": ["mine"]})
+            json!({"reload": 1, "auto": true, "watch": ["mine"], "find_mistakes": false})
         );
 
         prepare(&g, &Config::default()).unwrap();

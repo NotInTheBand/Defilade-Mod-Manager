@@ -94,7 +94,7 @@ let report = {
 };
 let switches = ["single_process_sp", "show_corner_badge"];
 const link = { root: 0, entry: "drone", active_folder: true, folder: "D:\\Projects\\drone-controls" };
-const developer = { on: ["developer", "devgame"].includes(state), reload: true, mods: ["names", "drone"], godot: state === "devgame" ? "C:\\Tools\\Godot_v4.7.1-stable_win64.exe" : null, links: [link] };
+const developer = { on: ["developer", "devgame"].includes(state), reload: true, find_mistakes: state === "devgame", mods: ["names", "drone"], godot: state === "devgame" ? "C:\\Tools\\Godot_v4.7.1-stable_win64.exe" : null, links: [link] };
 const said = (time, level, mod, text, file = "", line = 0, more = {}) => ({ time, level, mod, text, file, line, trace: [], skipped: 0, battle: false, ...more });
 const gameLog = state !== "devgame" ? [] : [
   said("21:14:02", "info", "DefiladeSE", "Loaded mod: Longer Sight Ranges v0.9.1 by Marl"),
@@ -197,6 +197,7 @@ const commands = {
   change_setting: change((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),
   developer_mode: change(({ on }) => { developer.on = on; }),
   developer_reload_on_save: ({ on }) => { developer.reload = on; },
+  developer_find_mistakes: ({ on }) => { developer.find_mistakes = on; },
   developer_work_on: ({ key, on }) => { const { id } = find({ key }); developer.mods = developer.mods.filter((m) => m !== id).concat(on ? id : []); },
   developer_new_mod: change(({ name, author }) => {
     const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
@@ -205,6 +206,7 @@ const commands = {
     developer.mods.push(id);
     return id;
   }),
+  developer_notes: () => {},
   developer_look: change(() => ({ path: "D:\\Projects\\my-radio", id: "my_radio", name: "My Radio", findings: [online] })),
   developer_link: change(({ path }) => {
     mods.push(mod("my_radio", "My Radio", "0.2.0", "Osprey9", "", [], { source: null }));

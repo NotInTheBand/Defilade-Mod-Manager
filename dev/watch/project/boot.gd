@@ -5,6 +5,8 @@ func _ready() -> void:
 	var root := get_tree().root
 	var game: Node = load("res://game.gd").new()
 	game.name = "Main"
+	if OS.has_environment("ONLINE"):
+		game.go_online()
 	root.add_child.call_deferred(game)
 	await get_tree().process_frame
 	var file := OS.get_executable_path().get_base_dir().path_join("mods/DefiladeSE/core/DefiladeSE.gd")
@@ -15,6 +17,8 @@ func _ready() -> void:
 	se.name = "DefiladeSE"
 	root.add_child(se)
 	await get_tree().create_timer(0.5).timeout
+	if OS.has_environment("MENU"):
+		return
 	game.begin()
 	var frames := int(OS.get_environment("FRAMES")) if OS.has_environment("FRAMES") else 0
 	if frames:
@@ -25,6 +29,8 @@ func _ready() -> void:
 		print("TIME per tick: %.1f us" % (float(Time.get_ticks_usec() - start) / frames))
 	await get_tree().create_timer(1.0).timeout
 	game.lose_one()
+	if OS.has_environment("RELOAD"):
+		se.reload_all_mods()
 	await get_tree().create_timer(1.0).timeout
 	print("END reached")
 	get_tree().quit()

@@ -286,3 +286,6 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #new-mod-dialog label { display: block; margin: 12px 0 4px; }
 #new-mod-dialog input { width: 100%; }
 #new-mod-problem { margin-top: 10px; }
+
+/* A button below a setting. */
+.after { margin-top: 10px; }
