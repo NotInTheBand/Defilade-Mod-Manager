@@ -11,8 +11,11 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+const MAX_JSON: u64 = 16 * 1024 * 1024;
 
 /// The parts of `mod.json` shown to the person. Real mods vary, so anything missing or of
 /// an unexpected type is left empty instead of failing the whole mod.
@@ -60,7 +63,13 @@ impl Manifest {
 
 pub(crate) fn read_json(path: &Path) -> Result<Value> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let bytes = ctx(fs::read(path), format!("Could not read {name}"))?;
+    // Read again at every refresh, so a huge one would lock up the app.
+    let mut bytes = Vec::new();
+    let read = fs::File::open(path).and_then(|f| f.take(MAX_JSON + 1).read_to_end(&mut bytes));
+    ctx(read, format!("Could not read {name}"))?;
+    if bytes.len() as u64 > MAX_JSON {
+        return Err(format!("{name} is too large"));
+    }
     let text = String::from_utf8_lossy(&bytes);
     let json: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
         .map_err(|e| format!("{name} is not valid: {e}"))?;

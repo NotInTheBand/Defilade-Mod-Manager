@@ -6,6 +6,7 @@ Only versions that players could download are listed, newest first. The manager 
 
 - Add a whole folder of mods at once, or drag files and folders onto the window.
 - See duplicates, older versions and files that can't be installed before anything is added.
+- Get a warning before you add or turn on a mod that can do things outside the game, such as going online or starting other programs.
 - Copy a preset as text for Discord, and make a preset from a list someone posted.
 - Presets keep a place for mods you don't have yet, and show which ones to download.
 - See mods that clash over a key or a value, and change just that part. You can undo each change.

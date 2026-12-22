@@ -874,12 +874,14 @@ dependencies = [
 name = "dmm-core"
 version = "0.6.0-test.3"
 dependencies = [
+ "memchr",
  "rars",
  "regex",
  "semver",
  "serde",
  "serde_json",
  "sevenz-rust2",
+ "sha2",
  "sysinfo",
  "tempfile",
  "ureq",
