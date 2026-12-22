@@ -1,0 +1,44 @@
+Defilade Mod Manager installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/). It is an unofficial community project, and this is an early version, so back up your saves before modding.
+
+## Download
+
+| System | File |
+| --- | --- |
+| Windows | `Defilade-Mod-Manager-{{version}}-windows-setup.exe` |
+| Mac (Apple silicon and Intel) | `Defilade-Mod-Manager-{{version}}-mac.dmg` |
+| Steam Deck and most Linux systems | `Defilade-Mod-Manager-{{version}}-linux.AppImage` |
+| Ubuntu, Debian and similar | `Defilade-Mod-Manager-{{version}}-linux.deb` |
+
+These builds aren't signed with a paid certificate, so your system may warn you the first time:
+
+- **Windows:** if SmartScreen appears, choose **More info**, then **Run anyway**.
+- **Mac:** drag the app to Applications and try to open it. Then go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**.
+- **Linux AppImage:** allow the file to run as a program in its properties, or use `chmod +x`.
+
+## What it does
+
+- Finds Defilade in your Steam libraries.
+- Installs mods from the `.zip` files you download, and updates ones you already have.
+- Turns mods on and off, and removes them.
+- Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
+- Shows when a mod needs another mod that is missing or off.
+- Starts the game with mods, while starting it from Steam stays vanilla (Windows and Linux).
+
+It never changes `Defilade.exe` or `Defilade.pck`.
+
+## Getting started
+
+1. Start Defilade once, then quit it.
+2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it.
+3. In the manager, choose **Install from .zip** and pick that file. Install other mods the same way.
+4. Choose **Play with mods**, then press **F9** in the game to see your mods.
+
+Mods are scripts that run with the same access to your computer as the game. Only install ones you trust.
+
+## Known limits
+
+- Only the Windows version has been used with the real game. If you try it on Linux, Steam Deck or Mac, please [report how it goes](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues).
+- On Mac, DefiladeSE has to be installed by hand, and mods load whichever way you start the game.
+- Only `.zip` archives work. Unpack `.7z` and `.rar` files and zip the mod's folder.
+
+`SHA256SUMS.txt` lists checksums, if you want to check a download.
