@@ -9,7 +9,9 @@ use crate::{
     ctx, exits,
     extender::{self, Before, Status},
     game::{Build, Game},
-    report, saves, Result,
+    report,
+    saves::{self, LeftOut},
+    Result,
 };
 use std::cell::{OnceCell, RefCell};
 use std::ffi::OsStr;
@@ -168,18 +170,18 @@ fn restore(game: &Game) -> Result<()> {
 }
 
 /// Starts the game, with mods if DefiladeSE is installed. `spawn_guard` starts a process
-/// that calls `guard`; `launch` asks Steam to start the game. Returns how many saved battles
-/// were too much to copy.
+/// that calls `guard`; `launch` asks Steam to start the game. Returns what
+/// the copy of the saves doesn't have.
 pub fn play(
     game: &Game,
     spawn_guard: impl FnOnce() -> Result<()>,
     launch: impl FnOnce() -> Result<()>,
-) -> Result<usize> {
+) -> Result<LeftOut> {
     if active(game) {
         return Err("Defilade is already running or starting".into());
     }
     if extender::status(game) != Status::Installed {
-        return launch().map(|()| 0);
+        return launch().map(|()| LeftOut::default());
     }
     // First, so that a full disk stops this before anything else has changed.
     let left_out = saves::keep(game)?;

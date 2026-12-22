@@ -797,9 +797,9 @@ fn open_mods(app: AppHandle) -> Result<()> {
 }
 
 /// Starts the game through Steam, which also applies Proton on Linux. With DefiladeSE
-/// installed, mods are on for this run only. Returns how many saved battles weren't copied.
+/// installed, mods are on for this run only. Returns what wasn't copied.
 #[tauri::command(async)]
-fn play(app: AppHandle, busy: State<Busy>) -> Result<usize> {
+fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
     if !session::active(&game) {
