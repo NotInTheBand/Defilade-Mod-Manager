@@ -105,7 +105,8 @@ async function removeMod(mod) {
 
 function move(mod, to) {
   const mods = loadable();
-  const from = mods.indexOf(mod);
+  // By key, because a refresh replaces the objects.
+  const from = mods.findIndex((m) => sameKey(m, mod));
   if (from < 0 || to === from || to < 0 || to >= mods.length) return;
   mods.splice(to, 0, ...mods.splice(from, 1));
   run(() => invoke("reorder", { keys: mods.map(keyOf) }));
