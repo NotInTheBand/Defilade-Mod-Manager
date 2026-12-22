@@ -31,7 +31,9 @@ func _ready() -> void:
 	var f := FileAccess.open("user://save.txt", FileAccess.WRITE)
 	note("need  save", f != null)
 	var args := ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--second"]
-	note("need  start a second copy", OS.execute(OS.get_executable_path(), args) == 5)
+	var said := []
+	var code := OS.execute(OS.get_executable_path(), args, said, true)
+	note("need  start a second copy", code == 5, "" if code == 5 else "%d %s" % [code, "".join(said).right(600)])
 	var tcp := StreamPeerTCP.new()
 	tcp.connect_to_host("1.1.1.1", 443)
 	for i in 100:

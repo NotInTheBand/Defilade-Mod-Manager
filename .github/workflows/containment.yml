@@ -5,9 +5,6 @@ on:
     branches: [claude/project-thread-6kvjsj]
 permissions:
   contents: read
-concurrency:
-  group: containment
-  cancel-in-progress: true
 jobs:
   windows:
     strategy:
@@ -42,9 +39,15 @@ jobs:
         if: matrix.part == 'rights'
         run: D:\tools\fence.exe medium 0 '"C:\Program Files (x86)\Steam\steam.exe" -silent'
       - name: Test as an ordinary user
+        timeout-minutes: 10
         run: |
-          D:\tools\fence.exe medium 900 "cmd.exe /c pwsh -NoProfile -File $PWD\windows.ps1 D:\tools ${{ matrix.part }} > D:\reports\all.txt 2>&1"
+          D:\tools\fence.exe medium ${{ matrix.part == 'rights' && 500 || 200 }} "cmd.exe /c pwsh -NoProfile -File $PWD\windows.ps1 D:\tools ${{ matrix.part }} > D:\reports\all.txt 2>&1"
+          $code = $LASTEXITCODE
           Get-Content D:\reports\all.txt
+          if ($code) {
+            Get-CimInstance Win32_Process | Sort-Object CreationDate | Select-Object -Last 25 ProcessId, ParentProcessId, CommandLine | Format-Table -Wrap
+            exit $code
+          }
   mac:
     runs-on: macos-latest
     timeout-minutes: 10

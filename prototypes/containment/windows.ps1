@@ -34,7 +34,7 @@ Get-Process steam* | Format-Table Id, SessionId, Name
 foreach ($m in 'medium', 'low', 'fenced', 'fenced-low', 'appcontainer') {
   "`n===== $m"
   $env:LABEL = $m
-  & $fence $m 180 "$probe $reports\$m.txt"
+  & $fence $m 60 "$probe $reports\$m.txt"
   "$(Get-Date -f T) exit $LASTEXITCODE"
   Get-Content "$reports\$m.txt"
 }
@@ -49,7 +49,7 @@ $sids | ForEach-Object { icacls D:\godot /grant "*${_}:(OI)(CI)M" | Select-Objec
     $env:LABEL = "$driver-$m"
     $env:DMM_FENCED = '1'; $mode = $m
     if ($m -eq 'shim') { $env:DMM_FENCED = $null; $env:DMM_MODE = 'fenced'; $mode = 'medium' }
-    & $fence $mode 90 "$godot --path D:\godot\project --rendering-method $method --rendering-driver $driver --log-file $reports\godot-$env:LABEL.log"
+    & $fence $mode 25 "$godot --path D:\godot\project --rendering-method $method --rendering-driver $driver --log-file $reports\godot-$env:LABEL.log"
     "exit $LASTEXITCODE (7 is right)"
     Get-Content "$env:SAVE\report-$env:LABEL.txt"
     if ($LASTEXITCODE -ne 7) { Get-Content "$reports\godot-$env:LABEL.log" -Tail 25; Get-Process Godot* | Stop-Process -Force }
