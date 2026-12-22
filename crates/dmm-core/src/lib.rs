@@ -14,6 +14,7 @@ pub mod presets;
 pub mod scan;
 pub mod session;
 pub mod settings;
+pub mod share;
 mod unpack;
 pub mod updates;
 
