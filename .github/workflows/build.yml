@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Make a draft release from this build
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,6 +45,44 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test -p dmm-core
       - run: npx tauri build ${{ matrix.args }}
+      # Install what people will download, and check that it opens and stays open.
+      - name: Try the Windows installer
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-Item target/release/bundle/nsis/*-setup.exe).FullName
+          if ((Start-Process $setup /S -Wait -PassThru).ExitCode) { throw 'The installer failed' }
+          $dir = "$env:LOCALAPPDATA\Defilade Mod Manager"
+          $app = Start-Process "$dir\defilade-mod-manager.exe" -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { throw "The app closed with code $($app.ExitCode)" }
+          Stop-Process $app
+          $app.WaitForExit()
+          Start-Process "$dir\uninstall.exe" /S -Wait
+          # The uninstaller carries on in a second process.
+          for ($i = 0; (Test-Path "$dir\defilade-mod-manager.exe") -and $i -lt 30; $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\defilade-mod-manager.exe") { throw 'Uninstalling left the app behind' }
+      - name: Try the Mac disk image
+        if: matrix.name == 'mac'
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/dmm target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          cp -R "/tmp/dmm/Defilade Mod Manager.app" /Applications/
+          hdiutil detach /tmp/dmm
+          app="/Applications/Defilade Mod Manager.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo "$app/Contents/MacOS/defilade-mod-manager" -verify_arch arm64 x86_64
+          "$app/Contents/MacOS/defilade-mod-manager" & pid=$!
+          sleep 10
+          kill $pid
+      - name: Try the Linux packages
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get install -y xvfb ./target/release/bundle/deb/*.deb
+          chmod +x target/release/bundle/appimage/*.AppImage
+          # timeout gives 124 when it had to close the app, so anything else means it quit.
+          try() { code=0; timeout 15 xvfb-run -a "$@" || code=$?; test $code -eq 124; }
+          try defilade-mod-manager
+          APPIMAGE_EXTRACT_AND_RUN=1 try target/release/bundle/appimage/*.AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: defilade-mod-manager-${{ matrix.name }}
@@ -49,3 +92,44 @@ jobs:
             target/release/bundle/deb/*.deb
             target/release/bundle/appimage/*.AppImage
             target/universal-apple-darwin/release/bundle/dmg/*.dmg
+
+  # Only people who can edit the repository see a draft. Publishing it is done by hand.
+  draft-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: draft-release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+          merge-multiple: true
+      - name: Make the draft
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          tag="v$version"
+          mkdir release
+          name="release/Defilade-Mod-Manager-$version"
+          for ext in exe dmg AppImage deb; do
+            case $ext in exe) os=windows-setup ;; dmg) os=mac ;; *) os=linux ;; esac
+            find built -name "*_${version}_*.$ext" -exec mv {} "$name-$os.$ext" \;
+            test -f "$name-$os.$ext"
+          done
+          (cd release && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          sed "s/{{version}}/$version/g" .github/release-notes.md > notes.md
+
+          # Replace an earlier draft of this version, but never a published release.
+          draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$draft" = false ]; then
+            echo "::error::$tag is already published. Raise the version in Cargo.toml."
+            exit 1
+          elif [ "$draft" = true ]; then
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" release/* --draft --target "$GITHUB_SHA" \
+            --title "Defilade Mod Manager $version" --notes-file notes.md

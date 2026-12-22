@@ -17,7 +17,24 @@ It never changes `Defilade.exe` or `Defilade.pck`.
 
 ## Get it
 
-There is no release yet. For a test build, open the newest successful run on the [Actions page](https://github.com/NotInTheBand/Defilade-Mod-Manager/actions) while signed in to GitHub, and download the file for your system under Artifacts. The builds aren't signed, so Windows and Mac will warn you before opening them.
+Download the file for your system from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases).
+
+| System | File |
+| --- | --- |
+| Windows | `windows-setup.exe` |
+| Mac (Apple silicon and Intel) | `mac.dmg` |
+| Steam Deck and most Linux systems | `linux.AppImage` |
+| Ubuntu, Debian and similar | `linux.deb` |
+
+The builds aren't signed with a paid certificate, so your system may warn you the first time:
+
+- **Windows:** if SmartScreen appears, choose **More info**, then **Run anyway**.
+- **Mac:** drag the app to Applications and try to open it. Then go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**.
+- **Linux AppImage:** allow the file to run as a program in its properties, or use `chmod +x`.
+
+To update, close the game and the manager, then install the newer version the same way. Your mods and settings stay.
+
+For a test build of the newest code, open the latest successful run on the [Actions page](https://github.com/NotInTheBand/Defilade-Mod-Manager/actions) while signed in to GitHub, and look under Artifacts.
 
 ## Use it
 
@@ -81,3 +98,9 @@ npm run dev     # run the app
 npm test        # test the mod handling
 npm run build   # make an installer for your system
 ```
+
+### Make a release
+
+1. Set the new `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and update `.github/release-notes.md`. Push both to `main`.
+2. On the Actions page, open **Build**, choose **Run workflow**, tick **Make a draft release** and run it.
+3. When it finishes, check the draft on the Releases page and publish it. Nobody else can see it until then.
