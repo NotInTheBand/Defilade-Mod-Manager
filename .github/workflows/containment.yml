@@ -1,0 +1,38 @@
+# An experiment on this branch only. See prototypes/containment.
+name: Containment experiment
+on:
+  push:
+    branches: [claude/project-thread-6kvjsj]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run: { shell: pwsh, working-directory: prototypes/containment }
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release
+      - name: Set up
+        run: |
+          mkdir D:\tools, D:\godot, D:\drive, D:\lib, D:\reports -Force
+          copy target\release\*.exe D:\tools
+          curl.exe -sSfLo g.zip https://github.com/godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_win64.exe.zip
+          Expand-Archive g.zip D:\godot
+          copy godot D:\godot\project -Recurse
+          copy target\release\containment.dll D:\godot\project
+          mkdir D:\godot\project\.godot
+          'res://shim.gdextension' | Set-Content D:\godot\project\.godot\extension_list.cfg
+          # The permissions a new Windows drive has.
+          foreach ($d in 'D:\tools', 'D:\godot', 'D:\drive', 'D:\lib', 'D:\reports') { icacls $d /grant '*S-1-5-11:(OI)(CI)M' '*S-1-5-32-545:(OI)(CI)RX' }
+          icacls $env:USERPROFILE
+          curl.exe -sSfLo steam.exe https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe
+          Start-Process .\steam.exe /S -Wait
+          icacls 'C:\Program Files (x86)\Steam'
+      - name: Start Steam as an ordinary user
+        run: D:\tools\fence.exe medium 0 '"C:\Program Files (x86)\Steam\steam.exe" -silent'
+      - name: Test as an ordinary user
+        run: |
+          D:\tools\fence.exe medium 1500 "cmd.exe /c pwsh -NoProfile -File $PWD\windows.ps1 D:\tools > D:\reports\all.txt 2>&1"
+          Get-Content D:\reports\all.txt

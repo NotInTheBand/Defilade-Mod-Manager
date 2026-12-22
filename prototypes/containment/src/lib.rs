@@ -1,0 +1,306 @@
+//! Ways of starting a Windows program with fewer rights than the person who starts it.
+//! None of them needs administrator rights.
+#![cfg(windows)]
+
+use std::ffi::c_void;
+use std::io::{Error, Result};
+use std::mem::{size_of, zeroed};
+use std::ptr::{null, null_mut};
+use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, BOOL, HANDLE};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertSidToStringSidW,
+    ConvertStringSidToSidW,
+};
+use windows_sys::Win32::Security::Isolation::{
+    CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
+};
+use windows_sys::Win32::Security::*;
+use windows_sys::Win32::System::Environment::GetCommandLineW;
+use windows_sys::Win32::System::Threading::*;
+
+/// Stands for "the modded game" in file permissions. Folders the game may use are opened to it.
+pub const GAME_SID: &str = "S-1-9-5246700-1";
+const APP_CONTAINER: &str = "DefiladeFenceTest";
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Mode {
+    /// An ordinary program of a person who isn't an administrator.
+    Medium,
+    /// Can read what the person can, but change almost nothing.
+    Low,
+    /// Can only touch what is open to every user, or to `GAME_SID`.
+    Fenced,
+    FencedLow,
+    AppContainer,
+}
+
+impl Mode {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "medium" => Self::Medium,
+            "low" => Self::Low,
+            "fenced" => Self::Fenced,
+            "fenced-low" => Self::FencedLow,
+            "appcontainer" => Self::AppContainer,
+            _ => return None,
+        })
+    }
+}
+
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain([0]).collect()
+}
+
+fn check(ok: BOOL) -> Result<()> {
+    if ok == 0 {
+        Err(Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+fn sid(text: &str) -> Result<PSID> {
+    let mut sid = null_mut();
+    check(unsafe { ConvertStringSidToSidW(wide(text).as_ptr(), &mut sid) })?;
+    Ok(sid)
+}
+
+fn sid_text(sid: PSID) -> Result<String> {
+    unsafe {
+        let mut p = null_mut();
+        check(ConvertSidToStringSidW(sid, &mut p))?;
+        let len = (0..).take_while(|&i| *p.add(i) != 0).count();
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+        LocalFree(p.cast());
+        Ok(text)
+    }
+}
+
+/// The buffer is of u64 so that the structures in it are aligned.
+fn token_info(token: HANDLE, class: TOKEN_INFORMATION_CLASS) -> Result<Vec<u64>> {
+    unsafe {
+        let mut len = 0;
+        GetTokenInformation(token, class, null_mut(), 0, &mut len);
+        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
+        check(GetTokenInformation(token, class, buf.as_mut_ptr().cast(), len, &mut len))?;
+        Ok(buf)
+    }
+}
+
+fn user_and_logon(token: HANDLE) -> Result<(String, Option<String>)> {
+    unsafe {
+        let user = token_info(token, TokenUser)?;
+        let user = sid_text((*user.as_ptr().cast::<TOKEN_USER>()).User.Sid)?;
+        let groups = token_info(token, TokenGroups)?;
+        let groups = &*groups.as_ptr().cast::<TOKEN_GROUPS>();
+        let list = std::slice::from_raw_parts(groups.Groups.as_ptr(), groups.GroupCount as usize);
+        let logon = list
+            .iter()
+            .filter_map(|g| sid_text(g.Sid).ok())
+            .find(|s| s.starts_with("S-1-5-5-"));
+        Ok((user, logon))
+    }
+}
+
+fn set_integrity(token: HANDLE, level: &str) -> Result<()> {
+    let label = TOKEN_MANDATORY_LABEL {
+        Label: SID_AND_ATTRIBUTES { Sid: sid(level)?, Attributes: 0x20 },
+    };
+    check(unsafe {
+        SetTokenInformation(
+            token,
+            TokenIntegrityLevel,
+            (&raw const label).cast(),
+            (size_of::<TOKEN_MANDATORY_LABEL>() + 16) as u32,
+        )
+    })
+}
+
+fn token(mode: Mode) -> Result<HANDLE> {
+    unsafe {
+        let mut own = null_mut();
+        check(OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &mut own))?;
+        let (user, logon) = user_and_logon(own)?;
+        let mut new = null_mut();
+        let fenced = matches!(mode, Mode::Fenced | Mode::FencedLow);
+        if fenced {
+            // Every access is checked twice: as the person, and as only these. The person's
+            // own id is missing, so what only they may open stays closed.
+            let mut names = vec![
+                "S-1-1-0",      // Everyone
+                "S-1-5-32-545", // Users
+                "S-1-5-11",     // Authenticated Users
+                "S-1-5-4",      // Interactive
+                "S-1-5-12",     // Restricted, which may read most of the registry
+                GAME_SID,
+            ];
+            names.extend(logon.as_deref());
+            let sids = names
+                .iter()
+                .map(|s| Ok(SID_AND_ATTRIBUTES { Sid: sid(s)?, Attributes: 0 }))
+                .collect::<Result<Vec<_>>>()?;
+            check(CreateRestrictedToken(
+                own, DISABLE_MAX_PRIVILEGE, 0, null(), 0, null(),
+                sids.len() as u32, sids.as_ptr(), &mut new,
+            ))?;
+        } else {
+            check(CreateRestrictedToken(
+                own, LUA_TOKEN, 0, null(), 0, null(), 0, null(), &mut new,
+            ))?;
+        }
+        // New objects have to be open to the program that makes them.
+        let mut sddl = format!("D:(A;;GA;;;SY)(A;;GA;;;{user})");
+        if fenced {
+            sddl += &format!("(A;;GA;;;{GAME_SID})");
+        }
+        if let Some(l) = &logon {
+            sddl += &format!("(A;;GXGR;;;{l})");
+        }
+        let mut sd = null_mut();
+        check(ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            wide(&sddl).as_ptr(), 1, &mut sd, null_mut(),
+        ))?;
+        let (mut present, mut defaulted, mut acl) = (0, 0, null_mut());
+        check(GetSecurityDescriptorDacl(sd, &mut present, &mut acl, &mut defaulted))?;
+        let dacl = TOKEN_DEFAULT_DACL { DefaultDacl: acl };
+        check(SetTokenInformation(
+            new, TokenDefaultDacl, (&raw const dacl).cast(),
+            size_of::<TOKEN_DEFAULT_DACL>() as u32 + (*acl).AclSize as u32,
+        ))?;
+        let owner = TOKEN_OWNER { Owner: sid(&user)? };
+        check(SetTokenInformation(
+            new, TokenOwner, (&raw const owner).cast(), size_of::<TOKEN_OWNER>() as u32,
+        ))?;
+        let level = if matches!(mode, Mode::Low | Mode::FencedLow) {
+            "S-1-16-4096"
+        } else {
+            "S-1-16-8192"
+        };
+        set_integrity(new, level)?;
+        CloseHandle(own);
+        Ok(new)
+    }
+}
+
+pub fn app_container_sid() -> Result<PSID> {
+    unsafe {
+        let name = wide(APP_CONTAINER);
+        let mut sid = null_mut();
+        CreateAppContainerProfile(
+            name.as_ptr(), name.as_ptr(), name.as_ptr(), null(), 0, &mut sid,
+        );
+        if sid.is_null() {
+            let hr = DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid);
+            if hr < 0 {
+                return Err(Error::from_raw_os_error(hr));
+            }
+        }
+        Ok(sid)
+    }
+}
+
+pub fn app_container_sid_text() -> Result<String> {
+    sid_text(app_container_sid()?)
+}
+
+/// Starts a program. The caller owns the returned process handle.
+pub fn launch(mode: Mode, command: &str, folder: Option<&str>) -> Result<(HANDLE, u32)> {
+    unsafe {
+        let mut command = wide(command);
+        let folder = folder.map(wide);
+        let folder = folder.as_ref().map_or(null(), |f| f.as_ptr());
+        let mut pi: PROCESS_INFORMATION = zeroed();
+        let mut si: STARTUPINFOEXW = zeroed();
+        if mode == Mode::AppContainer {
+            si.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+            // Internet, being reachable from it, and the home network.
+            let mut caps = ["S-1-15-3-1", "S-1-15-3-2", "S-1-15-3-3"]
+                .iter()
+                .map(|s| Ok(SID_AND_ATTRIBUTES { Sid: sid(s)?, Attributes: 4 }))
+                .collect::<Result<Vec<_>>>()?;
+            let sc = SECURITY_CAPABILITIES {
+                AppContainerSid: app_container_sid()?,
+                Capabilities: caps.as_mut_ptr(),
+                CapabilityCount: caps.len() as u32,
+                Reserved: 0,
+            };
+            let mut size = 0;
+            InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut size);
+            let mut list = vec![0u64; size.div_ceil(8)];
+            si.lpAttributeList = list.as_mut_ptr().cast::<c_void>();
+            check(InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &mut size))?;
+            check(UpdateProcThreadAttribute(
+                si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES as usize,
+                (&raw const sc).cast(), size_of::<SECURITY_CAPABILITIES>(), null_mut(), null(),
+            ))?;
+            check(CreateProcessW(
+                null(), command.as_mut_ptr(), null(), null(), 0, EXTENDED_STARTUPINFO_PRESENT,
+                null(), folder, &si.StartupInfo, &mut pi,
+            ))?;
+        } else {
+            si.StartupInfo.cb = size_of::<STARTUPINFOW>() as u32;
+            let token = token(mode)?;
+            check(CreateProcessAsUserW(
+                token, null(), command.as_mut_ptr(), null(), null(), 0, 0,
+                null(), folder, &si.StartupInfo, &mut pi,
+            ))?;
+            CloseHandle(token);
+        }
+        CloseHandle(pi.hThread);
+        Ok((pi.hProcess, pi.dwProcessId))
+    }
+}
+
+/// The exit code, or `None` if it was still running after `ms`.
+pub fn wait(process: HANDLE, ms: u32) -> Option<u32> {
+    unsafe {
+        let mut code = 0;
+        let done = WaitForSingleObject(process, ms) == 0;
+        GetExitCodeProcess(process, &mut code);
+        done.then_some(code)
+    }
+}
+
+#[repr(C)]
+pub struct GdInit {
+    minimum_level: i32,
+    userdata: *mut c_void,
+    initialize: extern "C" fn(*mut c_void, i32),
+    deinitialize: extern "C" fn(*mut c_void, i32),
+}
+
+extern "C" fn nothing(_: *mut c_void, _: i32) {}
+
+/// What the game calls first in the library that the loader replaces. The game Steam started
+/// gets no further than this: it starts itself again inside the fence and waits.
+///
+/// # Safety
+/// Only for Godot to call.
+#[no_mangle]
+pub unsafe extern "C" fn sentry_gdextension_init(
+    _get_proc_address: *mut c_void,
+    _library: *mut c_void,
+    init: *mut GdInit,
+) -> u8 {
+    if std::env::var_os("DMM_FENCED").is_none() {
+        std::env::set_var("DMM_FENCED", "1");
+        let line = GetCommandLineW();
+        let len = (0..).take_while(|&i| *line.add(i) != 0).count();
+        let line = String::from_utf16_lossy(std::slice::from_raw_parts(line, len));
+        let mode = std::env::var("DMM_MODE").ok().and_then(|m| Mode::parse(&m));
+        // Never carry on without the fence.
+        let code = match launch(mode.unwrap_or(Mode::Fenced), &line, None) {
+            Ok((process, _)) => wait(process, INFINITE).unwrap_or(1),
+            Err(e) => {
+                eprintln!("fence failed: {e}");
+                99
+            }
+        };
+        std::process::exit(code as i32);
+    }
+    (*init).minimum_level = 0;
+    (*init).userdata = null_mut();
+    (*init).initialize = nothing;
+    (*init).deinitialize = nothing;
+    1
+}
