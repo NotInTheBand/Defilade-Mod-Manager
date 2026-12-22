@@ -9,6 +9,7 @@ use dmm_core::{
     nexus,
     order::{self, Key},
     presets::{self, Presets},
+    saves::{self, Saves},
     session,
     settings::{self, Setting},
     updates::{self, Check},
@@ -295,6 +296,27 @@ fn preset_rename(app: AppHandle, busy: State<Busy>, from: String, to: String) ->
     change_presets(&app, &game(&app)?, |p, _| p.rename(&from, &to))
 }
 
+/// The copies made before games with mods, compared with the saves as they are now.
+#[tauri::command(async)]
+fn list_saves(app: AppHandle, busy: State<Busy>) -> Result<Saves> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    saves::view(&game(&app)?)
+}
+
+#[tauri::command(async)]
+fn restore_saves(
+    app: AppHandle,
+    busy: State<Busy>,
+    id: String,
+    campaign: bool,
+    settings: bool,
+    seen: String,
+) -> Result<()> {
+    change(&app, &busy, |game| {
+        saves::restore(game, &id, campaign, settings, &seen)
+    })
+}
+
 #[tauri::command(async)]
 fn open_mod(app: AppHandle, key: Key) -> Result<()> {
     let game = game(&app)?;
@@ -428,6 +450,8 @@ fn main() {
             preset_add,
             preset_rename,
             preset_delete,
+            list_saves,
+            restore_saves,
             open_mod,
             open_mods,
             open_page,

@@ -155,6 +155,57 @@ async function deletePreset(preset) {
   if (await ask(question, "Delete")) run(() => invoke("preset_delete", { name: preset.name }));
 }
 
+// ---- Saves ----
+
+const momentOf = (seconds) => new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+async function putBackSaves() {
+  closeMenus();
+  let saves;
+  try {
+    saves = await invoke("list_saves");
+  } catch (e) {
+    return say(String(e), true);
+  }
+  const { copies, seen } = saves;
+  if (!copies.length) return say("There are no copies yet. The first one is made when you play with mods.");
+  const dialog = $("saves");
+  const pick = $("saves-pick");
+  const parts = { campaign: $("saves-campaign"), settings: $("saves-settings") };
+  pick.replaceChildren(...copies.map((c) => new Option(`${momentOf(c.made)}, before ${c.reason === "play" ? "playing with mods" : "putting back saves"}`, c.id)));
+  const chosen = () => copies.find((c) => c.id === pick.value);
+  const check = () => {
+    const { campaign } = chosen();
+    $("saves-yes").disabled = !parts.campaign.checked && !parts.settings.checked;
+    // The one thing a person could regret, so it says exactly how far back this goes.
+    $("saves-warning").textContent = !parts.campaign.checked ? ""
+      : !campaign.then ? "There was no campaign then, so yours will be taken out."
+      : campaign.now > campaign.then ? `This undoes all campaign progress since ${momentOf(campaign.then)}, made with or without mods.`
+      : campaign.now ? "This replaces the campaign you have now." : "";
+  };
+  const show = () => {
+    const copy = chosen();
+    for (const [name, box] of Object.entries(parts)) {
+      const { changes, now, then } = copy[name];
+      box.disabled = !changes;
+      box.checked = name === "campaign" && changes > 0;
+      $(`saves-${name}-text`).textContent = !changes ? "The same as now"
+        : name === "settings" ? `${changes} ${changes === 1 ? "file differs" : "files differ"} from now`
+        : `Now: ${now ? `saved ${momentOf(now)}` : "none"}. Then: ${then ? `saved ${momentOf(then)}` : "none"}.`;
+    }
+    check();
+  };
+  pick.onchange = show;
+  parts.campaign.onchange = parts.settings.onchange = check;
+  show();
+  dialog.returnValue = "no";
+  dialog.onclose = () => {
+    if (dialog.returnValue !== "yes") return;
+    run(() => invoke("restore_saves", { id: pick.value, campaign: parts.campaign.checked, settings: parts.settings.checked, seen }), "Your saves are back");
+  };
+  dialog.showModal();
+}
+
 // ---- Mod list ----
 
 function status(mod) {
@@ -581,6 +632,7 @@ function drawOptions() {
   $("choose").textContent = game ? "Change folder" : "Choose folder";
   const states = { checking: "Checking for updates…", current: "Up to date.", outdated: "An update is available.", unknown: "Can't tell if it's up to date, because its files don't match a published version.", failed: "Couldn't check for updates." };
   $("se-text").textContent = !game || extender === "missing" ? "Not installed." : `Version ${version ?? "unknown"}. ${view.online ? states[update.state] : "See its page for newer versions."}`;
+  $("saves-open").disabled = !game || view.running;
   $("se-check").hidden = !view.online || !game || extender === "missing";
 }
 
@@ -605,7 +657,7 @@ document.addEventListener("pointerdown", (e) => {
   if (!e.target.closest(".menu, [data-menu], dialog")) closeMenus();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || $("confirm").open) return;
+  if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
   if (unsaved(e.target)) {
     e.target.value = e.target.defaultValue;
     return;
@@ -666,6 +718,7 @@ $("preset-new").onsubmit = (e) => {
 $("new-name").oninput = () => ($("new-save").disabled = !$("new-name").value.trim());
 $("choose").onclick = $("empty-choose").onclick = () => run(() => invoke("choose_game"));
 $("install").onclick = () => run(() => invoke("install_mods"), (names) => (names.length ? `Added ${names.join(", ")}` : ""));
+$("saves-open").onclick = putBackSaves;
 $("se-check").onclick = checkExtender;
 $("refresh").onclick = async () => {
   await run(async () => {});

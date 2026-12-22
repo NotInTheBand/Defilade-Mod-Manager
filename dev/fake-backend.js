@@ -1,5 +1,5 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, nomods, many, noextender, running, mac, offline, nexus, badzip or problem to the address
+// Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, nexus, badzip or problem to the address
 // for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
@@ -93,6 +93,16 @@ const commands = {
     if (current) commands.preset_switch(presets[0]);
   }),
 };
+const hour = 3600;
+const today = Math.floor(Date.now() / 1000);
+const part = (changes, now, then) => ({ changes, now: now && today - now * hour, then: then && today - then * hour });
+let copies = [
+  { id: "3-play", made: today - 3 * hour, reason: "play", campaign: part(1, 1, 20), settings: part(3, 1, 4) },
+  { id: "2-restore", made: today - 50 * hour, reason: "restore", campaign: part(0, 1, 1), settings: part(1, 1, 51) },
+  { id: "1-play", made: today - 90 * hour, reason: "play", campaign: part(1, 1, null), settings: part(4, 1, 91) },
+];
+commands.list_saves = () => ({ copies: state === "nosaves" ? [] : copies, seen: "a" });
+commands.restore_saves = change(({ id }) => { if (!copies.some((c) => c.id === id)) throw "That copy is no longer there"; });
 window.calls = [];
 window.__TAURI__ = { core: { invoke: async (name, args = {}) => {
   await new Promise((r) => setTimeout(r, 15));

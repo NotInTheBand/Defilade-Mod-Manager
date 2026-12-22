@@ -9,7 +9,7 @@ use crate::{
     ctx,
     extender::{self, Status},
     game::{Build, Game},
-    Result,
+    saves, Result,
 };
 use std::ffi::OsStr;
 use std::fs;
@@ -144,6 +144,8 @@ pub fn play(
     if extender::status(game) != Status::Installed {
         return launch();
     }
+    // First, so that a full disk stops this before anything else has changed.
+    saves::keep(game)?;
     // Takes in a loader installed by hand. If the original is missing, mods still work.
     let _ = extender::disarm(game, true);
     mark(game)?;
@@ -295,6 +297,27 @@ mod tests {
         restore(&g).unwrap();
         assert!(play(&g, || Ok(()), || Ok(())).is_err());
         assert_eq!(live(&g), "other mod -> libsentry_orig");
+    }
+
+    #[test]
+    fn copies_the_saves_before_mods_can_touch_them() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        let save = t.path().join("user/campaigns/front.json");
+        fs::create_dir_all(save.parent().unwrap()).unwrap();
+        fs::write(&save, "before").unwrap();
+        let launch = || {
+            fs::write(&save, "spoiled by a mod").unwrap();
+            Ok(())
+        };
+        play(&g, || Ok(()), launch).unwrap();
+        // The game counts as starting until the guard is done.
+        let v = saves::view(&g).unwrap();
+        let undo = || saves::restore(&g, &v.copies[0].id, true, false, &v.seen);
+        assert!(undo().is_err());
+        restore(&g).unwrap();
+        undo().unwrap();
+        assert_eq!(fs::read_to_string(&save).unwrap(), "before");
     }
 
     #[test]

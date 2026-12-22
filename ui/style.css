@@ -71,7 +71,7 @@ header { height: 52px; flex: none; display: flex; align-items: center; gap: 8px;
 #options { left: 270px; padding: 12px 14px 14px; }
 #options h2 { font-size: 12px; color: #b3bac5; }
 #options p { margin: 2px 0 8px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-#options h2 + p + button + h2 { margin-top: 14px; }
+#options button + h2 { margin-top: 14px; }
 
 #message { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 14px; background: var(--picked); border-bottom: 1px solid var(--line); }
 #message p { flex: 1; max-height: 90px; overflow-y: auto; white-space: pre-line; user-select: text; -webkit-user-select: text; }
@@ -151,6 +151,14 @@ dialog { max-width: 400px; padding: 18px; background: var(--raised); color: var(
 dialog p { white-space: pre-line; }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+#saves { width: 440px; max-width: none; }
+#saves h2 { margin-bottom: 12px; font-size: 16px; }
+#saves select { width: 100%; margin: 4px 0 8px; }
+#saves p { margin-top: 10px; font-size: 13px; }
+.part { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; }
+.part input { margin-top: 2px; }
+.part small { display: block; font-size: 12px; color: var(--muted); }
 
 /* Room for the Save button, and for the list beside the details. */
 @media (max-width: 820px) {

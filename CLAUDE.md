@@ -8,7 +8,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 
 ## Layout
 
-- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `settings.rs` mod settings, `install.rs` installs what an archive holds, `unpack.rs` safely unpacks `.zip`, `.7z` and `.rar`, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `nexus.rs` does the same for mods and finds their author and page, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
+- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `order.rs` handles load order, `presets.rs` saved mod lists, `settings.rs` mod settings, `install.rs` installs what an archive holds, `unpack.rs` safely unpacks `.zip`, `.7z` and `.rar`, `extender.rs` handles DefiladeSE, `mac.rs` handles macOS code signing, `updates.rs` checks Nexus Mods for a newer one, `nexus.rs` does the same for mods and finds their author and page, `session.rs` starts modded games and restores vanilla afterwards, `saves.rs` copies saves before a modded game and puts them back. Tests sit beside the code.
 - `src-tauri`: thin Tauri commands over the core.
 - `ui`: the page. Mod text is untrusted, so set it with `textContent`, never `innerHTML`.
 - `.github/workflows/build.yml`: lints, tests, builds and test-installs on all three systems. Run by hand with `draft_release` ticked, it also makes a draft GitHub release with the text in `.github/release-notes.md`. Only the user publishes it.
@@ -42,6 +42,8 @@ Mods and Nexus pages: no `mod.json` names its page, and some have a wrong author
 Load order: DefiladeSE sorts by `priority`, then id, then puts `depends` first. Nothing else sets it, so `order.rs` edits `priority` in as few `mod.json` files as it can and keeps the original as `dmm_own_priority`. That key also marks a place the person chose, which `install.rs` carries over on update.
 
 Settings: the config holds only values. Types and labels exist only in `register_setting(...)` calls in the mods' scripts, so `settings.rs` parses those as text and never runs them. Choices built at run time come back as `in_game`.
+
+Saves: `campaigns` and the small files beside it in the user data folder. Everything in `SKIP` in `saves.rs` is left alone. `solo_split` is how the menu and battle processes talk to each other, so never touch it. A restore copies the current saves first, and refuses if they differ from what the window showed. Checked against one real user folder in December 2026.
 
 ## Vanilla from Steam, modded from the manager
 

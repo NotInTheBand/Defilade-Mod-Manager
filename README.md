@@ -15,6 +15,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
 - Shows when a mod needs another mod that is missing or off.
 - Starts the game with mods, while starting it from Steam stays vanilla.
+- Copies your campaign and game settings before each game with mods, and puts them back if you ask.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
 
@@ -71,6 +72,16 @@ The manager does this by putting DefiladeSE's file in the game folder when you p
 
 This also applies if you installed DefiladeSE by hand or with Vortex: once you open this manager, starting from Steam runs the game without mods.
 
+### Put back saves
+
+Each time you choose **Play with mods**, the manager first copies your campaign and Defilade's own settings. If a mod spoils them, close the game, open the options menu and choose **Put back saves**. You can pick a copy, and put back the campaign, the settings or both.
+
+It shows when your campaign was last saved and how far back you would go, because this also undoes progress you made without mods since then. What you had is copied first, so you can come back to it the same way. Mods and their settings aren't changed.
+
+The last 20 different copies are kept, usually about 5 MB in all. Recordings and logs aren't copied. If the copy can't be made, for example because the disk is full, the game doesn't start and the manager says why.
+
+This protects against mistakes, not against a mod that means harm. Such a mod could delete the copies too.
+
 ### Updates
 
 When it opens, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new file and add it the same way.
@@ -102,6 +113,7 @@ This hasn't been tried with the real game yet, so please report how it goes. mac
 | `mods` | Mods that are on |
 | `mods_disabled` | Mods you turned off |
 | `mods_removed` | Mods you removed, and old versions replaced by an update. Delete it whenever you like. |
+| `saves_backup` | Copies of your campaign and game settings |
 
 On Windows and Linux these are in the game folder. On Mac they are in `~/Library/Application Support/Godot/app_userdata/Defilade`. The manager also lists mods from the other folder that DefiladeSE reads on each system.
 
