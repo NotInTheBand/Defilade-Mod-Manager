@@ -1,19 +1,15 @@
-//! Installs mods, or DefiladeSE itself, from a .zip file.
+//! Installs mods, or DefiladeSE itself, from a .zip, .7z or .rar file.
 
 use crate::{
     ctx, extender,
     extender::EXTENDER_FOLDER,
     game::Game,
     mods::{self, is_plain_name, Manifest},
+    unpack::unpack,
     Result,
 };
-use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::fs;
 use std::path::{Path, PathBuf};
-use zip::ZipArchive;
-
-const MAX_FILES: usize = 50_000;
-const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 
 /// Deletes the unpacked files however the install ends.
 struct Staging(PathBuf);
@@ -23,6 +19,7 @@ impl Drop for Staging {
     }
 }
 
+/// Takes any format `unpack` knows, not only .zip.
 /// Returns the names of what was installed. Nothing in the game changes until the whole
 /// archive has been unpacked and checked.
 pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
@@ -129,44 +126,6 @@ fn keep_settings(old: &Path, new: &Path) -> Result<()> {
     Ok(())
 }
 
-fn unpack(archive: &Path, to: &Path) -> Result<()> {
-    let bad = |e: zip::result::ZipError| format!("Could not read the .zip file: {e}");
-    let file = ctx(File::open(archive), "Could not open the file")?;
-    let mut zip = ZipArchive::new(file).map_err(bad)?;
-    if zip.len() > MAX_FILES {
-        return Err("The archive has too many files".into());
-    }
-    let mut left = MAX_BYTES;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).map_err(bad)?;
-        let rel = entry
-            .enclosed_name()
-            .ok_or("The archive has a file that would unpack outside its folder")?;
-        let out = to.join(rel);
-        if entry.is_dir() {
-            ctx(fs::create_dir_all(&out), "Could not unpack")?;
-            continue;
-        }
-        if entry.is_symlink() {
-            return Err("The archive contains links, which are not supported".into());
-        }
-        if let Some(p) = out.parent() {
-            ctx(fs::create_dir_all(p), "Could not unpack")?;
-        }
-        let mut f = ctx(File::create(&out), "Could not unpack")?;
-        // Count real bytes; the size an archive states can be false.
-        let n = ctx(
-            std::io::copy(&mut (&mut entry).take(left + 1), &mut f),
-            "Could not unpack",
-        )?;
-        ctx(f.flush(), "Could not unpack")?;
-        left = left
-            .checked_sub(n)
-            .ok_or("The archive is too large when unpacked")?;
-    }
-    Ok(())
-}
-
 #[derive(Default)]
 struct Found {
     mods: Vec<PathBuf>,
@@ -202,6 +161,8 @@ mod tests {
     use super::*;
     use crate::extender::{status, Status, DLL};
     use crate::mods::tests::{add, game};
+    use std::fs::File;
+    use std::io::Write;
     use zip::{write::SimpleFileOptions, ZipWriter};
 
     fn make_zip(path: &Path, files: &[(&str, &str)]) {

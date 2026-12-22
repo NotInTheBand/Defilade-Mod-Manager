@@ -7,7 +7,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 ## What it does
 
 - Finds Defilade in any Steam library, or lets you choose the folder.
-- Installs mods from the `.zip` files you download, including updates to mods you already have.
+- Installs mods from the `.zip`, `.7z` and `.rar` files you download, including updates to mods you already have.
 - Turns mods on and off, and removes them.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows when a mod needs another mod that is missing or off.
@@ -67,7 +67,7 @@ To remove DefiladeSE on Windows or Linux, close the game, open the manager once,
 
 ## Not supported yet
 
-- `.7z` and `.rar` files. Unpack them and zip the mod's folder.
+- Archives with a password, `.rar` files split into parts, and a few rare `.7z` compression methods. Unpack them and zip the mod's folder.
 - Mods with their own installer, or without a `mod.json`.
 - Downloading from Nexus Mods inside the app.
 

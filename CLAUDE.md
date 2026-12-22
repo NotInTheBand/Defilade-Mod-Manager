@@ -6,7 +6,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 
 ## Layout
 
-- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `install.rs` handles zips, `extender.rs` handles DefiladeSE, `updates.rs` checks Nexus Mods for a newer one, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
+- `crates/dmm-core`: all file handling, no UI. `game.rs` finds Steam and the game, `mods.rs` lists/toggles/removes, `install.rs` installs what an archive holds, `unpack.rs` safely unpacks `.zip`, `.7z` and `.rar`, `extender.rs` handles DefiladeSE, `updates.rs` checks Nexus Mods for a newer one, `session.rs` starts modded games and restores vanilla afterwards. Tests sit beside the code.
 - `src-tauri`: thin Tauri commands over the core.
 - `ui`: the page. Mod text is untrusted, so set it with `textContent`, never `innerHTML`.
 - `.github/workflows/build.yml`: lints, tests and builds on all three systems.
@@ -15,7 +15,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 
 - `npm run dev`, `npm test`, `npm run build`
 - Before pushing: `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings` (CI enforces both)
-- Try real archives safely: `cargo run -p dmm-core --example try_install -- <fake game folder> <zip>...`. The fake folder needs empty `Defilade.exe` and `Defilade.pck` files. Don't test against the real install. For the app itself, pick the fake folder with Change folder. On Windows the app also reads the real `%APPDATA%` mods folder, whichever game folder is chosen.
+- Try real archives safely: `cargo run -p dmm-core --example try_install -- <fake game folder> <archive>...`. The fake folder needs empty `Defilade.exe` and `Defilade.pck` files. Don't test against the real install. For the app itself, pick the fake folder with Change folder. On Windows the app also reads the real `%APPDATA%` mods folder, whichever game folder is chosen.
 
 ## How Defilade modding works
 
@@ -40,6 +40,6 @@ The game starts extra `Defilade.exe` processes for battles, so the loader has to
 
 - Never modify `Defilade.exe` or `Defilade.pck`.
 - Never delete a mod: move it to `mods_removed`.
-- Unpack and check an archive fully before changing anything in the game folder. Treat every archive as hostile (path escapes, links, huge files).
+- Unpack and check an archive fully before changing anything in the game folder. Treat every archive as hostile (path escapes, links, huge files): every entry name goes through `safe_path` in `unpack.rs`. The archive libraries are pure Rust so that a hostile file can't exploit C code, and `rars` is built without its encryption and writing features.
 - Linux means the Windows build under Proton. There is no native Linux build of the game that we know of.
 - Update `README.md` when behaviour changes.

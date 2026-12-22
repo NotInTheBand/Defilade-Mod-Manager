@@ -7,6 +7,7 @@ pub mod game;
 pub mod install;
 pub mod mods;
 pub mod session;
+mod unpack;
 pub mod updates;
 
 pub type Result<T> = std::result::Result<T, String>;
