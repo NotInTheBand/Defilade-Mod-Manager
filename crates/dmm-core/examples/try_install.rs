@@ -1,7 +1,7 @@
 //! Installs archives into a game folder and prints what the manager sees. Point it at a
 //! throwaway folder holding (empty) Defilade.exe and Defilade.pck files:
 //!
-//! cargo run -p dmm-core --example try_install -- <game folder> <mod.zip>...
+//! cargo run -p dmm-core --example try_install -- <game folder> <archive>...
 
 use dmm_core::{extender, game::Game, install, mods, nexus, session, updates};
 use std::path::Path;

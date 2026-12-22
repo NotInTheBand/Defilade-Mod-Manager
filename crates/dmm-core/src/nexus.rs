@@ -1,6 +1,6 @@
 //! Which Nexus Mods page a mod came from, and whether a newer file is out.
 //!
-//! A mod's own files don't name its page, but the .zip does. Nexus calls downloads
+//! A mod's own files don't name its page, but the download's name does. Nexus calls downloads
 //! `<name> <mod number> <version> <upload time> <code>`, for example
 //! `GlassUI V0.18.1 187 0.18.1 2026-12-21T00-23Z lFH2U6TA0.zip`. The number and the size of
 //! the file are saved when it is installed. The page only counts as found if it has an

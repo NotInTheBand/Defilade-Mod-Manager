@@ -5,9 +5,11 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+rars = { version = "0.13.5", default-features = false, features = ["cjk-names"] }
 serde = { version = "1", features = ["derive"] }
 # Keeps the keys of files we change in the order they were in.
 serde_json = { version = "1", features = ["preserve_order"] }
+sevenz-rust2 = { version = "0.29", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 ureq = { version = "3", features = ["json"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
@@ -16,4 +18,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 winreg = "0.55"
 
 [dev-dependencies]
+# The writers are only for making test archives.
+rars = { version = "0.13.5", default-features = false, features = ["write"] }
+sevenz-rust2 = { version = "0.29", default-features = false, features = ["compress"] }
 tempfile = "3"

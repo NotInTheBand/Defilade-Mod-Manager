@@ -158,8 +158,8 @@ fn install_mods(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
     let Some(files) = app
         .dialog()
         .file()
-        .set_title("Choose mod .zip files")
-        .add_filter("Zip files", &["zip"])
+        .set_title("Choose mod files")
+        .add_filter("Mod archives", &["zip", "7z", "rar"])
         .blocking_pick_files()
     else {
         return Ok(vec![]);

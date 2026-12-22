@@ -12,6 +12,7 @@ pub mod order;
 pub mod presets;
 pub mod session;
 pub mod settings;
+mod unpack;
 pub mod updates;
 
 pub type Result<T> = std::result::Result<T, String>;

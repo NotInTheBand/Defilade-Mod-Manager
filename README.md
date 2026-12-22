@@ -7,7 +7,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 ## What it does
 
 - Finds Defilade in any Steam library, or lets you choose the folder.
-- Installs mods from the `.zip` files you download, including updates to mods you already have.
+- Installs mods from the `.zip`, `.7z` and `.rar` files you download, including updates to mods you already have.
 - Turns mods on and off, and removes them.
 - Saves presets, so you can switch between mod lists.
 - Changes the order mods load in, and the mods' own settings.
@@ -43,7 +43,7 @@ For a test build of the newest code, open the latest successful run on the [Acti
 
 1. Start Defilade once, then quit it.
 2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it. On Mac, pick the MacOS file under Optional files.
-3. In the manager, choose **Add .zip** and pick that file.
+3. In the manager, choose **Add mods** and pick that file.
 4. Install other mods the same way.
 5. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
 
@@ -73,7 +73,7 @@ This also applies if you installed DefiladeSE by hand or with Vortex: once you o
 
 ### Updates
 
-When it opens, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new `.zip` and add it the same way.
+When it opens, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new file and add it the same way.
 
 The manager learns which page a mod is from by the name of the file you add, so don't rename downloads. For a mod it doesn't recognise, or one you added before version 0.4.0, add the file again. Everything else about the mod still works without this.
 
@@ -109,7 +109,7 @@ To remove DefiladeSE on Windows or Linux, close the game, open the manager once,
 
 ## Not supported yet
 
-- `.7z` and `.rar` files. Unpack them and zip the mod's folder.
+- Archives with a password, `.rar` files split into parts, and a few rare `.7z` compression methods. Unpack them and zip the mod's folder.
 - Mods with their own installer, or without a `mod.json`.
 - Downloading from Nexus Mods inside the app.
 
