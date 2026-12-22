@@ -135,7 +135,9 @@ This also applies if you installed DefiladeSE by hand or with Vortex: once you o
 
 After a game with mods, the manager reads DefiladeSE's and the game's logs. If a mod didn't load or the game crashed, it says so at the bottom of the window. **See report** explains each problem and what to try. **Copy report** gives you a text to send to the mod's author, with your mods, the problems and DefiladeSE's log. It leaves your user name out of folder names, but mods can write anything in that log, so look it over before you post it. Nothing is sent anywhere by itself.
 
-Defilade doesn't record mistakes that mods make during a battle, so the report can't explain those. Some crashes leave nothing in the logs either.
+Defilade doesn't record mistakes that mods make during a battle, so the report can't explain those.
+
+Some crashes leave nothing in the logs, such as one while the game is closing. The manager notices those by the exit code the game ends with. That shows that Defilade crashed, not why or which mod did it. On Linux this needs kernel 6.15 or newer. On an older one, the copied report says `Exit codes: unknown`, and only crashes that the logs mention are found.
 
 It also tells you when Steam has updated Defilade since your last game with mods, because an update can break them.
 

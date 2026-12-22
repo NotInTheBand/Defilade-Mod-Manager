@@ -89,7 +89,7 @@ let report = {
     wrong("Longer Sight Ranges didn't load, because of a mistake in its script", "It may not fit this version of Defilade. Look for a newer version of the mod, and turn it off until then."),
     wrong("Squad Names didn't load, because Longer Sight Ranges didn't", "It needs that mod."),
     wrong("Quiet Radio Chatter reported a problem", "no <b>radio</b> found on this map", false),
-    wrong("The graphics card stopped answering", "This also happens without mods. Update the graphics driver, and try once with your mods off."),
+    wrong("The graphics card stopped answering", "This can also happen without mods. Update the graphics driver, and try once with your mods off."),
   ] : state === "quiet" ? [wrong("Quiet Radio Chatter reported a problem", "no radio found on this map", false)] : [],
 };
 let switches = ["single_process_sp", "show_corner_badge"];

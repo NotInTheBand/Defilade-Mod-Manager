@@ -33,7 +33,7 @@ If you use the `.zip` version from Nexus Mods on Windows, delete that program af
 - Looks through each mod's files, and warns you before you add one that can do things outside the game.
 - Shows when a mod needs another mod that is missing or off.
 - Points out mods that clash, and lets you change a key or turn off just the part that clashes.
-- Tells you which mods didn't load in your last game and why, and when Defilade was updated since.
+- Tells you which mods didn't load in your last game and why, if the game crashed, and when Defilade was updated since.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
 - Has a developer mode for people who make mods, with a live log and a check for mistakes in scripts.

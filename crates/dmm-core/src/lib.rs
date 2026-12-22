@@ -7,6 +7,7 @@ pub mod check;
 pub mod choices;
 pub mod conflicts;
 pub mod developer;
+mod exits;
 pub mod extender;
 pub mod game;
 pub mod install;
