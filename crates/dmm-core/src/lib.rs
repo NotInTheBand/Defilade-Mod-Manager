@@ -2,11 +2,13 @@
 //!
 //! Everything here is plain file work, so it can be tested without the game or a window.
 
+pub mod changelog;
 pub mod developer;
 pub mod extender;
 pub mod game;
 pub mod install;
 mod mac;
+pub mod manager;
 pub mod mistakes;
 pub mod mods;
 pub mod nexus;

@@ -67,6 +67,10 @@
   </div>
 
   <div id="options" class="menu" hidden>
+    <h2>Defilade Mod Management</h2>
+    <p id="manager-text"></p>
+    <div class="buttons"><button id="check-all">Check everything</button><button id="whats-new">What's new</button></div>
+    <label id="auto-check"><input id="check-updates" type="checkbox"><span>Look for updates by itself<small>For the manager, DefiladeSE and your mods.</small></span></label>
     <h2>Game folder</h2>
     <p id="path"></p>
     <button id="choose">Change folder</button>
@@ -75,11 +79,6 @@
     <button id="se-check">Check for updates</button>
     <h2>Developer mode</h2>
     <label class="tick"><input id="dev-on" type="checkbox">Show tools for making mods</label>
-    <div id="dev-options" hidden>
-      <label class="tick"><input id="dev-reload-on-save" type="checkbox">Reload my mods in the game when I save a script</label>
-      <p id="dev-godot"></p>
-      <div class="pair"><button id="dev-choose-godot">Choose Godot</button><button id="dev-get-godot" class="link">Get Godot 4.7.1</button></div>
-    </div>
   </div>
 
   <div id="message" role="status" hidden><p id="message-text"></p><button id="message-close" class="bare" aria-label="Dismiss"><svg><use href="#i-close"/></svg></button></div>
@@ -99,6 +98,11 @@
   </main>
 
   <section id="dev" aria-label="Developer log" hidden>
+    <div id="dev-options" class="menu" hidden>
+      <label class="tick"><input id="dev-reload-on-save" type="checkbox">Reload my mods in the game when I save a script</label>
+      <p id="dev-godot"></p>
+      <div class="pair"><button id="dev-choose-godot">Choose Godot</button><button id="dev-get-godot" class="link">Get Godot 4.7.1</button></div>
+    </div>
     <div id="dev-bar">
       <button id="dev-toggle" class="bare" aria-expanded="true" aria-controls="dev-log"><svg><use href="#i-down"/></svg>Log</button>
       <button id="dev-check"><svg><use href="#i-tick"/></svg>Check my mods</button>
@@ -108,6 +112,7 @@
       <select id="dev-from" aria-label="Show messages from"></select>
       <button id="dev-copy" class="bare" aria-label="Copy the log" title="Copy the log"><svg><use href="#i-copy"/></svg></button>
       <button id="dev-clear" class="bare" aria-label="Clear the log" title="Clear the log"><svg><use href="#i-bin"/></svg></button>
+      <button id="dev-options-button" class="bare" data-menu="dev-options" aria-expanded="false" aria-label="Developer options" title="Developer options"><svg><use href="#i-options"/></svg></button>
     </div>
     <div id="dev-log" role="log" tabindex="0" aria-label="Messages"></div>
   </section>
@@ -176,6 +181,12 @@
         <button class="primary">Make mod</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="changelog" class="wide" aria-labelledby="changelog-title">
+    <h2 id="changelog-title">What's new</h2>
+    <div id="changelog-list" tabindex="0" role="region" aria-labelledby="changelog-title"></div>
+    <div class="actions"><button id="changelog-close" class="primary">Close</button></div>
   </dialog>
 
   <dialog id="confirm">

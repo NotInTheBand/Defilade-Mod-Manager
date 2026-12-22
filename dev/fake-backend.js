@@ -1,6 +1,7 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, nomods, many, noextender, running, mac, offline, nexus, badzip,
-// twice, shared, developer, devgame (running, with a log) or problem to the address for other situations.
+// Add ?state=nogame, nomods, many, noextender, running, mac, offline, checksoff,
+// githubonly, apart, badzip, twice, shared, developer, devgame (running, with a log) or
+// problem to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -64,6 +65,7 @@ const gameLog = state !== "devgame" ? [] : [
   said("21:16:11", "warn", "drone", "No waypoint set, so the drone hovers", "path.gd", 77, { skipped: 212 }),
   said("21:16:30", "error", "drone", "Can't draw a path with <b>1</b> point", "path.gd", 92, { trace: [{ mod: "drone", file: "path.gd", line: 92, function: "draw_path" }, { mod: "drone", file: "main.gd", line: 140, function: "_on_drone_moved" }, { mod: "", file: "res://scripts/units/drone.gd", line: 510, function: "_process" }, { mod: "DefiladeSE", file: "core/DefiladeSE.gd", line: 1, function: "x" }] }),
 ];
+let checkUpdates = state !== "checksoff";
 const none = ["nogame", "noextender"].includes(state);
 const commands = {
   load: () => {
@@ -73,7 +75,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      online: state !== "nexus", version: "0.6.0-test.3", running: ["running", "devgame"].includes(state), developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, running: ["running", "devgame"].includes(state), developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), missing: needs.filter((n) => !on.has(n)) })),
@@ -88,6 +90,19 @@ const commands = {
     if (state === "offline") throw "Could not reach Nexus Mods";
     return { state: "outdated", published: 1797900000 };
   },
+  check_manager: () => {
+    if (state === "offline") return { newer: [], failed: ["nexus", "github"] };
+    if (state === "many") return { newer: [], failed: [] };
+    const nexus = { site: "nexus", version: "0.6.0" };
+    if (state === "apart") return { newer: [{ site: "github", version: "0.10.0" }, nexus], failed: [] };
+    if (state === "githubonly") return { newer: [{ site: "github", version: "0.6.0" }], failed: ["nexus"] };
+    return { newer: [nexus, { site: "github", version: "0.6.0" }], failed: [] };
+  },
+  set_check_updates: ({ on }) => { checkUpdates = on; },
+  changelog: () => [
+    { version: "0.6.0", date: null, changes: ["Add a whole folder of mods at once, or drag files and folders onto the window.", "See duplicates, older versions and files that can't be installed before anything is added.", "Copy a preset as text for Discord, and make a preset from a list someone posted.", "Get told when a newer version of this manager is out, and where to download it."] },
+    { version: "0.5.0", date: "2026-12-21", changes: ["The first public version.", "Install mods from .zip, .7z and .rar files, turn them on and off, and remove them.", "Save presets to switch between mod lists."] },
+  ],
   check_mods: () => {
     if (state === "offline") throw "Could not reach Nexus Mods";
     // One with an update, one that isn't on its page, and the rest up to date.

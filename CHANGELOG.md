@@ -1,0 +1,24 @@
+# Changelog
+
+Only versions that players could download are listed, newest first. The manager shows this file under **Options**, **What's new**. A version starts with `## 1.2.3`, with `(2026-12-31)` after it once it is out, and each change is one line.
+
+## 0.6.0
+
+- Add a whole folder of mods at once, or drag files and folders onto the window.
+- See duplicates, older versions and files that can't be installed before anything is added.
+- Copy a preset as text for Discord, and make a preset from a list someone posted.
+- Presets keep a place for mods you don't have yet, and show which ones to download.
+- Get told when a newer version of this manager is out, and where to download it.
+- The Nexus Mods download now also checks for updates to your mods and DefiladeSE. You can turn all update checks off in Options.
+- Read what changed in each version of the manager.
+- Developer mode, for people who make mods: a live log, a check for mistakes in scripts, and mods that reload when you save. Turn it on in Options.
+
+## 0.5.0 (2026-12-21)
+
+- The first public version.
+- Install mods from .zip, .7z and .rar files, turn them on and off, and remove them.
+- Install Defilade Script Extender (DefiladeSE), which most mods need.
+- Play with mods from the manager, while starting from Steam stays vanilla.
+- Save presets to switch between mod lists.
+- Change the load order and the mods' own settings.
+- See each mod's author, version and Nexus Mods page, and which mods it still needs.

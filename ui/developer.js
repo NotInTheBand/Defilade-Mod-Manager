@@ -132,7 +132,7 @@ async function check() {
   const time = clock();
   const names = working().map((m) => m.name).join(", ");
   const found = mistakes.length ? `Found ${count(mistakes.length, "thing")} to look at` : "Found no mistakes";
-  const how = with_godot ? "" : "This was the basic check. Choose Godot in the options to find more.";
+  const how = with_godot ? "" : "This was the basic check. Choose Godot in the options of the log to find more.";
   addLines([
     ...mistakes.map((m) => ({ check: true, time, level: m.sure ? "error" : "warn", mod: m.mod, text: m.sure ? m.text : `Maybe: ${m.text}`, file: m.file, line: m.line })),
     { check: true, time, level: note ? "warn" : "info", mod: "", text: `${found} in ${count(scripts, "script")} of ${names}. ${note ?? how}`.trim() },
@@ -227,7 +227,6 @@ function drawDeveloper() {
   const on = Boolean(developer);
   $("dev-on").checked = on;
   $("dev-on").disabled = !game || running;
-  $("dev-options").hidden = !on;
   $("new-mod").hidden = $("link-mod").hidden = !on;
   $("dev").hidden = !on;
   if (!on) return;
