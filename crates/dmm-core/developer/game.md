@@ -5,7 +5,8 @@ A guide for AI assistants and people who make mods for the Steam game Defilade. 
 from the game's makers. It describes the structure in our own words and names the scripts, variables and functions
 that a mod is most likely to need. It holds none of the game's code, which is encrypted and should stay that way.
 
-**Checked against Defilade v0.1.261 (21 December 2026) and DefiladeSE 1.1.3, unless a line says otherwise.** The game
+**Checked against Defilade v0.1.261 (21 December 2026) and DefiladeSE 1.1.3, unless a line says otherwise.** The big
+battles were measured with DefiladeSE 1.2.1. The game
 is in early access and changes often. In another version, treat every name here as a guess until you have seen it.
 
 How sure each part is:
@@ -41,8 +42,9 @@ A **[names]** line can be wrong about what something does. Try it before you bui
   resource pack comes too late for nearly all of them. **[seen]**
 - It is a release build. A call to something that doesn't exist, a missing property or a null is skipped and gives null.
   Calling something that was freed can crash the game. **[tested]**
-- Physics ran at 60 steps a second in every run we saw. **[seen]** Names such as `suggest_physics_hz(men)` in
-  `core/quality.gd` suggest that it can change with the number of men, so use `delta` and don't count steps. **[names]**
+- **The physics rate isn't fixed.** We saw 60 steps a second in the menu and a small battle, and 30 or 20 in big ones.
+  **[seen]** So use `delta`, or `Engine.physics_ticks_per_second`, and don't count steps.
+- The physics engine is Jolt, and it takes little of the time even in big battles. **[seen]**
 - Distances are metres and y is up. Maps are centred on (0, 0, 0): a small one reached 726 m each way. **[seen]**
 
 ## Where things are
@@ -140,7 +142,8 @@ its log said so, with five flags and 150 tickets a side. **[seen]**
 - An explosion does many jobs: harm, throwing people, craters, breaking walls, then new cover and routes around the
   damage. Many at once are costly. **[names]**
 - Cast your own rays in `_physics_process`, not from threads. Four threads asking at once got a few wrong answers from
-  one of Godot's two physics engines, and which one the game uses isn't known. **[tested]**
+  Godot's older physics engine, and none from Jolt, which the game uses. **[tested]** Rays from threads haven't been
+  tried in the game itself.
 
 ## Soldiers
 
@@ -190,7 +193,10 @@ may act on what was true a moment ago. Three things follow, if this reading is r
 - The limit is in real time, so a slow computer, or a slow mod, makes soldiers think later. The same battle can go
   differently twice. Compare two games without your mod before you blame it for a difference.
 - A target or position you set directly can be replaced at the next thought. Give an order instead.
-- Soldiers far from enemies and off the screen are worked out less often, and wake up when something happens near them.
+- In a battle with 300 soldiers the queues were never empty. About 250 soldiers waited in each, the longest for 2 to 4
+  seconds and once for 8. **[seen]** So a late reaction there is normal and no sign of a broken mod.
+- Quiet soldiers think less often, and wake up when something happens near them. **[names]** They are still moved in every
+  step and posed in every frame, near or far. **[seen]**
 
 ## Squads
 
@@ -266,9 +272,8 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
 - Routes avoid danger: places near known enemies and under fire cost more. Broken walls, new trenches and wrecks change
   the grids, so don't keep a copy of your own. **[names]**
 - `cover.points` had 18,000 places on that map. Each is for one soldier. **[seen]** for the number, **[names]** for the rest.
-- The game saves work by itself: soldiers who are far off or out of sight get simpler models and fewer poses, and 3D sound
-  has a fixed number of players and drops the least important sound when they are all busy. **[names]** So don't count
-  on every pose or sound happening.
+- 3D sound has a fixed number of players and drops the least important sound when all are busy. **[names]** So don't
+  count on every sound being heard.
 - Trees, grass and many props are drawn in batches (`MultiMeshInstance3D`). There is no node for one tree. **[seen]**
 
 ## Camera and panels
@@ -295,10 +300,35 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
   once. It must not touch anything shared: no counters, lists, nodes or logging.
 - Don't start threads of your own that touch the game's objects.
 
+## Big battles
+
+Measured in one battle of the game's own Performance page, with about 300 soldiers alive, few vehicles, a fast computer
+and everything in one process. Expect other numbers elsewhere. **[seen]**
+
+- **One thread does nearly everything.** The main thread was full while most of the computer was idle. A mod's events and
+  `_process` run on that same thread, so all the time your mod takes makes the battle slower.
+- A turn of the engine took about 100 ms: 55 ms for the game's scripts in two physics steps, 33 ms for its scripts in one
+  frame, and the rest for the engine.
+- When turns take too long, the game allows two physics steps in each (`core/catch_up.gd`) and **the battle goes into slow
+  motion**. In that battle it ran at two thirds of its speed. So measure times with the game's clock, `game.sim_time`, and
+  not with the real one if they should follow the battle.
+- The biggest parts were animation, the decisions of squads (above all rescuing the wounded), and moving soldiers.
+- The nodes of dead soldiers stay in the scene, so count the living.
+
+To measure your own mod:
+
+- The game's Performance page, under Single Player, starts battles of a fixed size from `modes/bench_battles.gd`. They are
+  better for comparing than a normal battle, but two runs are never the same. Run each more than once. They replace
+  the saved war like any other battle.
+- Godot's `Performance.TIME_PROCESS` and `TIME_PHYSICS_PROCESS` give the worst moment of the last second and not the average.
+  The milliseconds in the log's `[perf]` line seem to do so too. Compare frames a second, or take
+  `Time.get_ticks_usec()` yourself.
+- `api.is_in_match()` is already true while a battle loads. Wait until `game.sim_time` moves before you measure.
+
 ## A battle can run in a second process
 
-- **Without mods**, a battle for one player can run in a second copy of the game without a window, while the first copy
-  draws it. That is `core/solo_split.gd`. **[names]**
+- **Without mods**, a battle for one player normally runs in a second `Defilade.exe`, while the first one is the window
+  that draws it. They talk over a local connection. **[seen]** The script is `core/solo_split.gd`.
 - **DefiladeSE turns this off** by default (`single_process_sp`), so with mods the battle normally runs in the game you
   see. **[seen]** If a player turns it back on, a change made from a key or a menu reaches only the copy that draws, and
   the battle overwrites it. **[mods]** `api.is_solo_split_active()` tells whether it is in use, and the static `is_child`
@@ -343,7 +373,7 @@ variables.
 - **Treating squad members as soldiers.** `squad.members[0].hp` gives nothing. It is `squad.members[0].body.hp`.
 - **Keeping a unit too long.** Soldiers and vehicles are freed. Check `is_instance_valid(it)` each time.
 - **Counting the dead.** Skip whoever is `dead`, `downed` or `retired`.
-- **Doing much for every unit in every frame.** Physics alone took 3 to 4.5 ms with 22 soldiers on a fast computer, and a
+- **Doing much for every unit in every frame.** One physics step took up to 3 to 4.5 ms with only 22 soldiers on a fast computer, and a
   whole frame at 60 a second has 16.7 ms. **[seen]** Spread work over frames, or look a few times a second.
 - **Using `api.get_prop` in a loop.** It builds a list of all properties, about 1,000 for a soldier. 300 calls took 25 ms.
   **[tested]** Use `unit.hp`, or `unit.get("hp")` when the name may be missing. `api.set_prop` and `api.has_prop` do the
