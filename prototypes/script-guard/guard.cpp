@@ -168,17 +168,25 @@ static HANDLE WINAPI h_CreateFileW(LPCWSTR p, DWORD acc, DWORD sh, LPSECURITY_AT
 static HANDLE WINAPI h_CreateFileA(LPCSTR p, DWORD acc, DWORD sh, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD fl, HANDLE t) {
 	wchar_t b[32768]; b[0] = 0; MultiByteToWideChar(CP_ACP, 0, p, -1, b, 32768); return h_CreateFileW(b, acc, sh, sa, disp, fl, t);
 }
+// The guard and the game can be built with different C libraries (the official
+// Godot uses msvcrt, Defilade uses ucrt), and a file opened by one crashes the
+// other. So these use whichever one the game imports.
+static decltype(&_wfsopen) was_wfsopen;
+static decltype(&_wfopen) was_wfopen;
+static decltype(&remove) was_remove;
+static int *(*was_errno)();
+static void set_errno(int e) { if (was_errno) *was_errno() = e; }
 static bool bad_open(const wchar_t *p, const wchar_t *mode) {
 	if (device_ok(p)) return false;
 	bool wr = !mode || wcspbrk(mode, L"wa+WA");
 	return (wr ? bad_write(p) : bad_read(p)) && refuse(wr ? "write file" : "read file", p ? p : L"");
 }
-static FILE *h_wfsopen(const wchar_t *p, const wchar_t *m, int s) { if (bad_open(p, m)) { errno = EACCES; return nullptr; } return _wfsopen(p, m, s); }
-static FILE *h_wfopen(const wchar_t *p, const wchar_t *m) { if (bad_open(p, m)) { errno = EACCES; return nullptr; } return _wfopen(p, m); }
-static errno_t h_wfopen_s(FILE **f, const wchar_t *p, const wchar_t *m) { if (bad_open(p, m)) { if (f) *f = nullptr; return EACCES; } *f = _wfopen(p, m); return *f ? 0 : errno; }
+static FILE *h_wfsopen(const wchar_t *p, const wchar_t *m, int s) { if (bad_open(p, m)) { set_errno(EACCES); return nullptr; } return was_wfsopen(p, m, s); }
+static FILE *h_wfopen(const wchar_t *p, const wchar_t *m) { if (bad_open(p, m)) { set_errno(EACCES); return nullptr; } return was_wfopen(p, m); }
+static errno_t h_wfopen_s(FILE **f, const wchar_t *p, const wchar_t *m) { if (bad_open(p, m)) { if (f) *f = nullptr; return EACCES; } *f = was_wfopen(p, m); return *f ? 0 : was_errno ? *was_errno() : ENOENT; }
 static wstring widen(const char *s) { wchar_t b[32768]; b[0] = 0; if (s) MultiByteToWideChar(CP_ACP, 0, s, -1, b, 32768); return b; }
 static FILE *h_fopen(const char *p, const char *m) { return h_wfopen(widen(p).c_str(), widen(m).c_str()); }
-static int h_remove(const char *p) { if (bad_write(widen(p).c_str()) && refuse("delete file", widen(p))) { errno = EACCES; return -1; } return remove(p); }
+static int h_remove(const char *p) { if (bad_write(widen(p).c_str()) && refuse("delete file", widen(p))) { set_errno(EACCES); return -1; } return was_remove(p); }
 static BOOL WINAPI h_DeleteFileW(LPCWSTR p) { if (bad_write(p)) DENY("delete file", p, FALSE); return DeleteFileW(p); }
 static BOOL WINAPI h_RemoveDirectoryW(LPCWSTR p) { if (bad_write(p)) DENY("delete folder", p, FALSE); return RemoveDirectoryW(p); }
 static BOOL WINAPI h_CreateDirectoryW(LPCWSTR p, LPSECURITY_ATTRIBUTES a) { wstring r = real_path(p); if (!may_write(r) && !may_stat(r)) DENY("make folder", p, FALSE); return CreateDirectoryW(p, a); }
@@ -242,11 +250,23 @@ static bool install() {
 				if (IMAGE_SNAP_BY_ORDINAL64(names->u1.Ordinal)) same = lib && slots->u1.Function == (ULONGLONG)GetProcAddress(lib, h.name);
 				else same = !strcmp((char *)((IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData))->Name, h.name);
 				if (!same) continue;
+				if (!strcmp(h.name, "_wfsopen")) {
+					was_wfsopen = (decltype(was_wfsopen))slots->u1.Function;
+					was_wfopen = (decltype(was_wfopen))GetProcAddress(lib, "_wfopen");
+				}
+				if (!strcmp(h.name, "remove")) was_remove = (decltype(was_remove))slots->u1.Function;
 				DWORD old; if (!VirtualProtect(&slots->u1.Function, 8, PAGE_READWRITE, &old)) return false;
 				slots->u1.Function = (ULONGLONG)h.fn; VirtualProtect(&slots->u1.Function, 8, old, &old); h.hits++;
 			}
 		}
 	}
+	// _errno lives in a different import group from the file calls on ucrt.
+	for (auto name : { L"api-ms-win-crt-runtime-l1-1-0.dll", L"msvcrt.dll" }) {
+		HMODULE own = nullptr; // the library that holds the game's own _wfsopen
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)was_wfsopen, &own);
+		if (own && own == GetModuleHandleW(name)) was_errno = (decltype(was_errno))GetProcAddress(own, "_errno");
+	}
+	if (!was_errno) refuse("NOTE", L"error codes for blocked files can't be passed on");
 	bool ok = true;
 	for (auto &h : hooks) if (h.needed && !h.hits) { ok = false; refuse("MISSING HOOK", widen(h.name)); }
 	return ok;

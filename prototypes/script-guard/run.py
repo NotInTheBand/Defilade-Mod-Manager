@@ -4,7 +4,7 @@ import os, shutil, socket, subprocess, sys, zipfile
 from pathlib import Path
 here = Path(__file__).resolve().parent
 editor, template, work = (Path(a).resolve() for a in sys.argv[1:4])
-gxx = ["x86_64-w64-mingw32-g++", "-std=c++17", "-O2", "-Wno-cast-function-type", "-shared", "-static"]
+gxx = [os.environ.get("GXX", "x86_64-w64-mingw32-g++"), "-std=c++17", "-O2", "-Wno-cast-function-type", "-shared", "-static"]
 prefix = work / "wine"; c = prefix / "drive_c"; game = c / "game"; out = c / "outside"
 # A bare environment: Wine crashes at start with some of the variables a build machine sets.
 env = dict(HOME=os.environ["HOME"], PATH="/usr/local/bin:/usr/bin:/bin", WINEPREFIX=str(prefix), WINEDEBUG="-all",

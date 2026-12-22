@@ -6,7 +6,7 @@ An experiment, not part of the app. It asks whether a small DLL can keep every m
 - `mod/attacks.gd`: about 45 ways out of the game folder. `mod/ordinary.gd`: things real mods do that must keep working.
 - `run.py`: runs both in the official Godot 4.7.1 Windows build under Wine, without the guard, with it, and in log-only mode, then prints a table.
 
-It has never run with the real game or on real Windows. It needs `wine64`, `g++-mingw-w64-x86-64-posix`, and the Godot 4.7.1 Linux editor and Windows release template:
+It has never run with the real game. Another experiment ran it in log-only mode on real Windows, which found a crash when the guard and the game use different C libraries; that is fixed here. It needs `wine64`, `g++-mingw-w64-x86-64-posix`, and the Godot 4.7.1 Linux editor and Windows release template:
 
     ip addr add 198.51.100.7/32 dev lo   # a stand-in for a server on the internet
     python3 run.py <linux editor> <windows_release_x86_64.exe> <scratch folder>
