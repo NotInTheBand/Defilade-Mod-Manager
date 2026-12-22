@@ -28,11 +28,12 @@ state() { python3 -Ic 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit
 play '{"n": 1, "do": "take", "name": "Twenty", "men": 20, "close": true}' --battle
 ok "a snapshot is taken once there are enough men" 'state "s[\"stage\"] == \"done\" and s[\"men\"] >= 20"'
 info=$(ls "$shots"/*.json | grep -v campaign); id=$(basename "$info" .json)
+ok "nothing in it belongs to a mod" 'state "s[\"modded\"] == 0"'
 ok "it is kept apart from the player's saves" '[ -s "$shots/game/$id/g1.dsav" ] && [ ! -e "$HOME/.local/share/godot/app_userdata/Fake/saved_games" ]'
 play '{"n": 1, "do": "take", "name": "Twenty", "men": 25, "close": true}' "--battle --reload"
 ok "waiting for men goes on after the mods are reloaded" 'state "s[\"stage\"] == \"done\""'
 play "{\"n\": 1, \"do\": \"load\", \"id\": \"$id\", \"seconds\": 3, \"close\": true}"
-ok "it starts from the menu, runs and closes" 'state "s[\"stage\"] == \"done\" and s[\"men_first\"] == 20 and 0.8 < s[\"speed\"] < 1.2"'
+ok "it starts from the menu, runs and closes" 'state "s[\"stage\"] == \"done\" and s[\"men_first\"] == 20 and 0.8 < s[\"speed\"] < 1.2 and s[\"missing_men\"] == s[\"missing_squads\"] == 0"'
 ok "the player's war is untouched" 'grep -q "player" "$war"'
 play '{"n": 1, "do": "load", "id": "00000000000000ff", "close": true}'
 ok "a snapshot that is gone gives an answer" 'state "s[\"stage\"] == \"failed\" and \"gone\" in s[\"text\"]"'
@@ -40,3 +41,25 @@ play "{\"n\": 1, \"do\": \"load\", \"id\": \"$id\", \"close\": true}" --battle
 ok "a battle someone is in isn't thrown away" 'state "s[\"stage\"] == \"failed\" and \"main menu\" in s[\"text\"]"'
 play '{"n": 1, "do": "make", "name": "Made", "men": 60, "close": true}'
 ok "a battle can be made for it" 'state "s[\"stage\"] == \"done\" and s[\"men\"] == 60" && grep -q player "$war"'
+
+# A mod that gives one squad a script of its own.
+mkdir "$mods/squads"
+echo '{"id": "squads", "name": "Squads", "version": "1", "author": ""}' > "$mods/squads/mod.json"
+cat > "$mods/squads/main.gd" <<'EOF'
+extends Node
+var _api
+func _mod_init(api) -> void: _api = api
+func _process(_delta: float) -> void:
+	var game = _api.get_game()
+	if game == null or game.squads.is_empty() or has_meta("done"): return
+	set_meta("done", true)
+	var script := GDScript.new()
+	script.source_code = "extends \"res://scripts/ai/squad.gd\"\n"
+	script.reload()
+	game.squads[0].set_script(script)
+EOF
+play '{"n": 1, "do": "take", "name": "Modded", "men": 20, "close": true}' --battle
+ok "a squad with a mod's script is noticed" 'state "s[\"modded\"] == 1"'
+rm -r "$mods/squads"; id=$(python3 -Ic 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$helper/state.json")
+play "{\"n\": 1, \"do\": \"load\", \"id\": \"$id\", \"close\": true}"
+ok "and missed when it doesn't come back" 'state "s[\"missing_squads\"] == 1 and s[\"missing_men\"] == 0"'

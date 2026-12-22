@@ -78,6 +78,7 @@ Battle snapshots (`snapshots.rs`, helper mod `mods/dmm_snapshots`): the game its
 
 - Snapshots are in `battle_snapshots` beside the mods folder. The helper points the game's `save_store.gd` there only while it saves or loads.
 - The game keeps one campaign and overwrites it when any battle starts. Before a snapshot starts, the helper points `campaign_save.gd` at a throwaway file, and leaves it there until the game closes: pointing it back would let the test battle write to the real one. That is why it refuses while the player is in a battle of their own. Play's copy of the saves comes on top.
+- The game's save goes by the path of an object's script and silently leaves out what isn't in `res://scripts`, unless a mod puts its script on the save's own list (read in v0.1.261 by the CPU mod's threads). So the helper counts soldiers, their brains, squads and vehicles with a mod's script when saving (`modded`, only a "may"), and compares what is there after loading (`missing_*`). Other kinds of objects aren't checked.
 - What people do in the window, scripts and AI assistants do with `defilade-mod-manager snapshot …` (`command.rs`), which prints JSON. A Windows release build has no console, so its output only shows when it is piped, as in `… | Out-Host`.
 - Two loads needn't play out alike, because the time the AI gets depends on the PC. Compare averages, not single runs.
 

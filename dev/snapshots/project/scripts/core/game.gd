@@ -4,11 +4,13 @@ extends Node3D
 # of 5 men that grows by 5 a second. With --reload it reloads the mods after 4 seconds.
 const Campaign = preload("res://scripts/core/campaign_save.gd")
 const Menu = preload("res://scripts/ui/tester_menu.gd")
+const Squad = preload("res://scripts/ai/squad.gd")
 class Man extends Node3D:
 	var dead := false
 	var downed := false
 var soldiers := []
 var vehicles := []
+var squads := []
 var arena
 var sim_time := 0.0
 var growing := false
@@ -43,6 +45,9 @@ func start(men: int, at := 0.0) -> void:
 	for man in soldiers:
 		man.queue_free()
 	soldiers.clear()
+	for squad in squads:
+		squad.queue_free()
+	squads.clear()
 	add_men(men)
 	_menu_in_match = true
 	sim_time = at
@@ -52,6 +57,11 @@ func add_men(n: int) -> void:
 		var man := Man.new()
 		add_child(man)
 		soldiers.append(man)
+		if soldiers.size() % 5 == 0:
+			add_squad()
+func add_squad() -> void:
+	squads.append(Squad.new())
+	add_child(squads[-1])
 var _next := 1.0
 func _process(delta: float) -> void:
 	if arena == null:

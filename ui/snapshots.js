@@ -46,13 +46,21 @@ async function deleteSnapshot(shot) {
 
 function rowOf(shot) {
   const about = [`${count(shot.men, "man", "men")}${shot.vehicles ? `, ${count(shot.vehicles, "vehicle")}` : ""}`, momentOf(shot.made), megabytes(shot.size)];
-  const warnings = [shot.other_game && "Taken with another version of Defilade, so it may not load.", shot.other_mods && "Taken with other mods on than now."].filter(Boolean);
+  const warnings = [shot.modded && leftOut(shot.modded), shot.other_game && "Taken with another version of Defilade, so it may not load.", shot.other_mods && "Taken with other mods on than now."].filter(Boolean);
   const start = button(`start ${shot.id}`, "", () => startSnapshot(shot), "Start");
   start.setAttribute("aria-label", `Start ${shot.name}`);
   start.disabled = shotsBusy || gameIsBusy();
   return el("li", "",
     el("span", "", shot.name, el("small", "", about.join(" · ")), warnings.length > 0 && el("small", "", warnings.join(" "))),
     start, iconButton(`delete ${shot.id}`, "bin", `Delete ${shot.name}`, () => deleteSnapshot(shot)));
+}
+
+const leftOut = (n) => `A mod changed ${count(n, "soldier, squad or vehicle", "soldiers, squads or vehicles")}. Defilade may have left ${n === 1 ? "it" : "them"} out.`;
+
+// What was in the battle when it was saved, but didn't come back.
+function lostText({ missing_men: men, missing_vehicles: vehicles, missing_squads: squads }) {
+  const lost = [men && count(men, "man", "men"), vehicles && count(vehicles, "vehicle"), squads && count(squads, "squad")].filter(Boolean);
+  return lost.length ? ` Not everything came back. Missing: ${lost.join(", ")}.` : "";
 }
 
 // The game is doing something that was asked for.
@@ -92,8 +100,10 @@ function drawSnapshots() {
   const problem = shotsProblem || (running && !state && "The game was started without developer mode, so it can't take snapshots.");
   let text = problem || (shotsBusy ? "One moment…" : state ? stateText(state) : "");
   if (!problem && state?.testing) text += " This game doesn't touch your campaign. Start Defilade again before you play on in it.";
+  const lost = !problem && state ? lostText(state) || (state.modded ? ` ${leftOut(state.modded)}` : "") : "";
+  text += lost;
   $("snapshot-state").textContent = plain(text);
-  $("snapshot-state").classList.toggle("warn", Boolean(problem) || state?.stage === "failed");
+  $("snapshot-state").classList.toggle("warn", Boolean(problem || lost) || state?.stage === "failed");
 }
 
 $("dev-snapshots").onclick = () => {

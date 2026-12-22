@@ -108,8 +108,8 @@ const gameLog = state !== "devgame" ? [] : [
   said("21:16:30", "error", "drone", "Can't draw a path with <b>1</b> point", "path.gd", 92, { trace: [{ mod: "drone", file: "path.gd", line: 92, function: "draw_path" }, { mod: "drone", file: "main.gd", line: 140, function: "_on_drone_moved" }, { mod: "", file: "res://scripts/units/drone.gd", line: 510, function: "_process" }, { mod: "DefiladeSE", file: "core/DefiladeSE.gd", line: 1, function: "x" }] }),
 ];
 let snapshots = [
-  { id: "0c", name: "Big fight at the bridge", men: 312, vehicles: 41, made: 1797900000, battle_time: 840, size: 61e6, other_game: false, other_mods: false },
-  { id: "0b", name: "<b>Trench</b> assault", men: 84, vehicles: 1, made: 1797800000, battle_time: 95, size: 24e6, other_game: true, other_mods: true },
+  { id: "0c", name: "Big fight at the bridge", men: 312, vehicles: 41, made: 1797900000, battle_time: 840, modded: 0, size: 61e6, other_game: false, other_mods: false },
+  { id: "0b", name: "<b>Trench</b> assault", men: 84, vehicles: 1, made: 1797800000, battle_time: 95, modded: 3, size: 24e6, other_game: true, other_mods: true },
 ];
 let asked = { stage: "", text: "", men: 143, vehicles: 12, want: 0, in_battle: true, testing: false };
 let checkUpdates = state !== "checksoff";

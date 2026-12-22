@@ -164,6 +164,8 @@ func _save() -> void:
 	var job := _job
 	var n := int(job["n"])
 	var count := _count()
+	var squads := _there("squads")
+	var modded := _modded()
 	DirAccess.make_dir_recursive_absolute(_folder())
 	job["own_root"] = store.root
 	store.use_root(_folder())
@@ -182,11 +184,14 @@ func _save() -> void:
 		if mod["status"] == "loaded" and not str(mod["id"]).begins_with("dmm_"):
 			mods.append({"id": str(mod["id"]), "version": str(mod["manifest"].get("version", ""))})
 	job["id"] = id
+	job["modded"] = modded
 	_write(_folder().path_join(id + ".json"), {
-		"id": id, "name": job["name"], "men": count[0], "vehicles": count[1], "made": int(Time.get_unix_time_from_system()),
+		"id": id, "name": job["name"], "men": count[0], "vehicles": count[1], "squads": squads, "modded": modded, "made": int(Time.get_unix_time_from_system()),
 		"battle_time": float(game.get("sim_time")), "folder": place.trim_prefix(_folder()).trim_prefix("/"), "build": job["build"], "mods": mods,
 	})
 	_api.notify("Snapshot taken with %d men" % count[0], "success")
+	if modded > 0:
+		_api.log_warn("Snapshot: a mod changed the script of %d soldiers, squads or vehicles. The game can leave those out." % modded)
 	_finish()
 
 func _own_saves_back() -> void:
@@ -255,6 +260,7 @@ func _wait_for_battle() -> void:
 	if int(_job["moves"]) < 3:
 		return
 	_own_saves_back()
+	_compare()
 	_job["load_seconds"] = _seconds()
 	_job["men_first"] = count[0]
 	_job["vehicles_first"] = count[1]
@@ -262,6 +268,13 @@ func _wait_for_battle() -> void:
 	_job["ticks"] = Engine.get_physics_frames()
 	_job["time_first"] = time
 	_stage("running")
+
+# What was in the battle when it was saved and isn't now. Men who fell since still count.
+func _compare() -> void:
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(_folder().path_join(str(_job["id"]) + ".json")))
+	var then: Dictionary = parsed if parsed is Dictionary else {}
+	for name in ["men", "vehicles", "squads"]:
+		_job["missing_" + name] = maxi(int(then.get(name, 0)) - _there("soldiers" if name == "men" else name), 0)
 
 func _measure() -> void:
 	var seconds := _seconds()
@@ -334,6 +347,29 @@ func _count() -> Array[int]:
 			vehicles += 1
 	return [men, vehicles]
 
+func _there(name: String) -> int:
+	return _list(_api.get_game(), name).filter(is_instance_valid).size()
+
+# Soldiers, squads and vehicles that run a mod's script. The game's save goes by where a
+# script comes from and silently leaves out what isn't its own, unless the mod sees to it.
+func _modded() -> int:
+	var game: Node = _api.get_game()
+	var found := 0
+	for name in ["soldiers", "squads", "vehicles"]:
+		for thing in _list(game, name):
+			if is_instance_valid(thing) and (_from_mod(thing) or _from_mod(thing.get("brain"))):
+				found += 1
+	return found
+
+func _from_mod(thing) -> bool:
+	if not is_instance_valid(thing) or not thing is Object:
+		return false
+	var script = thing.get_script()
+	if not script is Script:
+		return false
+	# A class inside another script has no path either, but no text of its own.
+	return script.has_source_code() if script.resource_path == "" else not script.resource_path.begins_with("res://scripts/")
+
 func _list(game: Node, name: String) -> Array:
 	var list = game.get(name)
 	return list if list is Array else []
@@ -341,7 +377,7 @@ func _list(game: Node, name: String) -> Array:
 func _tell() -> void:
 	var count := _count()
 	var state := {"pid": OS.get_process_id(), "at": int(Time.get_unix_time_from_system()), "in_battle": _api.is_in_match(), "men": count[0], "vehicles": count[1]}
-	for key in ["n", "stage", "text", "id", "want", "testing", "said", "load_seconds", "men_first", "vehicles_first", "men_last", "vehicles_last", "frames_a_second", "ticks_a_second", "speed"]:
+	for key in ["n", "stage", "text", "id", "want", "testing", "said", "load_seconds", "men_first", "vehicles_first", "modded", "missing_men", "missing_vehicles", "missing_squads", "men_last", "vehicles_last", "frames_a_second", "ticks_a_second", "speed"]:
 		if _job.has(key):
 			state[key] = _job[key]
 	_write(_api.mod_dir.path_join(STATE), state)

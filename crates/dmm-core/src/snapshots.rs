@@ -178,7 +178,18 @@ pub struct State {
     pub want: u32,
     /// The campaign isn't saved in this game.
     pub testing: bool,
-    /// The rest is about a snapshot that was started.
+    /// Soldiers, squads and vehicles with a mod's script, when a snapshot was taken. The game
+    /// can leave those out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modded: Option<u32>,
+    /// The rest is about a snapshot that was started. These were in the battle when it was
+    /// saved, but didn't come back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing_men: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing_vehicles: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing_squads: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub load_seconds: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -235,6 +246,7 @@ struct Info {
     name: String,
     men: u32,
     vehicles: u32,
+    modded: u32,
     made: u64,
     battle_time: f64,
     /// The folder of the game's own save, inside ours.
@@ -249,6 +261,8 @@ pub struct Snapshot {
     pub name: String,
     pub men: u32,
     pub vehicles: u32,
+    /// Soldiers, squads and vehicles with a mod's script, which the game can leave out.
+    pub modded: u32,
     /// In seconds since 1970.
     pub made: u64,
     /// How long the battle had been going, in seconds.
@@ -302,6 +316,7 @@ pub fn list(game: &Game, mods: &[Mod]) -> Vec<Snapshot> {
             name: one_line(&info.name, 60),
             men: info.men,
             vehicles: info.vehicles,
+            modded: info.modded,
             made: info.made,
             battle_time: info.battle_time,
             size: size(&save),
