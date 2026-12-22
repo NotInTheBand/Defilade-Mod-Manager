@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "tauri dev",
+    "preview": "node dev/preview.mjs",
     "build": "tauri build",
     "test": "cargo test -p dmm-core"
   },

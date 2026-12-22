@@ -136,8 +136,8 @@ async function deletePreset(preset) {
 function status(mod) {
   if (mod.problem) return el("span", "warn", icon("warn"), "Won't load");
   if (!mod.enabled) return "Off";
-  if (mod.missing.length) return el("span", "warn", icon("warn"), "Missing a mod");
-  return "Ready";
+  if (mod.missing.length) return el("span", "warn", icon("warn"), pickedMod() ? "Missing" : "Missing a mod");
+  return view.extender === "installed" ? "Ready" : "On";
 }
 
 function cell(tag, className, ...children) {
@@ -257,7 +257,12 @@ function drawDetails() {
   const mods = loadable();
   const place = mods.indexOf(mod);
   const now = JSON.stringify([mod, place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
-  if (now === shown) return;
+  if (now === shown) {
+    // The values may have changed in the game's F9 menu.
+    const box = $("details").querySelector(".settings");
+    if (box) drawSettings(mod, box);
+    return;
+  }
   shown = now;
   const scroll = $("details").querySelector(".body")?.scrollTop ?? 0;
   const same = $("details").dataset.mod === `${mod.root}/${mod.entry}`;
@@ -309,6 +314,9 @@ function drawDetails() {
   if (same) body.scrollTop = scroll;
 }
 
+// Something typed but not saved yet.
+const unsaved = (input) => Boolean(input?.matches(".setting input:not([type=checkbox])")) && input.value !== input.defaultValue;
+
 async function drawSettings(mod, box) {
   let list;
   try {
@@ -317,7 +325,7 @@ async function drawSettings(mod, box) {
     box.replaceChildren(el("p", "muted", String(e)));
     return;
   }
-  if (!box.isConnected) return;
+  if (!box.isConnected || unsaved(document.activeElement)) return;
   const focus = box.contains(document.activeElement) && document.activeElement.dataset.focus;
   const note = view.running ? "Close Defilade to change these." : "The same settings as the F9 menu in the game.";
   box.replaceChildren(...list.map((s) => settingRow(mod, s, box)),
@@ -346,22 +354,28 @@ function settingRow(mod, setting, box) {
       input.max = setting.max ?? "";
       input.step = setting.step ?? (setting.kind === "int" ? 1 : "any");
     }
-    input.value = setting.value ?? "";
+    input.defaultValue = setting.value ?? "";
   }
   input.disabled = view.running;
   input.dataset.focus = `setting ${setting.key}`;
   input.onchange = async () => {
-    const value = setting.kind === "bool" ? input.checked : number ? input.valueAsNumber : input.value;
+    let value = setting.kind === "bool" ? input.checked : number ? input.valueAsNumber : input.value;
+    if (setting.kind === "int") value = Math.round(value);
+    // An empty number field means the person cleared it, so show the saved value again.
+    if (Number.isNaN(value)) {
+      input.value = input.defaultValue;
+      return;
+    }
     try {
-      // An empty number field means the person cleared it, so show the saved value again.
-      if (!Number.isNaN(value)) {
-        await invoke("change_setting", { key: keyOf(mod), setting: setting.key, value });
-        say("");
-      }
+      await invoke("change_setting", { key: keyOf(mod), setting: setting.key, value });
+      say("");
+      // Not redrawn, so it can't interrupt typing in the next setting.
+      if (input.matches("input:not([type=checkbox])")) input.value = input.defaultValue = String(value);
     } catch (e) {
       say(String(e), true);
+      if (input.matches("input:not([type=checkbox])")) input.value = input.defaultValue;
+      drawSettings(mod, box);
     }
-    drawSettings(mod, box);
   };
   row.append(input);
   return row;
@@ -399,6 +413,12 @@ function drawIssues() {
       const { text, action } = need(id, `${mod.name} needs`);
       add(true, text, action);
     }
+  for (const mod of view.mods.filter((m) => m.problem))
+    add(true, `${mod.name} won't load.`, button(`show ${mod.root}/${mod.entry}`, "link", () => {
+      picked = keyOf(mod);
+      draw();
+      document.querySelector("tr.picked")?.scrollIntoView({ block: "nearest" });
+    }, "Show it"));
   if (presets?.gone.length)
     add(true, `This preset also uses ${presets.gone.join(", ")}, which ${presets.gone.length > 1 ? "aren't" : "isn't"} installed.`);
   if (game && extender === "installed" && update.state === "outdated") {
@@ -506,6 +526,10 @@ document.addEventListener("pointerdown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || $("confirm").open) return;
+  if (unsaved(e.target)) {
+    e.target.value = e.target.defaultValue;
+    return;
+  }
   const opener = document.querySelector('[aria-expanded="true"][data-menu]');
   if (opener) {
     closeMenus();
@@ -522,7 +546,7 @@ function draw() {
   const { game, extender, mods, running } = view;
   const on = mods.filter((m) => m.enabled).length;
   const modded = extender === "installed" && game.build === "windows";
-  $("play-text").textContent = modded ? `Play with ${on} ${on === 1 ? "mod" : "mods"}` : "Play";
+  $("play-text").textContent = modded && on ? `Play with ${on} ${on === 1 ? "mod" : "mods"}` : "Play";
   $("play").disabled = !game || running;
   $("open").disabled = !game;
   $("install").disabled = !game || running;
@@ -535,8 +559,13 @@ function draw() {
   drawIssues();
 }
 
+let loads = 0;
+
 async function refresh() {
-  view = await invoke("load");
+  const turn = ++loads;
+  const next = await invoke("load");
+  if (turn !== loads) return; // A newer refresh has started.
+  view = next;
   draw();
   if (view.game && view.extender !== "missing" && checkedVersion !== (view.extender_version ?? "")) checkExtender();
 }
@@ -564,7 +593,10 @@ $("message-close").onclick = () => say("");
 $("play").onclick = () => run(() => invoke("play"), "Starting Defilade");
 run(async () => {});
 // Show what changed on disk while the window was in the background.
-window.addEventListener("focus", () => {
+function refreshQuietly() {
   const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null;
   if (!busy) refresh().catch((e) => say(String(e), true));
-});
+}
+window.addEventListener("focus", refreshQuietly);
+// Unlock the window again once the game closes.
+setInterval(() => { if (view.running) refreshQuietly(); }, 5000);
