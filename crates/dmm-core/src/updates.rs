@@ -69,8 +69,10 @@ impl Upload {
     }
 }
 
-fn agent() -> ureq::Agent {
+/// `redirects` is how often the site may send us on to another address.
+fn agent(redirects: u32) -> ureq::Agent {
     ureq::Agent::config_builder()
+        .max_redirects(redirects)
         .timeout_global(Some(Duration::from_secs(15)))
         .https_only(true)
         .build()
@@ -79,7 +81,8 @@ fn agent() -> ureq::Agent {
 
 /// Sends one public query to Nexus Mods.
 pub(crate) fn ask<T: DeserializeOwned>(query: &str, app_version: &str) -> Result<T> {
-    let reply: Reply<T> = agent()
+    // None, because we say that nothing but Nexus Mods is asked.
+    let reply: Reply<T> = agent(0)
         .post(API)
         .header("Application-Name", "Defilade Mod Management")
         .header("Application-Version", app_version)
@@ -92,7 +95,8 @@ pub(crate) fn ask<T: DeserializeOwned>(query: &str, app_version: &str) -> Result
 /// Reads public JSON from GitHub, which wants the name of the program asking.
 #[cfg(feature = "github")]
 pub(crate) fn get<T: DeserializeOwned>(url: &str) -> Result<T> {
-    agent()
+    // GitHub sends on when a repository gets another name.
+    agent(3)
         .get(url)
         .header("User-Agent", "Defilade-Mod-Management")
         .call()
