@@ -2,6 +2,7 @@
 //! `safe_path` whatever the format, links are refused, and sizes and memory are capped.
 
 use crate::{ctx, Result};
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,10 @@ use std::path::{Path, PathBuf};
 type Want<'a> = &'a dyn Fn(&Path) -> bool;
 
 const MAX_FILES: usize = 50_000;
+/// Folders in folders, and letters in a whole name. Real mods stay far below both, and Windows
+/// has trouble with longer ones anyway.
+const MAX_DEPTH: usize = 32;
+const MAX_NAME: usize = 1000;
 const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// 7z and RAR files choose how much memory unpacking takes.
 const MAX_MEMORY: u64 = 1024 * 1024 * 1024;
@@ -42,12 +47,34 @@ pub(crate) fn unpack_some(archive: &Path, to: &Path, want: Want) -> Result<()> {
     }
 }
 
+/// Counts what an archive puts on the disk, before it does. A single name can stand for
+/// thousands of folders, so those count too.
+#[derive(Default)]
+struct Names(HashSet<PathBuf>);
+
+impl Names {
+    fn add(&mut self, path: &Path) -> Result<()> {
+        for p in path.ancestors() {
+            if !self.0.insert(p.into()) {
+                break;
+            }
+        }
+        match self.0.len() > MAX_FILES {
+            true => Err(TOO_MANY.into()),
+            false => Ok(()),
+        }
+    }
+}
+
 /// Where an entry goes below the unpacking folder. Applies Windows' rules everywhere, so an
 /// archive is treated the same on every system.
 fn safe_path(name: &str) -> Result<PathBuf> {
     let bad = || format!("The archive has a file with an unsafe name: {name:?}");
     if name.starts_with(['/', '\\']) {
         return Err(bad());
+    }
+    if name.len() > MAX_NAME {
+        return Err("The archive has a file with a name that is too long".into());
     }
     let mut path = PathBuf::new();
     for part in name.split(['/', '\\']) {
@@ -62,7 +89,16 @@ fn safe_path(name: &str) -> Result<PathBuf> {
         }
         path.push(part);
     }
+    if path.components().count() > MAX_DEPTH {
+        return Err("The archive has too many folders inside each other".into());
+    }
     Ok(path)
+}
+
+/// Whether a mod has this file. The name is the mod's own text, so it is never looked for
+/// outside the mod: on Windows, only looking for `\\server\file` already signs in there.
+pub(crate) fn holds(dir: &Path, file: &str) -> bool {
+    safe_path(file).is_ok_and(|p| dir.join(p).is_file())
 }
 
 /// Whether every system can make a folder with exactly this name.
@@ -149,6 +185,10 @@ fn unpack_zip(archive: &Path, to: &Path, want: Want) -> Result<()> {
     if zip.len() > MAX_FILES {
         return Err(TOO_MANY.into());
     }
+    let mut names = Names::default();
+    for name in zip.file_names() {
+        names.add(&safe_path(&name.map_err(bad)?)?)?;
+    }
     let mut left = MAX_BYTES;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(bad)?;
@@ -191,8 +231,9 @@ fn unpack_7z(archive: &Path, to: &Path, want: Want) -> Result<()> {
     if stated > MAX_BYTES {
         return Err(TOO_LARGE.into());
     }
+    let mut names = Names::default();
     for (i, entry) in files.iter().enumerate() {
-        safe_path(entry.name())?;
+        names.add(&safe_path(entry.name())?)?;
         // Links carry either Windows' reparse flag or a Unix file type in the upper half.
         let attributes = entry.windows_attributes();
         if attributes & 0x400 != 0 || is_unix_link(attributes >> 16) {
@@ -254,11 +295,12 @@ fn unpack_rar(archive: &Path, to: &Path, want: Want) -> Result<()> {
     }
 
     let encoding = rar.detect_legacy_name_encoding();
-    let mut paths = Vec::new();
+    let (mut paths, mut names) = (Vec::new(), Names::default());
     for member in rar.members() {
         let meta = &member.meta;
         let name = member.decoded_name(encoding).map_err(bad)?;
         let path = safe_path(&String::from_utf8_lossy(&name))?;
+        names.add(&path)?;
         let (out, wanted) = (to.join(&path), want(&path));
         // Newer archives mark links. Older ones only have the Unix file type.
         if meta.is_redirection || (meta.host_os == Some(3) && is_unix_link(meta.file_attr as u32)) {
@@ -450,6 +492,34 @@ pub(crate) mod tests {
             );
             assert_eq!(fs::read_dir(out.path()).unwrap().count(), 1);
         }
+    }
+
+    #[test]
+    fn refuses_names_that_make_endless_folders() {
+        let t = tempfile::tempdir().unwrap();
+        let archive = t.path().join("a");
+        let deep = format!("{}x", "a/".repeat(MAX_DEPTH));
+        let long = "x".repeat(MAX_NAME + 1);
+        for name in [&deep, &long] {
+            crate::install::tests::make_zip(&archive, &[("ok.txt", "x"), (name, "x")]);
+            let zip = try_unpack(&archive);
+            make_7z(&archive, &[("ok.txt", b"x"), (name, b"x")], 0);
+            let seven = try_unpack(&archive);
+            make_rar(
+                &archive,
+                ArchiveVersion::Rar50,
+                &[("ok.txt", b"x"), (name, b"x")],
+            );
+            for (out, result) in [zip, seven, try_unpack(&archive)] {
+                assert!(result.unwrap_err().contains("too"));
+                let made = fs::read_dir(out.path().join("deep/out")).unwrap();
+                assert!(made.count() <= 1);
+            }
+        }
+        let mut names = Names::default();
+        let folders = |n: usize| PathBuf::from(format!("{n}/{}", "a/".repeat(30)));
+        let refused = (0..MAX_FILES).position(|n| names.add(&folders(n)).is_err());
+        assert_eq!(refused, Some(MAX_FILES / 31));
     }
 
     #[test]

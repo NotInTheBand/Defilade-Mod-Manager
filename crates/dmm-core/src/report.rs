@@ -13,6 +13,7 @@ use crate::{
     extender,
     game::Game,
     mods::{self, Mod},
+    text::without_user_name,
     write_json, Result,
 };
 use serde::{Deserialize, Serialize};
@@ -110,7 +111,8 @@ pub fn last(game: &Game, mods: &[Mod]) -> Option<LastGame> {
             .filter(|p| still_applies(p, game, mods, record.ended))
             .collect(),
         ended: record.ended,
-        text: record.text,
+        // Also a report that an older version of this app wrote.
+        text: without_user_name(&record.text),
         hidden: record.hidden,
     })
 }
@@ -458,25 +460,6 @@ fn write_up(
         let _ = writeln!(out, "({more} more lines)");
     }
     without_user_name(&out)
-}
-
-/// Home folders are named after the person, and reports get posted in public.
-fn without_user_name(text: &str) -> String {
-    let mut text = text.to_string();
-    for homes in [
-        "Users/", "Users\\", "users/", "users\\", "/home/", "\\home\\",
-    ] {
-        let mut parts = text.split(homes);
-        let mut out = parts.next().unwrap_or_default().to_string();
-        for part in parts {
-            let end = part.find(['/', '\\', '\n', '"']).unwrap_or(part.len());
-            out.push_str(homes);
-            out.push('…');
-            out.push_str(&part[end..]);
-        }
-        text = out;
-    }
-    text
 }
 
 #[cfg(test)]

@@ -23,5 +23,6 @@ with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     # Keeps the mark that lets Linux run it.
     z.write(program, f"{app}/{app}{os.path.splitext(program)[1]}")
     z.writestr(f"{app}/LICENSE.txt", text("LICENSE"))
+    z.writestr(f"{app}/THIRD-PARTY-LICENSES.txt", text("THIRD-PARTY-LICENSES.txt"))
     z.writestr(f"{app}/README.txt", text(".github/nexus-readme.txt"))
 print(path)

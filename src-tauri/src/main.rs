@@ -82,6 +82,8 @@ struct View {
     /// In load order.
     mods: Vec<Mod>,
     problem: Option<String>,
+    /// Our own files that can't be read any more, by what is in them.
+    damaged: Vec<&'static str>,
     /// The game is open, so mods can't be changed now.
     running: bool,
     /// A game with mods is starting, running or being cleaned up after.
@@ -124,21 +126,26 @@ fn settings_file(app: &AppHandle) -> Result<PathBuf> {
 }
 
 fn read_settings(app: &AppHandle) -> Settings {
-    settings_file(app)
-        .ok()
-        .and_then(|f| std::fs::read(f).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    let Some(bytes) = settings_file(app).ok().and_then(|f| std::fs::read(f).ok()) else {
+        return Settings::default();
+    };
+    // If it is damaged, the person may have turned the update checks off, so don't go online.
+    serde_json::from_slice(&bytes).unwrap_or(Settings {
+        game_dir: None,
+        check_updates: false,
+    })
 }
 
 fn change_settings(app: &AppHandle, action: impl FnOnce(&mut Settings)) -> Result<()> {
+    let what = "Could not save settings";
     let file = settings_file(app)?;
     let mut settings = read_settings(app);
     action(&mut settings);
-    file.parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&file, serde_json::to_vec_pretty(&settings)?))
-        .map_err(|e| format!("Could not save settings: {e}"))
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{what}: {e}"))?;
+    }
+    let json = serde_json::to_value(&settings).map_err(|e| e.to_string())?;
+    dmm_core::write_json(&file, &json, what)
 }
 
 fn find_game(app: &AppHandle) -> Option<Game> {
@@ -169,7 +176,9 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         let _ = names::collect(g, &dir.join(NAMES));
     }
     let mods = game.as_ref().map(mods::list).unwrap_or_default();
-    let presets = match game.as_ref().map(|_| view_presets(&app, &mods)) {
+    let damaged = damaged(&app);
+    let usable = game.as_ref().filter(|_| !damaged.contains(&"presets"));
+    let presets = match usable.map(|_| view_presets(&app, &mods)) {
         Some(Ok(view)) => Some(view),
         Some(Err(e)) => {
             problems.push(e);
@@ -188,10 +197,33 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         report: game.as_ref().and_then(|g| report::last(g, &mods)),
         switches: game.as_ref().map(settings::switches).unwrap_or_default(),
         problem: (!problems.is_empty()).then(|| problems.join("\n")),
+        damaged,
         mods,
         presets,
         game,
     }
+}
+
+fn damaged(app: &AppHandle) -> Vec<&'static str> {
+    let Ok(dir) = config_dir(app) else {
+        return vec![];
+    };
+    let presets = Presets::is_damaged(&dir.join(PRESETS)).then_some("presets");
+    let clashes = choices::is_damaged(&dir.join(CLASHES)).then_some("clash choices");
+    presets.into_iter().chain(clashes).collect()
+}
+
+/// Puts damaged files of ours aside, so that new ones can be made. Returns their new names.
+#[tauri::command(async)]
+fn start_over(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = config_dir(&app)?;
+    let file = |what: &str| match what {
+        "presets" => dir.join(PRESETS),
+        _ => dir.join(CLASHES),
+    };
+    let files = damaged(&app).into_iter().map(file);
+    files.map(|f| dmm_core::set_aside(&f)).collect()
 }
 
 /// The first time there are mods, they become the first preset.
@@ -293,7 +325,7 @@ fn scan_mods(app: AppHandle, busy: State<Busy>, paths: Vec<PathBuf>) -> Result<S
         let mut scan = scan::scan(game, &paths)?;
         for m in &mut scan.mods {
             // Only for an update. Someone else's mod could use the same id.
-            m.trusted = m.installed.is_some() && trusted.covers(&m.id, &m.findings);
+            m.trusted = m.installed.is_some() && trusted.covers_update(&m.id, &m.findings);
         }
         Ok(scan)
     })
@@ -899,6 +931,17 @@ fn open_page(app: AppHandle, page: Page) -> Result<()> {
         .map_err(|e| e.to_string())
 }
 
+/// Keeps the window on the app's own page. A link dropped on it would otherwise open there on
+/// some systems, where it could pass for the app.
+fn stay_here<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("stay-here")
+        .on_navigation(|_, url| {
+            // Windows and Mac or Linux, in that order.
+            url.host_str() == Some("tauri.localhost") || url.scheme() == "tauri"
+        })
+        .build()
+}
+
 fn main() {
     let mut args = std::env::args_os().skip(1);
     if args.next().is_some_and(|a| a == GUARD) {
@@ -908,8 +951,8 @@ fn main() {
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     // WebView2 contacts Microsoft on its own. The window needs nothing from the internet, so
-    // the build that only asks Nexus Mods stops that. The first part is Tauri's default.
-    #[cfg(all(windows, not(feature = "github")))]
+    // this stops that. The first part is Tauri's default.
+    #[cfg(windows)]
     for window in &mut context.config_mut().app.windows {
         window.additional_browser_args = Some(
             "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
@@ -922,6 +965,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(stay_here())
         .manage(Busy::default())
         .manage(Names::default())
         .invoke_handler(tauri::generate_handler![
@@ -974,6 +1018,7 @@ fn main() {
             restore_saves,
             preset_add_list,
             preset_forget,
+            start_over,
             share_list,
             read_list,
             open_gone_page,

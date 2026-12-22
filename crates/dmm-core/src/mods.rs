@@ -5,7 +5,13 @@
 //! when a mod is turned on, so both agree.
 
 use crate::{
-    ctx, developer, extender::EXTENDER_FOLDER, game::Game, keys, names, nexus::Source, order,
+    ctx, developer,
+    extender::EXTENDER_FOLDER,
+    game::Game,
+    keys, names,
+    nexus::Source,
+    order,
+    text::{one_line, paragraphs},
     write_json, Result,
 };
 use serde::Serialize;
@@ -17,6 +23,10 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_JSON: u64 = 16 * 1024 * 1024;
+/// Far more than real mods use. Anything longer would only bury the rest of the window.
+const MAX_NAME: usize = 100;
+const MAX_DESCRIPTION: usize = 10_000;
+const MAX_NEEDS: usize = 100;
 
 /// The parts of `mod.json` shown to the person. Real mods vary, so anything missing or of
 /// an unexpected type is left empty instead of failing the whole mod.
@@ -41,8 +51,9 @@ impl Manifest {
             Value::Number(n) => n.to_string(),
             _ => String::new(),
         };
+        let line = |key: &str| one_line(&text(key), MAX_NAME);
         let ids = |key: &str| -> Vec<String> {
-            let list = json[key].as_array().into_iter().flatten();
+            let list = json[key].as_array().into_iter().flatten().take(MAX_NEEDS);
             list.filter_map(|v| v.as_str().map(String::from)).collect()
         };
         // The loader reads `depends`; some mods write `requires` instead.
@@ -51,10 +62,10 @@ impl Manifest {
         depends.extend(ids("requires"));
         Ok(Manifest {
             id: text("id"),
-            name: text("name"),
-            version: text("version"),
-            author: text("author"),
-            description: text("description"),
+            name: line("name"),
+            version: line("version"),
+            author: line("author"),
+            description: paragraphs(&text("description"), MAX_DESCRIPTION),
             depends,
             after,
             priority: order::priority(&json),
@@ -63,6 +74,18 @@ impl Manifest {
 }
 
 pub(crate) fn read_json(path: &Path) -> Result<Value> {
+    parse_file(path, |text| {
+        serde_json::from_str(text)
+            .or_else(|e| serde_json::from_str(&as_godot_reads(text)).map_err(|_| e))
+    })
+}
+
+/// Also refuses what Godot lets pass, for telling a mod's author.
+pub(crate) fn read_strict_json(path: &Path) -> Result<Value> {
+    parse_file(path, |text| serde_json::from_str(text))
+}
+
+fn parse_file(path: &Path, parse: fn(&str) -> serde_json::Result<Value>) -> Result<Value> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     // Read again at every refresh, so a huge one would lock up the app.
     let mut bytes = Vec::new();
@@ -72,13 +95,55 @@ pub(crate) fn read_json(path: &Path) -> Result<Value> {
         return Err(format!("{name} is too large"));
     }
     let text = String::from_utf8_lossy(&bytes);
-    let json: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+    let json = parse(text.trim_start_matches('\u{feff}'))
         .map_err(|e| format!("{name} is not valid: {e}"))?;
     if json.is_object() {
         Ok(json)
     } else {
         Err(format!("{name} is not valid: it should be a JSON object"))
     }
+}
+
+/// Godot, and so the loader, takes two slips that the standard doesn't: a comma after the last
+/// item, and line breaks inside a text. Without this, a mod that loads would be shown as
+/// broken, and the check wouldn't know what it starts.
+fn as_godot_reads(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    let mut chars = json.chars();
+    let mut in_text = false;
+    // Where the last comma is, while nothing but spaces has followed.
+    let mut comma = None;
+    while let Some(c) = chars.next() {
+        if in_text {
+            match c {
+                '\\' => {
+                    out.push(c);
+                    out.extend(chars.next());
+                    continue;
+                }
+                '"' => in_text = false,
+                c if c < ' ' => {
+                    out.push_str(&format!("\\u{:04x}", c as u32));
+                    continue;
+                }
+                _ => {}
+            }
+        } else {
+            match c {
+                ',' => comma = Some(out.len()),
+                '}' | ']' => {
+                    if let Some(at) = comma.take() {
+                        out.remove(at);
+                    }
+                }
+                c if c.is_whitespace() => {}
+                _ => comma = None,
+            }
+            in_text = c == '"';
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// Ids switched off in the loader's own F9 menu.
@@ -177,7 +242,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
         let path = e.path();
         // The loader only looks at folders; anything loose in `mods` does nothing.
         if entry.starts_with('.')
-            || entry.eq_ignore_ascii_case(EXTENDER_FOLDER)
+            || is_extender(&entry, &path)
             || !path.is_dir()
             || keys::is_ours(&path)
             || developer::is_ours(&path)
@@ -208,6 +273,13 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             entry,
         });
     }
+}
+
+/// The loader only leaves out its own folder when it is spelled exactly like this. With other
+/// capitals it loads what is in there as a mod, so that has to be shown.
+fn is_extender(entry: &str, path: &Path) -> bool {
+    entry == EXTENDER_FOLDER
+        || (entry.eq_ignore_ascii_case(EXTENDER_FOLDER) && !path.join("mod.json").exists())
 }
 
 /// True for one plain file name, so a request can never reach outside the mod folders.
@@ -356,12 +428,54 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_mod_cannot_bury_or_garble_the_window() {
+        let t = tempfile::tempdir().unwrap();
+        let needs: Vec<String> = (0..5000).map(|i| i.to_string()).collect();
+        let json = serde_json::json!({
+            "id": "a", "name": format!("Nice\u{202e}\n\n{}", "x".repeat(5000)), "author": "\u{3164}",
+            "description": "One\nTwo\u{202e}".repeat(5000), "depends": needs,
+        });
+        fs::write(t.path().join("mod.json"), json.to_string()).unwrap();
+        let m = Manifest::read(t.path()).unwrap();
+        assert!(m.name.starts_with("Nice xx") && m.name.len() == MAX_NAME);
+        assert_eq!(m.author, "");
+        assert!(m.description.starts_with("One\nTwoOne") && m.description.len() == MAX_DESCRIPTION);
+        assert_eq!((m.depends.len(), m.after.len()), (MAX_NEEDS, MAX_NEEDS));
+    }
+
+    #[test]
     fn refuses_names_that_escape_the_folder() {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());
         for bad in ["..", "../x", "a/b", "a\\b", "C:", "", ".", EXTENDER_FOLDER] {
             assert!(set_enabled(&g, 0, bad, true, false).is_err(), "{bad}");
             assert!(remove(&g, 0, bad, true).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn shows_a_mod_that_hides_behind_the_loaders_name() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        fs::create_dir_all(g.mod_roots[0].join(EXTENDER_FOLDER)).unwrap();
+        add(&g.mod_roots[1], "defiladese", "");
+        assert_eq!(list(&g).len(), 1);
+    }
+
+    #[test]
+    fn reads_json_like_godot_does() {
+        for (text, same) in [
+            ("{\"a\":\"x\ny\",}", r#"{"a":"x\ny"}"#),
+            (
+                r#"{"a":[1,2 , ] , "b":",]\",}"}"#,
+                r#"{"a":[1,2],"b":",]\",}"}"#,
+            ),
+        ] {
+            let read: Value = serde_json::from_str(&as_godot_reads(text)).unwrap();
+            assert_eq!(read, serde_json::from_str::<Value>(same).unwrap());
+        }
+        for bad in ["{\"a\"", "{,,}", "{\"a\":\"\\"] {
+            assert!(serde_json::from_str::<Value>(&as_godot_reads(bad)).is_err());
         }
     }
 

@@ -31,8 +31,10 @@ impl Staging {
         let name = format!(".dmm-staging-{}", std::process::id());
         let staging = Staging(mods::sibling(root, &name));
         let _ = fs::remove_dir_all(&staging.0);
+        // Fails if something of an earlier archive is still there, so the two can't mix.
+        let made = staging.0.parent().map_or(Ok(()), fs::create_dir_all);
         ctx(
-            fs::create_dir_all(&staging.0),
+            made.and_then(|()| fs::create_dir(&staging.0)),
             "Could not create a working folder",
         )?;
         Ok(staging)
@@ -85,7 +87,9 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
         {
             return Err(format!("mod.json has an unusable id: \"{}\"", m.id));
         }
-        if mods.iter().any(|(_, p): &(PathBuf, Manifest)| p.id == m.id) {
+        // Windows and Mac would put both in one folder.
+        let same = |(_, p): &(PathBuf, Manifest)| p.id.eq_ignore_ascii_case(&m.id);
+        if mods.iter().any(same) {
             return Err(format!("The archive contains \"{}\" twice", m.id));
         }
         mods.push((dir, m));
@@ -215,17 +219,26 @@ pub fn add(
         }
     }
 
+    let old_of = |m: &Manifest| installed.iter().find(|o| same(&o.id, m));
+    // Everything that can still go wrong because of what is in a mod comes first.
+    for (dir, m) in &plan {
+        if let Some(old) = old_of(m).map(|o| mods::path_of(game, o)) {
+            keep_settings(&old, dir)?;
+            order::carry_over(&old, dir)?;
+        }
+        let source = is_archive.then(|| Source::of(item, &m.version)).flatten();
+        nexus::record(dir, source)?;
+    }
+
     ctx(fs::create_dir_all(root), "Could not create the mods folder")?;
     for (dir, m) in plan {
         // An update keeps the mod on or off as it was; the old version goes to mods_removed.
-        let old = mods::list(game)
-            .into_iter()
-            .find(|o| o.id.eq_ignore_ascii_case(&m.id));
-        let target = match &old {
+        let old = old_of(&m);
+        let target = match old {
             Some(o) => mods::path_of(game, o),
             None => root.join(&m.id),
         };
-        let kept = match &old {
+        let kept = match old {
             Some(o) => Some(mods::retire(&game.mod_roots[o.root], &target)?),
             None => None,
         };
@@ -237,12 +250,6 @@ pub fn add(
             }
             return Err(format!("Could not install \"{}\": {e}", m.id));
         }
-        if let Some(kept) = &kept {
-            keep_settings(kept, &target)?;
-            order::carry_over(kept, &target)?;
-        }
-        let source = is_archive.then(|| Source::of(item, &m.version)).flatten();
-        nexus::record(&target, source)?;
         done.push(if m.name.is_empty() { m.id } else { m.name });
     }
     Ok(done)
@@ -296,7 +303,8 @@ fn search(dir: &Path, depth: usize, build: Build, found: &mut Found) -> Result<(
     }
     for e in ctx(fs::read_dir(dir), "Could not read the unpacked files")?.flatten() {
         let (path, name) = (e.path(), e.file_name());
-        if path.is_dir() {
+        // Without following links, which could go around in circles.
+        if ctx(e.file_type(), "Could not read the unpacked files")?.is_dir() {
             // The download's own top folder can have the same name.
             let wraps = ["mods", EXTENDER_FOLDER, extender::library(build)]
                 .iter()
@@ -395,6 +403,35 @@ pub(crate) mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!((list[0].version.as_str(), list[0].enabled), ("2", false));
         assert!(t.path().join("mods_disabled/cool/save.json").is_file());
+    }
+
+    #[test]
+    fn a_mod_that_cannot_be_finished_changes_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let z = t.path().join("Odd 12 3 2026-12-21T00-23Z lFH2U6TA0.zip");
+        add(&g.mod_roots[0], "odd", "");
+        let json = r#"{"id":"odd","version":"2"}"#;
+        for taken in ["dmm-source.json/x", "dmm-source.json.tmp/x"] {
+            let path = format!("odd/{taken}");
+            make_zip(&z, &[("odd/mod.json", json), (&path, "x")]);
+            assert!(from_zip(&g, &z).is_err());
+            assert_eq!(mods::list(&g)[0].version, "");
+            assert!(!t.path().join("mods_removed").exists());
+        }
+    }
+
+    #[test]
+    fn refuses_two_mods_for_one_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let (g, z) = (game(t.path()), t.path().join("a.zip"));
+        let files = [
+            ("a/mod.json", r#"{"id":"Cool"}"#),
+            ("b/mod.json", r#"{"id":"cool"}"#),
+        ];
+        make_zip(&z, &files);
+        assert!(from_zip(&g, &z).unwrap_err().contains("twice"));
+        assert!(mods::list(&g).is_empty());
     }
 
     #[test]

@@ -12,10 +12,23 @@ class Catch extends Logger:
 	func _log_error(_function: String, _file: String, line: int, code: String, rationale: String, _editor: bool, _type: int, _traces: Array[ScriptBacktrace]) -> void:
 		found.append([line, rationale if rationale != "" else code])
 
+# `preload` loads a file while the script is only being read, which runs scripts inside scenes
+# and starts program files. So nothing is really loaded: every file is an empty resource.
+class Empty extends ResourceFormatLoader:
+	func _recognize_path(_path: String, _type: StringName) -> bool:
+		return true
+	func _handles_type(_type: StringName) -> bool:
+		return true
+	func _exists(path: String) -> bool:
+		return FileAccess.file_exists(path)
+	func _load(_path: String, _original: String, _threads: bool, _cache: int) -> Variant:
+		return Resource.new()
+
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
 	var catcher := Catch.new()
 	OS.add_logger(catcher)
+	ResourceLoader.add_resource_format_loader(Empty.new(), true)
 	var results := []
 	for path in JSON.parse_string(FileAccess.get_file_as_string(args[0])):
 		catcher.found = []

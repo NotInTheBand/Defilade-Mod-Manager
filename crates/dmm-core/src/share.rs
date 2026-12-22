@@ -5,7 +5,7 @@
 //! mods and give Nexus Mods page numbers. Ids are compared with installed ones and never
 //! become part of a path.
 
-use crate::{extender::EXTENDER_FOLDER, Result};
+use crate::{extender::EXTENDER_FOLDER, text::one_line, Result};
 
 /// What a message can hold without Nitro.
 const DISCORD_LIMIT: usize = 2000;
@@ -52,22 +52,12 @@ pub struct Shared {
 
 /// One line of plain text, without the characters the list uses itself or that can't be seen.
 fn clean(text: &str, longest: usize) -> String {
-    let hidden = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
-                | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
-                | '\u{e0000}'..='\u{e007f}')
-    };
     let swap = |c: char| match c {
         '|' => '/',
         '`' | '"' => '\'',
-        c if c.is_whitespace() => ' ',
         c => c,
     };
-    let text: String = text.chars().map(swap).filter(|c| !hidden(*c)).collect();
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let text: String = text.chars().take(longest).collect();
-    text.trim_end().into()
+    one_line(&text.chars().map(swap).collect::<String>(), longest)
 }
 
 pub fn write(name: &str, items: &[Item], extender: Option<&str>) -> Shared {
