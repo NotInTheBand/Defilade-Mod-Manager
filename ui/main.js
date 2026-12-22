@@ -951,6 +951,7 @@ function draw() {
   $("install").disabled = !game || running;
   $("count").textContent = game ? `${mods.length} installed, ${on} on${gone().length ? `, ${gone().length} to download` : ""}` : "";
   $("steam-note").textContent = modded ? "Starting from Steam plays without mods" : "";
+  $("version").textContent = `Version ${view.version.replace("-test.", " test ")}`;
   drawPresets();
   drawOptions();
   drawTable();
