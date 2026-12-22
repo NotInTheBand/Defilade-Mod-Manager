@@ -74,6 +74,9 @@
     <h2>DefiladeSE</h2>
     <p id="se-text"></p>
     <button id="se-check">Check for updates</button>
+    <h2>Saves</h2>
+    <p>Your campaign, saved battles and game settings are copied before each game with mods.</p>
+    <button id="saves-open">Put back saves</button>
   </div>
 
   <div id="message" role="status" hidden><p id="message-text"></p><button id="message-close" class="bare" aria-label="Dismiss"><svg><use href="#i-close"/></svg></button></div>
@@ -155,6 +158,24 @@
       <div class="actions">
         <button value="no">Cancel</button>
         <button id="confirm-yes" value="yes" class="primary"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="saves" aria-labelledby="saves-title">
+    <form method="dialog">
+      <h2 id="saves-title">Put back saves</h2>
+      <label for="saves-pick">Go back to how they were</label>
+      <select id="saves-pick"></select>
+      <label class="part"><input id="saves-campaign" type="checkbox"><span>Campaign<small id="saves-campaign-text"></small></span></label>
+      <label class="part"><input id="saves-battles" type="checkbox"><span>Saved battles<small id="saves-battles-text"></small></span></label>
+      <label class="part"><input id="saves-settings" type="checkbox"><span>Game settings<small id="saves-settings-text"></small></span></label>
+      <label class="part"><input id="saves-other" type="checkbox"><span>Other files<small id="saves-other-text"></small></span></label>
+      <p id="saves-warning" class="warn" role="status"></p>
+      <p class="muted">What you have now is copied first, so you can come back to it here. Mods and their settings stay as they are.</p>
+      <div class="actions">
+        <button value="no">Cancel</button>
+        <button id="saves-yes" value="yes" class="primary">Put back</button>
       </div>
     </form>
   </dialog>
