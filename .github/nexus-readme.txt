@@ -28,8 +28,12 @@ FIRST USE
   4. Choose Play with mods, then press F9 in the game to see your mods.
      Starting Defilade from Steam still plays without mods.
 
-This version has no update check. To see if a mod has an update,
-open its page from the manager.
+UPDATES
+  When it opens, the manager asks Nexus Mods if there are newer versions
+  of itself, DefiladeSE and your mods. It sends the page numbers of your
+  mods and the manager's own version, and nothing about you. It never
+  downloads anything by itself. To turn this off, open Options and untick
+  "Look for updates by itself".
 
 To update, replace the program with the newer one. Your presets and
 settings stay. To remove it, delete the

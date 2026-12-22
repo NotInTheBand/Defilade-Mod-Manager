@@ -14,7 +14,8 @@ let view = { mods: [] };
 let picked = null; // Key of the mod shown in the details panel, or { gone: id } for one that isn't installed.
 let shown = ""; // What the details panel was drawn from, so it is only redrawn when that changes.
 let renaming = null;
-let update = { state: "checking" };
+let update = { state: "none" };
+let manager = { state: "none" }; // Whether a newer version of this app is out.
 let checkedVersion;
 let nexus = { state: "none", mods: new Map(), asked: "" }; // What Nexus Mods says about the installed mods.
 
@@ -538,8 +539,7 @@ const unsaved = (input) => Boolean(input?.matches(".setting input:not([type=chec
 
 function nexusRow(mod) {
   const known = onNexus(mod);
-  if (!view.online) {
-    if (!mod.source) return el("p", "muted", "Page unknown. To fix it, add the mod again from the file you got from Nexus Mods, without renaming it.");
+  if (!known && mod.source && nexus.state === "none") {
     return el("div", "order", el("span", "", "See the page for newer versions."), button("page", "link", () => openModPage(mod), "Open mod page"));
   }
   if (!known) {
@@ -721,12 +721,48 @@ function drawIssues() {
     add(false, `A newer DefiladeSE came out on ${dateOf(update.published)}. ${game.build === "mac" ? "Download the .zip of its Mac version, then add it here." : "Download its .zip, then add it here."}`,
       button("update", "link", () => openPage("extender"), "Get update"));
   }
+  if (manager.newer?.length)
+    add(false, managerNews(), ...manager.newer.map(({ site }) => button(`manager ${site}`, "link", () => openPage(site), manager.newer.length > 1 ? SITES[site] : "Get update")));
   $("issues").hidden = !issues.length;
   $("issues-title").textContent = issues.length === 1 ? "1 thing to look at" : `${issues.length} things to look at`;
   $("issue-list").replaceChildren(...issues);
 }
 
-// Runs in the background, so being offline never holds up the rest of the app.
+// These run in the background, so being offline never holds up the rest of the app.
+async function checkManager() {
+  manager = { state: "checking" };
+  drawOptions();
+  try {
+    manager = { state: "done", ...await invoke("check_manager") };
+  } catch (e) {
+    console.warn(e);
+    manager = { state: "failed" };
+  }
+  drawOptions();
+  drawIssues();
+}
+
+const versionText = () => view.version.replace("-test.", " test ");
+const SITES = { nexus: "Nexus Mods", github: "GitHub" };
+
+// The two sites can be at different versions, so it says which has what.
+function managerNews() {
+  const [first, second] = manager.newer ?? [];
+  if (!first) return "";
+  const both = second && second.version === first.version;
+  const start = `Version ${first.version} of this manager is out on ${SITES[first.site]}`;
+  return both ? `${start} and ${SITES[second.site]}.` : second ? `${start}. ${SITES[second.site]} has ${second.version}.` : `${start}.`;
+}
+
+function managerState() {
+  if (manager.state === "checking") return "Checking for updates…";
+  if (manager.state === "failed") return "Couldn't check for updates.";
+  if (manager.state === "none") return "";
+  if (manager.newer.length) return `${manager.newer[0].version} is available.`;
+  const failed = manager.failed.map((s) => SITES[s]).join(" or ");
+  return failed ? `Couldn't check ${failed}.` : "Up to date.";
+}
+
 async function checkExtender() {
   const version = (checkedVersion = view.extender_version ?? "");
   update = { state: "checking" };
@@ -746,7 +782,6 @@ async function checkExtender() {
 
 // Asks again only when a mod was added, updated or removed, or when `again` is set.
 async function checkMods(again = false) {
-  if (!view.online) return;
   const sources = view.mods.filter((m) => m.source).map((m) => [placeOf(m), m.source]);
   const asked = JSON.stringify(sources.sort());
   if (asked === nexus.asked && !again) return;
@@ -883,6 +918,28 @@ $("paste-form").onsubmit = async (e) => {
   run(async () => {}, () => `Made the preset ${name}`);
 };
 
+// ---- What's new ----
+
+$("whats-new").onclick = async () => {
+  closeMenus();
+  let entries;
+  try {
+    entries = await invoke("changelog");
+  } catch (e) {
+    return say(String(e), true);
+  }
+  // A test build such as 0.6.0-test.3 belongs to 0.6.0.
+  const yours = view.version.split("-")[0];
+  $("changelog-list").replaceChildren(...entries.map(({ version, date, changes }) => el("section", "",
+    el("h3", "", version,
+      el("span", "", date ? new Date(`${date}T12:00`).toLocaleDateString(undefined, { dateStyle: "long" }) : "Not released yet"),
+      version === yours && el("span", "yours", version === view.version ? "Your version" : `You have ${versionText()}`)),
+    el("ul", "", ...changes.map((c) => el("li", "", c))))));
+  $("changelog").showModal();
+  $("changelog-list").scrollTop = 0;
+};
+$("changelog-close").onclick = () => $("changelog").close();
+
 // ---- Menus ----
 
 function drawPresets() {
@@ -933,11 +990,13 @@ function drawPresets() {
 
 function drawOptions() {
   const { game, extender, extender_version: version } = view;
+  $("manager-text").textContent = `Version ${versionText()}. ${managerState()}`;
+  $("check-updates").checked = view.check_updates;
   $("path").textContent = game?.dir ?? "Defilade wasn't found.";
   $("choose").textContent = game ? "Change folder" : "Choose folder";
-  const states = { checking: "Checking for updates…", current: "Up to date.", outdated: "An update is available.", unknown: "Can't tell if it's up to date, because its files don't match a published version.", failed: "Couldn't check for updates." };
-  $("se-text").textContent = !game || extender === "missing" ? "Not installed." : `Version ${version ?? "unknown"}. ${view.online ? states[update.state] : "See its page for newer versions."}`;
-  $("se-check").hidden = !view.online || !game || extender === "missing";
+  const states = { none: "", checking: "Checking for updates…", current: "Up to date.", outdated: "An update is available.", unknown: "Can't tell if it's up to date, because its files don't match a published version.", failed: "Couldn't check for updates." };
+  $("se-text").textContent = !game || extender === "missing" ? "Not installed." : `Version ${version ?? "unknown"}. ${states[update.state]}`;
+  $("se-check").hidden = !game || extender === "missing";
   for (const [id, name] of Object.entries(SWITCHES)) {
     $(id).checked = view.switches?.includes(name);
     $(id).disabled = view.running;
@@ -998,7 +1057,7 @@ function draw() {
   $("install").disabled = !game || running;
   $("count").textContent = game ? `${mods.length} installed, ${on} on${gone().length ? `, ${gone().length} to download` : ""}` : "";
   $("steam-note").textContent = modded ? "Starting from Steam plays without mods" : "";
-  $("version").textContent = `Version ${view.version.replace("-test.", " test ")}`;
+  $("version").textContent = `Version ${versionText()}`;
   drawPresets();
   drawOptions();
   drawTable();
@@ -1014,9 +1073,15 @@ async function refresh() {
   if (turn !== loads) return; // A newer refresh has started.
   view = next;
   draw();
+  // What was found out about another version no longer counts.
+  if (checkedVersion !== (view.extender_version ?? "")) update = { state: "none" };
+  if (!view.check_updates) return drawOptions();
+  if (manager.state === "none") checkManager();
   checkMods();
-  if (view.online && view.game && view.extender !== "missing" && checkedVersion !== (view.extender_version ?? "")) checkExtender();
+  if (canCheckExtender() && checkedVersion !== (view.extender_version ?? "")) checkExtender();
 }
+
+const canCheckExtender = () => Boolean(view.game) && view.extender !== "missing";
 
 $("save").onclick = () => run(() => invoke("preset_save"), `Saved ${$("preset-name").textContent}`);
 $("preset-new").onsubmit = (e) => {
@@ -1039,8 +1104,14 @@ $("last-open").onclick = openReport;
 $("report-copy").onclick = copyReport;
 $("refresh").onclick = async () => {
   await run(async () => {});
-  checkMods(true);
+  if (view.check_updates) checkMods(true);
 };
+$("check-all").onclick = () => {
+  checkManager();
+  checkMods(true);
+  if (canCheckExtender()) checkExtender();
+};
+$("check-updates").onchange = (e) => run(() => invoke("set_check_updates", { on: e.target.checked }));
 $("open").onclick = () => run(() => invoke("open_mods"));
 $("filter").oninput = drawTable;
 $("message-close").onclick = () => say("");

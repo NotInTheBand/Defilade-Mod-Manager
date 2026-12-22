@@ -118,7 +118,7 @@ jobs:
             target/release/bundle/appimage/*.AppImage
             target/universal-apple-darwin/release/bundle/dmg/*.dmg
 
-      # Again without the update checks, packed for Nexus Mods.
+      # Again without the check on GitHub, so it only contacts Nexus Mods.
       - name: Build the Nexus Mods file
         shell: bash
         run: |

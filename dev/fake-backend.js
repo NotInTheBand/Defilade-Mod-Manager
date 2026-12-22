@@ -1,6 +1,7 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, nomods, many, noextender, running, mac, offline, nexus, badzip,
-// twice, shared, crash, quiet, updated or problem to the address for other situations.
+// Add ?state=nogame, nomods, many, noextender, running, mac, offline, checksoff,
+// githubonly, apart, badzip, twice, shared, crash, quiet, updated or problem to the
+// address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -61,6 +62,7 @@ let report = {
   ] : state === "quiet" ? [wrong("Quiet Radio Chatter reported a problem", "no radio found on this map", false)] : [],
 };
 let switches = ["single_process_sp", "show_corner_badge"];
+let checkUpdates = state !== "checksoff";
 const none = ["nogame", "noextender"].includes(state);
 const commands = {
   load: () => {
@@ -70,7 +72,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      online: state !== "nexus", version: "0.6.0-test.3", running: state === "running", problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, running: state === "running", problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       guarded: state === "running", report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
@@ -86,6 +88,19 @@ const commands = {
     if (state === "offline") throw "Could not reach Nexus Mods";
     return { state: "outdated", published: 1797900000 };
   },
+  check_manager: () => {
+    if (state === "offline") return { newer: [], failed: ["nexus", "github"] };
+    if (state === "many") return { newer: [], failed: [] };
+    const nexus = { site: "nexus", version: "0.6.0" };
+    if (state === "apart") return { newer: [{ site: "github", version: "0.10.0" }, nexus], failed: [] };
+    if (state === "githubonly") return { newer: [{ site: "github", version: "0.6.0" }], failed: ["nexus"] };
+    return { newer: [nexus, { site: "github", version: "0.6.0" }], failed: [] };
+  },
+  set_check_updates: ({ on }) => { checkUpdates = on; },
+  changelog: () => [
+    { version: "0.6.0", date: null, changes: ["Add a whole folder of mods at once, or drag files and folders onto the window.", "See duplicates, older versions and files that can't be installed before anything is added.", "Copy a preset as text for Discord, and make a preset from a list someone posted.", "Get told when a newer version of this manager is out, and where to download it."] },
+    { version: "0.5.0", date: "2026-12-21", changes: ["The first public version.", "Install mods from .zip, .7z and .rar files, turn them on and off, and remove them.", "Save presets to switch between mod lists."] },
+  ],
   check_mods: () => {
     if (state === "offline") throw "Could not reach Nexus Mods";
     // One with an update, one that isn't on its page, and the rest up to date.
