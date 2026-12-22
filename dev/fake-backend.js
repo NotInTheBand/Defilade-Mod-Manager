@@ -1,5 +1,5 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, nomods, many, noextender, running, mac, offline, badzip or problem to the address
+// Add ?state=nogame, nomods, many, noextender, running, mac, offline, nexus, badzip or problem to the address
 // for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
@@ -41,7 +41,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      running: state === "running", problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      online: state !== "nexus", running: state === "running", problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), missing: needs.filter((n) => !on.has(n)) })),

@@ -38,7 +38,11 @@ fn is_game(arg: &OsStr, build: Build) -> bool {
     match build {
         // Under Proton this also matches Steam's wrappers, which live as long as the game.
         Build::Windows => name.eq_ignore_ascii_case("Defilade.exe"),
-        Build::Mac => name == "Defilade",
+        // Not just the name, because the game's folder is called Defilade too and is an
+        // argument of the guard.
+        Build::Mac => arg
+            .rsplit_once("Defilade.app/Contents/MacOS/")
+            .is_some_and(|(_, program)| program == name),
     }
 }
 
@@ -46,12 +50,20 @@ pub fn game_running(build: Build) -> bool {
     let Ok(mut system) = System::new() else {
         return false;
     };
-    let cmd = ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always);
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, cmd);
-    system
-        .processes()
-        .values()
-        .any(|p| is_game(p.name(), build) || p.cmd().iter().any(|a| is_game(a, build)))
+    let what = ProcessRefreshKind::nothing()
+        .with_cmd(UpdateKind::Always)
+        .with_exe(UpdateKind::Always);
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, what);
+    // On Mac only the program itself counts, not something that was given its path.
+    let args = match build {
+        Build::Windows => usize::MAX,
+        Build::Mac => 1,
+    };
+    system.processes().values().any(|p| {
+        is_game(p.name(), build)
+            || p.exe().is_some_and(|e| is_game(e.as_os_str(), build))
+            || p.cmd().iter().take(args).any(|a| is_game(a, build))
+    })
 }
 
 /// True while a guard, or an app about to start one, is looking after a modded game.
@@ -129,7 +141,7 @@ pub fn play(
     if active(game) {
         return Err("Defilade is already running or starting".into());
     }
-    if game.build != Build::Windows || extender::status(game) != Status::Installed {
+    if extender::status(game) != Status::Installed {
         return launch();
     }
     // Takes in a loader installed by hand. If the original is missing, mods still work.
@@ -181,8 +193,8 @@ fn wait_for_end(running: impl Fn() -> bool, start_limit: Duration, step: Duratio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::extender::{DLL, EXTENDER_FOLDER};
-    use crate::mods::tests::game;
+    use crate::extender::{DLL, EXTENDER_FOLDER, MAC_DYLIB, MAC_FRAMEWORKS};
+    use crate::mods::tests::{game, mac_game};
     use std::cell::Cell;
 
     const LOADER: &str = "DefiladeSE -> libsentry_orig";
@@ -286,6 +298,72 @@ mod tests {
     }
 
     #[test]
+    fn leaves_the_mac_app_as_steam_installed_it() {
+        let t = tempfile::tempdir().unwrap();
+        let g = mac_game(t.path());
+        let frameworks = t.path().join(MAC_FRAMEWORKS);
+        let (live, original) = (
+            frameworks.join(MAC_DYLIB),
+            frameworks.join("libsentry_orig.macos.release.dylib"),
+        );
+        let read = |p: &Path| fs::read_to_string(p).unwrap();
+
+        // Installed by hand, the way DefiladeSE's page describes.
+        fs::create_dir_all(g.mod_roots[0].join(EXTENDER_FOLDER)).unwrap();
+        fs::rename(&live, &original).unwrap();
+        fs::write(&live, LOADER).unwrap();
+        assert_eq!(extender::status(&g), Status::Installed);
+        restore(&g).unwrap();
+        assert_eq!((read(&live).as_str(), original.exists()), ("game", false));
+        assert_eq!(extender::status(&g), Status::Installed);
+
+        // The same, but found while the game is already running with mods.
+        fs::rename(&live, &original).unwrap();
+        fs::write(&live, LOADER).unwrap();
+        let spawned = Cell::new(false);
+        let spawn = || {
+            spawned.set(true);
+            Ok(())
+        };
+        tidy_when(&g, true, spawn).unwrap();
+        assert!(spawned.get() && guarded(&g));
+        assert_eq!(read(&live), LOADER);
+        restore(&g).unwrap();
+        assert_eq!((read(&live).as_str(), original.exists()), ("game", false));
+
+        play(
+            &g,
+            || Ok(()),
+            || {
+                assert_eq!(
+                    (read(&live), read(&original)),
+                    (LOADER.into(), "game".into())
+                );
+                Ok(())
+            },
+        )
+        .unwrap();
+        // Steam can update the game while the loader is in place.
+        fs::write(&live, "game v2").unwrap();
+        restore(&g).unwrap();
+        assert_eq!(
+            (read(&live).as_str(), original.exists()),
+            ("game v2", false)
+        );
+
+        assert!(play(&g, || Ok(()), || Err("no Steam".into())).is_err());
+        assert_eq!(
+            (read(&live).as_str(), original.exists()),
+            ("game v2", false)
+        );
+
+        // That step of the guide is optional, so the original can be gone.
+        fs::write(&live, LOADER).unwrap();
+        assert!(restore(&g).is_err());
+        assert_eq!(read(&live), LOADER);
+    }
+
+    #[test]
     fn waits_through_a_restart_and_gives_up_on_a_failed_start() {
         let ms = Duration::from_millis;
         let step = Cell::new(0);
@@ -312,5 +390,11 @@ mod tests {
             "NotDefilade.exe",
         ];
         assert!(!no.iter().any(|a| is_game(OsStr::new(a), Build::Windows)));
+
+        let mac = "/Users/a/Library/Application Support/Steam/steamapps/common/Defilade";
+        let yes = format!("{mac}/Defilade.app/Contents/MacOS/Defilade");
+        assert!(is_game(OsStr::new(&yes), Build::Mac));
+        // The guard is started with the game's folder.
+        assert!(!is_game(OsStr::new(mac), Build::Mac));
     }
 }

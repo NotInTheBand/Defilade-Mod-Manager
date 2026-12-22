@@ -41,6 +41,8 @@ struct Settings {
 
 #[derive(Serialize)]
 struct View {
+    /// False in the Nexus Mods build, which leaves out update checks.
+    online: bool,
     game: Option<Game>,
     extender: Option<Status>,
     extender_version: Option<String>,
@@ -94,6 +96,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         None => None,
     };
     View {
+        online: updates::ONLINE,
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
         running: game
@@ -351,7 +354,11 @@ fn spawn_guard(game: &Game) -> Result<()> {
         Some(path) => PathBuf::from(path),
         None => std::env::current_exe().map_err(|e| e.to_string())?,
     };
-    std::process::Command::new(exe)
+    let mut command = std::process::Command::new(exe);
+    // In its own group, so macOS doesn't close it along with the app.
+    #[cfg(target_os = "macos")]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command
         .arg(GUARD)
         .arg(&game.dir)
         .stdin(std::process::Stdio::null())
@@ -413,5 +420,5 @@ fn main() {
             play
         ])
         .run(tauri::generate_context!())
-        .expect("could not start Defilade Mod Manager");
+        .expect("could not start Defilade Mod Management");
 }

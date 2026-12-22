@@ -1,8 +1,8 @@
-# Defilade Mod Manager
+# Defilade Mod Management
 
 A small desktop app that installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/) on Windows, Mac and Linux. It is an unofficial community project.
 
-**Status: early (0.4.0).** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
+**Status: early (0.5.0).** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
 
 ## What it does
 
@@ -14,18 +14,35 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
 - Shows when a mod needs another mod that is missing or off.
-- Starts the game with mods, while starting it from Steam stays vanilla (Windows and Linux).
+- Starts the game with mods, while starting it from Steam stays vanilla.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
 
 ## Get it
 
-There is no release yet. For a test build, open the newest successful run on the [Actions page](https://github.com/NotInTheBand/Defilade-Mod-Manager/actions) while signed in to GitHub, and download the file for your system under Artifacts. The builds aren't signed, so Windows and Mac will warn you before opening them.
+Download the file for your system from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases). Until the first release is out, use a test build, as described below.
+
+| System | File |
+| --- | --- |
+| Windows | `windows-setup.exe` |
+| Mac (Apple silicon and Intel) | `mac.dmg` |
+| Steam Deck and most Linux systems | `linux.AppImage` |
+| Ubuntu, Debian and similar | `linux.deb` |
+
+The builds aren't signed with a paid certificate, so your system may warn you the first time:
+
+- **Windows:** if SmartScreen appears, choose **More info**, then **Run anyway**.
+- **Mac:** drag the app to Applications and try to open it. Then go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**.
+- **Linux AppImage:** allow the file to run as a program in its properties, or use `chmod +x`.
+
+To update, close the game and the manager, then install the newer version the same way. Your mods and settings stay.
+
+For a test build of the newest code, open the latest successful run on the [Actions page](https://github.com/NotInTheBand/Defilade-Mod-Manager/actions) while signed in to GitHub, and look under Artifacts.
 
 ## Use it
 
 1. Start Defilade once, then quit it.
-2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it.
+2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it. On Mac, pick the MacOS file under Optional files.
 3. In the manager, choose **Add mods** and pick that file.
 4. Install other mods the same way.
 5. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
@@ -52,7 +69,7 @@ Open a mod to see the same settings as in the F9 menu. You can only change them 
 
 The manager does this by putting DefiladeSE's file in the game folder when you press Play, and putting the game's own file back when the game closes. It does the same if you open it while the game is already running with mods. A small background process handles this, so you can close the manager while you play. If the computer shuts down during a modded game, open the manager once before starting from Steam, so it can finish putting things back.
 
-This also applies if you installed DefiladeSE by hand or with Vortex: once you open this manager, starting from Steam runs the game without mods. On Mac, mods still load whichever way you start the game.
+This also applies if you installed DefiladeSE by hand or with Vortex: once you open this manager, starting from Steam runs the game without mods.
 
 ### Updates
 
@@ -70,7 +87,13 @@ While you play, DefiladeSE's file sits next to `Defilade.exe`, where Proton shou
 
 ### Mac
 
-You can manage mods, but DefiladeSE itself has to be installed by hand for now. Its Nexus Mods page has a Mac version with instructions.
+The manager installs the Mac version of DefiladeSE. While you play with mods, its file replaces one inside `Defilade.app`. When the game closes, the app goes back to exactly how Steam installed it. In the game, press **fn+F9** if F9 alone does nothing.
+
+This hasn't been tried with the real game yet, so please report how it goes. macOS may get in the way:
+
+- If it stops the manager from changing Defilade, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Management.
+- If it blocks Defilade itself, open Privacy & Security and choose Open Anyway.
+- If the manager says this copy of Defilade only loads files from its own developer, use the Terminal command in the Mac instructions on DefiladeSE's page. It signs the game again on your Mac. Steam's Verify integrity of game files undoes it.
 
 ## Where files go
 
@@ -82,7 +105,7 @@ You can manage mods, but DefiladeSE itself has to be installed by hand for now. 
 
 On Windows and Linux these are in the game folder. On Mac they are in `~/Library/Application Support/Godot/app_userdata/Defilade`. The manager also lists mods from the other folder that DefiladeSE reads on each system.
 
-To remove DefiladeSE on Windows or Linux, close the game, open the manager once, then delete `mods/DefiladeSE` and `libsentry_orig.dll` from the game folder.
+To remove DefiladeSE on Windows or Linux, close the game, open the manager once, then delete `mods/DefiladeSE` and `libsentry_orig.dll` from the game folder. On Mac, do the same with `mods/DefiladeSE` in the folder above. Nothing is left inside `Defilade.app`.
 
 ## Not supported yet
 
@@ -100,3 +123,13 @@ npm run dev     # run the app
 npm test        # test the mod handling
 npm run build   # make an installer for your system
 ```
+
+### Make a release
+
+1. Set the new `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and update `.github/release-notes.md`. Push both to `main`.
+2. On the Actions page, open **Build**, choose **Run workflow**, tick **Make a draft release** and run it.
+3. When it finishes, check the draft on the Releases page and publish it. Nobody else can see it until then.
+
+## Licence
+
+Copyright (C) 2026 NotInTheBand. This program is free software under the [GNU General Public License, version 3](LICENSE). You can use, change and share it, as long as versions you share stay under the same licence and come with their source. It comes without any warranty.
