@@ -20,6 +20,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Points out mods that clash, and lets you change a key or turn off just the part that clashes.
 - Tells you which mods didn't load in your last game and why, and when Defilade was updated since.
 - Starts the game with mods, while starting it from Steam stays vanilla.
+- Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
 - Tells you when a newer version of the manager is out, and shows what changed in each version.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
@@ -144,6 +145,18 @@ These are under Options. Change them while the game is closed.
 - **Let mods change solo battles** is on by default. Defilade normally runs solo battles in a second process, which would undo what mods change. DefiladeSE leaves online games as they are either way.
 - **Show the Mods button in the game** is the small button DefiladeSE adds to the screen. F9 works without it.
 
+### Put back saves
+
+Each time you choose **Play with mods**, the manager first copies your campaign, saved battles and Defilade's own settings. If a mod spoils them, close the game, open the options menu and choose **Put back saves**. You can pick a copy, and choose what to put back. Only the campaign is ticked at first.
+
+It shows when your campaign and battles were last saved and how far back you would go, because this also undoes what you saved without mods since then. What you had is copied first, so you can come back to it the same way. Mods and their settings aren't changed.
+
+Files the manager doesn't know, such as those of a newer Defilade or of a mod, are copied too. They have their own box that names them, and are left alone unless you tick it.
+
+The last 20 different copies are kept, usually about 5 MB in all without saved battles. A saved battle takes about 20 MB, and one that hasn't changed is stored once for all copies. Battles and files the manager doesn't know can take up to 500 MB together. When that is full, the ones saved last are kept. The manager tells you when it leaves out a battle, and putting back a copy never removes or replaces a battle that was left out of it. Every stored file is checked before it is used. Recordings and logs aren't copied. If the copy can't be made, for example because the disk is full, the game doesn't start and the manager says why.
+
+This protects against mistakes, not against a mod that means harm. Such a mod could delete the copies too.
+
 ### Updates
 
 When it opens, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new file and add it the same way.
@@ -182,6 +195,7 @@ This hasn't been tried with the real game yet, so please report how it goes. mac
 | `mods/dmm_keys` | The helper for keys you moved, if there are any. It goes away when you undo them. |
 | `mods_disabled` | Mods you turned off |
 | `mods_removed` | Mods you removed, and old versions replaced by an update. Delete it whenever you like. |
+| `saves_backup` | Copies of your campaign, saved battles and game settings |
 
 On Windows and Linux these are in the game folder. On Mac they are in `~/Library/Application Support/Godot/app_userdata/Defilade`. The manager also lists mods from the other folder that DefiladeSE reads on each system.
 

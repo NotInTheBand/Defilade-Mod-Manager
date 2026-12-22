@@ -9,7 +9,7 @@ use crate::{
     ctx,
     extender::{self, Status},
     game::{Build, Game},
-    report, Result,
+    report, saves, Result,
 };
 use std::cell::OnceCell;
 use std::ffi::OsStr;
@@ -137,18 +137,21 @@ fn restore(game: &Game) -> Result<()> {
 }
 
 /// Starts the game, with mods if DefiladeSE is installed. `spawn_guard` starts a process
-/// that calls `guard`; `launch` asks Steam to start the game.
+/// that calls `guard`; `launch` asks Steam to start the game. Returns how many saved battles
+/// were too much to copy.
 pub fn play(
     game: &Game,
     spawn_guard: impl FnOnce() -> Result<()>,
     launch: impl FnOnce() -> Result<()>,
-) -> Result<()> {
+) -> Result<usize> {
     if active(game) {
         return Err("Defilade is already running or starting".into());
     }
     if extender::status(game) != Status::Installed {
-        return launch();
+        return launch().map(|()| 0);
     }
+    // First, so that a full disk stops this before anything else has changed.
+    let left_out = saves::keep(game)?;
     // Takes in a loader installed by hand. If the original is missing, mods still work.
     let _ = extender::disarm(game, true);
     mark(game)?;
@@ -158,7 +161,7 @@ pub fn play(
     if started.is_err() {
         let _ = restore(game);
     }
-    started
+    started.map(|()| left_out)
 }
 
 /// Waits for the game to start and close again, then makes it vanilla.
@@ -314,6 +317,27 @@ mod tests {
         restore(&g).unwrap();
         assert!(play(&g, || Ok(()), || Ok(())).is_err());
         assert_eq!(live(&g), "other mod -> libsentry_orig");
+    }
+
+    #[test]
+    fn copies_the_saves_before_mods_can_touch_them() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        let save = t.path().join("user/campaigns/front.json");
+        fs::create_dir_all(save.parent().unwrap()).unwrap();
+        fs::write(&save, "before").unwrap();
+        let launch = || {
+            fs::write(&save, "spoiled by a mod").unwrap();
+            Ok(())
+        };
+        play(&g, || Ok(()), launch).unwrap();
+        // The game counts as starting until the guard is done.
+        let v = saves::view(&g).unwrap();
+        let undo = || saves::restore(&g, &v.copies[0].id, &[saves::Kind::Campaign], &v.seen);
+        assert!(undo().is_err());
+        restore(&g).unwrap();
+        undo().unwrap();
+        assert_eq!(fs::read_to_string(&save).unwrap(), "before");
     }
 
     #[test]

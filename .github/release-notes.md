@@ -30,6 +30,7 @@ These builds aren't signed with a paid certificate, so your system may warn you 
 - Points out mods that clash, and lets you change a key or turn off just the part that clashes.
 - Tells you which mods didn't load in your last game and why, and when Defilade was updated since.
 - Starts the game with mods, while starting it from Steam stays vanilla.
+- Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
 - Tells you when a newer version of the manager is out, and shows what changed in each version.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
