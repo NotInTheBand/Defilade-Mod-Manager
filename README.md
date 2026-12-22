@@ -99,7 +99,7 @@ A preset can hold mods you don't have, for example from a list someone shared. T
 
 Open the preset menu and choose **Copy for Discord**, then **Copy**, and paste it in Discord. The list has the mods that are on, in load order, with their versions and their Nexus Mods pages where the manager knows them. Up to about 20 mods fit in one Discord message with full links. Longer lists use short ones, such as `#12`.
 
-To use a list, copy the whole message, open the preset menu and choose **Paste a list**. You first see which mods you have, which have another version and which you need to download. **Make preset** then turns on the mods you have and turns off the ones that aren't on the list. For the others, open the row and choose **Open mod page**.
+To use a list, copy the whole message, open the preset menu and choose **Paste a list**. You first see which mods you have, which have another version and which you need to download. If that would turn on a mod with a [warning](#what-a-mod-can-do) you haven't accepted, it says so. **Make preset** then turns on the mods you have and turns off the ones that aren't on the list. For the others, open the row and choose **Open mod page**.
 
 A list holds only names, versions and Nexus page numbers. It can't install anything, and its links only ever open Defilade pages on Nexus Mods. Anyone can write a list though, so look at a mod's page before you download it.
 
@@ -162,7 +162,7 @@ This protects against mistakes, not against a mod that means harm. Such a mod co
 
 ### Updates
 
-When it opens, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new file and add it the same way.
+When it opens, and when you add or remove a mod, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new file and add it the same way.
 
 The manager learns which page a mod is from by the name of the file you add, so don't rename downloads. For a mod it doesn't recognise, or one you added before version 0.4.0, add the file again. Everything else about the mod still works without this.
 

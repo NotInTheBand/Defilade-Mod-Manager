@@ -14,7 +14,7 @@ const clock = () => new Date().toTimeString().slice(0, 8);
 // ---- The log ----
 
 // DefiladeSE reports about itself and passes on what mods log. The helper is ours.
-const sourceName = (id) => ({ "": "Defilade", dmm_developer: "Developer mode" })[id] ?? nameOf(id);
+const sourceName = (id) => (id === "" ? "Defilade" : id === "dmm_developer" ? "Developer mode" : nameOf(id));
 
 function wanted(entry) {
   if ($("dev-problems").checked && entry.level === "info") return false;

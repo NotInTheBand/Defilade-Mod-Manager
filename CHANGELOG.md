@@ -16,6 +16,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Read what changed in each version of the manager.
 - See why a mod didn't load or the game crashed, copy a report for the mod's author, and get told when Defilade was updated.
 - That report also catches crashes that leave nothing in the game's logs, such as one while the game is closing.
+- A mod with an odd or endless name or description can no longer garble or freeze the window.
 - Fixed: with the Windows download from Nexus Mods, Play could start the game without your mods.
 - Developer mode, for people who make mods: a live log, a check for mistakes in scripts, and mods that reload when you save. Turn it on in Options.
 
