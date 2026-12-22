@@ -6,19 +6,20 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["online"]
-# Asks Nexus Mods about updates. Without it, nothing here can connect to the internet.
-online = ["dep:ureq"]
+default = ["github"]
+# Also looks for a newer version of this app on GitHub. Without it, only Nexus Mods is asked.
+github = []
 
 [dependencies]
 rars = { version = "0.13.5", default-features = false, features = ["cjk-names"] }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl"] }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 # Keeps the keys of files we change in the order they were in.
 serde_json = { version = "1", features = ["preserve_order"] }
 sevenz-rust2 = { version = "0.29", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
-ureq = { version = "3", features = ["json"], optional = true }
+ureq = { version = "3", features = ["json"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]

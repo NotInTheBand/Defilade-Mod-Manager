@@ -64,6 +64,10 @@
   </div>
 
   <div id="options" class="menu" hidden>
+    <h2>Defilade Mod Management</h2>
+    <p id="manager-text"></p>
+    <div class="buttons"><button id="check-all">Check everything</button><button id="whats-new">What's new</button></div>
+    <label id="auto-check"><input id="check-updates" type="checkbox"><span>Look for updates by itself<small>For the manager, DefiladeSE and your mods.</small></span></label>
     <h2>Game folder</h2>
     <p id="path"></p>
     <button id="choose">Change folder</button>
@@ -137,6 +141,12 @@
         <button id="review-yes" value="yes" class="primary"></button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="changelog" class="wide" aria-labelledby="changelog-title">
+    <h2 id="changelog-title">What's new</h2>
+    <div id="changelog-list" tabindex="0" role="region" aria-labelledby="changelog-title"></div>
+    <div class="actions"><button id="changelog-close" class="primary">Close</button></div>
   </dialog>
 
   <dialog id="confirm">
