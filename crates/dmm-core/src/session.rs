@@ -297,9 +297,11 @@ pub fn guard(dir: &Path) -> Result<()> {
         // Not being able to read it for a moment means nothing.
         there && holder(&game).is_none_or(|pid| pid == std::process::id())
     };
+    let stopped = || extender::folder(&game).is_some_and(|d| d.join(STOPPED).is_file());
     wait_for_end(
         running,
         wanted,
+        stopped,
         Duration::from_secs(300),
         Duration::from_secs(2),
     );
@@ -345,15 +347,17 @@ pub fn guard(dir: &Path) -> Result<()> {
 }
 
 /// `start_limit` is how long Steam may take to start the game before giving up. Until then it
-/// also stops once this isn't `wanted` any more.
+/// also stops once this isn't `wanted` any more. A game that the person `stopped` did start,
+/// even if it was gone again before anyone here saw it.
 fn wait_for_end(
     running: impl Fn() -> bool,
     wanted: impl Fn() -> bool,
+    stopped: impl Fn() -> bool,
     start_limit: Duration,
     step: Duration,
 ) {
     let begun = Instant::now();
-    while !running() {
+    while !running() && !stopped() {
         if begun.elapsed() > start_limit || !wanted() {
             return;
         }
@@ -620,10 +624,55 @@ mod tests {
             step.set(step.get() + 1);
             matches!(step.get(), 3..=5 | 7..=9)
         };
-        wait_for_end(running, || true, ms(5000), ms(1));
+        let never = || false;
+        wait_for_end(running, || true, never, ms(5000), ms(1));
         assert_eq!(step.get(), 12);
-        wait_for_end(|| false, || true, ms(5), ms(1));
-        wait_for_end(|| false, || false, ms(60_000), ms(1));
+        wait_for_end(never, || true, never, ms(5), ms(1));
+        wait_for_end(never, never, never, ms(60_000), ms(1));
+    }
+
+    #[test]
+    fn a_stop_right_after_the_start_ends_the_wait() {
+        let ms = Duration::from_millis;
+        let begun = Instant::now();
+        wait_for_end(|| false, || true, || true, ms(60_000), ms(1));
+        assert!(begun.elapsed() < ms(30_000));
+        // Should the game come back all the same, this still waits for its end.
+        let step = Cell::new(0);
+        let running = || {
+            step.set(step.get() + 1);
+            matches!(step.get(), 3..=5)
+        };
+        wait_for_end(running, || true, || true, ms(60_000), ms(1));
+        assert_eq!(step.get(), 8);
+    }
+
+    #[test]
+    fn a_stop_the_guard_only_heard_of_still_cleans_up() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        for name in ["Defilade.exe", "Defilade.pck"] {
+            fs::write(g.dir.join(name), "").unwrap();
+        }
+        let begun = Instant::now();
+        play(
+            &g,
+            || {
+                let dir = g.dir.clone();
+                std::thread::spawn(move || guard(&dir));
+                Ok(())
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        // The game came and went between two looks of the guard.
+        fs::write(extender::folder(&g).unwrap().join(STOPPED), "").unwrap();
+        while guarded(&g) {
+            assert!(begun.elapsed() < Duration::from_secs(60));
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(live(&g), "game");
+        assert!(!take_stopped(&g));
     }
 
     #[test]

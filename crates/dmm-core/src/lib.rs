@@ -37,6 +37,8 @@ pub mod starting;
 mod text;
 mod unpack;
 pub mod updates;
+#[cfg(feature = "github")]
+pub mod upgrade;
 
 pub type Result<T> = std::result::Result<T, String>;
 

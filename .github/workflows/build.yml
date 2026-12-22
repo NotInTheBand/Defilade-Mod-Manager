@@ -94,6 +94,39 @@ jobs:
           if ($app.HasExited) { throw "The app closed with code $($app.ExitCode)" }
           Stop-Process $app
           $app.WaitForExit()
+
+          # Update it the way the Update button does. Extra bytes stand for an older version.
+          cargo build --locked -p dmm-core --example try_upgrade
+          $try = 'target/debug/examples/try_upgrade.exe'
+          $new = (Get-FileHash $exe).Hash
+          function Wait-App {
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep 1
+              $app = Get-Process | Where-Object Path -eq $exe
+              if ($app -and !(Get-Process | Where-Object Path -like '*.dmm-update*')) {
+                Start-Sleep 10
+                if ($app.HasExited) { throw 'The app closed after the update' }
+                Stop-Process $app
+                $app.WaitForExit()
+                return
+              }
+            }
+            throw 'The app did not open after the update'
+          }
+          [IO.File]::AppendAllText($exe, 'old')
+          & $try $exe $setup
+          if ($LASTEXITCODE) { throw 'The update did not start' }
+          Wait-App
+          if ((Get-FileHash $exe).Hash -ne $new) { throw 'The update did not replace the app' }
+          if (Test-Path "$dir\.dmm-update") { throw 'The update left files behind' }
+          # An installer that fails has to leave the old version in place.
+          [IO.File]::AppendAllText($exe, 'old')
+          $old = (Get-FileHash $exe).Hash
+          & $try $exe "$env:SystemRoot\System32\where.exe"
+          if ($LASTEXITCODE) { throw 'The failing update did not start' }
+          Wait-App
+          if ((Get-FileHash $exe).Hash -ne $old) { throw 'The old version did not come back' }
+
           Start-Process "$dir\uninstall.exe" /S -Wait
           # The uninstaller carries on in a second process.
           for ($i = 0; (Test-Path $exe) -and $i -lt 30; $i++) { Start-Sleep 1 }
@@ -112,6 +145,15 @@ jobs:
           "$bin" & pid=$!
           sleep 10
           kill $pid
+
+          # Update it the way the Update button does. An extra file stands for an older version.
+          touch "$app/Contents/Resources/old"
+          cargo run --locked -p dmm-core --example try_upgrade -- "$bin" target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          for i in $(seq 60); do sleep 1; test -e /Applications/.dmm-update || break; done
+          test ! -e /Applications/.dmm-update
+          test ! -e "$app/Contents/Resources/old"
+          codesign --verify --deep --strict "$app"
+          pkill -f "$bin"
       - name: Try the Linux packages
         if: matrix.name == 'linux'
         run: |
@@ -121,6 +163,21 @@ jobs:
           try() { code=0; timeout 15 xvfb-run -a "$@" || code=$?; test $code -eq 124; }
           try "$(dpkg-deb -c target/release/bundle/deb/*.deb | sed -n 's|.* \(\./\)\?usr/bin/\(..*\)|\2|p')"
           APPIMAGE_EXTRACT_AND_RUN=1 try target/release/bundle/appimage/*.AppImage
+
+          # Update it the way the Update button does. Extra bytes stand for an older version.
+          sudo apt-get install -y libfuse2
+          new=$(echo target/release/bundle/appimage/*.AppImage)
+          mkdir /tmp/app
+          app=/tmp/app/Manager.AppImage
+          cp "$new" "$app"
+          echo old >> "$app"
+          cargo build --locked -p dmm-core --example try_upgrade
+          Xvfb :77 & screen=$!
+          DISPLAY=:77 target/debug/examples/try_upgrade "$app" "$new"
+          for i in $(seq 60); do sleep 1; test -e /tmp/app/.dmm-update || break; done
+          test ! -e /tmp/app/.dmm-update
+          cmp "$app" "$new"
+          kill $screen
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: defilade-mod-manager-${{ matrix.name }}

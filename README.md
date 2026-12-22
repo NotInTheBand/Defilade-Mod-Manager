@@ -22,7 +22,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Points out mods that use something an update of Defilade removed or changed.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
-- Tells you when a newer version of the manager is out, and shows what changed in each version.
+- Tells you when a newer version of the manager is out, installs it when you press **Update**, and shows what changed in each version.
 - Has a developer mode for people who make mods, with a live log, a check for mistakes in scripts, and a search through what mods can use in the game.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
@@ -44,7 +44,7 @@ The builds aren't signed with a paid certificate, so your system may warn you th
 - **Mac:** drag the app to Applications and try to open it. Then go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**.
 - **Linux AppImage:** allow the file to run as a program in its properties, or use `chmod +x`.
 
-To update, close the game and the manager, then install the newer version the same way. Your mods and settings stay.
+When a newer version is out, press **Update** at the bottom of the window. The `.deb` and the download from Nexus Mods have no such button: close the game and the manager, then install the newer version the same way. Your mods and settings stay either way.
 
 For a test build of the newest code, open the latest successful run on the [Actions page](https://github.com/NotInTheBand/Defilade-Mod-Manager/actions) while signed in to GitHub, and look under Artifacts.
 
@@ -205,7 +205,11 @@ The manager learns which page a mod is from by the name of the file you add, so 
 
 DefiladeSE works the same way, and keeps your settings.
 
-The manager also looks for a newer version of itself and links to it. It never downloads or installs anything by itself. The download from GitHub asks both Nexus Mods and GitHub, and says which one has the newer version. The download from Nexus Mods only asks Nexus Mods.
+The manager also looks for a newer version of itself. It never downloads or installs anything by itself.
+
+If you got it from GitHub with the Windows installer, the Mac disk image or the AppImage, an **Update** button shows up at the bottom of the window. Press it, and the manager downloads the same kind of file from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases), compares it with the checksum GitHub gives for it, installs it and opens again. Close Defilade first. The old version is kept until the new one has opened, and comes back if that fails. The checksum shows that you got the file from our page undamaged. The builds aren't signed yet, so it can't show more than that.
+
+Everyone else gets a link to the page with the new version. The download from GitHub asks both Nexus Mods and GitHub, and says which one has the newer version. The download from Nexus Mods only asks Nexus Mods.
 
 To stop all of this, open **Options** and untick **Look for updates by itself**. **Check everything**, next to it, still looks when you ask. If a check fails, everything else keeps working.
 
@@ -297,7 +301,7 @@ npm run build   # make an installer for your system
 1. Set `version` in `Cargo.toml` to the plain number players will see, such as `0.6.0`. A version with a test label, such as `0.6.0-test.1`, is refused. Run `cargo check` so `Cargo.lock` follows, add the date to that version in `CHANGELOG.md`, and update `.github/release-notes.md`. Push it all to `main`.
 2. On the Actions page, open **Build**, choose **Run workflow**, tick **Make a draft release** and run it.
 3. When it finishes, check the draft on the Releases page and publish it. Nobody else can see it until then.
-4. Set `version` to the next one with a test label, such as `0.7.0-test.1`.
+4. Set `version` to the next one with a test label, such as `0.6.1-test.1`.
 
 ## Licence
 

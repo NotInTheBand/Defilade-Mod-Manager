@@ -2,7 +2,7 @@
 
 Only versions that players could download are listed, newest first. The manager shows this file under **Options**, **What's new**. A version starts with `## 1.2.3`, with `(2026-12-31)` after it once it is out, and each change is one line.
 
-## 0.7.0
+## 0.6.1
 
 - New mods start turned off, so you choose when to turn them on. Updating a mod leaves it on or off as it was.
 - Select several mods with Ctrl+click, Shift+click or Ctrl+A, and turn them on or off together. The box at the top of the list does it for all of them.
@@ -18,6 +18,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Save a battle as a snapshot and start Defilade straight into it, to test a mod (developer mode). It can also start a battle of the size you choose and save that.
 - Take and start snapshots from a script or an AI assistant.
 - A picture shows while Defilade starts, and tells you if the game didn't open. You can turn it off in Options.
+- Update the manager with one button. If you got it from GitHub, press Update when a new version is out. It never updates by itself, and if the new version doesn't start, you get your old one back.
 
 ## 0.6.0 (2026-12-22)
 

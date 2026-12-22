@@ -7,7 +7,7 @@
 //!
 //! The lookup is public: no account, and nothing about the player is sent.
 //!
-//! Every connection this app makes goes through `ask` and `get` here.
+//! Every connection this app makes goes through `ask`, `get` and `fetch` here.
 
 use crate::{
     extender,
@@ -110,6 +110,27 @@ pub(crate) fn get<T: DeserializeOwned>(url: &str) -> Result<T> {
         .call()
         .and_then(|mut r| r.body_mut().read_json())
         .map_err(|e| format!("Could not check GitHub: {e}"))
+}
+
+/// Opens a file of a release on GitHub, for `upgrade`. Reading more than `size` fails.
+#[cfg(feature = "github")]
+pub(crate) fn fetch(url: &str, size: u64) -> Result<impl std::io::Read> {
+    // GitHub keeps the files on another address and sends us on to it.
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .max_redirects(3)
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        // Enough for the biggest file on a slow connection.
+        .timeout_recv_body(Some(Duration::from_secs(30 * 60)))
+        .https_only(true)
+        .build()
+        .into();
+    let reply = agent
+        .get(url)
+        .header("User-Agent", "Defilade-Mod-Management")
+        .call()
+        .map_err(|e| format!("Could not download the update: {e}"))?;
+    Ok(reply.into_body().into_with_config().limit(size).reader())
 }
 
 pub fn check(game: &Game, app_version: &str) -> Result<Check> {

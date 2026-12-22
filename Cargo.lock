@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "defilade-mod-manager"
-version = "0.7.0-test.1"
+version = "0.6.1-test.1"
 dependencies = [
  "dirs",
  "dmm-core",
@@ -873,7 +873,7 @@ dependencies = [
 
 [[package]]
 name = "dmm-core"
-version = "0.7.0-test.1"
+version = "0.6.1-test.1"
 dependencies = [
  "junction",
  "libc",

@@ -1074,7 +1074,10 @@ function drawIssues() {
     add(false, `A newer DefiladeSE came out on ${dateOf(update.published)}. ${game.build === "mac" ? "Download the .zip of its Mac version, then add it here." : "Download its .zip, then add it here."}`,
       button("update", "link", () => openPage("extender"), "Get update"));
   }
-  if (manager.newer?.length)
+  if (canUpdate())
+    add(false, `Version ${manager.newer[0].version} of this manager is out. Press Update below to get it.`,
+      button("manager-news", "link", () => openPage("github"), "What's new"));
+  else if (manager.newer?.length)
     add(false, managerNews(), ...manager.newer.map(({ site }) => button(`manager ${site}`, "link", () => openPage(site), manager.newer.length > 1 ? SITES[site] : "Get update")));
   $("issues").hidden = !issues.length;
   $("issues-title").textContent = issues.length === 1 ? "1 thing to look at" : `${issues.length} things to look at`;
@@ -1093,6 +1096,28 @@ async function checkManager() {
   }
   drawOptions();
   drawIssues();
+}
+
+// Not if Nexus Mods has a newer one than GitHub, because only GitHub's can be installed here.
+const canUpdate = () => Boolean(manager.newer?.some((n) => n.can_install && n.version === manager.newer[0].version));
+
+// Ends with this window closing and the new version opening, unless something goes wrong.
+const updateManager = () => {
+  closeMenus();
+  return run(async () => {
+    say("Downloading the update…");
+    await invoke("update_manager");
+    // The window is about to close, so it stays locked.
+    await new Promise(() => {});
+  });
+};
+window.__TAURI__.event.listen("update-progress", ({ payload }) =>
+  say(payload < 100 ? `Downloading the update… ${payload}%` : "Installing the update. The manager closes and opens again."));
+
+// The download from Nexus Mods has no such command.
+async function showOutcome() {
+  const outcome = await invoke("update_outcome").catch(() => null);
+  if (outcome) say(outcome.problem ?? `Updated to version ${versionText()}. Options, What's new lists what changed.`, Boolean(outcome.problem));
 }
 
 const versionText = () => view.version.replace("-test.", " test ");
@@ -1375,6 +1400,8 @@ function drawPresets() {
 function drawOptions() {
   const { game, extender, extender_version: version } = view;
   $("manager-text").textContent = `Version ${versionText()}. ${managerState()}`;
+  $("manager-update").hidden = !canUpdate();
+  $("manager-update").textContent = canUpdate() ? `Update to ${manager.newer[0].version}` : "";
   $("check-updates").checked = view.check_updates;
   $("splash").checked = view.splash;
   $("path").textContent = game?.dir ?? "Defilade wasn't found.";
@@ -1523,6 +1550,7 @@ $("check-all").onclick = () => {
   checkMods(true);
   if (canCheckExtender()) checkExtender();
 };
+$("manager-update").onclick = updateManager;
 $("check-updates").onchange = (e) => run(() => invoke("set_check_updates", { on: e.target.checked }));
 $("splash").onchange = (e) => run(() => invoke("set_splash", { on: e.target.checked }));
 $("open").onclick = () => run(() => invoke("open_mods"));
@@ -1561,7 +1589,7 @@ $("stop").onclick = async () => {
   if (await ask("Stop Defilade now? You lose everything since your last save, and leave an online match if you're in one.", "Stop game"))
     run(() => invoke("stop_game"), "Defilade stopped");
 };
-window.addEventListener("DOMContentLoaded", () => run(async () => {}));
+window.addEventListener("DOMContentLoaded", () => run(async () => {}).then(showOutcome));
 // Show what changed on disk while the window was in the background.
 function refreshQuietly() {
   const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null || document.querySelector("dialog[open]");

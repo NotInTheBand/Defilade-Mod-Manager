@@ -45,7 +45,7 @@ The [changelog](https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/v{{ver
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
 - Has a developer mode for people who make mods, with a live log and a check for mistakes in scripts.
-- Tells you when a newer version of the manager is out, and shows what changed in each version.
+- Tells you when a newer version of the manager is out, installs it when you press **Update**, and shows what changed in each version.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
 
@@ -60,7 +60,7 @@ Mods are scripts that run with the same access to your computer as the game. Onl
 
 ## Internet use
 
-When it opens, the manager asks Nexus Mods and GitHub if there are newer versions of itself, DefiladeSE and your mods. It asks Nexus Mods again when you add or remove a mod. It sends Nexus Mods the page numbers of your mods and the manager's own version, and nothing about you. It never downloads or installs anything by itself. To turn this off, open **Options** and untick **Look for updates by itself**.
+When it opens, the manager asks Nexus Mods and GitHub if there are newer versions of itself, DefiladeSE and your mods. It asks Nexus Mods again when you add or remove a mod. It sends Nexus Mods the page numbers of your mods and the manager's own version, and nothing about you. It never downloads or installs anything by itself: a new version of the manager is only installed when you press **Update**. To turn this off, open **Options** and untick **Look for updates by itself**.
 
 `SHA256SUMS.txt` lists checksums, if you want to check a download.
 
