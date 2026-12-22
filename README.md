@@ -2,7 +2,7 @@
 
 A small desktop app that installs and manages mods for [Defilade](https://store.steampowered.com/app/5246700/Defilade/) on Windows, Mac and Linux. It is an unofficial community project.
 
-**Status: early (0.7.0).** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
+**Status: early.** Back up your saves before modding. Only the Windows version has been run by hand so far. The Mac and Linux versions are built and tested automatically, but nobody has tried them with the game yet.
 
 ## What it does
 
@@ -18,6 +18,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Shows when a mod needs another mod that is missing or off.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Copies your campaign and game settings before each game with mods, and puts them back if you ask.
+- Tells you when a newer version of the manager is out, and shows what changed in each version.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
 
@@ -114,6 +115,12 @@ The manager learns which page a mod is from by the name of the file you add, so 
 
 DefiladeSE works the same way, and keeps your settings.
 
+The manager also looks for a newer version of itself and links to it. It never downloads or installs anything by itself. The download from GitHub asks both Nexus Mods and GitHub, and says which one has the newer version. The download from Nexus Mods only asks Nexus Mods.
+
+To stop all of this, open **Options** and untick **Look for updates by itself**. **Check everything**, next to it, still looks when you ask. If a check fails, everything else keeps working.
+
+**Options**, then **What's new**, lists what changed in each version. The same list is in [CHANGELOG.md](CHANGELOG.md).
+
 ### Linux and Steam Deck
 
 The manager runs natively and manages the Windows version of the game that Steam runs through Proton. It looks for Steam in the usual places, including Flatpak and Snap.
@@ -162,9 +169,10 @@ npm run build   # make an installer for your system
 
 ### Make a release
 
-1. Set the new `version` in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and update `.github/release-notes.md`. Push both to `main`.
+1. Set `version` in `Cargo.toml` to the plain number players will see, such as `0.6.0`. A version with a test label, such as `0.6.0-test.1`, is refused. Run `cargo check` so `Cargo.lock` follows, add the date to that version in `CHANGELOG.md`, and update `.github/release-notes.md`. Push it all to `main`.
 2. On the Actions page, open **Build**, choose **Run workflow**, tick **Make a draft release** and run it.
 3. When it finishes, check the draft on the Releases page and publish it. Nobody else can see it until then.
+4. Set `version` to the next one with a test label, such as `0.7.0-test.1`.
 
 ## Licence
 

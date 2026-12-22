@@ -6,6 +6,8 @@
 //! of the newest version this app knows about. A later upload means there is an update.
 //!
 //! The lookup is public: no account, and nothing about the player is sent.
+//!
+//! Every connection this app makes goes through `ask` and `get` here.
 
 use crate::{
     extender,
@@ -13,13 +15,8 @@ use crate::{
     Result,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-#[cfg(feature = "online")]
 use std::time::Duration;
 
-/// False in a build that never goes online.
-pub const ONLINE: bool = cfg!(feature = "online");
-
-#[cfg(feature = "online")]
 const API: &str = "https://api.nexusmods.com/v2/graphql";
 const QUERY: &str =
     "{ modFiles(modId: 3, gameId: 11349) { name version category date sizeInBytes } }";
@@ -40,7 +37,6 @@ pub enum Check {
     Unknown,
 }
 
-#[cfg(feature = "online")]
 #[derive(Deserialize)]
 struct Reply<T> {
     data: T,
@@ -48,8 +44,8 @@ struct Reply<T> {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Data {
-    mod_files: Vec<Upload>,
+pub(crate) struct Uploads {
+    pub mod_files: Vec<Upload>,
 }
 
 #[derive(Deserialize)]
@@ -73,20 +69,17 @@ impl Upload {
     }
 }
 
-#[cfg(not(feature = "online"))]
-pub(crate) fn ask<T: DeserializeOwned>(_query: &str, _app_version: &str) -> Result<T> {
-    Err("This version doesn't go online".into())
-}
-
-/// Sends one public query to Nexus Mods.
-#[cfg(feature = "online")]
-pub(crate) fn ask<T: DeserializeOwned>(query: &str, app_version: &str) -> Result<T> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
         .https_only(true)
         .build()
-        .into();
-    let reply: Reply<T> = agent
+        .into()
+}
+
+/// Sends one public query to Nexus Mods.
+pub(crate) fn ask<T: DeserializeOwned>(query: &str, app_version: &str) -> Result<T> {
+    let reply: Reply<T> = agent()
         .post(API)
         .header("Application-Name", "Defilade Mod Management")
         .header("Application-Version", app_version)
@@ -96,9 +89,20 @@ pub(crate) fn ask<T: DeserializeOwned>(query: &str, app_version: &str) -> Result
     Ok(reply.data)
 }
 
+/// Reads public JSON from GitHub, which wants the name of the program asking.
+#[cfg(feature = "github")]
+pub(crate) fn get<T: DeserializeOwned>(url: &str) -> Result<T> {
+    agent()
+        .get(url)
+        .header("User-Agent", "Defilade-Mod-Management")
+        .call()
+        .and_then(|mut r| r.body_mut().read_json())
+        .map_err(|e| format!("Could not check GitHub: {e}"))
+}
+
 pub fn check(game: &Game, app_version: &str) -> Result<Check> {
     let version = extender::version(game).ok_or("DefiladeSE isn't installed")?;
-    let data: Data = ask(QUERY, app_version)?;
+    let data: Uploads = ask(QUERY, app_version)?;
     let size = extender::installed_zip_size(game);
     Ok(judge(&data.mod_files, &version, size, game.build))
 }

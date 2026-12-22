@@ -29,6 +29,7 @@ These builds aren't signed with a paid certificate, so your system may warn you 
 - Shows when a mod needs another mod that is missing or off.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Copies your campaign and game settings before each game with mods, and puts them back if you ask.
+- Tells you when a newer version of the manager is out, and shows what changed in each version.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
 
