@@ -1,6 +1,6 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, nomods, many, noextender, running, mac, offline, nexus, badzip or problem to the address
-// for other situations.
+// Add ?state=nogame, nomods, many, noextender, running, mac, offline, nexus, badzip,
+// shared or problem to the address for other situations.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -23,6 +23,23 @@ const snapshot = () => ({ on: mods.filter((m) => m.active_folder).map((m) => m.e
 const all = snapshot();
 let presets = [{ name: "Everyday", ...all }, { name: "Realism", on: ["sight", "radio", "winter", "night"], order: all.order }, { name: "With friends", on: ["names", "maps", "gone"], order: [...all.order].reverse() }];
 let preset = presets[0];
+// Mods from a pasted list: what it says about them.
+const listed = { gone: { name: "Rebel Radio", version: "1.3.0", mod_id: 57 } };
+if (state === "shared") { preset = presets[2]; listed.names = { name: "Squad Names", version: "1.1.0", mod_id: 5 }; for (const m of mods) m.active_folder = preset.on.includes(m.id); mods.reverse(); }
+const notInstalled = () => {
+  let after = null;
+  const list = [];
+  for (const id of preset.order.concat(preset.on.filter((x) => !preset.order.includes(x)))) {
+    if (mods.some((m) => m.id === id)) after = id;
+    else if (preset.on.includes(id)) list.push({ id, name: id, version: "", mod_id: null, ...listed[id], after });
+  }
+  return list;
+};
+const listItems = (text) => {
+  const items = [...text.matchAll(/^\d+\. (.+?) \| (.+?) \| (.+?) \| (?:.*?(\d+)|no link)$/gm)].map(([, name, version, id, page]) => ({ id, name, version, mod_id: page ? Number(page) : null }));
+  if (!items.length) throw "There is no mod list in that text.";
+  return items;
+};
 const find = ({ key }) => {
   const m = mods.find((x) => x.entry === key.entry && x.active_folder === key.active_folder);
   if (!m) throw `"${key.entry}" is no longer there`;
@@ -37,7 +54,7 @@ const commands = {
   load: () => {
     const on = new Set(mods.filter((m) => m.active_folder && !m.problem).map((m) => m.id));
     const now = snapshot();
-    const same = preset.order.filter((x) => now.order.includes(x)).join() === now.order.join()
+    const same = preset.order.filter((x) => now.order.includes(x)).join() === now.order.filter((x) => preset.order.includes(x)).join()
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
@@ -47,7 +64,8 @@ const commands = {
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), missing: needs.filter((n) => !on.has(n)) })),
       presets: ["nogame", "problem"].includes(state) ? null : {
         list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset })),
-        edited: !same, gone: preset.on.filter((x) => !mods.some((m) => m.id === x)),
+        edited: !same, gone: notInstalled(),
+        other_versions: mods.filter((m) => listed[m.id] && listed[m.id].version !== m.version).map((m) => ({ id: m.id, wants: listed[m.id].version })),
       },
     };
   },
@@ -86,6 +104,26 @@ const commands = {
     if (presets.some((p) => p.name === name)) throw `There is already a preset called ${name}`;
     presets.push((preset = { name, ...snapshot() }));
   },
+  share_list: () => {
+    const on = mods.filter((m) => m.active_folder);
+    const lines = on.map((m, i) => `${i + 1}. ${m.name} | ${m.version || "?"} | ${m.id} | ${m.source ? `nexusmods.com/defilade/mods/${m.source.mod_id}` : "no link"}`);
+    const text = ["```", `Defilade mod list "${preset.name}": ${on.length} mods, in load order`, "Needs DefiladeSE 1.1.3: nexusmods.com/defilade/mods/3", ...lines, "```"].join("\n");
+    return { text, too_long: state === "many", no_link: on.filter((m) => !m.source).map((m) => m.name), left_out: [] };
+  },
+  read_list: ({ text }) => ({
+    name: "Realism (2)", lost: 0, mods: listItems(text).map((i) => {
+      const m = mods.find((x) => x.id === i.id);
+      return { ...i, installed: Boolean(m), have: m && m.version !== i.version ? m.version : null };
+    }),
+  }),
+  preset_add_list: change(({ text, name }) => {
+    const items = listItems(text);
+    for (const i of items) listed[i.id] = i;
+    presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
+    commands.preset_switch({ name });
+  }),
+  preset_forget: ({ id }) => { preset.on = preset.on.filter((x) => x !== id); preset.order = preset.order.filter((x) => x !== id); },
+  open_gone_page: () => {},
   preset_rename: ({ from, to }) => { presets.find((p) => p.name === from).name = to; },
   preset_delete: change(({ name }) => {
     const current = preset.name === name;

@@ -53,8 +53,12 @@ impl Source {
     }
 
     pub fn page(&self) -> String {
-        format!("{PAGE}{}", self.mod_id)
+        page(self.mod_id)
     }
+}
+
+pub fn page(mod_id: u32) -> String {
+    format!("{PAGE}{mod_id}")
 }
 
 /// Saves where a mod came from. Without a source, removes what an archive or an older

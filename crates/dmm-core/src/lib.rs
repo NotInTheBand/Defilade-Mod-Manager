@@ -12,6 +12,7 @@ pub mod order;
 pub mod presets;
 pub mod session;
 pub mod settings;
+pub mod share;
 mod unpack;
 pub mod updates;
 

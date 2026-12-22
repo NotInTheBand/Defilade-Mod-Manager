@@ -25,6 +25,9 @@
     <symbol id="i-bin" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
     <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></symbol>
     <symbol id="i-tick" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 8h11v12H9zM6 16H4V4h11v1"/></symbol>
+    <symbol id="i-paste" viewBox="0 0 24 24"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM12 11v6M9 14l3 3 3-3"/></symbol>
+    <symbol id="i-get" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
     <symbol id="i-grip" viewBox="0 0 24 24"><path stroke-width="2.6" d="M9 6v.1M15 6v.1M9 12v.1M15 12v.1M9 18v.1M15 18v.1"/></symbol>
   </svg>
 
@@ -47,6 +50,10 @@
       <label for="new-name">Save the current mods as a new preset</label>
       <div><input id="new-name" placeholder="Preset name" maxlength="60" autocomplete="off"><button id="new-save" disabled>Save</button></div>
     </form>
+    <div id="preset-share">
+      <button id="copy-list"><svg><use href="#i-copy"/></svg>Copy for Discord</button>
+      <button id="paste-list"><svg><use href="#i-paste"/></svg>Paste a list</button>
+    </div>
   </div>
 
   <div id="options" class="menu" hidden>
@@ -75,6 +82,36 @@
   </main>
 
   <footer><span id="count"></span><span id="steam-note"></span></footer>
+
+  <dialog id="share" class="wide" aria-labelledby="share-title">
+    <h2 id="share-title"></h2>
+    <p>Paste this in Discord. Friends can read it there, or paste it into their own manager.</p>
+    <textarea id="share-text" readonly aria-label="Mod list" rows="11" wrap="off"></textarea>
+    <ul id="share-notes" class="notes"></ul>
+    <div class="actions">
+      <button id="share-close">Close</button>
+      <button id="share-copy" class="primary"><svg><use href="#i-copy"/></svg>Copy</button>
+    </div>
+  </dialog>
+
+  <dialog id="paste" class="wide" aria-labelledby="paste-title">
+    <form id="paste-form">
+      <h2 id="paste-title">Paste a mod list</h2>
+      <textarea id="paste-text" aria-label="Mod list" rows="3" wrap="off" placeholder="Copy the whole message in Discord and paste it here" spellcheck="false"></textarea>
+      <p id="paste-problem" class="warn" role="status" hidden></p>
+      <div id="paste-found" hidden>
+        <p id="paste-summary" role="status"></p>
+        <ul id="paste-mods"></ul>
+        <ul id="paste-notes" class="notes"></ul>
+        <label for="paste-name">Name of the new preset</label>
+        <input id="paste-name" maxlength="60" autocomplete="off">
+      </div>
+      <div class="actions">
+        <button id="paste-close" type="button">Cancel</button>
+        <button id="paste-use" class="primary" disabled>Make preset</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="confirm">
     <form method="dialog">
