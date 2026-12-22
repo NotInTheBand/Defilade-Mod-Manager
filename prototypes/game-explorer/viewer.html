@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Defilade reference</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--bg:#14171a;--panel:#1b1f23;--line:#2c3238;--text:#dde2e6;--dim:#8d98a2;--accent:#e0a458}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--text);height:100vh;display:grid;grid-template:auto 1fr/320px 1fr}
+header{grid-column:1/-1;display:flex;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+input[type=search]{flex:1;min-width:220px;padding:8px 10px;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:6px;font:inherit}
+input:focus-visible,button:focus-visible{outline:2px solid var(--accent)}
+nav,main{overflow:auto;min-height:0}nav{border-right:1px solid var(--line);padding:8px}main{padding:16px 22px}
+button.row{display:block;width:100%;text-align:left;background:none;border:0;color:inherit;font:inherit;padding:3px 8px;border-radius:4px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.row:hover,button.row[aria-current=true]{background:var(--line)}small,.dim{color:var(--dim)}
+h2{font-size:18px;margin:0;overflow-wrap:anywhere}h3{font-size:13px;color:var(--dim);margin:20px 0 4px;font-weight:600}
+code{font:13px/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}.item{padding:2px 0;border-bottom:1px solid #ffffff08}.item b{color:var(--accent);font-weight:600}
+</style></head><body>
+<header><strong>Defilade reference</strong><input id="q" type="search" placeholder="Find a function, variable, constant or script" aria-label="Find"><label>Open <input id="file" type="file" accept=".json"></label><small id="about"></small></header>
+<nav id="list" aria-label="Results"></nav><main id="page"><p class="dim">Open a reference.json that the helper wrote.</p></main>
+<script>
+const $=id=>document.getElementById(id);let ref=null,index=[];
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+const sig=m=>`(${m.args.map(a=>a.name+(a.type?`: ${a.type}`:'')+('default' in a?` = ${JSON.stringify(a.default)}`:'')).join(', ')})${m.returns?` -> ${m.returns}`:''}`;
+function groups(s){return [
+ ['Functions',s.methods.map(m=>[m.name,sig(m)+(m.static?'  static':'')])],
+ ['Variables',s.vars.map(v=>[v.name,v.type?': '+v.type:''])],
+ ['Shared variables, one for the whole game',s.statics.map(v=>[v.name,v.type?': '+v.type:''])],
+ ['Signals',s.signals.map(m=>[m.name,sig(m)])],
+ ['Constants',Object.entries(s.constants).map(([k,v])=>[k,' = '+(typeof v==='string'?v:JSON.stringify(v))])]]}
+function load(data){ref=data;index=[];
+ const add=(path,s,at)=>{for(const [kind,items] of groups(s))for(const [name] of items)index.push({path,name:at+name,kind});
+  for(const [n,c] of Object.entries(s.classes)){index.push({path,name:at+n,kind:'Class'});add(path,c,at+n+'.')}};
+ for(const [p,s] of Object.entries(ref.scripts)){index.push({path:p,name:p.split('/').pop(),kind:'Script'});add(p,s,'')}
+ $('about').textContent=`${Object.keys(ref.scripts).length} scripts, ${index.length} names, made ${ref.made}`;find()}
+function find(){if(!ref)return;const q=$('q').value.trim().toLowerCase();
+ const hits=q?index.filter(i=>i.name.toLowerCase().includes(q)||i.kind==='Script'&&i.path.toLowerCase().includes(q)):index.filter(i=>i.kind==='Script');
+ const rank=i=>{const n=i.name.toLowerCase();return n===q?0:n.startsWith(q)?1:2};if(q)hits.sort((a,b)=>rank(a)-rank(b));
+ $('list').replaceChildren(...hits.slice(0,400).map(i=>{const b=el('button',i.kind==='Script'?i.path.replace('res://scripts/',''):i.name,'row');
+  if(i.kind!=='Script')b.append(' ',el('small',i.path.split('/').pop()));b.title=i.kind+' in '+i.path;b.onclick=()=>{show(i.path,i.name);for(const r of $('list').children)r.setAttribute('aria-current',r===b)};return b}));
+ if(hits.length>400)$('list').append(el('small',`and ${hits.length-400} more`))}
+function show(path,name){const page=$('page');page.replaceChildren();
+ const draw=(s,title,at)=>{page.append(el('h2',title));const p=el('p','extends ','dim');
+  if(ref.scripts[s.extends]){const b=el('button',s.extends,'row');b.style.cssText='display:inline;width:auto;color:var(--accent)';b.onclick=()=>show(s.extends);p.append(b)}else p.append(s.extends);page.append(p);
+  for(const [head,items] of groups(s)){if(!items.length)continue;page.append(el('h3',`${head} (${items.length})`));
+   for(const [n,rest] of items){const d=el('div',null,'item'),c=el('code');c.append(el('b',n),rest.length>400?rest.slice(0,400)+' …':rest);d.append(c);page.append(d);if(at+n===name)setTimeout(()=>d.scrollIntoView({block:'center'}))}}
+  for(const [n,c] of Object.entries(s.classes)){page.append(el('h3','Class inside this script'));draw(c,at+n,at+n+'.')}};
+ page.scrollTop=0;draw(ref.scripts[path],path,'')}
+$('q').oninput=find;$('file').onchange=async e=>{try{load(JSON.parse(await e.target.files[0].text()))}catch{$('about').textContent="That file can't be read as a reference."}};
+</script></body></html>

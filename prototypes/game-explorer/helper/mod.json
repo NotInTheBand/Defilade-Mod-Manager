@@ -1,0 +1,1 @@
+{"id":"dmm_explorer","name":"Game explorer (prototype)","version":"0.1.0","author":"Defilade Mod Management","description":"Lists what the running game offers mods, and answers questions about it from outside.","priority":1,"entry":"main.gd"}

@@ -1,0 +1,20 @@
+{"run": true, "quit": true, "steps": [
+ {"wait": 0.5},
+ {"do": "state"},
+ {"do": "tree", "from": "game"},
+ {"do": "reference", "as": "reference-loaded.json"},
+ {"do": "battle", "map": "NOWHERE"},
+ {"do": "battle", "settings": {"faction_idx": 1, "map_idx": 1}},
+ {"do": "read", "path": ["menu", "faction_idx"]},
+ {"do": "read", "path": ["game", "soldiers", 0], "depth": 2},
+ {"do": "read", "path": ["game", "soldiers", 9]},
+ {"do": "snapshot", "path": ["game", "soldiers", 1]},
+ {"wait": 0.5},
+ {"do": "changes", "path": ["game", "soldiers", 1]},
+ {"do": "set", "path": ["game", "cam_pitch"], "value": 50},
+ {"do": "set", "path": ["game", "cam_pitch"], "value": "steep"},
+ {"do": "watch", "paths": [["game", "soldiers", 2, "hp"]]},
+ {"wait": 1},
+ {"do": "watch", "paths": []},
+ {"do": "reference", "all": true}
+]}
