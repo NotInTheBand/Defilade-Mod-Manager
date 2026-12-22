@@ -11,6 +11,7 @@ pub mod nexus;
 pub mod order;
 pub mod presets;
 pub mod saves;
+pub mod scan;
 pub mod session;
 pub mod settings;
 mod unpack;
