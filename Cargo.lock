@@ -875,6 +875,7 @@ name = "dmm-core"
 version = "0.5.1"
 dependencies = [
  "rars",
+ "regex",
  "serde",
  "serde_json",
  "sevenz-rust2",

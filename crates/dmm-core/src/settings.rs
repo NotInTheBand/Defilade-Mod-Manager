@@ -56,7 +56,9 @@ pub fn list(game: &Game, key: &Key) -> Result<Vec<Setting>> {
     let config = game.loader_config.as_ref().filter(|p| p.exists());
     let config = config.map_or(Ok(Value::Null), |p| read_json(p))?;
     let saved = &config["mod_settings"][&m.id];
-    Ok(describe(&scripts(&mods::path_of(game, &m)), saved))
+    let scripts = scripts(&mods::path_of(game, &m));
+    let scripts: Vec<String> = scripts.into_iter().map(|(_, text)| text).collect();
+    Ok(describe(&scripts, saved))
 }
 
 /// Saves one value. The game has to be closed, because it overwrites this file.
@@ -110,9 +112,9 @@ impl Setting {
     }
 }
 
-/// The text of every script in a mod, in a steady order.
-fn scripts(dir: &Path) -> Vec<String> {
-    let (mut dirs, mut files) = (vec![(dir.to_path_buf(), 0)], Vec::<PathBuf>::new());
+/// The path in the mod and the text of every script, in a steady order.
+pub(crate) fn scripts(root: &Path) -> Vec<(String, String)> {
+    let (mut dirs, mut files) = (vec![(root.to_path_buf(), 0)], Vec::<PathBuf>::new());
     while let Some((dir, depth)) = dirs.pop() {
         for e in fs::read_dir(dir).into_iter().flatten().flatten() {
             let Ok(kind) = e.file_type() else { continue };
@@ -131,9 +133,15 @@ fn scripts(dir: &Path) -> Vec<String> {
     }
     files.sort_by_key(|p| (p.components().count(), p.clone()));
     files.truncate(MAX_SCRIPTS);
-    let read = |p: &PathBuf| fs::read(p).ok();
-    let files = files.iter().filter_map(read);
-    files.map(|b| String::from_utf8_lossy(&b).into()).collect()
+    let read = |p: &PathBuf| {
+        let name = p.strip_prefix(root).unwrap_or(p).to_string_lossy();
+        let text = fs::read(p).ok()?;
+        Some((
+            name.replace('\\', "/"),
+            String::from_utf8_lossy(&text).into(),
+        ))
+    };
+    files.iter().filter_map(read).collect()
 }
 
 fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {

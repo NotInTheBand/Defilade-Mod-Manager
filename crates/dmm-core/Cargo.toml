@@ -12,6 +12,7 @@ online = ["dep:ureq"]
 
 [dependencies]
 rars = { version = "0.13.5", default-features = false, features = ["cjk-names"] }
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl"] }
 serde = { version = "1", features = ["derive"] }
 # Keeps the keys of files we change in the order they were in.
 serde_json = { version = "1", features = ["preserve_order"] }

@@ -2,6 +2,7 @@
 //!
 //! Everything here is plain file work, so it can be tested without the game or a window.
 
+pub mod conflicts;
 pub mod extender;
 pub mod game;
 pub mod install;
@@ -10,6 +11,7 @@ pub mod mods;
 pub mod nexus;
 pub mod order;
 pub mod presets;
+mod script;
 pub mod session;
 pub mod settings;
 mod unpack;
