@@ -22,9 +22,11 @@ EXTRA ROUNDS FOR TWO OPEN QUESTIONS
    A slow, then B slow   Type the word too. The start then takes 40 seconds longer, on
       purpose. Once the main menu is there, press Shift+Tab every 20 seconds until the
       overlay opens. Steam's overlay came late when a fenced start took over a minute.
-   A, then B, with The Undead added   Start a battle against zombies, choose Reload Mods in
-      the F9 menu, play half a minute and close the game. Do this twice each. Such a round
-      crashed once while closing, and this shows whether it needs the fence to happen.
+   A watch and B watch, with The Undead added   Three times each. Start a battle against
+      zombies, choose Reload Mods once in the F9 menu, play half a minute and close the
+      game. Such a round crashed once while closing. This program then notes what was
+      running, and whether it needs the fence to happen. Watched rounds may run slower.
+      If none crashes, do one A and one B more without the word "watch".
 
 IN EACH ROUND
 1. Wait for the main menu. Is there picture and sound?

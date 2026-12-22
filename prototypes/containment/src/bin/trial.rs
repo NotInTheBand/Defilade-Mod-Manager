@@ -186,7 +186,7 @@ mod trial {
             Ok((!bad, format!("exit {code:?}\n{said}")))
         }
 
-        fn run(&self, fence: bool, guard: bool, slow: bool) -> Result<()> {
+        fn run(&self, fence: bool, guard: bool, slow: bool, watch: bool) -> Result<()> {
             while env::var_os("DMM_TRIAL_STEAM").is_none() && !steam_running() {
                 ask("Please start Steam and sign in, then press Enter.");
             }
@@ -201,7 +201,12 @@ mod trial {
                 (false, true) => "C - script guard, only watching",
                 (true, true) => "D - fence and script guard",
             };
-            let name = format!("{name}{}", if slow { ", slow start" } else { "" });
+            let name = format!("{name}{}", match (slow, watch) {
+                (true, true) => ", slow start, watched",
+                (true, false) => ", slow start",
+                (false, true) => ", watched",
+                _ => "",
+            });
             if slow {
                 let seconds = env::var("DMM_TRIAL_HOLD").unwrap_or("40".into());
                 env::set_var("DMM_TRIAL_SLOW", seconds);
@@ -234,7 +239,7 @@ mod trial {
             }
 
             self.link()?;
-            let result = self.play(&game, fence, guard);
+            let result = self.play(&game, fence, guard, watch);
             self.unlink();
             let (check, how) = result?;
 
@@ -292,7 +297,7 @@ mod trial {
         }
 
         /// Returns what the check said, and how the game ended.
-        fn play(&self, game: &Path, fence: bool, guard: bool) -> Result<(String, String)> {
+        fn play(&self, game: &Path, fence: bool, guard: bool, watch: bool) -> Result<(String, String)> {
             let (good, check) = self.check()?;
             if fence && !good {
                 println!("{check}");
@@ -347,7 +352,11 @@ mod trial {
             if launched.is_err() {
                 stop.store(true, Ordering::Relaxed);
             }
-            let (process, _) = launched?;
+            let (process, id) = launched?;
+            let watcher = watch.then(|| {
+                let folder = self.home.join("Crash reports");
+                std::thread::spawn(move || containment::debugger::follow(id, &folder))
+            });
             println!("The game is starting. Keep this window open until you have closed the game.");
             let mut requests = String::new();
             let mut objects: Vec<String> = Vec::new();
@@ -376,10 +385,11 @@ mod trial {
             let seconds = begun.elapsed().as_secs();
             stop.store(true, Ordering::Relaxed);
             let opened = overlay.join().unwrap_or_default();
+            let seen = watcher.map_or("not asked to".into(), |w| w.join().unwrap_or_default());
             Ok((
                 check,
                 format!(
-                    "closed after {seconds}s with code {code} (0 = normal){requests}\n\n---- overlay objects opened to the game\n{opened}\n\n---- shader caches changed in this round\n{}\n\n---- Steam objects\n{}\n\n---- Steam's overlay logs\n{}",
+                    "closed after {seconds}s with code {code} (0 = normal){requests}\n\n---- watching for a crash\n{seen}\n\n---- overlay objects opened to the game\n{opened}\n\n---- shader caches changed in this round\n{}\n\n---- Steam objects\n{}\n\n---- Steam's overlay logs\n{}",
                     self.shader_caches(Path::new(&profile), since),
                     objects.join("\n"),
                     self.overlay_logs(since)
@@ -516,13 +526,15 @@ mod trial {
         loop {
             println!("\nA  Play without protection (to compare with)\nB  Play inside the fence\nC  Play with the script guard, which only watches\nD  Play with both\nX  Delete the copy and close");
             let choice = ask("\nType a letter and press Enter:").to_lowercase();
-            // "b slow" is for finding out why the overlay sometimes comes late.
-            let slow = choice.ends_with(" slow");
-            let result = match choice.trim_end_matches(" slow") {
-                "a" => trial.run(false, false, slow),
-                "b" => trial.run(true, false, slow),
-                "c" => trial.run(false, true, slow),
-                "d" => trial.run(true, true, slow),
+            let words: Vec<&str> = choice.split_whitespace().collect();
+            // "b slow" is for finding out why the overlay sometimes comes late, and "b watch"
+            // for what runs when the game crashes.
+            let (slow, watch) = (words.contains(&"slow"), words.contains(&"watch"));
+            let result = match words.first().copied().unwrap_or_default() {
+                "a" => trial.run(false, false, slow, watch),
+                "b" => trial.run(true, false, slow, watch),
+                "c" => trial.run(false, true, slow, watch),
+                "d" => trial.run(true, true, slow, watch),
                 "x" => match trial.clean() {
                     Ok(()) => return println!("Deleted. You can now delete this folder too."),
                     e => e,

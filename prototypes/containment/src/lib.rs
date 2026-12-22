@@ -5,6 +5,7 @@
 pub mod ask;
 pub mod certificates;
 pub mod crash;
+pub mod debugger;
 pub mod overlay;
 pub mod sound;
 pub mod watch;

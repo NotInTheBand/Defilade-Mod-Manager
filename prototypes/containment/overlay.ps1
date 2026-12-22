@@ -75,17 +75,19 @@ function Round($label, $letter, $most = 60) {
 }
 $env:STAY = '15'
 Round 'open' 'a'
+Round 'fenced, watched' 'b watch'
 $env:DMM_TRIAL_NO_FIX = '1'
 Round 'fenced, without the fix' 'b'
 $env:DMM_TRIAL_NO_FIX = $null
 Round 'fenced' 'b'
 # Like a slow PC: the first picture comes long after the overlay is ready.
-$env:STAY = '90'; $env:DMM_TRIAL_HOLD = '75'
-Round 'open, slow start' 'a slow' 230
-Round 'fenced, slow start' 'b slow' 230
+# At 75 seconds both connected at once.
+$env:STAY = '15'; $env:DMM_TRIAL_HOLD = '20'
+Round 'fenced, slow start' 'b slow' 120
 $env:STAY = '30'; $env:DMM_TRIAL_BREAK = '1'
 Round 'damaged memory, open' 'a'
-Round 'damaged memory, fenced' 'b'
+Round 'damaged memory, open, watched' 'a watch'
+Round 'damaged memory, fenced, watched' 'b watch'
 $env:DMM_TRIAL_BREAK = $null
 $env:STAY = '0'; $env:CRASH = '1'
 Round 'crash, open' 'a'
