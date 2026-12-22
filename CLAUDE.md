@@ -55,6 +55,18 @@ Mac works the same way inside `Defilade.app`, with these differences. The kept o
 
 The game starts extra `Defilade.exe` processes for battles, so the loader has to stay until the last one closes.
 
+## Version numbers
+
+The user asked for a calm pace (December 2026). 0.5.0 is the only version published so far.
+
+- A number is used up only when a version is published for players, on Nexus Mods or as a GitHub release. Merging a feature or making a test build doesn't use one.
+- Only fixes: raise the last number (0.6.1). New features, published together: raise the middle one (0.7.0). 0.10 can follow 0.9. Only the user decides when it is 1.0.
+- Until then, `version` in `Cargo.toml` is the next public version with a test label, such as `0.6.0-test.3`. Raise only the count, on `main`, each time the user gets a new test build. Never change the version in a pull request.
+- The label comes off for the build that will be published. A draft release refuses a version that still has one. After publishing, go to the next version with `-test.1`.
+- The window shows the version at the bottom, so reports can be told apart.
+- Windows and semver put a test version before the final one. Debian doesn't, so `build.yml` writes `~test` in the `.deb`. An `.msi` can't hold such a label.
+- Main carried 0.6.0 and 0.7.0 for a day without publishing them, so older commits mention those.
+
 ## Changelog
 
 `CHANGELOG.md` is built into the app and shown under Options, What's new. The user asked for these rules:
@@ -62,7 +74,7 @@ The game starts extra `Defilade.exe` processes for battles, so the loader has to
 - List only versions that were published to players, plus the upcoming one at the top. Newest first.
 - Write for players, in plain words: what they can now do or what was fixed, not how.
 - Every feature or fix that players notice adds its own line to the upcoming version's entry, in the same pull request.
-- The upcoming entry has no date. Add the date, as in `## 0.6.0 (2026-12-31)`, when taking the test label off to publish. A test fails if the app's version has no entry, or is a real release without a date.
+- The upcoming entry has no date. Add the date, as in `## 0.6.0 (2026-12-31)`, when taking the test label off to publish. A test fails if a version without a test label has no dated entry. After publishing, the first change players notice starts the next entry.
 
 ## Rules
 

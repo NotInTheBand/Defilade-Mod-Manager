@@ -703,6 +703,7 @@ async function checkManager() {
   drawIssues();
 }
 
+const versionText = () => view.version.replace("-test.", " test ");
 const SITES = { nexus: "Nexus Mods", github: "GitHub" };
 
 // The two sites can be at different versions, so it says which has what.
@@ -893,7 +894,7 @@ $("whats-new").onclick = async () => {
   $("changelog-list").replaceChildren(...entries.map(({ version, date, changes }) => el("section", "",
     el("h3", "", version,
       el("span", "", date ? new Date(`${date}T12:00`).toLocaleDateString(undefined, { dateStyle: "long" }) : "Not released yet"),
-      version === yours && el("span", "yours", version === view.version ? "Your version" : `You have ${view.version}`)),
+      version === yours && el("span", "yours", version === view.version ? "Your version" : `You have ${versionText()}`)),
     el("ul", "", ...changes.map((c) => el("li", "", c))))));
   $("changelog").showModal();
   $("changelog-list").scrollTop = 0;
@@ -950,7 +951,7 @@ function drawPresets() {
 
 function drawOptions() {
   const { game, extender, extender_version: version } = view;
-  $("manager-text").textContent = `Version ${view.version}. ${managerState()}`;
+  $("manager-text").textContent = `Version ${versionText()}. ${managerState()}`;
   $("check-updates").checked = view.check_updates;
   $("path").textContent = game?.dir ?? "Defilade wasn't found.";
   $("choose").textContent = game ? "Change folder" : "Choose folder";
@@ -1009,6 +1010,7 @@ function draw() {
   $("install").disabled = !game || running;
   $("count").textContent = game ? `${mods.length} installed, ${on} on${gone().length ? `, ${gone().length} to download` : ""}` : "";
   $("steam-note").textContent = modded ? "Starting from Steam plays without mods" : "";
+  $("version").textContent = `Version ${versionText()}`;
   drawPresets();
   drawOptions();
   drawTable();

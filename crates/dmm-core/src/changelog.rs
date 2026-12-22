@@ -79,10 +79,12 @@ mod tests {
         let mut app: Version = env!("CARGO_PKG_VERSION").parse().unwrap();
         let test_build = !app.pre.is_empty();
         app.pre = semver::Prerelease::EMPTY;
-        assert_eq!(app, versions[0], "add this version to CHANGELOG.md");
-        assert!(
-            test_build || entries[0].date.is_some(),
-            "add the release date to CHANGELOG.md"
-        );
+        if test_build {
+            // The next version's entry starts with its first change.
+            assert!(versions[0] <= app);
+        } else {
+            assert_eq!(app, versions[0], "add this version to CHANGELOG.md");
+            assert!(entries[0].date.is_some(), "add its date to CHANGELOG.md");
+        }
     }
 }
