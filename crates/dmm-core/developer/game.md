@@ -124,6 +124,24 @@ The modes are in the enum `Mode` of `core/match_config.gd`: `SKIRMISH`, `CONQUES
 `RANGE`, `SIEGE`, `SANDBOX`, `STUDIO`, `SURVIVAL`, `CAMPAIGN`, `ROYALE` and `HUNT`. The skirmish from the menu is `RTS`:
 its log said so, with five flags and 150 tickets a side. **[seen]**
 
+## Bodies, sight and shooting
+
+- Soldiers and vehicles are bodies with one collision shape each. The map is thousands of separate solid blocks, about
+  6,500 in our small battle, and the ground is one body of over 900 pieces. **[seen]**
+- `units/soldier.gd` names its physics layers: `LAYER_WORLD`, `LAYER_SOLDIER` and `LAYER_ROOF`. A soldier's `BODY_MASK`
+  is world and roofs, so soldiers don't bump into each other. The game keeps them apart in another way. **[names]**
+- By default a soldier sees 46 m and hears 64 m (`SIGHT_RANGE` and `HEAR_RANGE` in `ai/soldier_brain.gd`), changed by the
+  class. They see a little over 100 degrees to each side, notice anyone within 5 m, and remember an enemy for about
+  9 seconds. **[names]**
+- Smoke isn't a solid thing, so a ray goes through it. Ask `game.smoke_blocks(a, b)` as well. **[names]**
+- What the player sees through the fog of war is worked out apart from what soldiers see. **[names]**
+- A bullet is a straight line checked at the moment of firing, and the tracer is only a picture. Rockets, shells,
+  grenades and bombs are objects that fly. A shot also scares soldiers close to its line. **[names]**
+- An explosion does many jobs: harm, throwing people, craters, breaking walls, then new cover and routes around the
+  damage. Many at once are costly. **[names]**
+- Cast your own rays in `_physics_process`, not from threads. Four threads asking at once got a few wrong answers from
+  one of Godot's two physics engines, and which one the game uses isn't known. **[tested]**
+
 ## Soldiers
 
 `units/soldier.gd` is a `CharacterBody3D` with about 1,000 variables. These are the useful ones. **[seen]** for the
@@ -242,11 +260,15 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
 - `map.find_path(from, to)` and `map.find_vehicle_path(from, to)` are costly searches. The game limits how much time it
   gives them, so don't call them for many units in one frame. **[names]**
 - `map.sight_clear(a, b)` and `map.walk_clear(a, b)` answer simple questions. **[names]**
-- `game.enemies_near(team, at, radius)` and `game.near(at, radius)` find soldiers through a grid the game keeps. Use them
-  instead of going through all soldiers. **[names]**
+- `game.enemies_near(team, at, radius)` and `game.near(at, radius)` find soldiers through a grid the game keeps. **[names]**
+  Use them instead of going through all soldiers for each soldier: with 300 soldiers that took 14 ms in our stand-in, and
+  1.3 ms with a grid. **[tested]**
 - Routes avoid danger: places near known enemies and under fire cost more. Broken walls, new trenches and wrecks change
   the grids, so don't keep a copy of your own. **[names]**
 - `cover.points` had 18,000 places on that map. Each is for one soldier. **[seen]** for the number, **[names]** for the rest.
+- The game saves work by itself: soldiers who are far off or out of sight get simpler models and fewer poses, and 3D sound
+  has a fixed number of players and drops the least important sound when they are all busy. **[names]** So don't count
+  on every pose or sound happening.
 - Trees, grass and many props are drawn in batches (`MultiMeshInstance3D`). There is no node for one tree. **[seen]**
 
 ## Camera and panels
@@ -267,6 +289,8 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
   them. `core/hull_crew.gd` is made to do so for vehicles. **[names]**
 - **DefiladeSE's events and your `_process` run on the main thread.** Reading and setting simple values from there is what
   all published mods do.
+- Don't call `randf`, `randi`, `shuffle` or `pick_random` in code that runs in a battle. They all draw from one shared
+  generator. Make a `RandomNumberGenerator` of your own.
 - A function of yours that **replaces** one in `soldier.gd` or `soldier_brain.gd` may be called from several threads at
   once. It must not touch anything shared: no counters, lists, nodes or logging.
 - Don't start threads of your own that touch the game's objects.
@@ -277,7 +301,8 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
   draws it. That is `core/solo_split.gd`. **[names]**
 - **DefiladeSE turns this off** by default (`single_process_sp`), so with mods the battle normally runs in the game you
   see. **[seen]** If a player turns it back on, a change made from a key or a menu reaches only the copy that draws, and
-  the battle overwrites it. **[mods]**
+  the battle overwrites it. **[mods]** `api.is_solo_split_active()` tells whether it is in use, and the static `is_child`
+  in `core/solo_split.gd` which copy you are in. Both copies share DefiladeSE's settings and log.
 - **Online**, whoever hosts can run the battle in a second, windowless copy (`core/mp_split.gd`). **[names]** DefiladeSE
   loads mods in windowless copies too. **[mods]** So don't assume a window, a camera or a player: `DisplayServer.get_name() == "headless"` tells.
 
@@ -299,8 +324,9 @@ height with `supply.ground_y(at)`, and stay clear of solid ground with `map.is_s
    unless something else has changed it since. If the game keeps setting it too, set it again when it changes, and not
    every frame for every unit.
 4. **Set a static variable** of a script: `load("res://scripts/...").set("name", value)`. It counts for every object at
-   once. **[tested]** The game has hundreds of them as switches. Many are for its makers' own tests, so change one at a
-   time, and remember the old value.
+   once. **[tested]** The game has thousands of true or false ones. Names with `old` seem to bring back earlier
+   behaviour, and names ending in `_verify` to compare old and new. **[names]** Change one at a time, only while testing,
+   and remember the old value.
 5. **Swap an object's script** with `set_script` for one that `extends` the original. This is the risky one:
    - It sets **every** variable of that object back to its default. **[tested]**
    - Two mods that swap the same script undo each other. **[tested]**
@@ -320,7 +346,9 @@ variables.
 - **Doing much for every unit in every frame.** Physics alone took 3 to 4.5 ms with 22 soldiers on a fast computer, and a
   whole frame at 60 a second has 16.7 ms. **[seen]** Spread work over frames, or look a few times a second.
 - **Using `api.get_prop` in a loop.** It builds a list of all properties, about 1,000 for a soldier. 300 calls took 25 ms.
-  **[tested]** Use `unit.hp`, or `unit.get("hp")` when the name may be missing.
+  **[tested]** Use `unit.hp`, or `unit.get("hp")` when the name may be missing. `api.set_prop` and `api.has_prop` do the
+  same.
+- **Logging for every unit or every frame.** Each line opens and closes DefiladeSE's log file. **[mods]**
 - **Changing a shared model, material or sound.** Many objects can use the same one, so it changes for all of
   them. Make a copy with `duplicate()` first.
 - **A function named like one of Godot's** but with other arguments, such as `_set`. The mod loads without an error and
