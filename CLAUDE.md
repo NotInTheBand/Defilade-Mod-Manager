@@ -83,6 +83,8 @@ Mods can change any file while they run, so the guard keeps the game's own libra
 
 `disarm` treats a library it can't read as an error, never as vanilla, and works without the DefiladeSE folder too. Write game files only with `put`, which syncs to the disk before it renames.
 
+The app's program file has more than one name: `defilade-mod-manager`, and `Defilade Mod Management.exe` in the Windows .zip for Nexus Mods. `guarded` recognises a guard by that name, so when a download gets a new one, add it to `PROGRAMS` in the tests of `session.rs`. Test builds have the first name, so they can't show a mistake with the second.
+
 The game starts extra `Defilade.exe` processes for battles, so the loader has to stay until the last one closes.
 
 ## Version numbers
