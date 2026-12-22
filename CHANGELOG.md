@@ -2,6 +2,12 @@
 
 Only versions that players could download are listed, newest first. The manager shows this file under **Options**, **What's new**. A version starts with `## 1.2.3`, with `(2026-12-31)` after it once it is out, and each change is one line.
 
+## 0.7.0
+
+- Developer mode can find mistakes that Defilade itself never reports. Turn on "Find hidden mistakes" in the log's options, play with your mod, and the log names the file and line.
+- Developer mode can write notes for an AI assistant into your mod's folder, with what works in DefiladeSE and what to avoid.
+- Those notes come with a guide to how Defilade is built, for AI assistants and for people. You can also copy it from the log's options and paste it into a chat.
+
 ## 0.6.0 (2026-12-22)
 
 - Mac and Linux versions to download, including Steam Deck. Nobody has tried them with the real game yet, so please report how it goes.
