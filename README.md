@@ -70,7 +70,7 @@ DefiladeSE runs mods inside the game without limits, so a mod could read your fi
 - hides what it does
 - can't be checked, such as program files and most `.pck` files with scripts in them
 
-A mod with a warning isn't ticked in the list, so it is only added if you choose it. A warning doesn't mean that the mod is harmful. The author's page may explain it. Mods you put in the folder yourself are checked too: open one to see **What it can do**, and choose **I trust this mod** to stop the warning. You are asked again if an update can do something new.
+A mod with a warning isn't ticked in the list, so it is only added if you choose it. A warning doesn't mean that the mod is harmful. The author's page may explain it. Mods you put in the folder yourself are checked too: open one to see **What it can do**, and choose **I trust this mod** to stop the warning. You are asked again if an update can do something new, and at every update of a mod that has parts the check can't read.
 
 A version of DefiladeSE that the manager doesn't know gives a warning as well, because it is program code. Check that you downloaded it from its [Nexus Mods page](https://www.nexusmods.com/defilade/mods/3).
 
