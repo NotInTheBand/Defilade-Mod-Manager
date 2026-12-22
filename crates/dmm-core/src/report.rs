@@ -92,7 +92,7 @@ pub struct LastGame {
     pub game_updated: bool,
 }
 
-fn seconds(t: SystemTime) -> u64 {
+pub(crate) fn seconds(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH)
         .map_or(0, |d: Duration| d.as_secs())
 }

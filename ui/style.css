@@ -267,11 +267,12 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #dev.closed { height: auto; min-height: 0; }
 #dev.closed #dev-log { display: none; }
 #dev.closed #dev-toggle svg { transform: rotate(-90deg); }
-#dev-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 10px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 12px; }
+#dev-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 10px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 12px; }
 #dev-bar button, #dev-bar select { height: 26px; }
 #dev-bar button svg { width: 14px; height: 14px; }
 #dev-toggle { width: auto; padding: 0 6px 0 0; color: var(--text); font-weight: 600; }
-#dev-from { width: 150px; padding: 0 4px; }
+#dev-bar .tick { white-space: nowrap; }
+#dev-from { flex: none; width: 150px; padding: 0 4px; }
 .gap { flex: 1; }
 #dev-log { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0; font: 12px/1.45 ui-monospace, Consolas, Menlo, monospace; user-select: text; -webkit-user-select: text; }
 #dev-log:focus-visible { outline-offset: -2px; }
@@ -305,3 +306,20 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #new-mod-dialog label { display: block; margin: 12px 0 4px; }
 #new-mod-dialog input { width: 100%; }
 #new-mod-problem { margin-top: 10px; }
+.listing { max-height: calc(100vh - 300px); overflow-y: auto; margin-top: 10px; padding: 2px 14px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font-size: 13px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.listing h3 { margin: 12px 0 4px; font-size: 13px; color: var(--text); }
+.listing li { margin: 6px 0 0 18px; list-style: disc; }
+.listing p { margin: 5px 0; }
+.listing code { font: 12px/1.45 ui-monospace, Consolas, Menlo, monospace; }
+.listing li code, .listing code + code { display: block; }
+.listing small { font-size: 12px; color: var(--muted); }
+.listing p small { margin-right: 8px; }
+.listing small.warn { color: var(--warn); }
+:is(#affected, #names) p.muted { font-size: 13px; }
+#affected-copied { min-height: 18px; margin-top: 8px; font-size: 13px; color: var(--accent); }
+#names { width: 720px; }
+#names-ask { display: flex; gap: 8px; margin-top: 12px; font-size: 13px; }
+#names-query { flex: 1; }
+#names-list { height: calc(100vh - 330px); }
+#names-count { margin-top: 8px; }
+.listing li small { display: block; }

@@ -19,6 +19,7 @@ mod mac;
 pub mod manager;
 pub mod mistakes;
 pub mod mods;
+pub mod names;
 pub mod newest;
 pub mod nexus;
 pub mod order;

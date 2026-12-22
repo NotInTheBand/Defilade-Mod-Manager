@@ -9,7 +9,7 @@ use crate::{
     ctx,
     game::Game,
     mods::{self, read_json, sibling, Mod},
-    text::{one_line, without_user_name},
+    text::{json_from_godot, one_line, without_user_name},
     write_json, Result,
 };
 use serde::{Deserialize, Serialize};
@@ -218,7 +218,8 @@ impl State {
 /// None if no helper is there or it hasn't said anything yet.
 pub fn state(game: &Game) -> Option<State> {
     let dir = helper(game).filter(|d| is_ours(d))?;
-    let mut state: State = serde_json::from_slice(&fs::read(dir.join(STATE)).ok()?).ok()?;
+    let mut state: State =
+        serde_json::from_str(&json_from_godot(&fs::read(dir.join(STATE)).ok()?)).ok()?;
     // Any mod can write to that file.
     state.stage = one_line(&state.stage, 20);
     state.text = without_user_name(&one_line(&state.text, 500));
@@ -289,6 +290,13 @@ fn save_folder(root: &Path, info: &Info) -> Option<PathBuf> {
         .then_some(dir)
 }
 
+/// The game wrote it, so a mod's version can have control characters in it.
+fn read_info(file: &Path) -> Result<Info> {
+    let what = "Could not read the snapshot";
+    let bytes = ctx(fs::read(file), what)?;
+    serde_json::from_str(&json_from_godot(&bytes)).map_err(|e| format!("{what}: {e}"))
+}
+
 fn size(dir: &Path) -> u64 {
     let files = fs::read_dir(dir).into_iter().flatten().flatten();
     let files = files.filter_map(|e| e.metadata().ok());
@@ -306,7 +314,7 @@ pub fn list(game: &Game, mods: &[Mod]) -> Vec<Snapshot> {
     let files = fs::read_dir(&root).into_iter().flatten().flatten();
     let snapshot = |e: fs::DirEntry| {
         let id = e.file_name().to_str()?.strip_suffix(".json")?.to_string();
-        let mut info: Info = serde_json::from_slice(&fs::read(e.path()).ok()?).ok()?;
+        let mut info = read_info(&e.path()).ok()?;
         let save = save_folder(&root, &info).filter(|_| is_id(&id))?;
         info.mods.sort_by(|a, b| a.id.cmp(&b.id));
         let same =
@@ -343,7 +351,7 @@ pub fn delete(game: &Game, id: &str) -> Result<()> {
     let id = find(game, id)?.id;
     let root = folder(game).ok_or("No mod folder found")?;
     let file = root.join(format!("{id}.json"));
-    let info: Info = serde_json::from_value(read_json(&file)?).map_err(|e| e.to_string())?;
+    let info = read_info(&file)?;
     // The folder of a save is named after it, so this can't be made to delete another.
     if let Some(save) = save_folder(&root, &info).filter(|d| d.ends_with(&id)) {
         ctx(fs::remove_dir_all(save), what)?;
@@ -455,6 +463,11 @@ mod tests {
         assert!(all[0].other_mods && !all[1].other_mods);
         assert_eq!((all[1].men, all[1].size), (90, 5));
         assert_eq!(find(&g, "Fight").unwrap().id, "0b");
+        // As the game writes a mod's version with a control character in it.
+        let file = folder(&g).unwrap().join("0b.json");
+        let text = fs::read_to_string(&file).unwrap();
+        fs::write(&file, text.replace("Fight", "Fi\u{1}ght")).unwrap();
+        assert_eq!(list(&g, &mods).len(), 2);
         delete(&g, "0b").unwrap();
         assert!(!b.exists() && a.exists());
         assert_eq!(find(&g, "Fight").unwrap().id, "0a");

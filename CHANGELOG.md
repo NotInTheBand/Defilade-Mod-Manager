@@ -10,6 +10,8 @@ Only versions that players could download are listed, newest first. The manager 
 - See what an update changes before it replaces your copy, and get a warning if it comes from another Nexus Mods page.
 - Stop a frozen game from the manager. After a crash or a stop, see which mods are new since your last good game, and play without them.
 - The report on your last game with mods tells you when new program files turned up next to Defilade, and can move them out.
+- See which of your mods use something that an update of Defilade removed or changed.
+- Developer mode: look up the functions, variables, signals and constants mods can use in the game.
 - Save a battle as a snapshot and start Defilade straight into it, to test a mod (developer mode). It can also start a battle of the size you choose and save that.
 - Take and start snapshots from a script or an AI assistant.
 

@@ -10,7 +10,7 @@ use crate::{
     ctx, exits,
     extender::{self, Before, Status},
     game::{Build, Game},
-    mods, newest, report,
+    mods, names, newest, report,
     saves::{self, LeftOut},
     Result,
 };
@@ -329,6 +329,7 @@ pub fn guard(dir: &Path) -> Result<()> {
     // the above. The window goes on watching until the marker is gone.
     let stopped = take_stopped(&game);
     if let Some((started, build)) = first.into_inner() {
+        let _ = names::played(&game, build.as_deref());
         let seen = report::Seen {
             started,
             build,

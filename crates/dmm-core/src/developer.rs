@@ -11,8 +11,8 @@ use crate::{
     game::Game,
     install, keys,
     mods::{self, is_plain_name, read_json, Manifest, Mod},
-    snapshots,
-    text::without_user_name,
+    names, snapshots,
+    text::{json_from_godot, without_user_name},
     unpack::{holds, is_safe_name},
     write_json, Result,
 };
@@ -263,7 +263,7 @@ pub fn log(game: &Game, position: &Position) -> Log {
         };
         if read.is_ok() {
             log.more |= full;
-            let text = String::from_utf8_lossy(&bytes[..whole]);
+            let text = json_from_godot(&bytes[..whole]);
             let entries = text.lines().filter_map(|l| serde_json::from_str(l).ok());
             log.entries.extend(entries.map(tidy));
         }
@@ -322,6 +322,7 @@ fn free_place(game: &Game, id: &str) -> Result<PathBuf> {
     let reserved = [
         extender::EXTENDER_FOLDER,
         keys::FOLDER,
+        names::FOLDER,
         FOLDER,
         snapshots::HELPER_FOLDER,
     ];
@@ -544,9 +545,11 @@ mod tests {
 
         // The next game starts a new log.
         prepare(&g, &on()).unwrap();
-        fs::write(file.with_file_name("log-13.jsonl"), "{\"text\":\"c\"}\n").unwrap();
+        // Godot leaves control characters as they are, such as those for coloured text.
+        let coloured = "{\"text\":\"c\u{1b}[0m\"}\n";
+        fs::write(file.with_file_name("log-13.jsonl"), coloured).unwrap();
         let third = log(&g, &second.position);
-        assert!(third.fresh && third.entries[0].text == "c");
+        assert!(third.fresh && third.entries[0].text == "c\u{1b}[0m");
     }
 
     #[test]
