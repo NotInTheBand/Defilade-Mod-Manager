@@ -263,7 +263,11 @@ pub(crate) fn retire(root: &Path, path: &Path) -> Result<PathBuf> {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let to = bin.join(format!("{stamp}-{name}"));
+    // The same mod can be replaced twice within one millisecond.
+    let to = (stamp..)
+        .map(|n| bin.join(format!("{n}-{name}")))
+        .find(|p| !p.exists())
+        .ok_or("Could not find a free name in mods_removed")?;
     ctx(
         fs::rename(path, &to),
         format!("Could not remove \"{name}\" (is the game running?)"),
