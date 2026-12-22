@@ -75,7 +75,13 @@ function Round($label, $letter, $most = 60) {
 }
 $env:STAY = '15'
 Round 'open' 'a'
-Round 'fenced, watched' 'b watch'
+# Closing the game, with this library unloaded on the way and without.
+$env:STAY = '3'
+$env:DMM_TRIAL_NO_STAY = '1'
+1..4 | ForEach-Object { Round "closing $_, unloaded" 'b watch' }
+$env:DMM_TRIAL_NO_STAY = $null
+1..4 | ForEach-Object { Round "closing $_, staying" 'b watch' }
+$env:STAY = '15'
 $env:DMM_TRIAL_NO_FIX = '1'
 Round 'fenced, without the fix' 'b'
 $env:DMM_TRIAL_NO_FIX = $null

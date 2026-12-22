@@ -470,6 +470,15 @@ pub(crate) fn clock() -> String {
     format!("{:02}:{:02}:{:02}", s / 3600 % 24, s / 60 % 60, s % 60)
 }
 
+/// Keeps this library loaded until the game has ended. The game unloads it while closing, and
+/// the sound thread and the calls that lead here would then run into nothing.
+unsafe fn stay() -> bool {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleExW;
+    let mut own = null_mut();
+    // 5: for good, and the library this address is in.
+    GetModuleHandleExW(5, (stay as *const ()).cast(), &mut own) != 0
+}
+
 /// Damages the memory on purpose after a while, to test whether that leaves a crash report.
 fn damage_memory() {
     use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapAlloc, HeapFree};
@@ -507,6 +516,9 @@ unsafe fn trial_init(get: *mut c_void, library: *mut c_void, init: *mut GdInit) 
             .flatten()
             .map(|f| std::mem::transmute::<_, EntryPoint>(f))
     };
+    if std::env::var_os("DMM_TRIAL_NO_STAY").is_none() {
+        log(format!("stay loaded: {}", stay()));
+    }
     if let Ok(path) = std::env::var("DMM_TRIAL_OVERLAY") {
         let overlay = load(&path);
         if !overlay.is_null() {

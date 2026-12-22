@@ -10,6 +10,7 @@ use std::io::Error;
 use std::mem::zeroed;
 use std::path::Path;
 use std::ptr::{null, null_mut};
+use std::time::Instant;
 use windows_sys::Win32::Foundation::{CloseHandle, DBG_CONTINUE, DBG_EXCEPTION_NOT_HANDLED, HANDLE};
 use windows_sys::Win32::Storage::FileSystem::{CreateFileW, CREATE_NEW, FILE_GENERIC_WRITE};
 use windows_sys::Win32::System::Diagnostics::Debug::*;
@@ -34,7 +35,8 @@ pub fn follow(id: u32, folder: &Path) -> String {
         // If this program is closed, the game goes on.
         DebugSetProcessKillOnExit(0);
         let (mut process, mut threads) = (null_mut(), BTreeMap::new());
-        let (mut said, mut greeted, mut caught) = (String::from("watched"), false, 0);
+        let (mut said, mut caught) = (String::from("watched"), 0);
+        let begun = Instant::now();
         loop {
             let mut event: DEBUG_EVENT = zeroed();
             if WaitForDebugEvent(&mut event, INFINITE) == 0 {
@@ -60,9 +62,8 @@ pub fn follow(id: u32, folder: &Path) -> String {
                 EXCEPTION_DEBUG_EVENT => {
                     let code = event.u.Exception.ExceptionRecord.ExceptionCode as u32;
                     let first = event.u.Exception.dwFirstChance != 0;
-                    // Windows sends one of these to say that watching has begun.
-                    let greeting = code == BREAKPOINT && !greeted;
-                    greeted |= greeting;
+                    // Windows sends one or two of these to say that watching has begun.
+                    let greeting = code == BREAKPOINT && begun.elapsed().as_secs() < 3;
                     if code != BREAKPOINT {
                         answer = DBG_EXCEPTION_NOT_HANDLED;
                     }
