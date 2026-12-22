@@ -4,6 +4,7 @@
 
 pub mod ask;
 pub mod crash;
+pub mod overlay;
 pub mod watch;
 
 use std::ffi::c_void;

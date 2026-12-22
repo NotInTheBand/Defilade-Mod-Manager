@@ -19,7 +19,9 @@ mod trial {
     use std::fs;
     use std::io::{self, Error, Result, Write};
     use std::path::{Path, PathBuf};
-    use std::time::Instant;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant, SystemTime};
 
     const APP: &str = "5246700";
     const PCK: &str = "Defilade.pck";
@@ -283,9 +285,32 @@ mod trial {
             } else {
                 env::remove_var("DMM_ASK");
             }
-            let mode = if fence { Mode::Tight } else { Mode::Medium };
+            // Steam's overlay is closed to the fenced game too, so this opens the overlay's own
+            // objects to it, from before the game starts until it ends.
+            let stop = Arc::new(AtomicBool::new(false));
+            let stopped = stop.clone();
+            let mut helper = (fence && env::var_os("DMM_TRIAL_NO_FIX").is_none())
+                .then(|| containment::overlay::Helper::new(&game.join("Defilade.exe"), APP));
             let begun = Instant::now();
-            let (process, _) = launch(mode, &command, Some(&text(game)))?;
+            let overlay = std::thread::spawn(move || {
+                let mut said = Vec::new();
+                while !stopped.load(Ordering::Relaxed) {
+                    if let Some(h) = &mut helper {
+                        let ms = begun.elapsed().as_millis();
+                        said.extend(h.look().into_iter().map(|l| format!("{ms} ms: {l}")));
+                    }
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+                said.join("\n")
+            });
+            std::thread::sleep(Duration::from_millis(200));
+            let since = SystemTime::now();
+            let mode = if fence { Mode::Tight } else { Mode::Medium };
+            let launched = launch(mode, &command, Some(&text(game)));
+            if launched.is_err() {
+                stop.store(true, Ordering::Relaxed);
+            }
+            let (process, _) = launched?;
             println!("The game is starting. Keep this window open until you have closed the game.");
             let mut requests = String::new();
             let mut objects: Vec<String> = Vec::new();
@@ -309,10 +334,37 @@ mod trial {
             };
             // Battles run in copies of the game that can outlive the first.
             while dmm_core::session::game_running(Build::Windows) {
-                std::thread::sleep(std::time::Duration::from_secs(1));
+                std::thread::sleep(Duration::from_secs(1));
             }
             let seconds = begun.elapsed().as_secs();
-            Ok((check, format!("closed after {seconds}s with code {code} (0 = normal){requests}\n\n---- Steam objects\n{}", objects.join("\n"))))
+            stop.store(true, Ordering::Relaxed);
+            let opened = overlay.join().unwrap_or_default();
+            Ok((
+                check,
+                format!(
+                    "closed after {seconds}s with code {code} (0 = normal){requests}\n\n---- overlay objects opened to the game\n{opened}\n\n---- Steam objects\n{}\n\n---- Steam's overlay logs\n{}",
+                    objects.join("\n"),
+                    self.overlay_logs(since)
+                ),
+            ))
+        }
+
+        /// What Steam's overlay wrote about this round, without its lists of loaded files.
+        fn overlay_logs(&self, since: SystemTime) -> String {
+            let mut all = String::new();
+            for entry in fs::read_dir(self.steam.join("logs")).into_iter().flatten().flatten() {
+                let name = entry.file_name().to_string_lossy().to_lowercase();
+                let new = entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t >= since);
+                if new && name.contains("overlay") {
+                    all += &format!("## {name}\n");
+                    let log = read(&entry.path());
+                    let lines: Vec<_> = log.lines().filter(|l| !is_module(l)).collect();
+                    for line in &lines[lines.len().saturating_sub(150)..] {
+                        all += &format!("{line}\n");
+                    }
+                }
+            }
+            all
         }
 
         fn clean(&self) -> Result<()> {
@@ -322,6 +374,11 @@ mod trial {
                 _ => Ok(()),
             }
         }
+    }
+
+    /// "… - 07: user32.dll - (00007FFF07750000 to 00007FFF07915000)"
+    fn is_module(line: &str) -> bool {
+        line.ends_with(')') && line.contains("dll - (0000")
     }
 
     fn steam_folder() -> Option<PathBuf> {

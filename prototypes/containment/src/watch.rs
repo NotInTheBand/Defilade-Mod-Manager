@@ -132,7 +132,7 @@ pub fn steam_objects() -> Vec<String> {
     lines
 }
 
-unsafe fn permissions(h: HANDLE) -> String {
+pub(crate) unsafe fn permissions(h: HANDLE) -> String {
     let what = DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
     let (mut sd, mut text) = (null_mut(), null_mut());
     if GetSecurityInfo(
