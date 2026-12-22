@@ -118,8 +118,12 @@
   <section id="dev" aria-label="Developer log" hidden>
     <div id="dev-options" class="menu" hidden>
       <label class="tick"><input id="dev-reload-on-save" type="checkbox">Reload my mods in the game when I save a script</label>
+      <label class="tick"><input id="dev-find-mistakes" type="checkbox">Find hidden mistakes while I play</label>
+      <p>The game says nothing when a script uses something that isn't there. This shows it in the log, for the mods you're working on. They run slower meanwhile. It pauses in online games.</p>
       <p id="dev-godot"></p>
       <div class="pair"><button id="dev-choose-godot">Choose Godot</button><button id="dev-get-godot" class="link">Get Godot 4.7.1</button></div>
+      <p class="after">Making a mod with an AI in a chat? Paste this guide first, so it knows how the game is built.</p>
+      <button id="dev-guide"><svg><use href="#i-copy"/></svg>Copy the guide to Defilade</button>
     </div>
     <div id="dev-bar">
       <button id="dev-toggle" class="bare" aria-expanded="true" aria-controls="dev-log"><svg><use href="#i-down"/></svg>Log</button>
@@ -233,6 +237,7 @@
       <input id="new-mod-name" maxlength="60" autocomplete="off" required>
       <label for="new-mod-author">Author</label>
       <input id="new-mod-author" maxlength="60" autocomplete="off">
+      <label class="tick"><input id="new-mod-notes" type="checkbox" checked>Add notes for an AI assistant</label>
       <p id="new-mod-problem" class="warn" role="status" hidden></p>
       <div class="actions">
         <button id="new-mod-close" type="button">Cancel</button>
