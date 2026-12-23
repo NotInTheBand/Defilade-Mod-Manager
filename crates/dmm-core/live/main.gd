@@ -15,6 +15,8 @@ const PAGE_ANSWER := "page_answer.json"
 const SHOWN := "shown.json"
 # Why loading is off in this version of the game or of DefiladeSE, or nothing.
 const STATE := "state.json"
+# The mods that were loaded late, in that order.
+const LATE := "late.json"
 const LOBBY := "res://scripts/core/net_lobby.gd"
 const SHOW_MS := 1000
 const MOST_SHOWN := 1000000
@@ -32,6 +34,7 @@ var _news := false
 var _held := ""
 # Whether the mod brings something that only the next start takes in.
 var _stale := false
+var _late := []
 var _next_show := 0
 
 func _mod_init(api) -> void:
@@ -42,8 +45,11 @@ func _mod_init(api) -> void:
 	_last = int(_read(REQUEST).get("number", 0))
 	_last_page = int(_read(PAGE_REQUEST).get("number", 0))
 	_api.on("manager_show", _on_show)
-	if DisplayServer.get_name() != "headless":
-		_api.save_json(STATE, {"problem": _changed()})
+	if DisplayServer.get_name() == "headless":
+		_same_order()
+		return
+	_api.save_json(STATE, {"problem": _changed()})
+	_api.save_json(LATE, {"late": _late})
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
@@ -169,6 +175,8 @@ func _load(id: String, folder: String) -> String:
 	var good: bool = record["status"] == "loaded"
 	if good:
 		_refresh(dir, manifest.get("packs"))
+		_late.append(id)
+		_api.save_json(LATE, {"late": _late})
 		# Otherwise it would be off again after a reload, and in a battle's own process.
 		var off = _se.config.get("disabled_mods")
 		if off is Array and id in off:
@@ -183,6 +191,32 @@ func _load(id: String, folder: String) -> String:
 	if is_instance_valid(menu) and menu.has_method("refresh_all"):
 		menu.refresh_all()
 	return "" if good else "DefiladeSE couldn't load it: %s" % str(record["error"])
+
+# A battle in a process of its own starts all mods anew. Those that came late in the window have
+# to come last here too, or two that change the same thing would end up differently. This mod
+# is the first, and DefiladeSE holds on to its list of switched off mods while it goes through
+# the others. So the late ones are on that list until then, but not in the settings, which
+# another mod could save meanwhile.
+func _same_order() -> void:
+	var late = _read(LATE).get("late")
+	var list = _se.config.get("disabled_mods")
+	if not late is Array or not list is Array or not _se.has_method("_load_single_mod"):
+		return
+	late = late.filter(func(id): return id is String and not id in list)
+	if late.is_empty():
+		return
+	_se.config["disabled_mods"] = list.duplicate()
+	list.append_array(late)
+	_se.mods_changed.connect(_load_late.bind(late), CONNECT_ONE_SHOT)
+
+func _load_late(late: Array) -> void:
+	for id in late:
+		var record = _se.mods.get(id)
+		if record is Dictionary and record.get("status") == "disabled":
+			_se.mod_order.erase(id)
+			_se.mod_order.append(id)
+			record["status"] = "pending"
+			_se._load_single_mod(record)
 
 # What the game loaded before the mod's packs came stays as it was, although the battle's own
 # process finds the new files. So those are loaded again, into the same objects, and whatever

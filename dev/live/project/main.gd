@@ -23,6 +23,9 @@ func _ready() -> void:
 	se.name = "DefiladeSE"
 	get_tree().root.add_child(se)
 	await get_tree().process_frame
+	if "battle" in OS.get_cmdline_user_args():
+		FileAccess.open("user://battle.json", FileAccess.WRITE).store_string(JSON.stringify({"order": _order(), "off": se.config.disabled_mods}))
+		return get_tree().quit()
 	print("DefiladeSE ", se.SE_VERSION)
 	var plain: Node = se.mods.plain.instance
 	if Lobby.i.get("state") == null:
@@ -72,6 +75,11 @@ func _ready() -> void:
 	_check("and stays on", not "switched" in _off())
 	_check("nothing outside the mods folder", "can't be read" in await _ask("late2", "../late"))
 	await _pages()
+	var here := _order()
+	OS.execute(OS.get_executable_path(), ["--headless", "--", "battle"])
+	var there = JSON.parse_string(FileAccess.get_file_as_string("user://battle.json"))
+	_check("a battle in its own process has the same order", here.find("late") > here.find("plain") and there.order == here)
+	_check("and leaves the settings alone", there.off == se.config.disabled_mods and _off() == se.config.disabled_mods)
 	se.reload_all_mods()
 	await get_tree().create_timer(0.6).timeout
 	_check("a reload keeps them, once each", ["plain", "late", "child", "lobbied", "switched"].all(func(id): return _runs(id) and _copies(id) == 1))
@@ -85,6 +93,10 @@ func _after_an_update() -> void:
 	_check("and refuses", "updated" in await _ask("late") and not _runs("late"))
 	_check("the pages still work", await _tell({"do": "press", "mod": "paged", "key": "add", "row": "x1"}) == "")
 	_done()
+
+# In which the mods started.
+func _order() -> Array:
+	return se.get_children().filter(func(n): return n.get("whose") != null and not n.is_queued_for_deletion()).map(func(n): return n.whose)
 
 func _later():
 	return JSON.parse_string(FileAccess.get_file_as_string(mods.path_join("dmm_live/answer.json"))).later
