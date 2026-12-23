@@ -4,7 +4,6 @@
 // through `el`, so a mod can never put anything but plain text into this window.
 
 const pages = {
-  open: false,
   list: [], // The mods that are on, with their settings.
   at: null, // Key of the mod whose page is shown.
   tab: 0,
@@ -14,6 +13,8 @@ const pages = {
   before: new Map(), // What settings were when they were last changed here, until the window closes.
 };
 const LOOK_AGAIN_MS = 1000;
+const TABS = { mods: "mods-side", pages: "pages", scenarios: "scenarios" }; // And what each one shows.
+let openTab = "mods";
 
 const isListening = () => view.running && view.live;
 const pageOf = (entry) => view.mods.find((m) => sameKey(m, entry));
@@ -22,22 +23,22 @@ const withPage = () => pages.list.filter((e) => e.page && pageOf(e));
 const withSettings = () => pages.list.filter((e) => !e.page && e.settings.length && pageOf(e));
 const currentEntry = () => pages.list.find((e) => pages.at && sameKey(e, pages.at) && pageOf(e));
 
-function showTab(open) {
-  pages.open = open;
+function showTab(name) {
+  openTab = name;
   closeMenus();
   drawTabs();
-  if (open) loadPages();
+  if (name === "pages") loadPages();
+  if (name === "scenarios") readScenes();
 }
 
 function drawTabs() {
-  document.body.classList.toggle("on-pages", pages.open);
-  for (const [id, on] of [["tab-mods", !pages.open], ["tab-pages", pages.open]]) {
-    $(id).setAttribute("aria-selected", on);
-    $(id).tabIndex = on ? 0 : -1;
+  for (const [name, part] of Object.entries(TABS)) {
+    const on = name === openTab;
+    $(`tab-${name}`).setAttribute("aria-selected", on);
+    $(`tab-${name}`).tabIndex = on ? 0 : -1;
+    $(part).hidden = !on;
   }
-  $("mods-side").hidden = pages.open;
-  $("mods-tools").hidden = pages.open;
-  $("pages").hidden = !pages.open;
+  $("mods-tools").hidden = openTab !== "mods";
 }
 
 let pageLoads = 0;
@@ -86,7 +87,7 @@ function openPageOf(entry, now = true) {
 }
 
 function drawPages(problem = "") {
-  if (!pages.open || unsaved(document.activeElement)) return;
+  if (openTab !== "pages" || unsaved(document.activeElement)) return;
   const words = $("pages-find").value.trim().toLowerCase();
   const now = JSON.stringify([pages.list, pages.at, pages.tab, pages.page, problem, words, view.running, view.live, [...pages.before], view.mods.map((m) => m.name)]);
   // Drawn anew only when something changed, so an open list or a text being read stays.
@@ -192,7 +193,7 @@ function arrows(e) {
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
   if (!step) return;
   e.preventDefault();
-  const all = [...e.currentTarget.querySelectorAll("[role=tab]")];
+  const all = [...e.currentTarget.querySelectorAll("[role=tab]:not([hidden])")];
   const next = all[(all.indexOf(document.activeElement) + step + all.length) % all.length];
   next.focus();
   next.click();
@@ -343,11 +344,11 @@ function foundSettings(words) {
   return hits.length ? hits : [piece("tell", "none", () => el("p", "muted", "No mod or setting has that in its name."))];
 }
 
-for (const [id, open] of [["tab-mods", false], ["tab-pages", true]]) $(id).onclick = () => showTab(open);
+for (const name of Object.keys(TABS)) $(`tab-${name}`).onclick = () => showTab(name);
 $("tabs").onkeydown = arrows;
 $("pages-find").oninput = () => drawPages();
 
 // Only while someone can see it, and only while the game can have something new to say.
 setInterval(() => {
-  if (pages.open && pages.page?.live && isListening() && document.visibilityState === "visible" && !occupied()) loadPage();
+  if (openTab === "pages" && pages.page?.live && isListening() && document.visibilityState === "visible" && !occupied()) loadPage();
 }, LOOK_AGAIN_MS);

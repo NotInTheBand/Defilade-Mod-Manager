@@ -24,6 +24,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
 - Tells you when a newer version of the manager is out, installs it when you press **Update**, and shows what changed in each version.
+- Lists your scenarios for The Scenario Box, turns on what one needs and starts the game with it chosen, and shows the open lobbies the game saw last.
 - Has a developer mode for people who make mods, with a live log, a check for mistakes in scripts, and a search through what mods can use in the game.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
@@ -128,6 +129,15 @@ Open the preset menu and choose **Copy for Discord**, then **Copy**, and paste i
 To use a list, copy the whole message, open the preset menu and choose **Paste a list**. You first see which mods you have, which have another version and which you need to download. If that would turn on a mod with a [warning](#what-a-mod-can-do) you haven't accepted, it says so. **Make preset** then turns on the mods you have and turns off the ones that aren't on the list. For the others, open the row and choose **Open mod page**.
 
 A list holds only names, versions and Nexus page numbers. It can't install anything, and its links only ever open Defilade pages on Nexus Mods. Anyone can write a list though, so look at a mod's page before you download it.
+
+### Scenarios and open lobbies
+
+With our mod The Scenario Box installed, the **Scenarios** tab shows two lists. That mod works without the manager too.
+
+- **Scenarios:** the ones you made, the ones you added, and those that came with the mod, each with the mods it needs. **Play** turns on what is off, after the usual warnings, and starts Defilade with that scenario chosen. You start the battle there.
+- **Open lobbies:** what players had open when your game last looked, how many are in, and which mods each one needs. The manager can't look by itself, because Steam shows lobbies only to the game. So the list says how old it is. While Defilade is at its main menu, **Look again** makes the game look once.
+
+A link to a mod's page comes from the player who opened the lobby, so check that it is the right mod.
 
 ### Load order
 

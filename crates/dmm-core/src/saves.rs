@@ -7,7 +7,9 @@
 //!
 //! A restore never throws anything away: what is there at that moment becomes a copy too.
 
-use crate::{ctx, files::replace, game::Game, mods::sibling, session, snapshots, Result};
+use crate::{
+    ctx, files::replace, game::Game, mods::sibling, scenarios, session, snapshots, Result,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -172,7 +174,9 @@ fn skipped(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or_default();
     // The game marks a saved battle as in use with a small file called "lock" beside it.
     let lock = Kind::of(path) == Kind::Battles && (name == "lock" || name.ends_with(".lock"));
-    is(FOLDER) || SKIP.iter().any(|s| is(s)) || lock
+    // Notes between us and The Scenario Box, which only count for minutes.
+    let notes = Path::new(path).starts_with(scenarios::SHARED);
+    is(FOLDER) || SKIP.iter().any(|s| is(s)) || lock || notes
 }
 
 /// Copies everything and returns its SHA-256.
@@ -1082,6 +1086,7 @@ mod tests {
         ] {
             assert!(skipped(path), "{path}");
         }
+        assert!(skipped("scenario_box/manager/wish.json") && !skipped("scenario_box/mine/a.json"));
         assert!(!skipped(CAMPAIGN) && !skipped("mods_of_mine.cfg"));
     }
 

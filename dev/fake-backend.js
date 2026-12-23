@@ -2,7 +2,7 @@
 // Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
-// broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
+// scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state");
@@ -24,6 +24,16 @@ let mods = [
 if (state === "nomods" || state === "nogame") mods = [];
 if (state === "many") for (let i = 30; i--; ) mods.push(mod(`extra${i}`, `Extra mod ${i} with a rather long name <b>x</b>`, "1.0.0-beta.12", "Someone With A Long Name", "Text. ".repeat(80), [], i ? {} : { problem: "Won't load. mod.json is not valid: EOF while parsing" }));
 if (state === "twice") mods.push(mod("Winter camo", "Winter Camouflage", "1.1.0", "Kestrel", "", [], { id: "winter", root: 1 }));
+// The Scenario Box, with made-up scenarios and lobbies.
+const boxed = state?.startsWith("scenarios");
+if (boxed) mods.push(mod("scenario_box", "The Scenario Box", "0.1.0", "NotInTheBand", "Scenarios and campaigns."), mod("river", "River Nights", "1.2.0", "Mira", "Two missions for The Scenario Box.", [], { active_folder: state === "scenariosgame" }));
+const needOf = (id, page = null) => {
+  const m = mods.find((x) => x.id === id);
+  return { id, name: m?.name ?? id, key: m ? { root: 0, entry: m.entry, active_folder: m.active_folder } : null, on: Boolean(m?.active_folder), page };
+};
+const scene = (pack, name, title, group, minutes, seats, about, needs, more = {}) => ({ pack, scenario: name, title, group, minutes, seats, about, unfinished: false, needs: ["scenario_box", ...needs].map((n) => needOf(n)), ...more });
+const lobby = (title, people, seats, needs, more = {}) => ({ title, about: "", minutes: 20, people, seats, versus: false, state: "open", locked: false, same_game: true, have: false, needs: needs.map((n) => needOf(...n)), ...more });
+let lobbiesAt = Date.now() - 25 * 60000;
 const snapshot = () => ({ on: mods.filter((m) => m.active_folder).map((m) => m.entry), order: mods.map((m) => m.entry) });
 const all = snapshot();
 let presets = [{ name: "Everyday", ...all }, { name: "Realism", on: ["sight", "radio", "winter", "night"], order: all.order }, { name: "With friends", on: ["names", "maps", "gone"], order: [...all.order].reverse() }];
@@ -50,7 +60,7 @@ const find = ({ key }) => {
   if (!m) throw `"${key.entry}" is no longer there`;
   return m;
 };
-let running = ["running", "clashrunning", "devgame"].includes(state);
+let running = ["running", "clashrunning", "devgame", "scenariosgame"].includes(state);
 // Pages of mods, as pages.rs works them out.
 const withChanged = (s) => ({ ...s, changed: s.default != null && s.value !== s.default });
 const keyFrom = ({ root, entry, active_folder }) => ({ root, entry, active_folder });
@@ -321,6 +331,20 @@ const commands = {
   developer_log: ({ position }) => ({ entries: gameLog.slice(position.log ?? 0), position: { log: gameLog.length }, fresh: false, more: false }),
   developer_reload: () => { gameLog.push(said(new Date().toTimeString().slice(0, 8), "info", "DefiladeSE", "Hot-reloading all mods...")); },
   developer_open: () => {},
+  scenario_list: () => !boxed ? [] : [
+    scene("own", "ridge", "The ridge at noon", "Made by you", 0, 1, "", []),
+    scene("river", "crossing", "Night crossing", "River Nights", 20, 2, "Take the crossing before dawn and hold it until the column is over. The other side knows that you're coming.", ["river", "winter"]),
+    scene("river", "home", "<b>The long way</b> home", "River Nights", 15, 1, "What is left of the platoon has to get back.", ["river", "better_roads"]),
+    scene("small", "stand", "Last stand", "The Scenario Box", 10, 1, "Twelve men and a trench.", [], { unfinished: true }),
+  ],
+  lobby_list: () => !boxed ? null : { age: Math.floor((Date.now() - lobbiesAt) / 1000), lobbies: [
+    lobby("The last truck", 2, 3, [], { about: "One truck is still out there, and it carries what everybody waits for.", have: true }),
+    lobby("King of the hill", 5, 6, [["winter"], ["night"], ["better_roads", 57]], { versus: true, state: "playing" }),
+    lobby("The last truck", 1, 3, [], { locked: true, have: true }),
+    lobby("Cold <b>engine</b>", 1, 2, [["sound_pack"]], { same_game: false }),
+  ] },
+  scenario_wish: ({ wish }) => { if (wish.what === "find") setTimeout(() => { lobbiesAt = Date.now(); }, 1500); },
+  open_need_page: () => {},
   snapshot_list: () => ({ list: snapshots, state: running ? asked : null }),
   snapshot_ask: ({ ask }) => {
     if (!running) return;

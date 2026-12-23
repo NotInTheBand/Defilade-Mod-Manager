@@ -9,6 +9,7 @@
   <script src="snapshots.js" defer></script>
   <script src="developer.js" defer></script>
   <script src="clashes.js" defer></script>
+  <script src="scenarios.js" defer></script>
   <script src="pages.js" defer></script>
 </head>
 <body>
@@ -43,6 +44,7 @@
     <div id="tabs" role="tablist" aria-label="Parts of the manager">
       <button id="tab-mods" role="tab" aria-selected="true" aria-controls="mods-side">Mods</button>
       <button id="tab-pages" role="tab" aria-selected="false" aria-controls="pages" tabindex="-1">Mod pages</button>
+      <button id="tab-scenarios" role="tab" aria-selected="false" aria-controls="scenarios" tabindex="-1" hidden>Scenarios</button>
     </div>
     <button id="play" class="primary"><svg><use href="#i-play"/></svg><span id="play-text">Play</span></button>
     <button id="stop" class="primary" hidden><svg><use href="#i-stop"/></svg>Stop game</button>
@@ -125,6 +127,16 @@
     <aside id="clashes" aria-label="Mods that clash" hidden></aside>
   </main>
 
+  <main id="scenarios" aria-label="Scenarios and lobbies" hidden>
+    <div>
+      <div class="scenes-head">
+        <h2>Scenarios</h2>
+        <label id="scenes-search"><svg><use href="#i-search"/></svg><input id="scenes-find" type="search" aria-label="Filter scenarios and lobbies" placeholder="Filter"></label>
+      </div>
+      <div id="scenes-list"></div>
+    </div>
+    <div id="lobby-list"></div>
+  </main>
   <main id="pages" hidden>
     <nav id="pages-side" aria-label="Mods with a page or settings">
       <label id="pages-search"><svg><use href="#i-search"/></svg><input id="pages-find" type="search" aria-label="Find a setting in any mod" placeholder="Find a setting"></label>

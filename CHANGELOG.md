@@ -24,6 +24,8 @@ Only versions that players could download are listed, newest first. The manager 
 - Change mod settings while Defilade is running, if you started it with **Play**.
 - Save a battle as a snapshot and start Defilade straight into it, to test a mod (developer mode). It can also start a battle of the size you choose and save that.
 - Take and start snapshots from a script or an AI assistant.
+- With The Scenario Box installed: the **Scenarios** tab shows your scenarios and the mods each one needs. It turns those on and starts the game with that scenario chosen.
+- In the same tab, see the open lobbies of The Scenario Box as the game saw them last, which mods each one needs, and which scenarios are popular right now.
 - A picture shows while Defilade starts, and tells you if the game didn't open. You can turn it off in Options.
 - The check of a mod's files goes through its scripts step by step, without running them. It finds more tricks, such as changing other mods or sending your files away, and names the website, program or folder.
 - Get asked again when an update of a mod you trust reaches another website, program or folder.
