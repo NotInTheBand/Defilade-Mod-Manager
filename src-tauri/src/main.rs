@@ -1718,6 +1718,8 @@ fn main() {
             lobby::multiplayer_mods,
             #[cfg(feature = "lobby-mods")]
             lobby::set_multiplayer_mods,
+            #[cfg(feature = "lobby-mods")]
+            lobby::mod_marks,
             changelog,
             open_mod_page,
             find_on_nexus,
