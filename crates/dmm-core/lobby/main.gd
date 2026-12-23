@@ -46,13 +46,14 @@ const OFF := 0
 const HOST := 1
 const CLIENT := 2
 
+const DIRECT := "it looks at the connection itself"
 const NOT_BUILT := "Players can't be asked yet, so this only works between two copies of Defilade on one PC."
 
 var _api
 var _se: Node
 var _plain: GDScript
 var _swapped: GDScript
-# id -> {name, version, print, kind, asks, page}, from the manager. Every mod that is on.
+# id -> {name, version, print, kind, asks, reached, page}, from the manager. Every mod that is on.
 var _mods := {}
 var _agree := false
 var _scripts := {}
@@ -104,6 +105,15 @@ func _mod_init(api) -> void:
 	_write_state()
 
 func _exit_tree() -> void:
+	_give_back()
+
+# DefiladeSE calls this before a reload. It deletes us only once the next helper is there, which
+# has to find everything as it was.
+func _mod_unload() -> void:
+	set_process(false)
+	_give_back()
+
+func _give_back() -> void:
 	_on = {}
 	_good_now = false
 	if _swapped != null and _se.get("_api_script") == _swapped:
@@ -311,7 +321,9 @@ func _as_guest(now: int) -> void:
 		_set("good", "", chosen["on"], chosen["off"])
 	elif host.get("state") == "bad":
 		_set("bad", str(host.get("why", "")).left(300))
-	elif now - _waiting_since < PATIENCE_MS or not host.is_empty():
+	elif now - _waiting_since < PATIENCE_MS or not host.is_empty() or _state == "good":
+		if _state == "good":
+			_waiting_since = now
 		_set("wait", "Waiting for the host.")
 	else:
 		_set("bad", "The host doesn't have \"Allow Multiplayer Mods\" on.")
@@ -356,6 +368,8 @@ static func judge(agree: bool, mods: Dictionary, others: Array) -> Dictionary:
 					why = "not everyone has it"
 				elif theirs.get("print") != mine.get("print"):
 					why = "not everyone has the same version"
+		if mine.get("reached") == false:
+			why = DIRECT
 		if why == "":
 			on[id] = str(mine.get("print"))
 		else:
@@ -368,6 +382,9 @@ static func for_guest(mods: Dictionary, agreed) -> Dictionary:
 	var off := {}
 	for id in mods:
 		if not asks(mods[id]):
+			continue
+		if mods[id].get("reached") == false:
+			off[id] = DIRECT
 			continue
 		match mods[id].get("kind"):
 			"visual":

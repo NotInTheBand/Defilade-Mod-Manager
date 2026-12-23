@@ -31,7 +31,6 @@ pub mod names;
 pub mod newest;
 pub mod nexus;
 pub mod notes;
-pub mod online;
 pub mod order;
 pub mod pack;
 pub mod pages;
