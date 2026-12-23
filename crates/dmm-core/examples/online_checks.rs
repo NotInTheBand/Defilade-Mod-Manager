@@ -12,6 +12,14 @@ fn main() {
         }
         println!("{} ({:?})", dir.display(), started.elapsed());
         println!("  {:?}, can be swapped: {:?}", record.answer, record.swap);
+        let hint = dmm_core::suggest::suggest(dir.as_ref(), &record);
+        let places = hint.places.iter().map(|p| p.what.as_str());
+        println!(
+            "  suggested: {:?}, {:?} {:?}",
+            hint.kind,
+            hint.why,
+            places.collect::<Vec<_>>()
+        );
         for u in &record.uses {
             let mut notes = format!("{:?} {:?}", u.form, u.moment);
             for (on, note) in [

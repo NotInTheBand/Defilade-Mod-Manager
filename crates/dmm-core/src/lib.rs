@@ -45,6 +45,7 @@ pub mod settings;
 pub mod share;
 pub mod snapshots;
 pub mod starting;
+pub mod suggest;
 mod text;
 mod unpack;
 pub mod updates;
