@@ -11,9 +11,13 @@ extends Node
 # changes, one mod at a time: DefiladeSE's own is_online_mp(), the game's checks and Steam know
 # nothing of this, and no file of a mod is touched.
 #
-# Until players can be asked in a real lobby, "every player" can only be two copies of the game on
-# this one PC. Each writes a card into the PC's folder for temporary files and reads the others'.
-# A player from elsewhere has no card there, so a match with them never counts as agreed.
+# In the game's normal lobbies, asking.gd asks everybody (docs/lobby-consent.md). The host's window
+# decides and leaves the outcome beside its player for the others. The battle itself mostly runs in
+# a process of its own without a lobby, so the window also hands the outcome to that one, in a file.
+#
+# Without a lobby, "every player" can only be two copies of the game on this one PC. Each writes a
+# card into the PC's folder for temporary files and reads the others'. A player from elsewhere has no
+# card there, so a match with them never counts as agreed.
 
 const KEEP := "dmm_lobby"
 const CONFIG := "lobby.json"
@@ -30,6 +34,11 @@ const MAX_CARD := 512 * 1024
 const MAX_CARDS := 16
 ## The manager writes the list just before it starts the game. An older one was left behind.
 const START_LIMIT := 900
+## How old the window's word may get for the battle's process. A window that loads stands still.
+const OLD_WORD := 60
+const WORD_MS := 1000
+## Beside the host's player in the lobby: what the host decided.
+const OUTCOME := "dmm_match"
 
 const NET := "res://scripts/core/net.gd"
 const LOBBY := "res://scripts/core/net_lobby.gd"
@@ -38,8 +47,8 @@ const SOLO_SPLIT := "res://scripts/core/solo_split.gd"
 const NEEDS := {
 	NET: ["session", "role"],
 	LOBBY: ["i"],
-	MP_SPLIT: ["i", "child", "owner_joining"],
-	SOLO_SPLIT: ["i", "is_child"],
+	MP_SPLIT: ["i", "child", "owner_joining", "nonce"],
+	SOLO_SPLIT: ["i", "is_child", "nonce"],
 }
 const SESSION_NEEDS := ["bind_ip", "clients", "stage", "_address", "_peer"]
 const OFF := 0
@@ -47,7 +56,8 @@ const HOST := 1
 const CLIENT := 2
 
 const DIRECT := "it looks at the connection itself"
-const NOT_BUILT := "Players can't be asked yet, so this only works between two copies of Defilade on one PC."
+const NO_WAY := "Players can only be asked in a normal lobby, or between two copies of Defilade on one PC."
+const ELSEWHERE := "it runs in the battle's own process"
 
 var _api
 var _se: Node
@@ -58,6 +68,12 @@ var _mods := {}
 var _agree := false
 var _scripts := {}
 var _broken := ""
+# asking.gd. Not in the battle's process, where there is nobody to ask.
+var _asking: Node
+# In the battle's process: what its window said last.
+var _word := {}
+var _word_file := ""
+var _next_word := 0
 
 var _state := "off"
 var _why := ""
@@ -88,7 +104,8 @@ func _mod_init(api) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var config := _read(_api.resolve_path(CONFIG))
 	# Kept through a reload of all mods, which may come much later.
-	var fresh: bool = _se.has_meta(KEEP) or absf(Time.get_unix_time_from_system() - float(config.get("made", 0))) < START_LIMIT
+	# The battle's process starts whenever a match does, and does nothing without its window's word.
+	var fresh: bool = _se.has_meta(KEEP) or _value(SOLO_SPLIT, "is_child") == true or absf(Time.get_unix_time_from_system() - float(config.get("made", 0))) < START_LIMIT
 	if int(config.get("format", 0)) != FORMAT or not fresh or not config.get("mods") is Dictionary:
 		_say("Not in use: the manager didn't start this game with \"Allow Multiplayer Mods\" on.")
 		set_process(false)
@@ -102,6 +119,11 @@ func _mod_init(api) -> void:
 		_broken = "This version of DefiladeSE asks in another way."
 	if _broken != "":
 		_say("Not in use: %s Mods get the truth, as always." % _broken)
+	elif _value(SOLO_SPLIT, "is_child") != true:
+		_asking = _api.load_script("asking.gd").new()
+		_asking.setup(_api)
+		add_child(_asking)
+		_tell_mods()
 	_write_state()
 
 func _exit_tree() -> void:
@@ -111,6 +133,12 @@ func _exit_tree() -> void:
 # has to find everything as it was.
 func _mod_unload() -> void:
 	set_process(false)
+	# At once, or it would clear what the next one writes beside this player.
+	if _asking != null:
+		_say_outcome("")
+		remove_child(_asking)
+		_asking.queue_free()
+		_asking = null
 	_give_back()
 
 func _give_back() -> void:
@@ -121,6 +149,7 @@ func _give_back() -> void:
 	if Engine.has_meta(&"dmm_lobby") and Engine.get_meta(&"dmm_lobby") == self:
 		Engine.remove_meta(&"dmm_lobby")
 	_drop_card()
+	_drop_word()
 
 
 # ---- What mods ask ----
@@ -187,24 +216,36 @@ func _value(path: String, name_of: String) -> Variant:
 static func _alive(x) -> bool:
 	return x is Object and is_instance_valid(x)
 
-# "" with no match, "host" or "guest" in one between copies on this PC, "far" in any other.
+# "" with no match. Between copies on this PC "host" or "guest". From a lobby "window" (the host's,
+# whether or not the battle runs in it) or "joined", and "battle" for the process of its own.
+# "far" in any other match.
 func _where() -> String:
 	var role = _value(NET, "role")
 	var session = _value(NET, "session")
 	if not role is int or role == OFF or not _alive(session):
 		return ""
 	if _value(SOLO_SPLIT, "is_child") == true or _value(MP_SPLIT, "child") == true:
-		return "far"
+		return "battle" if role == HOST and _value(MP_SPLIT, "child") == true and session.get("clients") is Dictionary else "far"
 	var solo = _value(SOLO_SPLIT, "i")
 	if _alive(solo) and solo.has_method("joined") and solo.call("joined") == true:
 		return ""
+	var lobby = _value(LOBBY, "i")
+	if not _alive(lobby) or not lobby.get("lobby") is int:
+		return "far"
 	# With a lobby the others come through Steam. A host's window also joins 127.0.0.1 then,
 	# because its battle runs in a process of its own.
-	var lobby = _value(LOBBY, "i")
-	if not _alive(lobby) or not lobby.get("lobby") is int or lobby.get("lobby") != 0:
-		return "far"
-	var split = _value(MP_SPLIT, "i")
-	if _value(MP_SPLIT, "owner_joining") == true or (_alive(split) and split.get("active") != false):
+	if lobby.get("lobby") != 0:
+		if _asking == null or _asking.line.lobby() == 0:
+			return "far"
+		var leads: bool = _asking.line.owner() == _asking.line.me()
+		if role == HOST:
+			return "window" if leads and session.get("clients") is Dictionary else "far"
+		if role != CLIENT:
+			return "far"
+		if leads:
+			return "window" if _runs_elsewhere() else "far"
+		return "joined"
+	if _runs_elsewhere():
 		return "far"
 	for name_of in SESSION_NEEDS:
 		if not name_of in session:
@@ -212,6 +253,11 @@ func _where() -> String:
 	if role == HOST:
 		return "host" if session.get("bind_ip") == HERE and session.get("clients") is Dictionary else "far"
 	return "guest" if role == CLIENT and session.get("_address") == HERE else "far"
+
+# Whether this window's online battle runs in a process of its own.
+func _runs_elsewhere() -> bool:
+	var split = _value(MP_SPLIT, "i")
+	return _value(MP_SPLIT, "owner_joining") == true or (_alive(split) and split.get("active") != false)
 
 func _players() -> Array:
 	var out := []
@@ -228,6 +274,14 @@ func _shape() -> String:
 			return "host %d %s" % [_value(NET, "session").get_instance_id(), _players()]
 		"guest":
 			return "guest %d" % _own_number()
+		"window", "joined":
+			# Whoever has a connection but isn't among those who were asked counts as somebody new.
+			var asked: int = _asking.line.people().size()
+			var extra: bool = _value(NET, "role") == HOST and _players().size() >= asked
+			return "%s %d %s %s" % [where, _asking.line.lobby(), _asking.consent.state(), extra]
+		"battle":
+			# The window is one of the players here.
+			return "battle %s" % (_players().size() <= int(_word.get("people", 0)))
 	return where
 
 func _own_number() -> int:
@@ -254,7 +308,11 @@ func _process(_delta: float) -> void:
 		"far":
 			_drop_card()
 			# Also true for the process that works out a battle for its own window.
-			_set("bad" if _se.is_online_mp() else "off", NOT_BUILT)
+			_set("bad" if _se.is_online_mp() else "off", NO_WAY)
+		"window", "joined":
+			_in_lobby(now)
+		"battle":
+			_as_battle()
 		"host":
 			_as_host(now)
 		"guest":
@@ -271,11 +329,19 @@ func _look_at_list() -> void:
 	_list_time = time
 	_agree = config.get("agree") == true
 	_mods = config["mods"]
+	_tell_mods()
 	_forget()
 	_set("off", "")
 
+func _tell_mods() -> void:
+	if _asking != null:
+		_asking.set_mods(_mods.keys().map(func(id): return _mods[id].merged({"id": id})))
+
 func _forget() -> void:
 	_drop_card()
+	_drop_word()
+	_say_outcome("")
+	_word = {}
 	_match = ""
 	_refused = false
 	_seen_players = ""
@@ -329,9 +395,124 @@ func _as_guest(now: int) -> void:
 		_set("bad", "The host doesn't have \"Allow Multiplayer Mods\" on.")
 	_show_card(now)
 
+# A match from a normal lobby, in the window of somebody who plays. Everybody was asked there.
+func _in_lobby(now: int) -> void:
+	var consent = _asking.consent
+	var leads: bool = _where() == "window"
+	if _match == "":
+		_match = "lobby"
+		_waiting_since = now
+	if not _refused:
+		var shape := _shape()
+		var others: Array = consent.others()
+		var verdict := {"said": "off", "why": "There is nothing to ask."}
+		if consent.state() != "none":
+			verdict = {"said": "wait", "why": "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _mods, others)
+			if shape.ends_with("true"):
+				verdict = {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
+			if not leads and verdict["said"] == "good":
+				verdict = _as_host_says(others, verdict)
+		if verdict["said"] != "wait":
+			_waiting_since = now
+		match verdict["said"]:
+			"good":
+				_judged = shape
+				# Mods for the host run where the battle runs.
+				if not leads:
+					_keep_out(verdict, "only runs at the host")
+				elif _runs_elsewhere():
+					_keep_out(verdict, ELSEWHERE)
+				_set("good", "", verdict["on"], verdict["off"])
+			"off":
+				_set("off", verdict["why"])
+			"wait" when now - _waiting_since < PATIENCE_MS:
+				_set("wait", verdict["why"])
+			_:
+				# For the rest of this match, so that mods don't come and go in a battle.
+				_refused = true
+				_set("bad", verdict["why"])
+	if leads:
+		_say_outcome(_state)
+		if _runs_elsewhere():
+			_hand_over(now)
+
+func _keep_out(verdict: Dictionary, why: String) -> void:
+	for id in verdict["on"].keys():
+		if _mods[id].get("kind") == "host":
+			verdict["on"].erase(id)
+			verdict["off"][id] = why
+
+# The host's word counts too, so that a mod never runs at one player and not at the other.
+func _as_host_says(others: Array, verdict: Dictionary) -> Dictionary:
+	var host: int = _asking.line.owner()
+	if not others.any(func(o): return o["number"] == host and o["mods"] is Dictionary):
+		return {"said": "bad", "why": "The host doesn't have \"Allow Multiplayer Mods\" on."}
+	match _asking.line.mark_of(host, OUTCOME):
+		"good":
+			return verdict
+		"bad":
+			return {"said": "bad", "why": "The host's game found that not everybody agreed."}
+	return {"said": "wait", "why": "Waiting for the host."}
+
+func _say_outcome(state: String) -> void:
+	if _asking != null and _asking.line.lobby() != 0:
+		_asking.line.set_mark(OUTCOME, state)
+
+# ---- From the host's window to its battle ----
+
+static func word_file(nonce: String) -> String:
+	return folder().path_join(nonce + ".battle") if nonce.is_valid_ascii_identifier() or nonce.is_valid_int() else ""
+
+func _hand_over(now: int) -> void:
+	var split = _value(MP_SPLIT, "i")
+	var file := word_file(str(split.get("nonce"))) if _alive(split) else ""
+	if file == "":
+		return
+	var word := {"format": FORMAT, "state": _state, "why": _why, "people": _asking.line.people().size(), "on": _on.keys()}
+	if _state == "good":
+		for id in _left_out:
+			if _left_out[id] == ELSEWHERE:
+				word["on"].append(id)
+	if file != _word_file:
+		_drop_word()
+	elif word == _word and now < _next_word:
+		return
+	_word = word.duplicate(true)
+	_word_file = file
+	_next_word = now + WORD_MS
+	word["at"] = Time.get_unix_time_from_system()
+	DirAccess.make_dir_recursive_absolute(folder())
+	_put(file, JSON.stringify(word))
+
+func _drop_word() -> void:
+	if _word_file != "":
+		DirAccess.remove_absolute(_word_file)
+		_word_file = ""
+
+func _as_battle() -> void:
+	var solo = _value(SOLO_SPLIT, "i")
+	var file := word_file(str(solo.get("nonce"))) if _alive(solo) else ""
+	var word := _read(file) if file != "" else {}
+	var at = word.get("at")
+	if word.get("format") != float(FORMAT) or not at is float or absf(Time.get_unix_time_from_system() - at) > OLD_WORD or not word.get("on") is Array or not word.get("people") is float:
+		_word = {}
+		_set("wait", "Waiting for this battle's window.")
+		return
+	_word = word
+	if word.get("state") != "good":
+		_set("bad" if word.get("state") == "bad" else "wait", str(word.get("why", "")).left(300))
+		return
+	_judged = "battle true"
+	var on := {}
+	for id in word["on"]:
+		# The same folder of mods, but what may never run is looked at here once more.
+		if id is String and _mods.has(id) and asks(_mods[id]) and _mods[id].get("reached") != false:
+			on[id] = str(_mods[id].get("print"))
+	_set("good", "", on)
+
 ## What each player said, from their cards: {number, agree, mods}. `agree` is null as long as
-## nothing came. `mods` is null for a player who agreed but doesn't have this helper: that isn't
-## possible with cards, but it will be once players can be asked in a real lobby.
+## nothing came. `mods` is null for a player without this helper, who
+## can only agree in a lobby's chat.
 static func answers(match_id: String, players: Array, cards: Array) -> Array:
 	var out := []
 	for number in players:

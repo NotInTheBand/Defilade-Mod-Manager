@@ -29,7 +29,7 @@ func join(address: String, port: int) -> int:
 	_address = address
 	role = 2
 	stage = 1
-	return _peer.create_client(address, port)
+	return _peer.create_client("127.0.0.1", port)
 
 func stop() -> void:
 	if _peer:

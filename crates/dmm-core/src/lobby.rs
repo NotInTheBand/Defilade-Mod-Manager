@@ -6,14 +6,14 @@
 //!
 //! Play puts a small helper mod in place. It answers each mod's own question whether the match
 //! is online (see `lobby/main.gd`). No file of a mod changes, and the guard takes the helper out
-//! again. As long as players can't be asked, it only works between two copies on one PC.
+//! again. Players are asked in the game's lobby (see `docs/lobby-consent.md`).
 
 use crate::{
     ctx,
     game::Game,
     mods::{self, read_json, Mod},
     online::{self, Answer, Form, Record},
-    write_json, Result,
+    suggest, write_json, Result,
 };
 use serde_json::{json, Map, Value};
 use std::fs;
@@ -23,7 +23,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Also its id. `install` refuses a mod that calls itself this.
 pub(crate) const FOLDER: &str = "dmm_lobby";
 /// Its scripts. `main.gd` loads the others.
-const PARTS: [(&str, &str); 1] = [("main.gd", include_str!("../lobby/main.gd"))];
+const PARTS: [(&str, &str); 6] = [
+    ("main.gd", include_str!("../lobby/main.gd")),
+    ("asking.gd", include_str!("../lobby/asking.gd")),
+    ("consent.gd", include_str!("../lobby/consent.gd")),
+    ("consent_page.gd", include_str!("../lobby/consent_page.gd")),
+    ("lobby_line.gd", include_str!("../lobby/lobby_line.gd")),
+    ("chat_consent.gd", include_str!("../lobby/chat_consent.gd")),
+];
 /// The mods it may answer, for this one game.
 const LIST: &str = "lobby.json";
 /// Other files that change during a game.
@@ -113,7 +120,7 @@ pub fn add(game: &Game, m: &Mod) -> Result<()> {
 fn write_list(dir: &Path, mods: Map<String, Value>) -> Result<()> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let made = now.map_or(0, |t| t.as_secs());
-    // Whoever turned the switch on agreed for this PC, as long as nobody can be asked in the game.
+    // Whoever turned the switch on agreed for a match between copies on this PC, where nobody is asked.
     let list = json!({"format": FORMAT, "made": made, "agree": true, "mods": mods});
     let what = "Could not write the list of mods for agreed lobbies";
     write_json(&dir.join(LIST), &list, what)
@@ -134,11 +141,21 @@ fn entry(game: &Game, m: &Mod) -> Option<(String, Value)> {
         _ => "never",
     };
     let record = online::look(&dir);
+    // Only shown to players, as a guess. It never counts as what the author said.
+    let hint = match kind {
+        "" => match suggest::suggest(&dir, &record).kind {
+            suggest::Kind::Host => "host",
+            suggest::Kind::Everyone => "everyone",
+            suggest::Kind::Unknown => "",
+        },
+        _ => "",
+    };
     let about = json!({
         "name": m.name,
         "version": m.version,
         "print": record.print.get(..PRINT)?,
         "kind": kind,
+        "hint": hint,
         "asks": asks(&record),
         "reached": reached(&record),
         "page": m.source.as_ref().map_or(0, |s| s.mod_id),
@@ -222,6 +239,9 @@ mod tests {
             assert_eq!(is(id).0, "never");
         }
         assert_eq!(all["hosted"]["print"].as_str().unwrap().len(), PRINT);
+        // A guess is only made where the author said nothing.
+        assert!(["host", "everyone", ""].contains(&all["older"]["hint"].as_str().unwrap()));
+        assert_eq!([&all["hosted"]["hint"], &all["refuses"]["hint"]], ["", ""]);
         assert_eq!(all["direct"]["reached"], false);
         assert_eq!(all["older"]["reached"], true);
         assert_eq!(before("older"), ASKS.as_bytes(), "no mod's file changes");
