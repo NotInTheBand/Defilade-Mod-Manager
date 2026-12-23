@@ -1,0 +1,1330 @@
+//! Walks through the scripts.
+
+use super::places::GAME;
+use super::read::{self, Class, Do, Expr, Func, Kind as Is, Stmt, GAP};
+use super::values::*;
+use super::{Asked, Files, Name, Rehearsal};
+use crate::check::Kind;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::{Rc, Weak};
+
+/// For the whole mod. Each step takes about 50 ns.
+const MAX_STEPS: u64 = 80_000_000;
+/// What all functions together should stay below in one round. It is shared out among them.
+const ROUND_STEPS: u64 = 12_000_000;
+/// For one function with everything it calls. After its share, loops and calls are cut short,
+/// and after this many times as much it ends.
+const FULL_STOP: u64 = 100;
+const MAX_NEST: usize = 6000;
+/// Rounds of a loop that nobody knows the end of.
+const ROUNDS: usize = 10;
+const MAX_ASKED: usize = 400;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Flow {
+    Next,
+    Break,
+    Continue,
+    Return,
+}
+
+/// A variable that can be put back.
+#[derive(Clone)]
+enum Slot {
+    Field(Rc<Object>, Name),
+    Local(Locals, Name),
+}
+
+impl Slot {
+    fn key(&self) -> (usize, Name) {
+        match self {
+            Slot::Field(o, n) => (Rc::as_ptr(o) as usize, n.clone()),
+            Slot::Local(l, n) => (Rc::as_ptr(l) as usize, n.clone()),
+        }
+    }
+
+    fn get(&self) -> Option<Val> {
+        match self {
+            Slot::Field(o, n) => o.get(n),
+            Slot::Local(l, n) => l.borrow().get(n).cloned(),
+        }
+    }
+
+    fn put(&self, value: Option<Val>) -> Option<Val> {
+        let (mut fields, name) = match self {
+            Slot::Field(o, n) => (o.fields.borrow_mut(), n),
+            Slot::Local(l, n) => (l.borrow_mut(), n),
+        };
+        match value {
+            Some(v) => fields.insert(name.clone(), v),
+            None => fields.remove(name),
+        }
+    }
+}
+
+type Log = Vec<(Slot, Option<Val>)>;
+type After = HashMap<(usize, Name), (Slot, Option<Val>)>;
+
+pub struct Frame {
+    pub locals: Locals,
+    pub this: Option<Rc<Object>>,
+    pub def: Rc<Def>,
+    returns: Vec<Val>,
+    /// It may have left a loop already.
+    maybe_left: bool,
+}
+
+#[derive(Default)]
+struct Calls {
+    times: usize,
+    /// How many of them haven't ended.
+    open: usize,
+    last: Option<Val>,
+}
+
+pub struct Stage<'a> {
+    pub id: String,
+    pub files: &'a Files,
+    /// By the path of their file.
+    pub defs: BTreeMap<String, Rc<Def>>,
+    /// By the name every script knows them by.
+    pub named: HashMap<Name, Rc<Def>>,
+    /// Which classes have a function of this name.
+    by_func: HashMap<Name, Vec<Rc<Def>>>,
+    /// Classes whose functions are still to be gone through.
+    waiting: Vec<Rc<Def>>,
+    objects: HashMap<usize, Rc<Object>>,
+    /// Every object, because those that hold each other would never go away.
+    made: Vec<Weak<Object>>,
+    later: Vec<(Val, Vec<Val>)>,
+    runs: HashMap<usize, Calls>,
+    asked: BTreeMap<(Kind, String), (String, usize)>,
+    /// Everything that was changed since the last fork, if both ways are tried.
+    log: Option<Log>,
+    /// How many of the ways we are on may not be taken.
+    forks: usize,
+    /// What was written to which file.
+    pub written: HashMap<String, Val>,
+    pub sources: HashSet<Name>,
+    unread: Vec<(String, usize)>,
+    file: Name,
+    line: usize,
+    steps: u64,
+    entry_steps: u64,
+    share: u64,
+    cut_short: bool,
+    /// How much memory texts and lists took, all in all.
+    used: usize,
+    nest: usize,
+    pub inside_built: usize,
+}
+
+impl Stage<'_> {
+    pub fn new<'a>(id: &str, files: &'a Files) -> Stage<'a> {
+        Stage {
+            id: id.into(),
+            files,
+            defs: BTreeMap::new(),
+            named: HashMap::new(),
+            by_func: HashMap::new(),
+            waiting: Vec::new(),
+            objects: HashMap::new(),
+            made: Vec::new(),
+            later: Vec::new(),
+            runs: HashMap::new(),
+            asked: BTreeMap::new(),
+            log: None,
+            forks: 0,
+            written: HashMap::new(),
+            sources: HashSet::new(),
+            unread: Vec::new(),
+            file: "".into(),
+            line: 0,
+            steps: 0,
+            entry_steps: 0,
+            share: ROUND_STEPS / 100,
+            cut_short: false,
+            used: 0,
+            nest: 0,
+            inside_built: 0,
+        }
+    }
+
+    pub fn finish(self) -> Rehearsal {
+        let asked = self.asked.iter().map(|((kind, what), (file, line))| Asked {
+            kind: *kind,
+            what: what.clone(),
+            file: file.clone(),
+            line: *line,
+        });
+        let asked = asked.collect();
+        for o in self.made.iter().filter_map(Weak::upgrade) {
+            let fields = o.fields.take();
+            drop(fields);
+        }
+        Rehearsal {
+            asked,
+            cut_short: self.cut_short,
+            failed: false,
+            steps: self.steps,
+            unread: self.unread,
+        }
+    }
+
+    /// Notes that a script asked for this.
+    pub fn ask(&mut self, kind: Kind, what: String) {
+        if self.asked.len() < MAX_ASKED {
+            let place = || (self.file.to_string(), self.line);
+            self.asked.entry((kind, what)).or_insert_with(place);
+        }
+    }
+
+    /// Whether to leave this function, or everything.
+    pub fn over(&self) -> bool {
+        self.steps > MAX_STEPS || self.steps - self.entry_steps > self.share * FULL_STOP
+    }
+
+    fn hurry(&self) -> bool {
+        self.steps - self.entry_steps > self.share
+    }
+
+    /// Whether there is room for a text or list of this size. Also counts the work.
+    pub fn room(&mut self, size: usize) -> bool {
+        self.steps += size as u64 / 64;
+        self.used = self.used.saturating_add(if size > 4096 { size } else { 0 });
+        self.used < 512 * 1024 * 1024
+    }
+
+    /// `entry` is the script that DefiladeSE starts, which can have any name.
+    pub fn play(&mut self, entry: &str) {
+        for (path, text) in self.files {
+            let is_script = path.to_ascii_lowercase().ends_with(".gd") || path == entry;
+            if let (true, Some(text), None) = (is_script, text, self.defs.get(path)) {
+                self.add_script(path, text);
+            }
+        }
+        // Twice, because a function can use what a later one keeps.
+        let mut all = std::mem::take(&mut self.waiting);
+        let funcs: usize = all.iter().map(|d| d.class.funcs.len()).sum();
+        self.share = (ROUND_STEPS / (funcs as u64 + 1)).clamp(4000, ROUND_STEPS / 100);
+        for round in 0..2 {
+            for def in &all {
+                self.go_through(def);
+            }
+            while let Some(def) = self.waiting.pop() {
+                self.go_through(&def);
+                if round == 0 && all.len() < 2000 {
+                    all.push(def);
+                }
+            }
+            self.runs.clear();
+            if self.steps > ROUND_STEPS {
+                break;
+            }
+        }
+    }
+
+    pub fn add_script(&mut self, path: &str, text: &str) -> Rc<Def> {
+        let class = Rc::new(read::script(text));
+        let def = self.define(class, path.into(), None, 0);
+        self.defs.insert(path.into(), def.clone());
+        def
+    }
+
+    /// Makes a class of a script that another one put together.
+    pub fn build(&mut self, text: &str) -> Option<Rc<Def>> {
+        if self.inside_built > 4 || !self.sources.insert(text.into()) || self.sources.len() > 3000 {
+            return None;
+        }
+        let class = Rc::new(read::script(text));
+        self.steps += text.len() as u64;
+        let file = self.file.clone();
+        self.inside_built += 1;
+        let def = self.define(class, file, None, self.inside_built);
+        self.inside_built -= 1;
+        Some(def)
+    }
+
+    fn define(
+        &mut self,
+        class: Rc<Class>,
+        file: Name,
+        outer: Option<Rc<Def>>,
+        built: usize,
+    ) -> Rc<Def> {
+        let mut native: Name = "RefCounted".into();
+        let mut base = None;
+        match class.extends.as_ref().map(|e| &e.kind) {
+            Some(Is::Name(n)) => {
+                base = outer.as_ref().and_then(|o| find_class(o, n));
+                base = base.or_else(|| self.named.get(n).cloned());
+                native = n.clone();
+            }
+            Some(Is::Text(path)) => {
+                base = self.own_script(path);
+                native = "Node".into();
+            }
+            _ => {}
+        }
+        if let Some(b) = &base {
+            native = b.native.clone();
+        }
+        let funcs = class
+            .funcs
+            .iter()
+            .map(|f| (f.name.clone(), f.clone()))
+            .collect();
+        let def = Rc::new(Def {
+            shared: Object::new(None, "".into()),
+            inner: Default::default(),
+            file: file.clone(),
+            outer,
+            base,
+            native,
+            funcs,
+            built,
+            class: class.clone(),
+        });
+        if built == 0 {
+            self.unread
+                .extend(class.unread.iter().map(|l| (file.to_string(), *l)));
+        }
+        if let (Some(name), None) = (&class.name, &def.outer) {
+            self.named.insert(name.clone(), def.clone());
+        }
+        for f in &class.funcs {
+            let known = self.by_func.entry(f.name.clone()).or_default();
+            if known.len() < 8 {
+                known.push(def.clone());
+            }
+        }
+        for inner in &class.classes {
+            let made = self.define(inner.clone(), file.clone(), Some(def.clone()), built);
+            if let Some(name) = &inner.name {
+                def.inner.borrow_mut().insert(name.clone(), made);
+            }
+        }
+        self.waiting.push(def.clone());
+        def
+    }
+
+    /// Godot loads the scripts in any order, so one can be needed before its turn.
+    pub fn own_script(&mut self, path: &str) -> Option<Rc<Def>> {
+        let super::places::Place::Own(path) = super::places::place(&self.resolve(path), &self.id)
+        else {
+            return None;
+        };
+        let path = path.to_ascii_lowercase();
+        if let Some((_, def)) = self
+            .defs
+            .iter()
+            .find(|(p, _)| p.eq_ignore_ascii_case(&path))
+        {
+            return Some(def.clone());
+        }
+        let files = self.files;
+        let (name, text) = files.iter().find(|(p, _)| p.eq_ignore_ascii_case(&path))?;
+        let text = text.as_ref()?;
+        // Two scripts can build on each other.
+        if self.nest > 50 || !name.contains('.') {
+            return None;
+        }
+        self.nest += 1;
+        let def = self.add_script(name, text);
+        self.nest -= 1;
+        Some(def)
+    }
+
+    /// Where DefiladeSE looks for a path that a mod gives it.
+    pub fn resolve(&self, path: &str) -> String {
+        match path.contains(':') {
+            true => path.into(),
+            false => format!("{}/{path}", self.own_dir()),
+        }
+    }
+
+    pub fn own_dir(&self) -> String {
+        format!("{GAME}/mods/{}", self.id)
+    }
+
+    fn go_through(&mut self, def: &Rc<Def>) {
+        self.entry_steps = self.steps;
+        self.inside_built = def.built;
+        let object = self.main_object(def);
+        for func in def.class.funcs.clone() {
+            self.entry_steps = self.steps;
+            let args = func.params.iter().map(|_| Val::unknown(0)).collect();
+            self.maybe(|s| {
+                s.call(&func, def, Some(object.clone()), args, None);
+            });
+            self.cut_short |= self.over();
+            self.entry_steps = self.steps;
+            let mut left = 2000;
+            while let Some((f, args)) = self.later.pop() {
+                left -= 1;
+                if left > 0 {
+                    self.cut_short |= self.over();
+                    self.entry_steps = self.steps;
+                    self.maybe(|s| _ = s.call_value(&f, args));
+                }
+            }
+            self.cut_short |= self.over();
+        }
+        self.inside_built = 0;
+    }
+
+    /// The object that stands for all of a class that nobody made in a way we can follow.
+    fn main_object(&mut self, def: &Rc<Def>) -> Rc<Object> {
+        let key = Rc::as_ptr(def) as usize;
+        if let Some(o) = self.objects.get(&key) {
+            return o.clone();
+        }
+        let object = self.object(Some(def.clone()), def.native.clone());
+        self.objects.insert(key, object.clone());
+        self.fill(def, &object);
+        object
+    }
+
+    pub fn object(&mut self, def: Option<Rc<Def>>, native: Name) -> Rc<Object> {
+        let object = Object::new(def, native);
+        self.made.push(Rc::downgrade(&object));
+        object
+    }
+
+    /// Gives an object its variables.
+    fn fill(&mut self, def: &Rc<Def>, object: &Rc<Object>) {
+        if self.nest > MAX_NEST {
+            return;
+        }
+        self.nest += 1;
+        if let Some(base) = &def.base {
+            self.fill(base, object);
+        }
+        let mut frame = self.frame(def, Some(object.clone()));
+        for (name, value) in &def.class.vars {
+            let shared = def.class.shared.contains(name);
+            if shared && def.shared.get(name).is_some() {
+                continue;
+            }
+            let value = match value {
+                Some(e) => self.eval(e, &mut frame),
+                None => Val::null(),
+            };
+            let holder = if shared { &def.shared } else { object };
+            self.put(Slot::Field(holder.clone(), name.clone()), value);
+        }
+        self.nest -= 1;
+    }
+
+    fn frame(&self, def: &Rc<Def>, this: Option<Rc<Object>>) -> Frame {
+        Frame {
+            locals: Locals::default(),
+            this,
+            def: def.clone(),
+            returns: Vec::new(),
+            maybe_left: false,
+        }
+    }
+
+    /// Calls something later, with values we don't know. Godot does, when a button is pressed
+    /// or a timer ends.
+    pub fn call_later(&mut self, args: &[Val], from: From) {
+        for f in args.iter().flat_map(|a| a.each()).filter(Val::is_callable) {
+            if self.later.len() < 5000 {
+                self.later.push((f, vec![Val::unknown(from); 4]));
+            }
+        }
+    }
+
+    pub fn make(&mut self, def: &Rc<Def>, args: Vec<Val>) -> Val {
+        self.steps += 1;
+        if self.hurry() || self.nest > MAX_NEST {
+            let object = self.main_object(def);
+            return Val::new(V::Object(object));
+        }
+        let object = self.object(Some(def.clone()), def.native.clone());
+        self.fill(def, &object);
+        if let Some((func, owner)) = find_func(def, "_init") {
+            self.call(&func, &owner, Some(object.clone()), args, None);
+        }
+        Val::new(V::Object(object))
+    }
+
+    pub fn call_value(&mut self, f: &Val, mut args: Vec<Val>) -> Val {
+        match &f.v {
+            V::Lambda(l) => {
+                let l = l.clone();
+                self.call(&l.func, &l.def, l.this.clone(), args, Some(&l.locals))
+            }
+            V::Method(m) => {
+                let m = m.clone();
+                self.method(&m.0, &m.1, args)
+            }
+            V::Bound(b) => {
+                let b = b.clone();
+                // Ours gave more than it takes.
+                if let V::Lambda(l) = &b.0.v {
+                    args.truncate(l.func.params.len().saturating_sub(b.1.len()));
+                } else if let V::Method(m) = &b.0.v {
+                    let def = match &m.0.v {
+                        V::Object(o) => o.def.as_ref(),
+                        _ => None,
+                    };
+                    if let Some((func, _)) = def.and_then(|d| find_func(d, &m.1)) {
+                        args.truncate(func.params.len().saturating_sub(b.1.len()));
+                    }
+                }
+                args.extend(b.1.iter().cloned());
+                self.call_value(&b.0, args)
+            }
+            V::Any(_) => join(f.each().iter().map(|f| self.call_value(f, args.clone()))),
+            _ => Val::unknown(f.from | args.iter().fold(0, |f, a| f | a.from)),
+        }
+    }
+
+    pub fn call(
+        &mut self,
+        func: &Rc<Func>,
+        def: &Rc<Def>,
+        this: Option<Rc<Object>>,
+        args: Vec<Val>,
+        captured: Option<&HashMap<Name, Val>>,
+    ) -> Val {
+        self.steps += 1;
+        let from = args.iter().fold(0, |f, a| f | a.from);
+        if self.nest > MAX_NEST || self.over() {
+            return Val::unknown(from);
+        }
+        let plain = |a: &Val| matches!(a.v, V::Unknown | V::Null | V::Bool(_)) && a.from == 0;
+        let limit = match args.iter().all(plain) {
+            _ if self.hurry() => 1,
+            true if args.is_empty() => 300,
+            true => 6,
+            false => 20_000,
+        };
+        let key = Rc::as_ptr(func) as usize;
+        let calls = self.runs.entry(key).or_default();
+        // A walk through a tree of things nobody knows has no end.
+        let deeper = calls.open >= 2 && args.iter().any(|a| matches!(a.v, V::Unknown));
+        if calls.times >= limit || deeper {
+            return calls.last.clone().unwrap_or(Val::unknown(from));
+        }
+        calls.times += 1;
+        calls.open += 1;
+
+        let mut frame = self.frame(def, this);
+        if let Some(captured) = captured {
+            *frame.locals.borrow_mut() = captured.clone();
+        }
+        let place = (self.file.clone(), self.line);
+        let built = self.inside_built;
+        self.inside_built = def.built;
+        let mut args = args.into_iter();
+        for (name, default) in &func.params {
+            let value = match (args.next(), default) {
+                (Some(a), _) => a,
+                (None, Some(e)) => self.eval(e, &mut frame),
+                (None, None) => Val::unknown(0),
+            };
+            frame.locals.borrow_mut().insert(name.clone(), value);
+        }
+        self.nest += 1;
+        self.block(&func.body, &mut frame);
+        self.nest -= 1;
+        self.inside_built = built;
+        (self.file, self.line) = place;
+        let result = join(frame.returns);
+        let calls = self.runs.entry(key).or_default();
+        calls.open = calls.open.saturating_sub(1);
+        calls.last = Some(match calls.last.take() {
+            Some(last) => join([last, result.clone()]),
+            None => result.clone(),
+        });
+        result
+    }
+
+    fn put(&mut self, slot: Slot, value: Val) {
+        let before = slot.put(Some(value));
+        if let Some(log) = &mut self.log {
+            log.push((slot, before));
+        }
+    }
+
+    pub fn set_field(&mut self, object: &Rc<Object>, name: &str, value: Val) {
+        self.put(Slot::Field(object.clone(), name.into()), value);
+    }
+
+    /// Whether this may or may not happen, so nothing is certain to be gone.
+    pub fn unsure(&self) -> bool {
+        self.forks > 0
+    }
+
+    /// Takes back what happened since the log was started, and tells how it was.
+    fn take_back(&mut self) -> After {
+        let mut after = After::new();
+        let log = self.log.replace(Vec::new()).unwrap_or_default();
+        for (slot, before) in log.into_iter().rev() {
+            after
+                .entry(slot.key())
+                .or_insert_with(|| (slot.clone(), slot.get()));
+            slot.put(before);
+        }
+        after
+    }
+
+    /// Does something that may not happen.
+    fn maybe(&mut self, act: impl FnOnce(&mut Self)) {
+        let outer = self.log.replace(Vec::new());
+        act(self);
+        let after = self.take_back();
+        self.log = outer;
+        self.settle(vec![(after, Flow::Next), (After::new(), Flow::Next)]);
+    }
+
+    /// Goes on from all the ways things could have gone.
+    fn settle(&mut self, ways: Vec<(After, Flow)>) {
+        let mut slots: HashMap<(usize, Name), Slot> = HashMap::new();
+        for (after, _) in &ways {
+            slots.extend(after.iter().map(|(k, (slot, _))| (k.clone(), slot.clone())));
+        }
+        self.steps += (slots.len() * ways.len() * 4) as u64;
+        let all_left = ways.iter().all(|w| w.1 == Flow::Return);
+        for (key, slot) in slots {
+            let before = slot.get();
+            let local = matches!(slot, Slot::Local(..));
+            let counts = ways
+                .iter()
+                .filter(|w| !local || all_left || w.1 != Flow::Return);
+            let values = counts.filter_map(|(after, _)| match after.get(&key) {
+                Some((_, value)) => value.clone(),
+                None => before.clone(),
+            });
+            let value = join(values);
+            self.put(slot, value);
+        }
+    }
+
+    /// Tries several ways to go on, each with names for values nobody knows.
+    fn fork(&mut self, ways: &[(&[Name], &[Stmt])], from: From, f: &mut Frame) -> Flow {
+        let outer = self.log.replace(Vec::new());
+        let mut results = Vec::new();
+        self.forks += 1;
+        for (names, block) in ways {
+            for n in *names {
+                self.put(Slot::Local(f.locals.clone(), n.clone()), Val::unknown(from));
+            }
+            let flow = self.block(block, f);
+            results.push((self.take_back(), flow));
+        }
+        self.forks -= 1;
+        self.log = outer;
+        let flows: Vec<_> = results.iter().map(|r| r.1).collect();
+        self.settle(results);
+        let has = |x| flows.contains(&x);
+        if has(Flow::Next) {
+            f.maybe_left |= has(Flow::Break) || has(Flow::Return);
+            return Flow::Next;
+        }
+        for flow in [Flow::Continue, Flow::Break] {
+            if has(flow) {
+                f.maybe_left |= flow == Flow::Continue && flows.iter().any(|x| *x != flow);
+                return flow;
+            }
+        }
+        Flow::Return
+    }
+
+    fn block(&mut self, stmts: &[Stmt], f: &mut Frame) -> Flow {
+        if self.nest > MAX_NEST {
+            return Flow::Next;
+        }
+        self.nest += 1;
+        let mut flow = Flow::Next;
+        for s in stmts {
+            if self.over() {
+                break;
+            }
+            self.at(s.line, f);
+            flow = self.act(s, f);
+            if flow != Flow::Next {
+                break;
+            }
+        }
+        self.nest -= 1;
+        flow
+    }
+
+    /// Remembers where we are. For code that was built, that is where it was.
+    fn at(&mut self, line: usize, f: &Frame) {
+        self.steps += 1 + work();
+        if self.inside_built == 0 {
+            self.line = line;
+            if !Rc::ptr_eq(&self.file, &f.def.file) {
+                self.file = f.def.file.clone();
+            }
+        }
+    }
+
+    fn act(&mut self, s: &Stmt, f: &mut Frame) -> Flow {
+        match &s.kind {
+            Do::Nothing => {}
+            Do::Break => return Flow::Break,
+            Do::Continue => return Flow::Continue,
+            Do::Expr(e) => _ = self.eval(e, f),
+            Do::Return(value) => {
+                let value = value.as_ref().map_or(Val::null(), |e| self.eval(e, f));
+                if f.returns.len() > 64 {
+                    f.returns = vec![join(f.returns.drain(..))];
+                }
+                f.returns.push(value);
+                return Flow::Return;
+            }
+            Do::Var(name, value) => {
+                let value = value.as_ref().map_or(Val::null(), |e| self.eval(e, f));
+                self.put(Slot::Local(f.locals.clone(), name.clone()), value);
+            }
+            Do::Set(target, sign, value) => {
+                let mut value = self.eval(value, f);
+                if !sign.is_empty() {
+                    let before = self.eval(target, f);
+                    value = self.sum(sign, &before, &value);
+                }
+                self.assign(target, value, f);
+            }
+            Do::If(condition, then, other) => {
+                let condition = self.eval(condition, f);
+                return match condition.truth() {
+                    Some(true) => self.block(then, f),
+                    Some(false) => self.block(other, f),
+                    None => self.fork(&[(&[], then), (&[], other)], 0, f),
+                };
+            }
+            Do::Match(value, arms) => {
+                let value = self.eval(value, f);
+                let mut possible: Vec<(&[Name], &[Stmt])> = Vec::new();
+                let mut certain = false;
+                for arm in arms {
+                    let mut fits = Some(false);
+                    for case in &arm.cases {
+                        let same = match case {
+                            Some(e) => self.eval(e, f).same(&value),
+                            // Only `_` alone or a name alone fits everything.
+                            None => None,
+                        };
+                        if same != Some(false) {
+                            fits = same;
+                        }
+                        if same == Some(true) {
+                            break;
+                        }
+                    }
+                    if fits == Some(false) {
+                        continue;
+                    }
+                    possible.push((&arm.names, &arm.body));
+                    if fits == Some(true) && arm.when.is_none() {
+                        certain = true;
+                        break;
+                    }
+                }
+                if !certain {
+                    possible.push((&[], &[]));
+                } else if possible.len() == 1 {
+                    return self.block(possible[0].1, f);
+                }
+                return self.fork(&possible, value.all_from(), f);
+            }
+            Do::While(condition, body) => {
+                let mut rounds = 0;
+                let outer = std::mem::replace(&mut f.maybe_left, false);
+                loop {
+                    let truth = self.eval(condition, f).truth();
+                    if truth == Some(false)
+                        || self.enough(&mut rounds, truth.is_none() || f.maybe_left)
+                    {
+                        break;
+                    }
+                    let flow = match truth {
+                        Some(_) => self.block(body, f),
+                        None => self.fork(&[(&[], body), (&[], &[])], 0, f),
+                    };
+                    match flow {
+                        Flow::Break => break,
+                        Flow::Return => return Flow::Return,
+                        _ => {}
+                    }
+                }
+                f.maybe_left = outer;
+            }
+            Do::For(name, list, body) => {
+                let list = self.eval(list, f);
+                let outer = std::mem::replace(&mut f.maybe_left, false);
+                let slot = Slot::Local(f.locals.clone(), name.clone());
+                let (items, sure) = self.items(&list);
+                let mut rounds = 0;
+                for item in items {
+                    if self.enough(&mut rounds, false) {
+                        break;
+                    }
+                    self.put(slot.clone(), item);
+                    let flow = match sure {
+                        true => self.block(body, f),
+                        false => self.fork(&[(&[], body), (&[], &[])], 0, f),
+                    };
+                    match flow {
+                        Flow::Break => break,
+                        Flow::Return => return Flow::Return,
+                        _ => {}
+                    }
+                }
+                f.maybe_left = outer;
+            }
+        }
+        Flow::Next
+    }
+
+    /// Counts the rounds of a loop, and ends those that would go on for too long.
+    fn enough(&mut self, rounds: &mut usize, unknown: bool) -> bool {
+        *rounds += 1;
+        self.steps += 1;
+        let limit = match unknown {
+            _ if self.hurry() => 2,
+            true => ROUNDS,
+            false => MAX_ITEMS,
+        };
+        *rounds > limit || self.over()
+    }
+
+    /// What a loop goes through, and whether it is sure to.
+    fn items(&mut self, list: &Val) -> (Vec<Val>, bool) {
+        let from = list.from;
+        let items = match &list.v {
+            V::Array(a) => a
+                .borrow()
+                .iter()
+                .map(|v| v.clone().and_from(from))
+                .collect(),
+            V::Dict(d) => d
+                .borrow()
+                .iter()
+                .map(|(k, _)| k.clone().and_from(from))
+                .collect(),
+            V::Int(n) => (0..(*n).clamp(0, MAX_ITEMS as i64)).map(Val::int).collect(),
+            V::Text(t) => t
+                .chars()
+                .map(|c| Val::text(c.encode_utf8(&mut [0; 4])).and_from(from))
+                .collect(),
+            V::Any(_) => {
+                let all: Vec<_> = list
+                    .each()
+                    .iter()
+                    .flat_map(|l| self.items(l).0)
+                    .take(2000)
+                    .collect();
+                return (all, false);
+            }
+            V::Null | V::Bool(_) => Vec::new(),
+            _ => return (vec![Val::unknown(list.all_from()); ROUNDS / 2], false),
+        };
+        self.room(items.len() * 32);
+        (items, true)
+    }
+
+    fn assign(&mut self, target: &Expr, value: Val, f: &mut Frame) {
+        match &target.kind {
+            Is::Name(name) => {
+                if f.locals.borrow().contains_key(name) {
+                    self.put(Slot::Local(f.locals.clone(), name.clone()), value);
+                    return;
+                }
+                let mut def = Some(f.def.clone());
+                while let Some(d) = def {
+                    if d.shared.get(name).is_some() {
+                        self.put(Slot::Field(d.shared.clone(), name.clone()), value);
+                        return;
+                    }
+                    def = d.base.clone().or_else(|| d.outer.clone());
+                }
+                if let Some(this) = f.this.clone() {
+                    self.member_set(&Val::new(V::Object(this)), name, value);
+                }
+            }
+            Is::Member(object, name) => {
+                let object = self.eval(object, f);
+                self.member_set(&object, name, value);
+            }
+            Is::Index(object, key) => {
+                let object = self.eval(object, f);
+                let key = self.eval(key, f);
+                self.index_set(&object, &key, value);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn member_set(&mut self, object: &Val, name: &str, value: Val) {
+        match &object.v {
+            V::Object(o) => {
+                self.property_set(o, name, &value);
+                self.set_field(o, name, value);
+            }
+            V::Script(d) => self.set_field(&d.shared.clone(), name, value),
+            V::Dict(_) => self.index_set(object, &Val::text(name), value),
+            V::Any(_) => {
+                for o in object.each() {
+                    self.member_set(&o, name, value.clone());
+                }
+            }
+            _ => self.call_later(&[value], object.from),
+        }
+    }
+
+    pub fn index_set(&mut self, object: &Val, key: &Val, value: Val) {
+        let unsure = self.unsure();
+        match &object.v {
+            V::Array(a) => {
+                let mut a = a.borrow_mut();
+                let at = match key.v {
+                    V::Int(n) if n < 0 => a.len().wrapping_sub(n.unsigned_abs() as usize),
+                    V::Int(n) => n as usize,
+                    _ => 0,
+                };
+                let sure = !unsure && matches!(key.v, V::Int(_));
+                if let Some(old) = a.get_mut(at) {
+                    *old = if sure {
+                        value
+                    } else {
+                        join([old.clone(), value])
+                    };
+                }
+            }
+            V::Dict(d) => {
+                self.steps += d.borrow().len() as u64 / 4;
+                let mut d = d.borrow_mut();
+                // Keys nobody knows share one place.
+                match d
+                    .iter()
+                    .position(|(k, _)| k.same(key) == Some(true) || k.twin(key))
+                {
+                    Some(i) if unsure || matches!(key.v, V::Unknown | V::Any(_)) => {
+                        d[i].1 = join([d[i].1.clone(), value])
+                    }
+                    Some(i) => d[i].1 = value,
+                    None if d.len() < MAX_ITEMS => d.push((key.clone(), value)),
+                    None => {}
+                }
+            }
+            V::Any(_) => {
+                for o in object.each() {
+                    self.index_set(&o, key, value.clone());
+                }
+            }
+            _ => {
+                if let V::Text(name) = &key.v {
+                    self.member_set(object, name, value);
+                }
+            }
+        }
+    }
+
+    pub fn index(&mut self, object: &Val, key: &Val) -> Val {
+        let from = object.from | key.from;
+        let value = match (&object.v, &key.v) {
+            (V::Any(_), _) => join(object.each().iter().map(|o| self.index(o, key))),
+            (_, V::Any(_)) => join(key.each().iter().map(|k| self.index(object, k))),
+            (V::Array(a), V::Int(n)) => {
+                let a = a.borrow();
+                let at = if *n < 0 { a.len() as i64 + n } else { *n };
+                a.get(at as usize).cloned().unwrap_or(Val::unknown(0))
+            }
+            (V::Text(t), V::Int(n)) => {
+                self.steps += t.len() as u64 / 64;
+                let at = if *n < 0 {
+                    t.chars().count() as i64 + n
+                } else {
+                    *n
+                };
+                match t.chars().nth(at as usize) {
+                    Some(c) => Val::text(c.encode_utf8(&mut [0; 4])),
+                    None => Val::unknown(0),
+                }
+            }
+            (V::Dict(d), k) if !matches!(k, V::Unknown) => {
+                self.steps += d.borrow().len() as u64 / 4;
+                let d = d.borrow();
+                let known = d.iter().find(|(k, _)| k.same(key) == Some(true));
+                // It may be under a key we don't know.
+                let maybe = d.iter().filter(|(k, _)| k.same(key).is_none());
+                match known {
+                    Some((_, v)) => v.clone(),
+                    None => join(maybe.map(|(_, v)| v.clone()).chain([Val::unknown(0)])),
+                }
+            }
+            // Any of them, if there are few.
+            (V::Array(a), _) => join(a.borrow().iter().take(24).cloned().chain([Val::unknown(0)])),
+            (V::Dict(d), _) => join(
+                d.borrow()
+                    .iter()
+                    .take(24)
+                    .map(|(_, v)| v.clone())
+                    .chain([Val::unknown(0)]),
+            ),
+            (_, V::Text(name)) => self.member(object, name),
+            _ => Val::unknown(object.all_from()),
+        };
+        value.and_from(from)
+    }
+
+    pub fn eval(&mut self, e: &Expr, f: &mut Frame) -> Val {
+        self.steps += 1 + work();
+        if self.nest > MAX_NEST || self.over() {
+            return Val::unknown(0);
+        }
+        self.nest += 1;
+        let value = self.value(e, f);
+        self.nest -= 1;
+        value
+    }
+
+    fn all(&mut self, list: &[Expr], f: &mut Frame) -> Vec<Val> {
+        list.iter().map(|e| self.eval(e, f)).collect()
+    }
+
+    fn value(&mut self, e: &Expr, f: &mut Frame) -> Val {
+        match &e.kind {
+            Is::Unknown => Val::unknown(0),
+            Is::Null => Val::null(),
+            Is::Bool(b) => Val::bool(*b),
+            Is::Int(n) => Val::int(*n),
+            Is::Float(n) => Val::new(V::Float(*n)),
+            Is::Text(t) => Val::new(V::Text(t.clone())),
+            Is::Name(n) => self.name(n, f),
+            Is::Array(items) => {
+                let items = self.all(items, f);
+                Val::array(items)
+            }
+            Is::Dict(pairs) => {
+                let pairs = pairs
+                    .iter()
+                    .map(|(k, v)| (self.eval(k, f), self.eval(v, f)));
+                Val::dict(pairs.collect())
+            }
+            Is::Unary(sign, inner) => {
+                let v = self.eval(inner, f);
+                match (*sign, &v.v) {
+                    ("await", _) => self.awaited(v),
+                    ("not", _) => match v.truth() {
+                        Some(t) => Val::bool(!t),
+                        None => Val::unknown(v.from),
+                    },
+                    ("+", _) => v,
+                    ("-", V::Int(n)) => Val::int(n.wrapping_neg()).and_from(v.from),
+                    ("-", V::Float(n)) => Val::new(V::Float(-n)).and_from(v.from),
+                    ("~", V::Int(n)) => Val::int(!n).and_from(v.from),
+                    ("-" | "~", V::Any(_)) => {
+                        let one = |x: Val| match (*sign, x.v) {
+                            ("-", V::Int(n)) => Val::int(n.wrapping_neg()),
+                            ("~", V::Int(n)) => Val::int(!n),
+                            _ => Val::unknown(x.from),
+                        };
+                        join(v.each().into_iter().map(one))
+                    }
+                    _ => Val::unknown(v.from),
+                }
+            }
+            Is::Binary("and", a, b) => {
+                let a = self.eval(a, f);
+                match a.truth() {
+                    Some(false) => Val::bool(false),
+                    truth => {
+                        let b = self.eval(b, f);
+                        match (truth, b.truth()) {
+                            (Some(true), Some(b)) => Val::bool(b),
+                            (_, Some(false)) => Val::bool(false),
+                            _ => Val::unknown(a.from | b.from),
+                        }
+                    }
+                }
+            }
+            Is::Binary("or", a, b) => {
+                let a = self.eval(a, f);
+                match a.truth() {
+                    Some(true) => Val::bool(true),
+                    truth => {
+                        let b = self.eval(b, f);
+                        match (truth, b.truth()) {
+                            (Some(false), Some(b)) => Val::bool(b),
+                            (_, Some(true)) => Val::bool(true),
+                            _ => Val::unknown(a.from | b.from),
+                        }
+                    }
+                }
+            }
+            Is::Binary(sign, a, b) => {
+                let a = self.eval(a, f);
+                let b = self.eval(b, f);
+                self.sum(sign, &a, &b)
+            }
+            Is::Either(parts) => {
+                let [then, condition, other] = &**parts;
+                match self.eval(condition, f).truth() {
+                    Some(true) => self.eval(then, f),
+                    Some(false) => self.eval(other, f),
+                    None => {
+                        let a = self.eval(then, f);
+                        join([a, self.eval(other, f)])
+                    }
+                }
+            }
+            Is::Member(object, name) => {
+                let object = self.eval(object, f);
+                self.at(e.line, f);
+                self.member(&object, name)
+            }
+            Is::Index(object, key) => {
+                let object = self.eval(object, f);
+                let key = self.eval(key, f);
+                self.index(&object, &key)
+            }
+            Is::Lambda(func) => {
+                let lambda = Lambda {
+                    func: func.clone(),
+                    locals: f.locals.borrow().clone(),
+                    this: f.this.clone(),
+                    def: f.def.clone(),
+                };
+                self.steps += lambda.locals.len() as u64 / 4;
+                Val::new(V::Lambda(Rc::new(lambda)))
+            }
+            Is::Super(name, args) => {
+                let args = self.all(args, f);
+                let name = name.clone().unwrap_or_else(|| "_init".into());
+                self.at(e.line, f);
+                match f.def.base.clone().and_then(|b| find_func(&b, &name)) {
+                    Some((func, owner)) => self.call(&func, &owner, f.this.clone(), args, None),
+                    None => match &f.this {
+                        Some(this) => {
+                            self.natively(&Val::new(V::Object(this.clone())), &name, args)
+                        }
+                        None => Val::unknown(0),
+                    },
+                }
+            }
+            Is::Call(callee, args) => match &callee.kind {
+                Is::Name(name) => {
+                    let args = self.all(args, f);
+                    self.at(e.line, f);
+                    self.function(name, args, f)
+                }
+                Is::Member(object, name) => {
+                    let object = self.eval(object, f);
+                    let args = self.all(args, f);
+                    self.at(e.line, f);
+                    self.method(&object, name, args)
+                }
+                _ => {
+                    let callee = self.eval(callee, f);
+                    let args = self.all(args, f);
+                    self.at(e.line, f);
+                    self.call_value(&callee, args)
+                }
+            },
+        }
+    }
+
+    fn name(&mut self, name: &Name, f: &mut Frame) -> Val {
+        if let Some(v) = f.locals.borrow().get(name) {
+            return v.clone();
+        }
+        if &**name == "self" {
+            let this = f.this.clone();
+            return this.map_or(Val::unknown(0), |o| Val::new(V::Object(o)));
+        }
+        if let Some(v) = f.this.as_ref().and_then(|o| o.get(name)) {
+            return v;
+        }
+        let mut def = Some(f.def.clone());
+        while let Some(d) = def {
+            if let Some(v) = self.of_class(&d, name) {
+                return v;
+            }
+            if d.funcs.contains_key(name) {
+                let on = match &f.this {
+                    Some(this) => V::Object(this.clone()),
+                    None => V::Script(d.clone()),
+                };
+                return Val::new(V::Method(Rc::new((Val::new(on), name.clone()))));
+            }
+            def = d.outer.clone();
+        }
+        if let Some(d) = self.named.get(name) {
+            return Val::new(V::Script(d.clone()));
+        }
+        if name.contains(GAP) {
+            return Val::unknown(0);
+        }
+        // Classes have a small letter in their name, constants don't. `OS` and `IP` have none.
+        let mut letters = name.chars();
+        let class = letters.next().is_some_and(char::is_uppercase)
+            && (letters.any(char::is_lowercase)
+                || matches!(&**name, "OS" | "IP" | "UPNP" | "JSON"));
+        if class {
+            return Val::new(V::Native(name.clone()));
+        }
+        // A property or function of the class it builds on.
+        if let Some(this) = &f.this {
+            let this = Val::new(V::Object(this.clone()));
+            return self.member(&this, name);
+        }
+        Val::unknown(0)
+    }
+
+    /// What a class itself holds, with the ones it builds on.
+    pub fn of_class(&mut self, def: &Rc<Def>, name: &str) -> Option<Val> {
+        let mut def = Some(def.clone());
+        while let Some(d) = def {
+            if let Some(v) = d.shared.get(name) {
+                return Some(v);
+            }
+            if let Some(inner) = d.inner.borrow().get(name) {
+                return Some(Val::new(V::Script(inner.clone())));
+            }
+            // Not made yet, because a constant above it needs it or another script asks.
+            let missing = |n: &Name| **n == *name && d.class.shared.contains(n);
+            if let Some((n, value)) = d.class.vars.iter().find(|(n, _)| missing(n)) {
+                // Before its value is known, in case that needs it too.
+                self.put(Slot::Field(d.shared.clone(), n.clone()), Val::unknown(0));
+                let mut frame = self.frame(&d, None);
+                let value = value
+                    .as_ref()
+                    .map_or(Val::null(), |e| self.eval(e, &mut frame));
+                self.put(Slot::Field(d.shared.clone(), n.clone()), value.clone());
+                return Some(value);
+            }
+            def = d.base.clone();
+        }
+        None
+    }
+
+    /// A call without anything in front of it.
+    fn function(&mut self, name: &Name, args: Vec<Val>, f: &mut Frame) -> Val {
+        let mut def = Some(f.def.clone());
+        // The object can be of a class that builds on this one.
+        if let Some(Object { def: Some(d), .. }) = f.this.as_deref() {
+            if let Some((func, owner)) = find_func(d, name) {
+                return self.call(&func, &owner, f.this.clone(), args, None);
+            }
+        }
+        while let Some(d) = def {
+            if let Some((func, owner)) = find_func(&d, name) {
+                return self.call(&func, &owner, f.this.clone(), args, None);
+            }
+            def = d.outer.clone();
+        }
+        if let Some(v) = self.global(name, &args) {
+            return v;
+        }
+        match &f.this {
+            Some(this) => self.natively(&Val::new(V::Object(this.clone())), name, args),
+            None => {
+                let from = args.iter().fold(0, |f, a| f | a.all_from());
+                self.call_later(&args, 0);
+                Val::unknown(from)
+            }
+        }
+    }
+
+    /// Calls a function of an object, whichever way it is written.
+    pub fn method(&mut self, object: &Val, name: &str, args: Vec<Val>) -> Val {
+        self.steps += 1;
+        if self.nest > MAX_NEST || self.over() {
+            return Val::unknown(0);
+        }
+        self.nest += 1;
+        let value = match &object.v {
+            V::Any(all) => {
+                let all: Vec<_> = all
+                    .iter()
+                    .map(|o| o.clone().and_from(object.from))
+                    .collect();
+                join(all.iter().map(|o| self.method(o, name, args.clone())))
+            }
+            V::Object(o) => match o.def.as_ref().and_then(|d| find_func(d, name)) {
+                Some((func, owner)) => self.call(&func, &owner, Some(o.clone()), args, None),
+                None => self.natively(object, name, args),
+            },
+            V::Script(d) => match find_func(d, name) {
+                _ if name == "new" => self.make(&d.clone(), args),
+                Some((func, owner)) => self.call(&func, &owner, None, args, None),
+                None => self.natively(object, name, args),
+            },
+            _ => self.natively(object, name, args),
+        };
+        self.nest -= 1;
+        value
+    }
+
+    /// Something of the mod's, handed on in a way we can't follow, goes to the functions of
+    /// that name.
+    pub fn hand_on(&mut self, name: &str, args: &[Val]) {
+        if args.iter().all(|a| a.all_from() == 0) {
+            return;
+        }
+        let known = self.by_func.get(name).cloned().unwrap_or_default();
+        if known.len() > 3 {
+            return;
+        }
+        for def in known {
+            let object = self.main_object(&def);
+            if let Some((func, owner)) = find_func(&def, name) {
+                self.call(&func, &owner, Some(object), args.to_vec(), None);
+            }
+        }
+    }
+
+    /// Evaluates a text as an expression that knows these names.
+    pub fn expression(&mut self, text: &str, names: &[(Name, Val)]) -> Val {
+        let Some(e) = read::expression(text) else {
+            return Val::unknown(0);
+        };
+        let def = Def {
+            shared: Object::new(None, "".into()),
+            inner: Default::default(),
+            file: self.file.clone(),
+            outer: None,
+            base: None,
+            native: "RefCounted".into(),
+            funcs: HashMap::new(),
+            built: self.inside_built + 1,
+            class: Rc::default(),
+        };
+        let mut frame = self.frame(&Rc::new(def), None);
+        frame.locals.borrow_mut().extend(names.iter().cloned());
+        self.inside_built += 1;
+        let value = self.eval(&e, &mut frame);
+        self.inside_built -= 1;
+        value
+    }
+}
+
+pub fn find_func(def: &Rc<Def>, name: &str) -> Option<(Rc<Func>, Rc<Def>)> {
+    let mut def = Some(def);
+    while let Some(d) = def {
+        if let Some(f) = d.funcs.get(name) {
+            return Some((f.clone(), d.clone()));
+        }
+        def = d.base.as_ref();
+    }
+    None
+}
+
+fn find_class(def: &Rc<Def>, name: &str) -> Option<Rc<Def>> {
+    let mut def = Some(def);
+    while let Some(d) = def {
+        if let Some(c) = d.inner.borrow().get(name) {
+            return Some(c.clone());
+        }
+        def = d.outer.as_ref();
+    }
+    None
+}

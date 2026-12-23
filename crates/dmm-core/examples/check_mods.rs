@@ -7,6 +7,15 @@ fn main() {
         for f in found {
             let mark = if f.asks { "ASK " } else { "note" };
             println!("  {mark} {} ({})", f.text, f.places.join("; "));
+            for what in f.details {
+                println!("         {what}");
+            }
         }
+        // Lines that only our reader doesn't understand show what it still has to learn.
+        let rehearsed = dmm_core::check::rehearsal(dir.as_ref());
+        for (file, line) in rehearsed.unread.iter().take(20) {
+            println!("  unread {file}, line {line}");
+        }
+        println!("  {} steps", rehearsed.steps);
     }
 }

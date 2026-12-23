@@ -34,7 +34,7 @@ use dmm_core::{
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 #[cfg(feature = "github")]
@@ -463,7 +463,13 @@ fn scan_mods(app: AppHandle, busy: State<Busy>, paths: Vec<PathBuf>) -> Result<S
         let mut scan = scan::scan(game, &paths)?;
         for m in &mut scan.mods {
             // Only for an update. Someone else's mod could use the same id.
-            m.trusted = m.installed.is_some() && trusted.covers_update(&m.id, &m.findings);
+            // Also asked again if it now reaches another server, program or folder.
+            let further = m
+                .changes
+                .as_ref()
+                .is_some_and(|c| !c.new_details.is_empty());
+            m.trusted =
+                m.installed.is_some() && !further && trusted.covers_update(&m.id, &m.findings);
         }
         Ok(scan)
     })
@@ -578,13 +584,25 @@ struct Checked {
 fn check_files(app: AppHandle) -> Result<Vec<Checked>> {
     let game = game(&app)?;
     let trusted = Trusted::read(&config_dir(&app)?.join(TRUSTED));
-    let checked = mods::list(&game).into_iter().map(|m| {
-        let findings = check::folder(&mods::path_of(&game, &m));
-        Checked {
-            key: Key::of(&m),
-            trusted: trusted.covers(&m.id, &findings),
-            findings,
-        }
+    // A large mod can take a second or two, so several are looked at together.
+    let all = mods::list(&game);
+    let next = AtomicUsize::new(0);
+    let look = || {
+        let more = || all.get(next.fetch_add(1, Ordering::Relaxed));
+        let found = |m| (m, check::folder(&mods::path_of(&game, m)));
+        std::iter::from_fn(more).map(found).collect::<Vec<_>>()
+    };
+    let found: Vec<_> = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..4).map(|_| s.spawn(look)).collect();
+        let done = threads
+            .into_iter()
+            .map(|t| t.join().expect("the check doesn't panic"));
+        done.flatten().collect()
+    });
+    let checked = found.into_iter().map(|(m, findings)| Checked {
+        key: Key::of(m),
+        trusted: trusted.covers(&m.id, &findings),
+        findings,
     });
     Ok(checked.collect())
 }
