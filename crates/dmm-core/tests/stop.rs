@@ -23,10 +23,21 @@ fn stops_a_running_game_and_says_so() {
     fs::write(dir.join("Defilade.pck"), "").unwrap();
     let game = Game::at(&dir).unwrap();
 
+    // Beside the game here, but in the app's own folder otherwise.
+    let accepted = dir.join("trusted.json");
+    let own = r#"{"sight":["internet"]}"#;
+    fs::write(&accepted, own).unwrap();
     let guard = std::thread::spawn({
         let dir = dir.clone();
-        move || session::guard(&dir)
+        let accepted = accepted.clone();
+        move || session::guard(&dir, Some(&accepted))
     });
+    let begun = Instant::now();
+    // As Play does, because the guard has to see how things were before the game.
+    while !session::guarded(&game) {
+        assert!(begun.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+    }
     // The menu and a battle.
     let mut running: Vec<_> = (0..2)
         .map(|_| {
@@ -44,7 +55,6 @@ fn stops_a_running_game_and_says_so() {
         .drain(..)
         .map(|mut p| std::thread::spawn(move || p.wait().unwrap()))
         .collect();
-    let begun = Instant::now();
     while !(session::guarded(&game) && session::game_running(game.build)) {
         assert!(begun.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(100));
@@ -54,14 +64,17 @@ fn stops_a_running_game_and_says_so() {
     // As a mod could.
     let left = program.with_file_name("version.dll");
     fs::write(&left, "x").unwrap();
+    fs::write(&accepted, r#"{"odd":["programs"]}"#).unwrap();
     session::stop(&game).unwrap();
     for p in waiting.drain(..) {
         assert!(!p.join().unwrap().success());
     }
     guard.join().unwrap().unwrap();
     let last = report::last(&game, &mods::list(&game)).unwrap();
-    assert!(last.stopped && last.problems.len() == 1, "{last:?}");
+    assert!(last.stopped && last.problems.len() == 2, "{last:?}");
     assert!(last.problems[0].files[0].ends_with("version.dll"));
+    assert_eq!(last.problems[1].found, ["Accepted without you: odd"]);
+    assert_eq!(fs::read_to_string(&accepted).unwrap(), own);
     report::take_out_files(&game).unwrap();
     assert!(!left.exists());
     assert!(last.text.contains("Stop button"));

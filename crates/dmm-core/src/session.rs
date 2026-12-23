@@ -6,10 +6,13 @@
 //! it the next time the app opens.
 
 use crate::{
+    accepted::Accepted,
+    altered,
     beside::Beside,
     ctx, exits,
     extender::{self, Before, Status},
     game::{Build, Game},
+    later::Later,
     mods, names, newest, report,
     saves::{self, LeftOut},
     Result,
@@ -270,12 +273,17 @@ pub fn play(
     started.map(|()| left_out)
 }
 
-/// Waits for the game to start and close again, then makes it vanilla.
-pub fn guard(dir: &Path) -> Result<()> {
+/// Waits for the game to start and close again, then makes it vanilla. `accepted` is the file
+/// with what the person accepted for each mod, which mods mustn't change.
+pub fn guard(dir: &Path, accepted: Option<&Path>) -> Result<()> {
     let game = Game::at(dir).ok_or("Defilade isn't in that folder")?;
     // Before `play` hears from us and starts the game, so before any mod runs.
     let before = Before::take(&game);
     let beside = Beside::take(&game);
+    let altered = altered::Mods::take(&game);
+    let later = Later::take();
+    let accepted = accepted.map(|file| Accepted::new(file, game_running(game.build)));
+    let accepted = RefCell::new(accepted);
     let played = newest::lineup(&game, &mods::list(&game));
     mark(&game)?;
     // When the game started, and which version of it. Steam may update it before that.
@@ -289,6 +297,9 @@ pub fn guard(dir: &Path) -> Result<()> {
         if let Some(since) = since {
             let since = if since > 0 { since } else { report::now() };
             first.get_or_init(|| (since, game.steam_build()));
+        }
+        if let Some(accepted) = accepted.borrow_mut().as_mut() {
+            accepted.look(since.is_some());
         }
         since.is_some()
     };
@@ -340,6 +351,9 @@ pub fn guard(dir: &Path) -> Result<()> {
             stopped,
             changed,
             beside: beside.changes(&game),
+            altered: altered.changes(&game),
+            later: later.changes(),
+            accepted: accepted.into_inner().map(|a| a.changed).unwrap_or_default(),
         };
         let _ = report::record(&game, seen);
     }
@@ -659,7 +673,7 @@ mod tests {
             &g,
             || {
                 let dir = g.dir.clone();
-                std::thread::spawn(move || guard(&dir));
+                std::thread::spawn(move || guard(&dir, None));
                 Ok(())
             },
             || Ok(()),

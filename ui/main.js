@@ -783,7 +783,11 @@ function checkSection(mod) {
   else if (!found.findings.length) section.append(el("p", "", "Nothing found that reaches beyond the game."));
   else section.append(el("ul", "can", ...found.findings.map((f) =>
     el("li", f.asks && !found.trusted ? "warn" : "", icon(f.asks ? "warn" : "info"), el("span", "", f.text, el("small", "", f.places.join("; ")))))));
-  if (unasked(found).length) section.append(button("trust", "", () => run(() => trust(mod)), icon("tick"), "I trust this mod"));
+  if (unasked(found).length) {
+    const accept = button("trust", "", () => run(() => trust(mod)), icon("tick"), "I trust this mod");
+    accept.disabled = view.running;
+    section.append(accept);
+  }
   section.append(el("p", "note", "This check can miss things. Only use mods from people you trust."));
   return section;
 }
@@ -921,6 +925,11 @@ const takeOut = () => button("take-out", "link", () => {
   run(() => invoke("take_out_files"), "Moved to mods_removed in Defilade's folder");
 }, "Move them out");
 
+const putBack = () => button("put-back", "link", () => {
+  $("report").close();
+  run(() => invoke("put_mods_back"), (left) => left ? `${count(left, "file")} couldn't be put back, because there is no copy. Add those mods' downloads again.` : "Your mods are as they were before that game");
+}, "Put them back");
+
 const withoutNewest = () => button("play-without", "link", async () => {
   const { newest } = view.report;
   $("report").close();
@@ -934,7 +943,8 @@ function openReport() {
   const { ended, problems } = view.report;
   $("report-when").textContent = `Ended ${momentOf(ended)}`;
   const items = problems.map((p) =>
-    el("li", p.serious ? "warning" : "", icon(p.serious ? "warn" : "info"), el("span", "", el("b", "", p.title), el("small", "", p.advice), p.files?.length ? el("small", "", p.files.join(", ")) : "", p.files?.length ? takeOut() : "")));
+    el("li", p.serious ? "warning" : "", icon(p.serious ? "warn" : "info"), el("span", "", el("b", "", p.title), el("small", "", p.advice), p.files?.length ? el("small", "", p.files.join(", ")) : "", p.files?.length ? takeOut() : "",
+      ...(p.found ?? []).map((line) => el("small", "found", line)), p.can_put_back ? putBack() : "")));
   if (view.report.stopped)
     items.unshift(el("li", "", icon("info"), el("span", "", el("b", "", "You stopped the game"), el("small", "", "What wasn't saved is lost."))));
   if (newestText())

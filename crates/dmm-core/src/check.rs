@@ -920,8 +920,20 @@ pub struct Trusted(BTreeMap<String, BTreeSet<Kind>>);
 impl Trusted {
     /// A missing or damaged file only means that they are asked again.
     pub fn read(file: &Path) -> Trusted {
-        let bytes = fs::read(file).unwrap_or_default();
-        serde_json::from_slice(&bytes).unwrap_or_default()
+        Trusted::parse(&fs::read(file).unwrap_or_default())
+    }
+
+    pub(crate) fn parse(bytes: &[u8]) -> Trusted {
+        serde_json::from_slice(bytes).unwrap_or_default()
+    }
+
+    /// The ids for which something is accepted here that isn't in `other`.
+    pub(crate) fn more_than(&self, other: &Trusted) -> Vec<String> {
+        let more = self.0.iter().filter(|(id, kinds)| {
+            let known = other.0.get(*id);
+            !known.is_some_and(|k| kinds.is_subset(k)) && !kinds.is_empty()
+        });
+        more.map(|(id, _)| id.clone()).collect()
     }
 
     pub fn write(&self, file: &Path) -> Result<()> {
