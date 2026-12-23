@@ -174,13 +174,15 @@ func _show_rows() -> void:
 func _host() -> Array:
 	var owner_id: String = _here().owner
 	for other in _asking.consent.others():
-		if str(other.get("number")) == owner_id and other.get("mods") is Array and not clean(other.mods).is_empty():
+		if str(other.get("number")) == owner_id and not clean(other.get("mods")).is_empty():
 			return [clean(other.mods), "Lobby of %s" % str(other.get("name", ""))]
 	return [_wanted, "Mods for this lobby"]
 
 # [[id, name, version, page], ...] of what the consent part knows about others' mods, cut to what a
 # list can hold. The page is 0 if unknown.
 func clean(from) -> Array:
+	if from is Dictionary:
+		from = from.values() # By id, still in load order.
 	var list := []
 	var seen := {}
 	for m in from if from is Array else []:

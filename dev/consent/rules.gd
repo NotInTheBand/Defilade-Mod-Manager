@@ -1,0 +1,301 @@
+extends SceneTree
+# Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
+
+const PARTS := "../../crates/dmm-core/lobby/"
+const ALL := 47
+
+class Line:                          # what lobby_line.gd is for one PC
+	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
+	var id := 0
+	var writes := 0
+	func lobby() -> int: return steam.lobby if steam.people.has(id) else 0
+	func me() -> int: return id
+	func owner() -> int: return steam.owner
+	func phase() -> String: return steam.phase
+	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": steam.people[p]})
+	func mark_of(who: int, key: String) -> String: return steam.data.get(who, {}).get(key, "")
+	func set_mark(key: String, value: String) -> void:
+		if mark_of(id, key) != value:
+			writes += 1
+			steam.data.get_or_add(id, {})[key] = value
+
+var Consent: GDScript
+var steam := {}
+var pcs := {}                        # id -> Consent
+var now := 0.0
+var failed := 0
+var done := 0
+
+func _init() -> void:
+	Consent = GDScript.new()
+	Consent.source_code = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join(PARTS + "consent.gd"))
+	Consent.reload()
+	everybody_agrees()
+	who_is_asked_again()
+	chat()
+	asker_goes()
+	strangers()
+	what_is_missing()
+	many_mods()
+	at_random()
+	# A mistake in here ends a test early without a word.
+	if done != ALL:
+		failed += 1
+	print("All good" if failed == 0 else "%d failed, %d of %d ran" % [failed, done, ALL])
+	quit(1 if failed > 0 else 0)
+
+func ok(what: String, good: bool) -> void:
+	done += 1
+	if not good:
+		failed += 1
+	print(("ok      " if good else "FAILED  ") + what)
+
+func mod(id: String, kind := "host", asks := 1, files := "a") -> Dictionary:
+	return {"id": id, "name": id.capitalize(), "version": "1.0", "print": files.sha256_text().left(12), "kind": kind, "asks": asks, "page": 7, "hint": ""}
+
+func start(people: Array, with: Dictionary) -> void:
+	steam = {"lobby": 77, "owner": people[0], "phase": "open", "people": {}, "data": {}}
+	pcs = {}
+	for p in people:
+		come(p, with.get(p))
+
+func come(id: int, mods) -> void:
+	steam.people[id] = "Player %d" % id
+	if mods != null:
+		var line := Line.new()
+		line.steam = steam
+		line.id = id
+		pcs[id] = Consent.new()
+		pcs[id].line = line
+		pcs[id].set_mods(mods)
+
+func go(id: int) -> void:
+	steam.people.erase(id)
+	steam.data.erase(id)
+	pcs.erase(id)
+
+func run(seconds: float) -> void:
+	for n in int(seconds / 0.1):
+		now += 0.1
+		for id in pcs:
+			pcs[id].tick(now)
+
+func says(id: int, yes: bool) -> bool:
+	var good: bool = pcs[id].answer(yes, pcs[id].question)
+	run(1)
+	return good
+
+func all_say(what: String) -> bool:
+	return pcs.values().all(func(c): return c.state() == what)
+
+func everybody_agrees() -> void:
+	start([5, 3], {5: [mod("tanks")], 3: []})
+	ok("nobody is asked in the first moment", not pcs[5].asks_me())
+	run(2)
+	ok("both are asked the same", pcs[5].question != "" and pcs[5].question == pcs[3].question and pcs[5].asks_me() and pcs[3].asks_me())
+	ok("no answer is no yes", all_say("wait") and pcs[5].others()[0].agree == null)
+	says(5, true)
+	ok("one yes isn't enough", all_say("wait") and pcs[3].others()[0].agree == true)
+	says(3, true)
+	ok("everybody said yes", all_say("yes") and not pcs[5].asks_me())
+	says(3, false)
+	ok("a yes can be taken back", all_say("no"))
+	says(3, true)
+	ok("and given again", all_say("yes"))
+	start([5, 3], {5: [mod("skins", "visual", 0)], 3: [mod("old", "never")]})
+	run(2)
+	ok("no question if nothing depends on it", all_say("none") and not pcs[5].asks_me() and pcs[5].rows().size() == 2)
+	start([5], {5: [mod("tanks")]})
+	run(8)
+	ok("nobody is asked alone", pcs[5].state() == "none")
+	ok("the lobby hears nothing new without a reason", pcs[5].line.writes == 3)
+
+func who_is_asked_again() -> void:
+	start([5, 3, 9], {5: [mod("tanks"), mod("rain")], 3: [], 9: []})
+	run(2)
+	for p in [5, 3, 9]:
+		says(p, true)
+	ok("three agree", all_say("yes"))
+	go(9)
+	run(1)
+	ok("somebody leaves: still agreed", all_say("yes"))
+	pcs[3].set_mods([mod("tanks")])
+	run(1)
+	ok("somebody catches up: still agreed", all_say("yes"))
+	pcs[5].set_mods([mod("tanks")])
+	run(1)
+	ok("a mod goes: still agreed", all_say("yes"))
+	pcs[5].set_mods([mod("tanks"), mod("snow")])
+	run(2)
+	ok("a new mod: asked again", all_say("wait") and pcs[5].asks_me() and pcs[3].asks_me())
+	says(5, true)
+	says(3, true)
+	pcs[3].set_mods([mod("tanks", "host", 1, "b")])
+	run(2)
+	ok("other files of the same mod: asked again", all_say("wait"))
+	says(5, true)
+	says(3, true)
+	pcs[5].set_mods([mod("tanks", "visual"), mod("snow")])
+	run(2)
+	ok("another label: asked again", all_say("wait"))
+	says(5, true)
+	says(3, true)
+	come(9, [])
+	pcs[5].tick(now + 1)
+	pcs[3].tick(now + 1)
+	ok("somebody comes in: the old yes is over at once", pcs[5].state() != "yes" and pcs[3].state() != "yes")
+	run(4)
+	ok("and all three are asked", all_say("wait") and pcs.values().all(func(c): return c.asks_me()))
+	go(9)
+	run(2)
+	ok("they go before anybody answered: the old yes holds again", all_say("yes"))
+	come(9, [])
+	run(3)
+	for p in [5, 3, 9]:
+		says(p, true)
+	steam.phase = "playing"
+	run(2)
+	ok("a match keeps the answers", all_say("yes"))
+	come(2, [])
+	run(2)
+	ok("somebody comes in during it: over, and nobody is asked now", all_say("wait") and pcs.values().all(func(c): return not c.asks_me()))
+	go(2)
+	run(1)
+	ok("gone again: what was agreed holds", all_say("yes"))
+	steam.phase = "open"
+	run(2)
+	ok("after a match: asked again", all_say("wait") and pcs.values().all(func(c): return c.asks_me()))
+	var old: String = pcs[5].question
+	pcs[3].set_mods([mod("other")])
+	run(1)
+	ok("a press on a question that has changed doesn't count", not pcs[5].answer(true, old) and pcs[5].mine() == null)
+
+func chat() -> void:
+	start([5, 3, 8], {5: [mod("tanks"), mod("maps", "everyone")], 3: []})
+	run(3)
+	ok("whoever just came in is waited for", pcs[5].question == "" and pcs[5].chat_people().is_empty())
+	run(5)
+	ok("then the owner asks in chat", pcs[5].i_am_asker() and not pcs[3].i_am_asker() and pcs[5].chat_people().map(func(p): return p.id) == [8])
+	says(5, true)
+	says(3, true)
+	ok("still waiting for the chat", all_say("wait") and pcs[3].others()[1].mods == null)
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	ok("a yes in chat counts for everybody", all_say("yes"))
+	pcs[5].set_mods([mod("tanks")])
+	run(1)
+	ok("and holds when a mod goes", all_say("yes"))
+	pcs[5].heard_in_chat(8, "no", pcs[5].question)
+	run(1)
+	ok("a no in chat, too", all_say("no"))
+	pcs[5].heard_in_chat(8, "", "")
+	run(1)
+	ok("and it can be taken back", all_say("wait"))
+	pcs[3].heard_in_chat(8, "yes", pcs[3].question)
+	run(1)
+	ok("only the asker's word counts", all_say("wait"))
+	pcs[5].set_mods([mod("maps", "everyone"), mod("untold", "")])
+	run(2)
+	ok("no question about mods that can't be on with them", all_say("none"))
+
+func asker_goes() -> void:
+	start([5, 3, 8], {3: [mod("tanks")], 8: []})
+	run(8)
+	ok("an owner without the companion: the lowest number asks", pcs[3].i_am_asker() and pcs[8].asker() == 3)
+	for p in [3, 8]:
+		says(p, true)
+	pcs[3].heard_in_chat(5, "yes", pcs[3].question)
+	run(1)
+	ok("the owner said yes in chat", all_say("yes"))
+	start([5, 3, 8], {5: [mod("tanks")], 3: [mod("tanks")], 8: []})
+	run(2)
+	for p in [5, 3, 8]:
+		says(p, true)
+	go(5)
+	steam.owner = 3
+	run(1)
+	ok("the asker goes: the next one keeps the round", all_say("yes") and pcs[3].i_am_asker())
+
+func strangers() -> void:
+	start([5, 3], {5: [mod("tanks")], 3: []})
+	run(2)
+	says(5, true)
+	var line = pcs[3].line
+	pcs.erase(3)
+	for bad in ["y.", "y.000000000000", "yes", "y." + pcs[5].question + "0", "Y." + pcs[5].question, "x".repeat(8000)]:
+		line.set_mark("dmm_said", bad)
+		run(0.5)
+		if pcs[5].state() != "wait":
+			ok("not a yes: " + bad.left(20), false)
+	var good := '["a","A","1","0123456789ab","host",1,0,""]'
+	for bad in ["x", "{}", "[1]", "[[]]", "[%s,%s]" % [good, good], "[%s]" % good.replace("ab", "xy"), "[%s]" % good.replace("host", "boss"), "[%s]" % good.replace('"a"', '"a\\u202eb"'),
+			"[%s]" % good.replace("1,0,", "null,0,"), "[".repeat(8000), "!"]:
+		if Consent.unpack(bad) != null:
+			ok("read a broken list: " + bad.left(40), false)
+	ok("one good list is read", Consent.unpack("[%s]" % good) != null)
+	line.set_mark("dmm_mods", "!")
+	run(2)
+	ok("nobody is asked about mods that can't be shown", not pcs[5].asks_me() and pcs[5].state() != "yes")
+	ok("no hidden letters", Consent.plain("a\u202eb\nc\u200bd\u0301\u0301\u0301\u0301", 60) == "ab cd\u0301\u0301")
+	ok("a number that's too large", Consent.unpack("[%s]" % good.replace("1,0,", "1e300,1e300,"))[0].page == 10000000)
+
+func what_is_missing() -> void:
+	start([5, 3, 9], {5: [mod("maps", "everyone"), mod("tanks"), mod("untold", "")], 3: [mod("untold", "", 1, "b")], 9: [mod("maps", "everyone", 1, "c"), mod("own", "")]})
+	run(2)
+	var of := func(id): return pcs[id].missing().map(func(m): return m.id)
+	ok("what everybody needs is missing", of.call(3) == ["maps", "untold", "own"])
+	ok("the owner's files come first", pcs[9].missing()[0].print == mod("maps").print and of.call(5) == ["own"])
+	ok("each mod once, with both versions", pcs[3].rows().size() == 4 and pcs[3].rows()[0].versions.size() == 2)
+
+func many_mods() -> void:
+	var lots := []
+	for n in 45:
+		lots.append(mod("a_mod_with_a_long_id_%d" % n))
+	ok("45 mods fit", Consent.unpack(Consent.pack(lots)).size() == 45 and Consent.pack(lots).length() <= 3500)
+	for n in 100:
+		lots.append(mod("another_mod_with_a_long_id_%d" % n))
+	start([5, 3], {5: lots, 3: []})
+	run(2)
+	ok("too many: no yes possible", Consent.pack(lots) == "!" and pcs[3].state() != "yes" and not pcs[3].asks_me() and not pcs[5].asks_me())
+
+# People come, go, change mods and answer. "yes" may only ever be there if everybody who is in said
+# yes to at least these mods and these people since the last match.
+func at_random() -> void:
+	seed(4)
+	var bad := 0
+	var yes := 0
+	for game in 25:
+		start([5, 3], {5: [mod("m0")], 3: []})
+		var agreed := {}             # id -> [people, mods] of the last yes
+		for turn in 80:
+			var who: int = pcs.keys().pick_random()
+			match randi() % 9:
+				0:
+					var id := randi_range(1, 9)
+					if not steam.people.has(id):
+						come(id, [mod("m%d" % (randi() % 3))])
+				1:
+					if pcs.size() > 2 and who != steam.owner:
+						go(who)
+						agreed.erase(who)
+				2:
+					pcs[who].set_mods(range(randi() % 3).map(func(n): return mod("m%d" % n, "host", 1, ["a", "a", "a", "b"].pick_random())))
+				3:
+					if steam.phase == "playing":
+						agreed.clear()
+					steam.phase = "playing" if steam.phase == "open" and randi() % 3 == 0 else "open"
+				_:
+					run(1.5)
+					for id in pcs:
+						if pcs[id].asks_me():
+							pcs[id].answer(true, pcs[id].question)
+							agreed[id] = [steam.people.keys(), pcs[id].all_mods().map(Consent._key)]
+			run(1)
+			for id in pcs:
+				if pcs[id].state() == "yes":
+					yes += 1
+					for p in steam.people:
+						var there: Array = agreed.get(p, [[], []])
+						if not steam.people.keys().all(func(x): return x in there[0]) or not pcs[id].all_mods().all(func(m): return Consent._key(m) in there[1]):
+							bad += 1
+	ok("%d times agreed at random, never without everybody's yes" % yes, bad == 0 and yes > 1000)
