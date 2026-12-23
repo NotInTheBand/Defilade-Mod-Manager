@@ -196,7 +196,9 @@ impl Mods {
     }
 
     /// What is different now. Keeps the files from before, so that `put_back` can use them.
-    pub fn changes(&self, game: &Game) -> Changes {
+    /// `loaded` are the folder names of mods the player loaded with Load now. Those count as
+    /// moved by the player, but only while their files are what they were.
+    pub fn changes(&self, game: &Game, loaded: &[String]) -> Changes {
         let mut changes = Changes::default();
         let mut copies = vec![];
         let mut folders = BTreeSet::new();
@@ -211,11 +213,15 @@ impl Mods {
         }
         let ignored = |p: &Place| is_helper(&p.entry) || self.working_on.contains(&p.entry);
         for place in folders.difference(&self.folders).filter(|p| !ignored(p)) {
+            let moved = self.only_moved(place, &now);
+            if moved && place.on && loaded.contains(&place.entry) {
+                continue;
+            }
             changes.new.push(place.entry.clone());
             changes.all.push(Change {
                 place: place.clone(),
                 now: Some(String::new()),
-                was: self.only_moved(place, &now),
+                was: moved,
                 kept: None,
             });
         }
@@ -478,7 +484,7 @@ mod tests {
         put(&g, "mods/stowaway/mod.json", "{\"id\": \"stowaway\"}");
         fs::remove_file(g.dir.join("mods/bystander/main.gd")).unwrap();
 
-        let found = before.changes(&g);
+        let found = before.changes(&g, &[]);
         let different = ["DefiladeSE", "bystander", "resting", "victim"];
         assert_eq!(found.different, different);
         assert_eq!((found.new, found.gone.len()), (vec!["stowaway".into()], 0));
@@ -490,7 +496,7 @@ mod tests {
         assert_eq!(get(&g, "mods/bystander/main.gd").unwrap(), "extends Node");
         assert_eq!(get(&g, "mods/victim/parts/extra.gd"), None);
         assert!(!g.dir.join("mods/stowaway").exists());
-        assert_eq!(before.changes(&g), Changes::default());
+        assert_eq!(before.changes(&g, &[]), Changes::default());
         // Kept, in case the player did it.
         assert_eq!(fs::read_dir(g.dir.join("mods_removed")).unwrap().count(), 6);
     }
@@ -516,7 +522,7 @@ mod tests {
         put(&g, "mods/DefiladeSE/defiladese_runtime.log", "x");
         put(&g, "mods/DefiladeSE/dmm-loader.dll", "x");
         put(&g, "mods/dmm_names/main.gd", "x");
-        assert_eq!(before.changes(&g), Changes::default());
+        assert_eq!(before.changes(&g, &[]), Changes::default());
     }
 
     #[test]
@@ -526,7 +532,7 @@ mod tests {
         let before = Mods::take(&g);
         put(&g, "mods/victim/main.gd", "spoiled");
         put(&g, "mods/bystander/main.gd", "spoiled");
-        let found = before.changes(&g);
+        let found = before.changes(&g, &[]);
         put(&g, "mods/victim/main.gd", "a newer version");
         fs::remove_dir_all(g.dir.join("mods/bystander")).unwrap();
         assert!(!found.all.iter().any(|c| c.is_there(&g)));
@@ -544,7 +550,7 @@ mod tests {
         let before = Mods::take(&g);
         fs::remove_dir_all(g.dir.join("mods/bystander")).unwrap();
         put(&g, "mods/victim/big.pck", "small");
-        let found = before.changes(&g);
+        let found = before.changes(&g, &[]);
         assert_eq!((found.gone.len(), found.different.len()), (1, 1));
         assert!(!can_put_back(&found.all));
         assert_eq!(put_back(&g, &found.all), Ok(1));
@@ -562,7 +568,7 @@ mod tests {
             fs::rename(from, g.dir.join("mods").join(name)).unwrap();
         }
         put(&g, "mods/sleeper/main.gd", "two");
-        let found = before.changes(&g);
+        let found = before.changes(&g, &[]);
         assert_eq!(found.new, ["resting", "sleeper"]);
         assert!(found.gone.is_empty() && found.different.is_empty());
         assert_eq!(put_back(&g, &found.all), Ok(0));
@@ -602,7 +608,7 @@ mod tests {
         let g = setup(t.path());
         let before = Mods::take(&g);
         put(&g, "mods/victim/main.gd", "spoiled");
-        let found = before.changes(&g);
+        let found = before.changes(&g, &[]);
         put(&g, "mods/DefiladeSE/dmm-before/1", "spoiled as well");
         assert!(put_back(&g, &found.all).is_err());
         assert_eq!(get(&g, "mods/victim/main.gd").unwrap(), "spoiled");
@@ -619,13 +625,42 @@ mod tests {
         std::os::unix::fs::symlink(&mine, g.mod_roots[0].join("linked")).unwrap();
         let before = Mods::take(&g);
         fs::write(mine.join("main.gd"), "two").unwrap();
-        assert_eq!(before.changes(&g), Changes::default());
+        assert_eq!(before.changes(&g, &[]), Changes::default());
         // A folder that was swapped for a link since the report was written.
         put(&g, "mods/victim/main.gd", "spoiled");
-        let found = before.changes(&g);
+        let found = before.changes(&g, &[]);
         fs::remove_dir_all(g.dir.join("mods/victim")).unwrap();
         std::os::unix::fs::symlink(&mine, g.dir.join("mods/victim")).unwrap();
         put_back(&g, &found.all).unwrap();
         assert_eq!(fs::read_to_string(mine.join("main.gd")).unwrap(), "two");
+    }
+
+    #[test]
+    fn a_mod_the_player_loaded_is_no_change_unless_its_files_are_different() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for name in ["asked", "alone"] {
+            put(
+                &g,
+                &format!("mods_disabled/{name}/mod.json"),
+                &format!(r#"{{"id":"{name}"}}"#),
+            );
+            put(&g, &format!("mods_disabled/{name}/main.gd"), "extends Node");
+        }
+        let before = Mods::take(&g);
+        fs::create_dir_all(&g.mod_roots[0]).unwrap();
+        for name in ["asked", "alone"] {
+            fs::rename(
+                g.dir.join("mods_disabled").join(name),
+                g.mod_roots[0].join(name),
+            )
+            .unwrap();
+        }
+        let loaded = ["asked".to_string(), "new".to_string()];
+        assert_eq!(before.changes(&g, &loaded).new, ["alone"]);
+        // Whoever writes a name into that list can't hide what else happened to the mod.
+        put(&g, "mods/asked/main.gd", "extends Node2D");
+        put(&g, "mods/new/mod.json", r#"{"id":"new"}"#);
+        assert_eq!(before.changes(&g, &loaded).new, ["alone", "asked", "new"]);
     }
 }

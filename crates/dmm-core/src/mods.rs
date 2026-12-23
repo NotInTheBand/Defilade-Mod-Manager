@@ -8,7 +8,7 @@ use crate::{
     closing, ctx, developer,
     extender::EXTENDER_FOLDER,
     game::Game,
-    keys, names,
+    keys, live, names,
     nexus::Source,
     order::{self, Key},
     snapshots,
@@ -248,6 +248,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             || keys::is_ours(&path)
             || developer::is_ours(&path)
             || closing::is_ours(&path)
+            || live::is_ours(&path)
             || names::is_ours(&path)
             || snapshots::is_ours(&path)
         {
@@ -341,27 +342,33 @@ pub fn set_all_enabled(game: &Game, keys: &[Key], enabled: bool) -> Result<()> {
 }
 
 fn switch(game: &Game, m: &Mod, enabled: bool) -> Result<()> {
-    let entry = &m.entry;
-    if enabled != m.active_folder {
-        let root = &game.mod_roots[m.root];
-        let to = if enabled {
-            root.clone()
-        } else {
-            disabled_dir(root)
-        };
-        if to.join(entry).exists() {
-            return Err(format!("{} already has a \"{entry}\"", to.display()));
-        }
-        ctx(fs::create_dir_all(&to), "Could not create the mod folder")?;
-        ctx(
-            fs::rename(path_of(game, m), to.join(entry)),
-            format!("Could not move \"{entry}\" (is the game running?)"),
-        )?;
-    }
+    move_to(game, m, enabled)?;
     if enabled {
         switch_on_in_game(game, &m.id)?;
     }
     Ok(())
+}
+
+/// Moves a mod between `mods` and `mods_disabled`, and leaves the F9 switches alone.
+pub(crate) fn move_to(game: &Game, m: &Mod, enabled: bool) -> Result<()> {
+    if enabled == m.active_folder {
+        return Ok(());
+    }
+    let entry = &m.entry;
+    let root = &game.mod_roots[m.root];
+    let to = if enabled {
+        root.clone()
+    } else {
+        disabled_dir(root)
+    };
+    if to.join(entry).exists() {
+        return Err(format!("{} already has a \"{entry}\"", to.display()));
+    }
+    ctx(fs::create_dir_all(&to), "Could not create the mod folder")?;
+    ctx(
+        fs::rename(path_of(game, m), to.join(entry)),
+        format!("Could not move \"{entry}\" (is the game running?)"),
+    )
 }
 
 /// Moves a mod to `mods_removed`, where it can still be recovered. Returns its new place.

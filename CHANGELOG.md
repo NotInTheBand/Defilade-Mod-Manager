@@ -14,6 +14,7 @@ Only versions that players could download are listed, newest first. The manager 
 - The manager puts back which mod warnings you accepted if something changes that while you play, and tells you.
 - Get told when something was set to start by itself with your computer while you played.
 - See which of your mods use something that an update of Defilade removed or changed.
+- Load a mod that is off while Defilade is running, without a restart. Go to the main menu, open the mod in the manager and press **Load now**. Most mods then count from your next battle.
 - Developer mode: look up the functions, variables, signals and constants mods can use in the game.
 - Developer mode can find mistakes that Defilade itself never reports. Turn on "Find hidden mistakes" in the log's options, play with your mod, and the log names the file and line.
 - Developer mode can write notes for an AI assistant into your mod's folder, with what works in DefiladeSE and what to avoid.
