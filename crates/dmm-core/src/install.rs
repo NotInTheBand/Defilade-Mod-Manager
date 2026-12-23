@@ -9,7 +9,7 @@ use crate::{
     mods::{self, is_plain_name, Manifest},
     names,
     nexus::{self, Source},
-    order, snapshots,
+    order, removed, snapshots,
     unpack::{copy_in, is_safe_name, unpack, unpack_some},
     Result,
 };
@@ -84,23 +84,9 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
         let mut m = Manifest::read(&dir)?;
         if m.id.is_empty() && Some(dir.as_path()) != nameless {
             // Like the loader, fall back to the folder's name.
-            m.id = dir.file_name().unwrap_or_default().to_string_lossy().into();
+            m.id = removed::own_name(&dir);
         }
-        let taken = [
-            EXTENDER_FOLDER,
-            keys::FOLDER,
-            developer::FOLDER,
-            closing::FOLDER,
-            live::FOLDER,
-            names::FOLDER,
-            snapshots::HELPER_FOLDER,
-            #[cfg(feature = "lobby-mods")]
-            crate::lobby::FOLDER,
-        ];
-        if !is_plain_name(&m.id)
-            || !is_safe_name(&m.id)
-            || taken.iter().any(|t| m.id.eq_ignore_ascii_case(t))
-        {
+        if !is_usable(&m.id) {
             return Err(format!("mod.json has an unusable id: \"{}\"", m.id));
         }
         // Windows and Mac would put both in one folder.
@@ -132,6 +118,22 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
         }),
         _ => Err("This looks like DefiladeSE, but part of it is missing from the archive.".into()),
     }
+}
+
+/// Whether a mod can have this id. The ones of DefiladeSE and our helpers are taken.
+pub(crate) fn is_usable(id: &str) -> bool {
+    let taken = [
+        EXTENDER_FOLDER,
+        keys::FOLDER,
+        developer::FOLDER,
+        closing::FOLDER,
+        live::FOLDER,
+        names::FOLDER,
+        snapshots::HELPER_FOLDER,
+        #[cfg(feature = "lobby-mods")]
+        crate::lobby::FOLDER,
+    ];
+    is_plain_name(id) && is_safe_name(id) && !taken.iter().any(|t| id.eq_ignore_ascii_case(t))
 }
 
 impl Contents {
@@ -292,17 +294,22 @@ fn install(
             Some(o) => Some(mods::retire(&game.mod_roots[o.root], &target)?),
             None => None,
         };
-        if let Err(e) = move_dir(&dir, &target) {
-            // Put the old version back.
-            if let Some(kept) = &kept {
-                let _ = fs::remove_dir_all(&target);
-                let _ = fs::rename(kept, &target);
-            }
+        if let Err(e) = move_or_undo(&dir, &target, kept.as_deref()) {
             return Err(format!("Could not install \"{}\": {e}", m.id));
         }
         done.push(if m.name.is_empty() { m.id } else { m.name });
     }
     Ok(done)
+}
+
+/// Moves a mod into its place. If that fails, the version `kept` from there comes back.
+pub(crate) fn move_or_undo(from: &Path, to: &Path, kept: Option<&Path>) -> Result<()> {
+    let moved = move_dir(from, to);
+    if let (Err(_), Some(kept)) = (&moved, kept) {
+        let _ = fs::remove_dir_all(to);
+        let _ = fs::rename(kept, to);
+    }
+    moved
 }
 
 /// The per-user mods folder can be on another drive, where a rename isn't possible.
@@ -314,7 +321,7 @@ fn move_dir(from: &Path, to: &Path) -> Result<()> {
 }
 
 /// Mods can save data files in their own folder. Carry over those the new version lacks.
-fn keep_settings(old: &Path, new: &Path) -> Result<()> {
+pub(crate) fn keep_settings(old: &Path, new: &Path) -> Result<()> {
     for e in ctx(fs::read_dir(old), "Could not read the old version")?.flatten() {
         let (path, target) = (e.path(), new.join(e.file_name()));
         let is_data = path.extension().is_some_and(|x| {

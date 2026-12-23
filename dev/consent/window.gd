@@ -21,6 +21,7 @@ const WORF := 30
 const LINK := preload("res://scripts/core/steam_link.gd")
 const LOBBY := preload("res://scripts/core/net_lobby.gd")
 const DOOR := preload("res://scripts/core/lobby_door.gd")
+const QUICK := preload("res://scripts/core/quick_match.gd")
 
 var api := Api.new()
 var link: Node
@@ -171,6 +172,10 @@ func _ready() -> void:
 	await wait(2.5)
 	ok("not in The Scenario Box's lobbies", not page.is_open() and not page._chip.visible)
 	link.of_lobby = {"game": "defilade"}
+	QUICK.room = true
+	await wait(2.5)
+	ok("nor in a quick match", not page.is_open() and not page._chip.visible)
+	QUICK.room = false
 	await wait(1)
 	ok("marks are there", link.data[ME].dmm == "1")
 	asking.free()

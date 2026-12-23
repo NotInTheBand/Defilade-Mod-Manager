@@ -28,9 +28,10 @@ use dmm_core::{
     pack::{self, Packed},
     pages,
     presets::{self, Presets},
+    removed::{self, Place, Removed},
     report::{self, LastGame},
     saves::{self, Saves},
-    scan::{self, Scan},
+    scan::{self, Candidate, Download, Scan},
     scenarios::{self, Scenario, Seen, Wish},
     session::{self, News},
     settings::{self, Setting, Switch},
@@ -589,16 +590,71 @@ fn scan_mods(app: AppHandle, busy: State<Busy>, paths: Vec<PathBuf>) -> Result<S
     change_or_add(&app, &busy, |game, _| {
         let mut scan = scan::scan(game, &paths)?;
         for m in &mut scan.mods {
-            // Only for an update. Someone else's mod could use the same id.
-            // Also asked again if it now reaches another server, program or folder.
-            let further = m
-                .changes
-                .as_ref()
-                .is_some_and(|c| !c.new_details.is_empty());
-            m.trusted =
-                m.installed.is_some() && !further && trusted.covers_update(&m.id, &m.findings);
+            m.trusted = is_trusted(m, &trusted);
         }
         Ok(scan)
+    })
+}
+
+/// Only for an update. Someone else's mod could use the same id.
+/// Also asked again if it now reaches another server, program or folder.
+fn is_trusted(m: &Candidate, trusted: &Trusted) -> bool {
+    let further = m
+        .changes
+        .as_ref()
+        .is_some_and(|c| !c.new_details.is_empty());
+    m.installed.is_some() && !further && trusted.covers_update(&m.id, &m.findings)
+}
+
+/// Mods that wait in the downloads folder. Installs nothing.
+#[tauri::command(async)]
+fn new_downloads(app: AppHandle, busy: State<Busy>) -> Result<Vec<Download>> {
+    let trusted = Trusted::read(&config_dir(&app)?.join(TRUSTED));
+    let Some(dir) = dirs::download_dir() else {
+        return Ok(vec![]);
+    };
+    change(&app, &busy, |game| {
+        let mut found = scan::downloads(game, &dir);
+        for d in &mut found {
+            d.found.trusted = is_trusted(&d.found, &trusted);
+        }
+        Ok(found)
+    })
+}
+
+#[tauri::command(async)]
+fn removed_mods(app: AppHandle) -> Result<Vec<Removed>> {
+    Ok(removed::list(&game(&app)?))
+}
+
+/// What a removed mod can do, before it is put back.
+#[tauri::command(async)]
+fn look_at_removed(app: AppHandle, busy: State<Busy>, place: Place) -> Result<Candidate> {
+    let trusted = Trusted::read(&config_dir(&app)?.join(TRUSTED));
+    change(&app, &busy, |game| {
+        let mut found = removed::look(game, &place)?;
+        found.trusted = is_trusted(&found, &trusted);
+        Ok(found)
+    })
+}
+
+/// `accepted` is what the person was told the mod can do.
+#[tauri::command(async)]
+fn put_back_mod(
+    app: AppHandle,
+    busy: State<Busy>,
+    place: Place,
+    accepted: Trusted,
+) -> Result<String> {
+    let dir = config_dir(&app)?;
+    change(&app, &busy, |game| {
+        let before = mods::list(game);
+        let name = removed::put_back(game, &place, &accepted)?;
+        let mut trusted = Trusted::read(&dir.join(TRUSTED));
+        trusted.extend(accepted);
+        trusted.write(&dir.join(TRUSTED))?;
+        Presets::read(&dir.join(PRESETS), &before)?.place_new(&before, game)?;
+        Ok(name)
     })
 }
 
@@ -1738,6 +1794,10 @@ fn main() {
             choose_mods,
             scan_mods,
             install_mods,
+            new_downloads,
+            removed_mods,
+            look_at_removed,
+            put_back_mod,
             set_all_enabled,
             load_now,
             take_out,

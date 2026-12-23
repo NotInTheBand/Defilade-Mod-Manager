@@ -10,6 +10,7 @@ use crate::{
     install,
     mods::{self, sibling},
     nexus::{self, Source},
+    unpack::has_file,
     Result,
 };
 use serde::Serialize;
@@ -17,12 +18,17 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const ARCHIVES: [&str; 3] = ["zip", "7z", "rar"];
 const MAX_DEPTH: usize = 8;
 /// Enough for any folder of mods, but stops at a whole drive.
 const MAX_ENTRIES: usize = 50_000;
+/// What still counts as a new download.
+const RECENT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// These are looked at without being asked, so it has to stay quick.
+const MAX_DOWNLOADS: usize = 12;
+const MAX_DOWNLOAD: u64 = 500 * 1024 * 1024;
 
 #[derive(Debug, Default, Serialize)]
 pub struct Scan {
@@ -107,6 +113,79 @@ pub fn scan(game: &Game, paths: &[PathBuf]) -> Result<Scan> {
     Ok(out)
 }
 
+/// The same look at one mod folder, for putting back what was removed.
+pub(crate) fn one(game: &Game, path: &Path, file: &str) -> Result<Candidate> {
+    let found = candidates(game, &mods::list(game), path, file)?;
+    found
+        .into_iter()
+        .next()
+        .ok_or_else(|| "No mod found there".into())
+}
+
+/// A mod waiting in the downloads folder.
+#[derive(Debug, Serialize)]
+pub struct Download {
+    #[serde(flatten)]
+    pub found: Candidate,
+    /// When it was saved there, in seconds since 1970.
+    pub saved: u64,
+}
+
+/// Mods among the latest downloads that aren't installed yet, or are newer than the installed
+/// copy. Newest first. Looks only at archives right in this folder, and says nothing about
+/// what it can't read, because nobody asked about those files.
+pub fn downloads(game: &Game, dir: &Path) -> Vec<Download> {
+    let now = SystemTime::now();
+    let mut files: Vec<(SystemTime, PathBuf)> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| is_archive(&e.path()))
+        .filter_map(|e| {
+            // Of the link itself, if it is one, so that it doesn't count as a file.
+            let about = e.metadata().ok()?;
+            // A browser can give a file the date it has on the server.
+            let saved = about.modified().ok().max(about.created().ok())?;
+            let old = now.duration_since(saved).is_ok_and(|d| d > RECENT);
+            (about.is_file() && about.len() <= MAX_DOWNLOAD && !old).then(|| (saved, e.path()))
+        })
+        .collect();
+    files.sort_by(|a, b| b.cmp(a));
+    files.truncate(MAX_DOWNLOADS);
+    // Most downloads aren't mods, and telling by the names inside is quick.
+    let of_a_mod = |name: &str| {
+        name.eq_ignore_ascii_case("mod.json") || name.to_ascii_lowercase().starts_with("libsentry")
+    };
+    files.retain(|(_, path)| has_file(path, &of_a_mod));
+
+    let installed = mods::list(game);
+    let mut mods: Vec<Candidate> = files
+        .iter()
+        .filter_map(|(_, path)| candidates(game, &installed, path, &name_of(path)).ok())
+        .flatten()
+        .collect();
+    flag_repeats(&mut mods);
+    mods.retain(|m| m.pick && m.state != State::AddsPage);
+    let saved = |m: &Candidate| {
+        let time = files.iter().find(|(_, path)| *path == m.path)?.0;
+        Some(time.duration_since(UNIX_EPOCH).ok()?.as_secs())
+    };
+    let mut out: Vec<Download> = mods
+        .into_iter()
+        .map(|found| Download {
+            saved: saved(&found).unwrap_or(0),
+            found,
+        })
+        .collect();
+    out.sort_by_key(|d| std::cmp::Reverse(d.saved));
+    out
+}
+
+fn is_archive(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|x| ARCHIVES.iter().any(|a| x.eq_ignore_ascii_case(a)))
+}
+
 #[derive(Default)]
 struct Walk {
     installed: Vec<PathBuf>,
@@ -152,10 +231,7 @@ impl Walk {
     }
 
     fn file(&mut self, path: &Path, file: String) {
-        let is_archive = path
-            .extension()
-            .is_some_and(|x| ARCHIVES.iter().any(|a| x.eq_ignore_ascii_case(a)));
-        if is_archive {
+        if is_archive(path) {
             self.item(path, file);
         } else {
             self.other.push(file);
@@ -732,5 +808,54 @@ mod tests {
         std::os::unix::fs::symlink("/etc/passwd", d.join("a/data.json")).unwrap();
         assert!(add(&g, &d.join("a"), None).unwrap_err().contains("links"));
         assert!(mods::list(&g).is_empty());
+    }
+
+    #[test]
+    fn offers_only_new_downloads() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        let d = t.path().join("downloads");
+        for (file, id, version) in [
+            ("have.zip", "have", "1"),
+            ("update.zip", "update", "1"),
+            ("back.zip", "back", "2"),
+        ] {
+            zip(&d.join(file), id, version);
+            add(&g, &d.join(file), None).unwrap();
+        }
+        zip(&d.join("update-2.zip"), "update", "2");
+        zip(&d.join("back.zip"), "back", "1");
+        zip(&d.join("fresh.ZIP"), "fresh", "1");
+        zip(&d.join("older/deeper.zip"), "deeper", "1");
+        make_7z(
+            &d.join("seven.7z"),
+            &[("s/mod.json", json("seven", "1").as_bytes())],
+            0,
+        );
+        make_rar(
+            &d.join("rar.rar"),
+            rars::ArchiveVersion::Rar50,
+            &[("r/mod.json", json("rar", "1").as_bytes())],
+        );
+        make_zip(&d.join("photos.zip"), &[("a.png", "x")]);
+        fs::write(d.join("broken.zip"), "no").unwrap();
+        fs::write(d.join("setup.exe"), "no").unwrap();
+        zip(&d.join("old.zip"), "old", "1");
+        let long_ago = SystemTime::now() - Duration::from_secs(30 * 24 * 60 * 60);
+        let old = fs::File::options()
+            .write(true)
+            .open(d.join("old.zip"))
+            .unwrap();
+        old.set_modified(long_ago).unwrap();
+
+        let found = downloads(&g, &d);
+        let mut ids: Vec<_> = found.iter().map(|f| f.found.id.as_str()).collect();
+        ids.sort();
+        // Just made, so systems that keep that date still call the old one new.
+        ids.retain(|id| *id != "old");
+        assert_eq!(ids, ["fresh", "rar", "seven", "update"]);
+        assert!(found.iter().all(|f| f.saved > 0));
+        assert!(found.windows(2).all(|w| w[0].saved >= w[1].saved));
+        assert!(downloads(&g, &t.path().join("nowhere")).is_empty());
     }
 }
