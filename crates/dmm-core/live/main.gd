@@ -18,6 +18,8 @@ const STATE := "state.json"
 const LOBBY := "res://scripts/core/net_lobby.gd"
 const SHOW_MS := 1000
 const MOST_SHOWN := 1000000
+# Loading files again stops the whole game for as long as it takes.
+const REFRESH_MS := 4000
 
 var _api
 var _se: Node
@@ -28,6 +30,8 @@ var _shown := {}
 var _news := false
 # The mod that is switched off until it is loaded, because its files are being moved.
 var _held := ""
+# Whether the mod brings something that only the next start takes in.
+var _stale := false
 var _next_show := 0
 
 func _mod_init(api) -> void:
@@ -56,7 +60,9 @@ func _process(_delta: float) -> void:
 	if number == _last or number == 0:
 		return
 	_last = number
-	_api.save_json(ANSWER, {"number": number, "problem": _handle(request)})
+	_stale = false
+	var problem := _handle(request)
+	_api.save_json(ANSWER, {"number": number, "problem": problem, "later": _stale})
 
 func _handle(request: Dictionary) -> String:
 	var id := str(request.get("id", ""))
@@ -162,6 +168,7 @@ func _load(id: String, folder: String) -> String:
 	_se._load_single_mod(record)
 	var good: bool = record["status"] == "loaded"
 	if good:
+		_refresh(dir, manifest.get("packs"))
 		# Otherwise it would be off again after a reload, and in a battle's own process.
 		var off = _se.config.get("disabled_mods")
 		if off is Array and id in off:
@@ -176,6 +183,34 @@ func _load(id: String, folder: String) -> String:
 	if is_instance_valid(menu) and menu.has_method("refresh_all"):
 		menu.refresh_all()
 	return "" if good else "DefiladeSE couldn't load it: %s" % str(record["error"])
+
+# What the game loaded before the mod's packs came stays as it was, although the battle's own
+# process finds the new files. So those are loaded again, into the same objects, and whatever
+# uses them changes at once. Not scripts: that would reset what the game keeps in them, and
+# objects that already run would mix old and new.
+func _refresh(dir: String, packs) -> void:
+	var until := Time.get_ticks_msec() + REFRESH_MS
+	var seen := {}
+	for pack in packs if packs is Array else []:
+		var zip := ZIPReader.new()
+		if zip.open(dir.path_join(str(pack))) != OK:
+			_stale = true # A .pck, which can't be looked into.
+			continue
+		for inside in zip.get_files():
+			var path := "res://" + inside.trim_suffix(".remap").trim_suffix(".import")
+			if path.ends_with(".gdc"):
+				path = path.trim_suffix("c")
+			if seen.has(path) or not ResourceLoader.has_cached(path):
+				continue
+			seen[path] = true
+			var old := ResourceLoader.get_cached_ref(path)
+			if old == null:
+				continue
+			if old is Script or Time.get_ticks_msec() > until:
+				_stale = true
+			elif ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REPLACE) != old:
+				_stale = true
+		zip.close()
 
 # A setting goes the same way as from the F9 menu, so a mod can't tell the two apart.
 func _page() -> void:

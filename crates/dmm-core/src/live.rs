@@ -106,7 +106,10 @@ pub fn problem(game: &Game) -> Option<String> {
 /// Whether a part of the mod only starts together with the game: DefiladeSE opens libraries in
 /// this folder before anything else.
 pub fn needs_restart(game: &Game, m: &Mod) -> bool {
-    mods::path_of(game, m).join("native").is_dir()
+    // The helper says so if the mod replaces something that the game can't load again.
+    let answer = folder(game).and_then(|d| read_json(&d.join(ANSWER)).ok());
+    let stale = answer.is_some_and(|a| a["later"] == true);
+    stale || mods::path_of(game, m).join("native").is_dir()
 }
 
 /// What was loaded this way, by folder name. Mods can write to this, so it is only good for
