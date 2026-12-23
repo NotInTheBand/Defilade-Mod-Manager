@@ -88,6 +88,8 @@ var _good_now := false
 
 var _match := ""
 var _refused := false
+# In a match from a lobby: everybody had agreed to this one.
+var _was_good := false
 var _seen_players := ""
 var _waiting_since := 0
 var _next_tick := 0
@@ -304,11 +306,11 @@ func _process(_delta: float) -> void:
 	match _where():
 		"":
 			_forget()
-			_set("off", "")
+			_settle("off", "")
 		"far":
 			_drop_card()
 			# Also true for the process that works out a battle for its own window.
-			_set("bad" if _se.is_online_mp() else "off", NO_WAY)
+			_settle("bad" if _se.is_online_mp() else "off", NO_WAY)
 		"window", "joined":
 			_in_lobby(now)
 		"battle":
@@ -331,7 +333,7 @@ func _look_at_list() -> void:
 	_mods = config["mods"]
 	_tell_mods()
 	_forget()
-	_set("off", "")
+	_settle("off", "")
 
 func _tell_mods() -> void:
 	if _asking != null:
@@ -344,6 +346,7 @@ func _forget() -> void:
 	_word = {}
 	_match = ""
 	_refused = false
+	_was_good = false
 	_seen_players = ""
 
 func _as_host(now: int) -> void:
@@ -354,20 +357,20 @@ func _as_host(now: int) -> void:
 		_seen_players = str(players)
 		_waiting_since = now
 	if players.is_empty():
-		_set("off" if not _refused else "bad", "Nobody has joined yet." if not _refused else _why)
+		_settle("off" if not _refused else "bad", "Nobody has joined yet." if not _refused else _why)
 	elif not _refused:
 		# In this order: whoever comes in while the cards are read changes the shape.
 		var shape := _shape()
 		var verdict := judge(_agree, _mods, answers(_match, players, _cards()))
 		if verdict["said"] == "wait" and now - _waiting_since < PATIENCE_MS:
-			_set("wait", verdict["why"])
+			_settle("wait", verdict["why"])
 		elif verdict["said"] == "good":
 			_judged = shape
-			_set("good", "", verdict["on"], verdict["off"])
+			_settle("good", "", verdict["on"], verdict["off"])
 		else:
 			# For the rest of this match, so that mods don't come and go in a battle.
 			_refused = true
-			_set("bad", verdict["why"])
+			_settle("bad", verdict["why"])
 	_show_card(now)
 
 func _as_guest(now: int) -> void:
@@ -384,15 +387,15 @@ func _as_guest(now: int) -> void:
 	if host.get("state") == "good" and _agree:
 		_judged = _shape()
 		var chosen := for_guest(_mods, host.get("on", {}))
-		_set("good", "", chosen["on"], chosen["off"])
+		_settle("good", "", chosen["on"], chosen["off"])
 	elif host.get("state") == "bad":
-		_set("bad", str(host.get("why", "")).left(300))
+		_settle("bad", str(host.get("why", "")).left(300))
 	elif now - _waiting_since < PATIENCE_MS or not host.is_empty() or _state == "good":
 		if _state == "good":
 			_waiting_since = now
-		_set("wait", "Waiting for the host.")
+		_settle("wait", "Waiting for the host.")
 	else:
-		_set("bad", "The host doesn't have \"Allow Multiplayer Mods\" on.")
+		_settle("bad", "The host doesn't have \"Allow Multiplayer Mods\" on.")
 	_show_card(now)
 
 # A match from a normal lobby, in the window of somebody who plays. Everybody was asked there.
@@ -407,7 +410,7 @@ func _in_lobby(now: int) -> void:
 		var others: Array = consent.others()
 		var verdict := {"said": "off", "why": "There is nothing to ask."}
 		if consent.state() != "none":
-			verdict = {"said": "wait", "why": "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _mods, others)
+			verdict = {"said": "wait", "why": "Somebody came in who wasn't asked." if _was_good else "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _mods, others)
 			if shape.ends_with("true"):
 				verdict = {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
 			if not leads and verdict["said"] == "good":
@@ -417,20 +420,21 @@ func _in_lobby(now: int) -> void:
 		match verdict["said"]:
 			"good":
 				_judged = shape
+				_was_good = true
 				# Mods for the host run where the battle runs.
 				if not leads:
 					_keep_out(verdict, "only runs at the host")
 				elif _runs_elsewhere():
 					_keep_out(verdict, ELSEWHERE)
-				_set("good", "", verdict["on"], verdict["off"])
+				_settle("good", "", verdict["on"], verdict["off"])
 			"off":
-				_set("off", verdict["why"])
+				_settle("off", verdict["why"])
 			"wait" when now - _waiting_since < PATIENCE_MS:
-				_set("wait", verdict["why"])
+				_settle("wait", verdict["why"])
 			_:
 				# For the rest of this match, so that mods don't come and go in a battle.
 				_refused = true
-				_set("bad", verdict["why"])
+				_settle("bad", verdict["why"])
 	if leads:
 		_say_outcome(_state)
 		if _runs_elsewhere():
@@ -496,11 +500,11 @@ func _as_battle() -> void:
 	var at = word.get("at")
 	if word.get("format") != float(FORMAT) or not at is float or absf(Time.get_unix_time_from_system() - at) > OLD_WORD or not word.get("on") is Array or not word.get("people") is float:
 		_word = {}
-		_set("wait", "Waiting for this battle's window.")
+		_settle("wait", "Waiting for this battle's window.")
 		return
 	_word = word
 	if word.get("state") != "good":
-		_set("bad" if word.get("state") == "bad" else "wait", str(word.get("why", "")).left(300))
+		_settle("bad" if word.get("state") == "bad" else "wait", str(word.get("why", "")).left(300))
 		return
 	_judged = "battle true"
 	var on := {}
@@ -508,7 +512,7 @@ func _as_battle() -> void:
 		# The same folder of mods, but what may never run is looked at here once more.
 		if id is String and _mods.has(id) and asks(_mods[id]) and _mods[id].get("reached") != false:
 			on[id] = str(_mods[id].get("print"))
-	_set("good", "", on)
+	_settle("good", "", on)
 
 ## What each player said, from their cards: {number, agree, mods}. `agree` is null as long as
 ## nothing came. `mods` is null for a player without this helper, who
@@ -583,7 +587,8 @@ static func for_guest(mods: Dictionary, agreed) -> Dictionary:
 static func asks(about: Dictionary) -> bool:
 	return float(about.get("asks", 0)) > 0 and about.get("kind") != "never"
 
-func _set(state: String, why: String, on := {}, off := {}) -> void:
+# Not `_set`: Godot calls a function of that name by itself.
+func _settle(state: String, why: String, on := {}, off := {}) -> void:
 	_state = state
 	_why = why
 	_on = on
