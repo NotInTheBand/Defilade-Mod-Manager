@@ -185,6 +185,22 @@ pub(crate) fn carry_over(old: &Path, new: &Path) -> Result<()> {
     )
 }
 
+/// Takes the person's own place in the load order out of a `mod.json`. False if there is none.
+pub(crate) fn as_the_author_had_it(json: &mut Value) -> bool {
+    let Some(own) = json.as_object_mut().and_then(|j| j.shift_remove(OWN)) else {
+        return false;
+    };
+    match own {
+        Value::Null => json
+            .as_object_mut()
+            .and_then(|j| j.shift_remove("priority")),
+        own => json
+            .as_object_mut()
+            .and_then(|j| j.insert("priority".into(), own)),
+    };
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

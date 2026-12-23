@@ -271,6 +271,13 @@ const commands = {
   developer_log: ({ position }) => ({ entries: gameLog.slice(position.log ?? 0), position: { log: gameLog.length }, fresh: false, more: false }),
   developer_reload: () => { gameLog.push(said(new Date().toTimeString().slice(0, 8), "info", "DefiladeSE", "Hot-reloading all mods...")); },
   developer_open: () => {},
+  developer_pack: ({ key }) => {
+    const { id, version } = find({ key });
+    return { path: `D:\\Uploads\\${id}-${version}.zip`, files: 12, left_out: [".git", "main.gd.bak"], mistakes: [
+      { mod: id, file: "mod.json", line: null, text: 'It has no "description".', sure: false },
+      { mod: id, file: "own.json", line: null, text: "The mod writes this file, so it may hold your own settings or progress.", sure: false },
+    ] };
+  },
   find_clashes: () => { if (state === "problem") throw "Could not read your clash choices"; return findClashes(); },
   turn_off_part: change(({ key, setting }) => {
     const m = find({ key });

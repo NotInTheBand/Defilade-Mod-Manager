@@ -19,6 +19,7 @@ use dmm_core::{
     nexus::{self, Source, Trouble},
     notes,
     order::{self, Key},
+    pack::{self, Packed},
     presets::{self, Presets},
     report::{self, LastGame},
     saves::{self, Saves},
@@ -841,6 +842,31 @@ fn developer_check(app: AppHandle) -> Result<mistakes::Checked> {
     Ok(mistakes::check(&game(&app)?, &config))
 }
 
+/// Packs a mod for Nexus Mods and shows the zip. Nothing if the person closed the picker.
+/// Nothing is sent anywhere.
+#[tauri::command(async)]
+fn developer_pack(app: AppHandle, busy: State<Busy>, key: Key) -> Result<Option<Packed>> {
+    let m = find_mod(&game(&app)?, &key)?;
+    let picker = app
+        .dialog()
+        .file()
+        .set_title("Save the zip for Nexus Mods")
+        .set_file_name(pack::file_name(&m))
+        .add_filter("Zip", &["zip"]);
+    let Some(picked) = picker.blocking_save_file() else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    let config = Config::read(&developer_file(&app)?);
+    let packed = {
+        let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+        pack::pack(&game(&app)?, &m, &config, &path)?
+    };
+    // The zip is there either way.
+    let _ = app.opener().reveal_item_in_dir(&packed.path);
+    Ok(Some(packed))
+}
+
 /// What mods logged since `position`.
 #[tauri::command(async)]
 fn developer_log(app: AppHandle, position: Position) -> Result<Log> {
@@ -1246,6 +1272,7 @@ fn main() {
             developer_log,
             developer_reload,
             developer_open,
+            developer_pack,
             preset_switch,
             preset_save,
             preset_add,

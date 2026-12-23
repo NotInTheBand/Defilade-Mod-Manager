@@ -23,6 +23,8 @@ Only versions that players could download are listed, newest first. The manager 
 - Get asked again when an update of a mod you trust reaches another website, program or folder.
 - Get a warning when a mod has a name that is easy to mistake for Defilade or a mod you have, such as "DefiIade" with a capital i.
 - Update the manager with one button. If you got it from GitHub, press Update when a new version is out. It never updates by itself, and if the new version doesn't start, you get your old one back.
+- Some mods could crash Defilade while it closed, because they left models behind. The manager now clears those away first.
+- Developer mode can pack your mod into a zip for Nexus Mods, and tells you what to look at before you upload it.
 
 ## 0.6.0 (2026-12-22)
 

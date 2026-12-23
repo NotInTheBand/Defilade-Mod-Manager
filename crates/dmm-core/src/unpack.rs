@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 /// Says which files to write, by their path inside the archive.
 type Want<'a> = &'a dyn Fn(&Path) -> bool;
 
-const MAX_FILES: usize = 50_000;
+pub(crate) const MAX_FILES: usize = 50_000;
 /// Folders in folders, and letters in a whole name. Real mods stay far below both, and Windows
 /// has trouble with longer ones anyway.
 const MAX_DEPTH: usize = 32;
@@ -68,7 +68,7 @@ impl Names {
 
 /// Where an entry goes below the unpacking folder. Applies Windows' rules everywhere, so an
 /// archive is treated the same on every system.
-fn safe_path(name: &str) -> Result<PathBuf> {
+pub(crate) fn safe_path(name: &str) -> Result<PathBuf> {
     let bad = || format!("The archive has a file with an unsafe name: {name:?}");
     if name.starts_with(['/', '\\']) {
         return Err(bad());

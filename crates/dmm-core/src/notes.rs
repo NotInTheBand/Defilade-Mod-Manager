@@ -16,15 +16,23 @@ pub const GUIDE: &str = include_str!("../developer/game.md");
 const GUIDE_FILE: &str = "DEFILADE.md";
 const POINTER: (&str, &str) = ("CLAUDE.md", "@AGENTS.md\n");
 
+/// Whether `write` made this file. A person's own file of that name isn't ours.
+pub(crate) fn is_ours(name: &str, file: &Path) -> bool {
+    let first = NOTES.lines().next().unwrap_or_default();
+    let text = || fs::read_to_string(file).unwrap_or_default();
+    match name {
+        FILE | GUIDE_FILE => text().starts_with(first),
+        _ => name == POINTER.0 && text() == POINTER.1,
+    }
+}
+
 /// Writes the notes. A file of that name that isn't ours is left alone.
 pub fn write(game: &Game, dir: &Path) -> Result<()> {
     let what = "Could not write the notes";
-    let ours = NOTES.lines().next().unwrap_or_default();
     let files = [(FILE, text(game)?), (GUIDE_FILE, GUIDE.into())];
     for (name, _) in &files {
         let file = dir.join(name);
-        let is_ours = || fs::read_to_string(&file).is_ok_and(|t| t.starts_with(ours));
-        if fs::symlink_metadata(&file).is_ok_and(|m| !m.is_file() || !is_ours()) {
+        if fs::symlink_metadata(&file).is_ok_and(|m| !m.is_file() || !is_ours(name, &file)) {
             return Err(format!(
                 "This mod already has its own {name}, so nothing was added"
             ));
