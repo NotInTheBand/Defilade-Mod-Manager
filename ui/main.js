@@ -223,6 +223,12 @@ async function setMany(mods, enabled) {
   return all;
 }
 
+// Loaded into the game that is running. They come last on this PC until the next start, in battles
+// too. Other players may have them in the usual place, so where two mods change the same thing,
+// PCs could differ.
+const late = new Set();
+const outOfOrder = () => view.mods.filter((m) => m.enabled && late.has(m.id) && hasClash(m));
+
 // Into the game that is running.
 async function loadNow(mod) {
   const risky = unasked(checkOf(mod));
@@ -234,10 +240,19 @@ async function loadNow(mod) {
     if (risky.length) await trust(mod);
     return invoke("load_now", { key: keyOf(mod) });
   }, (later) => {
+    late.add(mod.id);
     picked = { ...keyOf(mod), active_folder: true };
     return `${mod.name} is loaded and stays on.${later ? " A part of it only starts the next time Defilade does." : ""}`;
   });
 }
+
+// Out of the game that is running.
+const takeOutNow = (mod) => run(() => invoke("take_out", { key: keyOf(mod) }), (left) => {
+  picked = { ...keyOf(mod), active_folder: false };
+  return left.length
+    ? `${mod.name} is out and off, but it left something behind: ${left.join(", ")}. Restart Defilade before you play with others.`
+    : `${mod.name} is out of the running game and off. The check found nothing left of it, but it can't see everything. If something looks odd, restart Defilade.`;
+});
 
 async function trust(mod) {
   await invoke("trust_mod", { key: keyOf(mod) });
@@ -480,7 +495,7 @@ const agoOf = (seconds) => {
 let searches = 0;
 async function drawDownloads() {
   const mine = ++searches;
-  $("downloads").hidden = !view.game || view.running;
+  $("downloads").hidden = !view.game || (view.running && !view.adding);
   if ($("downloads").hidden) return;
   $("downloads-title").textContent = "Looking for new mods in your Downloads folder…";
   $("download-list").replaceChildren();
@@ -970,6 +985,9 @@ function drawDetails() {
       ? `Defilade is running, but can't load mods now. ${view.live_problem}`
       : "Defilade is running. At its main menu, or in a lobby before the match starts, this mod can start without a restart. Most mods then count from your next battle."),
       !view.live_problem && button("load-now", "link", () => loadNow(mod), "Load now")));
+  if (view.live && !view.live_problem && mod.enabled && !mod.problem)
+    body.append(el("div", "alert info", icon("info"), el("span", "", "Defilade is running. At its main menu, or in a lobby before the match starts, this mod can be taken out without a restart."),
+      button("take-out", "link", () => takeOutNow(mod), "Take out")));
   const wants = mod.enabled && otherVersion(mod);
   if (wants) body.append(el("div", "alert info", icon("info"), el("span", "", `The list this preset came from has version ${wants}. You have ${mod.version}.`)));
   for (const id of mod.enabled ? mod.missing : []) {
@@ -1304,7 +1322,9 @@ function drawIssues() {
     issues.push(li);
   };
   if (view.running && !view.guarded && extender === "installed") add(false, "Defilade is running without mods. To play with them, close it and choose Play here.");
-  else if (view.running) add(false, view.live_problem ? `Defilade is running, but can't load mods now. ${view.live_problem}` : view.live ? "Defilade is running. Close it to change mods. To load one that is off, open it here." : "Defilade is running. Close it to change mods.");
+  else if (view.running) add(false, view.live_problem ? `Defilade is running, but can't load mods now. ${view.live_problem}` : view.live ? "Defilade is running. To load a mod or take one out now, open it here. Close the game for other changes." : "Defilade is running. Close it to change mods.");
+  if (view.running && outOfOrder().length)
+    add(true, `${named(outOfOrder().map((m) => m.name))} came in late and ${outOfOrder().length === 1 ? "changes" : "change"} the same things as another mod. Restart Defilade before you play with others, because their game may use another order.`);
   if (view.problem) add(true, view.problem);
   if (view.damaged?.length)
     add(true, `The file with your ${view.damaged.join(" and the one with your ")} is damaged. Starting over makes a new one and keeps the damaged one beside it.`,
@@ -1852,8 +1872,11 @@ async function refresh() {
   if (openTab === "pages") loadPages();
   checkFiles();
   checkMarks();
-  // Reading every script takes a while, and nothing here can change while the game runs.
-  if (!clashes.found || !(view.running || view.guarded)) checkClashes();
+  // Reading every script takes a while, so while the game runs only if other mods are on.
+  if (!view.running && !view.guarded) late.clear();
+  const on = view.mods.filter((m) => m.enabled).map(placeOf).join("\n");
+  if (!clashes.found || !(view.running || view.guarded) || clashes.on !== on) checkClashes();
+  clashes.on = on;
   if (!view.running) checkAffected();
   // What was found out about another version no longer counts.
   if (checkedVersion !== (view.extender_version ?? "")) update = { state: "none" };

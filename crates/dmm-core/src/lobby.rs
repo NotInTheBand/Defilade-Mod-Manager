@@ -118,6 +118,17 @@ pub fn add(game: &Game, m: &Mod) -> Result<()> {
     write_list(&dir, known)
 }
 
+/// The same for a mod that was taken out of the running game.
+pub fn remove(game: &Game, id: &str) -> Result<()> {
+    let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
+        return Ok(());
+    };
+    let list = read_json(&dir.join(LIST))?;
+    let mut known = list["mods"].as_object().cloned().unwrap_or_default();
+    known.remove(id);
+    write_list(&dir, known)
+}
+
 fn write_list(dir: &Path, mods: Map<String, Value>) -> Result<()> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let made = now.map_or(0, |t| t.as_secs());

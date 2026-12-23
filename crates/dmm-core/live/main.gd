@@ -15,6 +15,8 @@ const PAGE_ANSWER := "page_answer.json"
 const SHOWN := "shown.json"
 # Why loading is off in this version of the game or of DefiladeSE, or nothing.
 const STATE := "state.json"
+# The mods that were loaded late, in that order.
+const LATE := "late.json"
 const LOBBY := "res://scripts/core/net_lobby.gd"
 const SHOW_MS := 1000
 const MOST_SHOWN := 1000000
@@ -32,6 +34,12 @@ var _news := false
 var _held := ""
 # Whether the mod brings something that only the next start takes in.
 var _stale := false
+var _late := []
+# Remembers how things were before the other mods, to tell what one left behind.
+var _taken
+var _taking := false
+# The nodes that a mod put into the game while it was loaded.
+var _made := {}
 var _next_show := 0
 
 func _mod_init(api) -> void:
@@ -42,13 +50,20 @@ func _mod_init(api) -> void:
 	_last = int(_read(REQUEST).get("number", 0))
 	_last_page = int(_read(PAGE_REQUEST).get("number", 0))
 	_api.on("manager_show", _on_show)
-	if DisplayServer.get_name() != "headless":
-		_api.save_json(STATE, {"problem": _changed()})
+	if DisplayServer.get_name() == "headless":
+		_same_order()
+		return
+	_api.save_json(STATE, {"problem": _changed()})
+	_api.save_json(LATE, {"late": _late})
+	var script = _api.load_script("taken.gd")
+	if script:
+		_taken = script.new(_se)
+		_taken.begin()
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	# Battles can run in a process of their own, which reads the mods when it starts.
-	if now < _next or DisplayServer.get_name() == "headless":
+	if now < _next or _taking or DisplayServer.get_name() == "headless":
 		return
 	_next = now + POLL_MS
 	_page()
@@ -60,6 +75,9 @@ func _process(_delta: float) -> void:
 	if number == _last or number == 0:
 		return
 	_last = number
+	if request.get("do") == "unload":
+		_unload(str(request.get("id", "")), number)
+		return
 	_stale = false
 	var problem := _handle(request)
 	_api.save_json(ANSWER, {"number": number, "problem": problem, "later": _stale})
@@ -165,10 +183,14 @@ func _load(id: String, folder: String) -> String:
 	_se.mods[id] = record
 	_se.mod_order.erase(id)
 	_se.mod_order.append(id)
+	var there := _nodes()
 	_se._load_single_mod(record)
+	_made[id] = _new_nodes(there)
 	var good: bool = record["status"] == "loaded"
 	if good:
 		_refresh(dir, manifest.get("packs"))
+		_late.append(id)
+		_api.save_json(LATE, {"late": _late})
 		# Otherwise it would be off again after a reload, and in a battle's own process.
 		var off = _se.config.get("disabled_mods")
 		if off is Array and id in off:
@@ -179,10 +201,116 @@ func _load(id: String, folder: String) -> String:
 		_se.mods.erase(id)
 		_se.mod_order.erase(id)
 	_se.mods_changed.emit()
+	_refresh_menu()
+	return "" if good else "DefiladeSE couldn't load it: %s" % str(record["error"])
+
+# A battle in a process of its own starts all mods anew. Those that came late in the window have
+# to come last here too, or two that change the same thing would end up differently. This mod
+# is the first, and DefiladeSE holds on to its list of switched off mods while it goes through
+# the others. So the late ones are on that list until then, but not in the settings, which
+# another mod could save meanwhile.
+func _same_order() -> void:
+	var late = _read(LATE).get("late")
+	var list = _se.config.get("disabled_mods")
+	if not late is Array or not list is Array or not _se.has_method("_load_single_mod"):
+		return
+	late = late.filter(func(id): return id is String and not id in list)
+	if late.is_empty():
+		return
+	_se.config["disabled_mods"] = list.duplicate()
+	list.append_array(late)
+	_se.mods_changed.connect(_load_late.bind(late), CONNECT_ONE_SHOT)
+
+func _load_late(late: Array) -> void:
+	for id in late:
+		var record = _se.mods.get(id)
+		if record is Dictionary and record.get("status") == "disabled":
+			_se.mod_order.erase(id)
+			_se.mod_order.append(id)
+			record["status"] = "pending"
+			_se._load_single_mod(record)
+
+# Takes a mod out of the running game. It cleans up after itself, DefiladeSE removes what it
+# knows of, and then `taken.gd` looks for what is left. Battles are over by then, and with them
+# most of what mods change.
+func _unload(id: String, number: int) -> void:
+	var problem := _busy()
+	var known = _se.mods.get(id)
+	if problem == "" and (not known is Dictionary or known.get("status") != "loaded"):
+		problem = "It isn't running."
+	for other in _se.mods if problem == "" else []:
+		var needs = _se.mods[other].get("manifest", {}).get("depends")
+		if _se.mods[other].get("status") == "loaded" and needs is Array and id in needs:
+			problem = "%s needs it. Take that out first." % str(_se.mods[other].manifest.get("name", other))
+	if problem != "":
+		_api.save_json(ANSWER, {"number": number, "problem": problem})
+		return
+	_taking = true
+	var texts := []
+	_scripts_of(str(known.dir), texts)
+	var left := []
+	# Godot can't take a pack away again.
+	var packs = known.get("manifest", {}).get("packs")
+	if packs is Array and not packs.is_empty() or texts.any(func(t): return "load_resource_pack" in t or "mount_pack" in t):
+		left.append("files that take the place of the game's")
+	var own: Array = known.get("nodes", []).duplicate()
+	known = null
+	var there := _nodes()
+	_se.unload_mod(id)
+	# They are only deleted at the end of the frame, and would work on until then.
+	for node in own:
+		if is_instance_valid(node):
+			node.process_mode = Node.PROCESS_MODE_DISABLED
+	# Some mods build their things anew while they clean up.
+	var made: Array = _made.get(id, [])
+	made.append_array(_new_nodes(there))
+	_made.erase(id)
+	_se.mods.erase(id)
+	_se.mod_order.erase(id)
+	# Off until the manager has moved it, in case a match starts in between.
+	_hold(id)
+	_late.erase(id)
+	_api.save_json(LATE, {"late": _late})
+	_se.mods_changed.emit()
+	_refresh_menu()
+	# What was freed is gone at the end of a frame, and mods may finish something in the next.
+	for i in 5:
+		await get_tree().process_frame
+	# Nobody else can have made these, so they go too.
+	for number_of_node in made:
+		var node = instance_from_id(number_of_node)
+		if is_instance_valid(node) and not node.is_queued_for_deletion():
+			node.queue_free()
+	await get_tree().process_frame
+	if _taken:
+		left.append_array(_taken.left(texts))
+	else:
+		left.append("something this couldn't check")
+	_api.save_json(ANSWER, {"number": number, "problem": "", "left": left})
+	_taking = false
+
+# Everything outside DefiladeSE, which looks after its own.
+func _nodes(from: Node = get_tree().root, into := {}) -> Dictionary:
+	if from != _se:
+		into[from.get_instance_id()] = true
+		for child in from.get_children(true):
+			_nodes(child, into)
+	return into
+
+func _new_nodes(before: Dictionary) -> Array:
+	return _nodes().keys().filter(func(n): return not before.has(n))
+
+func _scripts_of(dir: String, texts: Array) -> void:
+	for file in DirAccess.get_files_at(dir):
+		if file.get_extension() == "gd":
+			texts.append(FileAccess.get_file_as_string(dir.path_join(file)))
+	for folder in DirAccess.get_directories_at(dir):
+		_scripts_of(dir.path_join(folder), texts)
+
+func _refresh_menu() -> void:
 	var menu = _se.get("_mod_menu")
 	if is_instance_valid(menu) and menu.has_method("refresh_all"):
 		menu.refresh_all()
-	return "" if good else "DefiladeSE couldn't load it: %s" % str(record["error"])
 
 # What the game loaded before the mod's packs came stays as it was, although the battle's own
 # process finds the new files. So those are loaded again, into the same objects, and whatever

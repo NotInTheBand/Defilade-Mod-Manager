@@ -3,7 +3,7 @@
 
 // `list` holds { id, name, version, linked, open }, as it was when the window opened.
 // `preset` is the name of a preset kept for later, if the list was pasted while the game ran.
-let getting = { title: "", list: [], opened: new Set(), note: "", preset: "", partly: new Set(), loaded: new Set() };
+let getting = { title: "", list: [], opened: new Set(), note: "", preset: "", partly: new Set(), remains: new Set() };
 
 const gotten = (item) => view.mods.find((m) => m.id === item.id && !m.problem);
 const toGet = () => getting.list.filter((i) => !gotten(i));
@@ -11,7 +11,7 @@ const toTurnOn = () => canTurnOn(getting.list.map(gotten).filter(Boolean));
 
 function getMissing(title, list, preset = "") {
   closeMenus();
-  getting = { title, list, opened: new Set(), note: "", preset, partly: new Set(), loaded: new Set() };
+  getting = { title, list, opened: new Set(), note: "", preset, partly: new Set(), remains: new Set() };
   showMissing();
 }
 
@@ -46,8 +46,6 @@ const toLoad = () => (view.live_problem ? [] : getting.list.map(copyOf).filter((
 // Runs in another version, or only partly. A running game can't change that. Or nothing can be loaded into it.
 const toRestart = () => getting.list.filter((i) => copyOf(i)
   && (copyOf(i).enabled ? isOther(i, copyOf(i)) || getting.partly.has(i.id) : view.live_problem));
-// A mod loaded into the game comes last there. The battle's own process, and the next start, use the usual order.
-const outOfOrder = () => getting.list.filter((i) => getting.loaded.has(i.id) && copyOf(i)?.enabled && hasClash(copyOf(i)) && !toRestart().includes(i));
 const notListed = () => view.mods.filter((m) => m.enabled && !getting.list.some((i) => i.id === m.id));
 
 function showMissing() {
@@ -93,7 +91,7 @@ function gameRow(item, mod) {
 
 function gameText(left, ready) {
   const restart = toRestart().map((i) => i.name);
-  const mixed = outOfOrder().map((i) => i.name);
+  const mixed = outOfOrder().map((m) => m.name);
   const extra = notListed().map((m) => m.name);
   return [
     view.live_problem && `Mods can't be loaded into this game. ${view.live_problem}`,
@@ -103,9 +101,39 @@ function gameText(left, ready) {
     ready && `${count(ready, "mod")} can be loaded into the running game now.`,
     !left && !ready && !restart.length && "All of them are on in the running game.",
     restart.length && `${named(restart)} ${restart.length === 1 ? "needs" : "need"} a restart: close Defilade, choose the preset ${getting.preset} and press Play.`,
-    mixed.length && `${named(mixed)} ${mixed.length === 1 ? "changes" : "change"} the same things as another mod. Restart before the match, so that they load in the usual order.`,
+    mixed.length && `${named(mixed)} ${mixed.length === 1 ? "changes" : "change"} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
+    getting.remains.size && `${named([...getting.remains])} left something behind in the game. Restart before the match.`,
     extra.length && `You also have ${someOf(extra)} on, which ${extra.length === 1 ? "isn't" : "aren't"} on the list.`,
   ].filter(Boolean);
+}
+
+// Takes out what the list doesn't name. The game refuses a mod that another one still needs, so
+// those get another try once the other one is out.
+async function takeOutOthers() {
+  $("missing").close();
+  let waiting = notListed();
+  let failed = [];
+  let done = 0;
+  await run(async () => {
+    for (let before = -1; waiting.length && done > before;) {
+      before = done;
+      failed = [];
+      const again = [];
+      for (const mod of waiting) {
+        say(`Taking out ${mod.name}…`);
+        try {
+          if ((await invoke("take_out", { key: keyOf(mod) })).length) getting.remains.add(mod.name);
+          done++;
+        } catch (e) {
+          failed.push(String(e));
+          again.push(mod);
+        }
+      }
+      waiting = again;
+    }
+  });
+  getting.note = [done && `Took ${count(done, "mod")} out of the game.`, ...failed].filter(Boolean).join(" ");
+  showMissing();
 }
 
 // The next one whose page wasn't opened yet, or the first again.
@@ -130,6 +158,8 @@ function drawMissing() {
   $("missing-on").disabled = view.running && !live;
   $("missing-on").textContent = live ? `Load ${count(off, "mod")} into the game` : `Turn on ${count(off, "mod")}`;
   $("missing-on").classList.toggle("primary", !left);
+  $("missing-out").hidden = !live || !view.live || Boolean(view.live_problem) || !notListed().length;
+  $("missing-out").textContent = `Take out ${count(notListed().length, "mod")} not on the list`;
   $("missing-next").hidden = !left;
   $("missing-next").textContent = getting.opened.size ? "Open next page" : "Open first page";
   $("missing-close").textContent = left ? "Later" : "Close";
@@ -161,7 +191,7 @@ async function loadListed() {
       try {
         if (unasked(checkOf(next)).length) await trust(next);
         if (await invoke("load_now", { key: keyOf(next) })) getting.partly.add(next.id);
-        getting.loaded.add(next.id);
+        late.add(next.id);
         done++;
       } catch (e) {
         failed.push(String(e));
@@ -182,4 +212,5 @@ $("missing-on").onclick = async () => {
   getting.note = $("message").classList.contains("error") ? $("message-text").textContent : "";
   if (toGet().length || toTurnOn().length) showMissing();
 };
+$("missing-out").onclick = takeOutOthers;
 $("missing-close").onclick = () => $("missing").close();

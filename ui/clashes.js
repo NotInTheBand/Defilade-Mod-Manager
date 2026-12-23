@@ -177,6 +177,7 @@ async function checkClashes() {
     drawDetails();
     drawIssues();
     drawClashes();
+    if ($("missing").open) drawMissing();
   });
   // What had the focus can be gone, now that it is settled.
   if (inPanel && clashes.open && document.activeElement === document.body) document.querySelector('[data-focus="close clashes"]').focus();

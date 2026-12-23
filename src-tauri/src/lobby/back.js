@@ -54,7 +54,7 @@ addEventListener("DOMContentLoaded", () => {
     if (getting.preset) where = await invoke("lobby_here").catch(() => where);
     if (now !== turn) return; // Drawn again since.
     const left = toGet().length;
-    const needed = toRestart().length + outOfOrder().length + notListed().length;
+    const needed = toRestart().length + outOfOrder().length + notListed().length + getting.remains.size;
     const close = where.open && left && !view.adding;
     const restart = where.open && !left && needed;
     const shown = Boolean(close || restart || where.left);

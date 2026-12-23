@@ -609,12 +609,14 @@ fn is_trusted(m: &Candidate, trusted: &Trusted) -> bool {
 /// Mods that wait in the downloads folder. Installs nothing.
 #[tauri::command(async)]
 fn new_downloads(app: AppHandle, busy: State<Busy>) -> Result<Vec<Download>> {
-    let trusted = Trusted::read(&config_dir(&app)?.join(TRUSTED));
+    let trusted = read_trusted(&app)?;
     let Some(dir) = dirs::download_dir() else {
         return Ok(vec![]);
     };
-    change(&app, &busy, |game| {
+    change_or_add(&app, &busy, |game, running| {
         let mut found = scan::downloads(game, &dir);
+        // The game may be using the installed copy of any other.
+        found.retain(|d| !running || d.found.state == scan::State::New);
         for d in &mut found {
             d.found.trusted = is_trusted(&d.found, &trusted);
         }
@@ -781,6 +783,17 @@ fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<bool> {
     }
     let m = live::load(&game, &key)?;
     Ok(live::needs_restart(&game, &m))
+}
+
+/// Takes a mod out of the running game and turns it off. Returns what it may have left behind.
+#[tauri::command(async)]
+fn take_out(app: AppHandle, busy: State<Busy>, key: Key) -> Result<Vec<String>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    if !session::game_running(game.build) || !session::guarded(&game) {
+        return Err("Start Defilade with Play here first".into());
+    }
+    live::unload(&game, &key)
 }
 
 #[tauri::command(async)]
@@ -1825,6 +1838,7 @@ fn main() {
             put_back_mod,
             set_all_enabled,
             load_now,
+            take_out,
             remove,
             reorder,
             mod_settings,

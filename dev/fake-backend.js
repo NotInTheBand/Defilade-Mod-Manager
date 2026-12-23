@@ -317,8 +317,14 @@ const commands = {
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
+  take_out: ({ key }) => {
+    const mod = find({ key });
+    mod.active_folder = mod.enabled = false;
+    return mod.id === "winter" ? ["vehicle.gd: snow", "files that take the place of the game's"] : [];
+  },
   new_downloads: () => {
     if (state === "nogame") return [];
+    if (running) return [wait("smoke", "Better Smoke", "1.3", "new", null, 1)];
     if (state === "first") return !none ? [] : [{ ...wait("DefiladeSE", "DefiladeSE", "1.2.1", "new", null, 1) }];
     return [
       ...(mods.find((m) => m.id === "radio")?.version === "1.1.0" ? [wait("radio", "Quiet Radio Chatter", "1.2.0", "newer", "1.1.0", 2)] : []),
