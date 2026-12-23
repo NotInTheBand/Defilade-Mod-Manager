@@ -30,7 +30,7 @@ fn stops_a_running_game_and_says_so() {
     let guard = std::thread::spawn({
         let dir = dir.clone();
         let accepted = accepted.clone();
-        move || session::guard(&dir, Some(&accepted))
+        move || session::guard(&dir, Some(&accepted), None)
     });
     let begun = Instant::now();
     // As Play does, because the guard has to see how things were before the game.

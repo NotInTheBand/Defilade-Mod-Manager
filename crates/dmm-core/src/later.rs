@@ -6,6 +6,7 @@
 //! new and never who did it.
 
 use crate::{report::now, text::one_line};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
@@ -20,7 +21,7 @@ const MAX_TEXT: usize = 300;
 /// What is in one place, by name. For a file, a fingerprint of what is in it.
 type Found = BTreeMap<String, Entry>;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Entry {
     print: String,
     /// What it starts, where that can be said in a line.
@@ -30,11 +31,39 @@ struct Entry {
 /// By what the window calls each place. Nothing for one that can't be read.
 type Places = BTreeMap<String, Option<Found>>;
 
+/// What takes too long to look at after pressing Play, and when that was done, in seconds.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Slow {
+    places: Places,
+    done: u64,
+}
+
+impl Slow {
+    /// Takes about a second on Windows.
+    pub fn look() -> Slow {
+        Slow {
+            places: look_slowly(),
+            done: now(),
+        }
+    }
+
+    pub fn is_older_than(&self, seconds: u64) -> bool {
+        now().saturating_sub(self.done) > seconds
+    }
+
+    /// If the look ended after the game started, a mod may have been faster.
+    fn place(&self, name: &str, started: u64) -> Option<&Found> {
+        let found = self.places.get(name)?.as_ref();
+        found.filter(|_| self.done < started)
+    }
+}
+
 /// How it was before a game with mods.
 pub(crate) struct Later {
     places: Places,
-    /// What takes too long to wait for after pressing Play, and when that was done.
-    slow: JoinHandle<(Places, u64)>,
+    slow: JoinHandle<Slow>,
+    /// From before Play was pressed, for a game that starts sooner than `slow` is done.
+    early: Option<Slow>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -46,31 +75,43 @@ pub(crate) struct Changes {
 }
 
 impl Later {
-    pub fn take() -> Later {
+    pub fn take(early: Option<Slow>) -> Later {
         Later {
             places: look(),
-            slow: std::thread::spawn(|| (look_slowly(), now())),
+            slow: std::thread::spawn(Slow::look),
+            early,
         }
     }
 
     /// `started` is when the game did, in seconds.
     pub fn changes(self, started: u64) -> Changes {
-        let mut before = self.places;
-        if let Ok((mut slow, done)) = self.slow.join() {
-            forget_late(&mut slow, done, started);
-            before.extend(slow);
-        }
-        let mut now = look();
-        now.extend(look_slowly());
-        compare(&before, &now)
+        let mut changes = compare(&self.places, &look());
+        let slow = self.slow.join().ok();
+        let slow = compare_slow(slow.as_ref(), self.early.as_ref(), &look_slowly(), started);
+        changes.lines.extend(slow.lines);
+        changes.unread.extend(slow.unread);
+        changes
     }
 }
 
-/// If the look ended after the game started, a mod may have been faster.
-fn forget_late(slow: &mut Places, done: u64, started: u64) {
-    if done >= started {
-        slow.values_mut().for_each(|found| *found = None);
+fn compare_slow(slow: Option<&Slow>, early: Option<&Slow>, now: &Places, started: u64) -> Changes {
+    let mut changes = Changes::default();
+    for (name, now) in now {
+        let from = |look: Option<&Slow>| look.and_then(|l| l.place(name, started)).cloned();
+        let in_time = from(slow);
+        let maybe_before = in_time.is_none();
+        let before = in_time.or_else(|| from(early));
+        let one = |found: Option<Found>| Places::from([(name.clone(), found)]);
+        let mut found = compare(&one(before), &one(now.clone()));
+        if maybe_before {
+            for line in &mut found.lines {
+                line.push_str(" (maybe from shortly before you played)");
+            }
+        }
+        changes.lines.extend(found.lines);
+        changes.unread.extend(found.unread);
     }
+    changes
 }
 
 fn compare(before: &Places, now: &Places) -> Changes {
@@ -382,12 +423,30 @@ mod tests {
     }
 
     #[test]
-    fn a_slow_look_counts_only_if_it_ended_before_the_start() {
-        for (done, counts) in [(9, true), (10, false), (11, false)] {
-            let mut slow = Places::from([("Slow".to_string(), Some(Found::new()))]);
-            forget_late(&mut slow, done, 10);
-            assert_eq!(slow["Slow"].is_some(), counts, "{done}");
-        }
+    fn a_game_that_starts_quickly_is_compared_with_an_earlier_look() {
+        let places = |names: &str| Places::from([("Task".to_string(), Some(task_names(names)))]);
+        let look = |names, done| Slow {
+            places: places(names),
+            done,
+        };
+        let (one, two) = ("\"\\one\"", "\"\\one\"\n\"\\two\"");
+        let now = places("\"\\one\"\n\"\\two\"\n\"\\odd\"");
+        let compared = |slow, early: Option<Slow>| {
+            let early = early.map(|e| serde_json::to_vec(&e).unwrap());
+            let early = early.map(|e| serde_json::from_slice::<Slow>(&e).unwrap());
+            let changes = compare_slow(Some(&slow), early.as_ref(), &now, 10);
+            (changes.lines, changes.unread.len())
+        };
+        let sure = vec!["Task, odd".to_string()];
+        assert_eq!(compared(look(two, 9), Some(look(one, 1))), (sure, 0));
+        let unsure =
+            ["odd", "two"].map(|n| format!("Task, {n} (maybe from shortly before you played)"));
+        assert_eq!(
+            compared(look(two, 10), Some(look(one, 1))),
+            (unsure.to_vec(), 0)
+        );
+        assert_eq!(compared(look(two, 10), None), (vec![], 1));
+        assert_eq!(compared(look(two, 11), Some(look(one, 10))), (vec![], 1));
     }
 
     #[test]

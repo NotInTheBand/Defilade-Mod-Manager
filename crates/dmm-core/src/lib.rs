@@ -17,7 +17,7 @@ mod files;
 pub mod game;
 pub mod install;
 pub mod keys;
-mod later;
+pub mod later;
 mod mac;
 pub mod manager;
 pub mod mistakes;
