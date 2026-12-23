@@ -1,8 +1,8 @@
 // The page for The Scenario Box: scenarios with what they need, and the lobbies the game saw last.
-// Loaded after main.js, which it builds on.
+// Loaded after main.js and pages.js, which it builds on.
 
 const BOX = "scenario_box";
-let scenes = { open: false, list: [], seen: null, error: "" };
+let scenes = { list: [], seen: null, error: "" };
 let scenesDrawn = "";
 let looking = 0; // When the game was asked to look for lobbies, until it has.
 
@@ -20,7 +20,7 @@ async function readScenes() {
 }
 
 async function readLobbies() {
-  if (!scenes.open || document.hidden || scenes.error) return;
+  if (openTab !== "scenarios" || document.hidden || scenes.error) return;
   try {
     const seen = await invoke("lobby_list");
     if (looking && (seen && seen.age < (Date.now() - looking) / 1000 + 1 || Date.now() - looking > 15000)) {
@@ -35,13 +35,7 @@ async function readLobbies() {
 }
 setInterval(readLobbies, 2000);
 
-function showScenes(open) {
-  scenes.open = open;
-  if (open) picked = null;
-  scenesDrawn = "";
-  draw();
-  if (open) readScenes();
-}
+const fits = (...texts) => texts.join(" ").toLowerCase().includes($("scenes-find").value.trim().toLowerCase());
 
 // ---- What a scenario needs ----
 
@@ -160,7 +154,7 @@ function lobbyCard(lobby, i) {
 
 function drawLobbies() {
   const { seen } = scenes;
-  const lobbies = (seen?.lobbies ?? []).filter((l) => matches(`${l.title} ${l.about}`)).sort((a, b) => b.people - a.people);
+  const lobbies = (seen?.lobbies ?? []).filter((l) => fits(l.title, l.about)).sort((a, b) => b.people - a.people);
   const top = popular(seen?.lobbies ?? []);
   const find = button("find-lobbies", "", findLobbies, icon("refresh"), looking ? "Looking…" : "Look again");
   find.disabled = !canAskGame() || Boolean(looking);
@@ -179,27 +173,20 @@ function drawLobbies() {
 
 function drawScenes() {
   const there = Boolean(boxMod());
-  if (!there) scenes.open = false;
-  $("scenes-button").hidden = !there;
-  $("scenes-button").setAttribute("aria-pressed", scenes.open);
-  $("scenarios").hidden = !scenes.open;
-  document.querySelector("main").hidden = scenes.open;
-  if (!scenes.open) return;
+  $("tab-scenarios").hidden = !there;
+  if (!there && openTab === "scenarios") showTab("mods");
+  if (openTab !== "scenarios") return;
   const { seen, error } = scenes;
-  const list = scenes.list.filter((s) => matches(`${s.title} ${s.group} ${s.about}`));
+  const list = scenes.list.filter((s) => fits(s.title, s.group, s.about));
   // The age only counts in the way it is shown.
-  const now = JSON.stringify([list, seen?.lobbies, seen && ago(seen.age), error, looking, $("filter").value, view.running, view.guarded, view.mods.map((m) => m.enabled)]);
+  const now = JSON.stringify([list, seen?.lobbies, seen && ago(seen.age), error, looking, $("scenes-find").value, view.running, view.guarded, view.mods.map((m) => m.enabled)]);
   if (now === scenesDrawn) return;
   scenesDrawn = now;
   keepFocus(() => {
     $("scenes-list").replaceChildren(
-      el("div", "scenes-head", el("h2", "", "Scenarios")),
       ...(error ? [el("p", "warn", error)] : list.length ? list.map(sceneCard) : [el("p", "muted", scenes.list.length ? "No scenario fits the filter." : "No scenarios yet. Drag a scenario's file onto this window to add it.")]));
     $("lobby-list").replaceChildren(...drawLobbies());
   });
 }
 
-$("scenes-button").onclick = () => showScenes(!scenes.open);
-$("filter").addEventListener("input", drawScenes);
-// Its panel is beside the list of mods.
-$("clash-link").addEventListener("click", () => scenes.open && showScenes(false));
+$("scenes-find").oninput = drawScenes;

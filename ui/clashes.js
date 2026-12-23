@@ -132,6 +132,7 @@ function drawClashes() {
 
 function toggleClashes(open) {
   clashes.open = open;
+  if (openTab !== "mods") showTab("mods");
   if (open) picked = null;
   draw();
   (open ? document.querySelector('[data-focus="close clashes"]') : $("clash-link")).focus();
@@ -164,4 +165,4 @@ async function checkClashes() {
   if (inPanel && clashes.open && document.activeElement === document.body) document.querySelector('[data-focus="close clashes"]').focus();
 }
 
-$("clash-link").onclick = () => toggleClashes(!clashes.open);
+$("clash-link").onclick = () => toggleClashes(openTab !== "mods" || !clashes.open);

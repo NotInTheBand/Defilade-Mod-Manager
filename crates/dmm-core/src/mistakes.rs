@@ -11,6 +11,8 @@ use crate::{
     extender,
     game::Game,
     mods::{self, read_strict_json, Mod},
+    order::Key,
+    pages, settings,
     text::{json_from_godot, without_user_name},
     unpack::holds,
     Result,
@@ -84,7 +86,15 @@ pub fn check(game: &Game, config: &Config) -> Checked {
             });
         };
         check_manifest(m, &dir, &mut add);
-        for script in scripts_in(&dir) {
+        let its_own = scripts_in(&dir);
+        if pages::has(&dir) {
+            let known = settings::list(game, &Key::of(m)).unwrap_or_default();
+            let text: Vec<_> = its_own.iter().map(|s| s.text.as_str()).collect();
+            for (text, sure) in pages::mistakes(&dir, &known, &text.join("\n")) {
+                add(pages::FILE, None, text, sure);
+            }
+        }
+        for script in its_own {
             check_script(&script, &dir, &functions, &mut add);
             scripts.push((m.id.clone(), script));
         }

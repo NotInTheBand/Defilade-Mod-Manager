@@ -31,6 +31,8 @@ pub enum Kind {
     Choice,
     /// Exists, but its choices are only known while the game runs.
     InGame,
+    /// A button in the F9 menu. It has no value.
+    Action,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -44,6 +46,12 @@ pub struct Setting {
     pub max: Option<f64>,
     pub step: Option<f64>,
     pub options: Vec<String>,
+    /// What the mod starts with, if its script says so in place.
+    pub default: Option<Value>,
+    /// Differs from that default. False if the default isn't known.
+    pub changed: bool,
+    /// The mod is told at once when this changes in a running game.
+    pub at_once: bool,
 }
 
 fn find(game: &Game, key: &Key) -> Result<Mod> {
@@ -63,12 +71,17 @@ pub fn list(game: &Game, key: &Key) -> Result<Vec<Setting>> {
     Ok(describe(&scripts, saved))
 }
 
-/// Saves one value. The game has to be closed, because it overwrites this file.
-pub fn set(game: &Game, key: &Key, setting: &str, value: Value) -> Result<()> {
+/// One of a mod's settings, and the mod's id.
+pub(crate) fn one(game: &Game, key: &Key, setting: &str) -> Result<(String, Setting)> {
     let known = list(game, key)?.into_iter().find(|s| s.key == setting);
     let known = known.ok_or("That setting is no longer there")?;
+    Ok((find(game, key)?.id, known))
+}
+
+/// Saves one value. The game has to be closed, because it overwrites this file.
+pub fn set(game: &Game, key: &Key, setting: &str, value: Value) -> Result<()> {
+    let (id, known) = one(game, key, setting)?;
     let value = known.accept(value)?;
-    let id = find(game, key)?.id;
     change_config(game, |config| {
         for part in [&config["mod_settings"], &config["mod_settings"][&id]] {
             if !part.is_object() && !part.is_null() {
@@ -76,6 +89,28 @@ pub fn set(game: &Game, key: &Key, setting: &str, value: Value) -> Result<()> {
             }
         }
         config["mod_settings"][&id][setting] = value;
+        Ok(())
+    })
+}
+
+/// Lets the mod use its own defaults again, for one setting or for all of them. Other things a
+/// mod keeps among its settings stay. The game has to be closed.
+pub fn reset(game: &Game, key: &Key, setting: Option<&str>) -> Result<()> {
+    let id = find(game, key)?.id;
+    let known = list(game, key)?;
+    // One without a readable default can come from the saved values alone.
+    let known = known
+        .iter()
+        .filter(|s| setting.map_or(s.default.is_some(), |k| k == s.key));
+    let keys: Vec<&str> = known.map(|s| s.key.as_str()).collect();
+    if !game.loader_config.as_ref().is_some_and(|p| p.exists()) {
+        return Ok(());
+    }
+    change_config(game, |config| {
+        let all = config.get_mut("mod_settings");
+        if let Some(of_mod) = all.and_then(|a| a.get_mut(&id)?.as_object_mut()) {
+            of_mod.retain(|k, _| !keys.contains(&k.as_str()));
+        }
         Ok(())
     })
 }
@@ -183,7 +218,7 @@ impl Setting {
         }
     }
 
-    fn accept(&self, value: Value) -> Result<Value> {
+    pub(crate) fn accept(&self, value: Value) -> Result<Value> {
         let bad = || format!("That value doesn't work for \"{}\"", self.label);
         match self.kind {
             Kind::Bool if value.is_boolean() => Ok(value),
@@ -247,7 +282,7 @@ fn means_off(choice: &str) -> bool {
 }
 
 fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
-    let (mut found, mut buttons) = (Vec::<Setting>::new(), Vec::new());
+    let mut found = Vec::<Setting>::new();
     let mut unclear = false;
     let mut left = MAX_CALLS;
     for text in scripts {
@@ -261,14 +296,11 @@ fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
             if found.iter().any(|s| s.key == key) {
                 continue;
             }
-            match setting(text, &key, &spec, saved.get(&key)) {
-                Some(s) => found.push(s),
-                None => buttons.push(key),
-            }
+            found.push(setting(text, &key, &spec, saved.get(&key)));
         }
     }
     // Anything registered in a way that can't be read still shows up once it has a value.
-    if unclear || found.is_empty() {
+    if unclear || found.iter().all(|s| s.kind == Kind::Action) {
         for (key, value) in saved.as_object().into_iter().flatten() {
             let kind = match value {
                 Value::Bool(_) => Kind::Bool,
@@ -276,7 +308,7 @@ fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
                 Value::String(_) => Kind::Text,
                 _ => continue,
             };
-            if !buttons.contains(key) && !found.iter().any(|s| s.key == *key) {
+            if !found.iter().any(|s| s.key == *key) {
                 found.push(Setting {
                     key: key.clone(),
                     kind,
@@ -287,6 +319,9 @@ fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
                     max: None,
                     step: None,
                     options: vec![],
+                    default: None,
+                    changed: false,
+                    at_once: false,
                 });
             }
         }
@@ -302,13 +337,7 @@ fn readable(key: &str) -> String {
     first.unwrap_or_default() + chars.as_str()
 }
 
-/// None for an "action", which is a button and has no value.
-fn setting(
-    text: &str,
-    key: &str,
-    spec: &[(String, Lit)],
-    saved: Option<&Value>,
-) -> Option<Setting> {
+fn setting(text: &str, key: &str, spec: &[(String, Lit)], saved: Option<&Value>) -> Setting {
     let get = |name: &str| {
         let value = spec.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
         match value {
@@ -335,7 +364,7 @@ fn setting(
         _ => vec![],
     };
     let kind = match (get("type"), words("type").as_deref()) {
-        (_, Some("action")) => return None,
+        (_, Some("action")) => Kind::Action,
         (None, _) | (_, Some("bool")) => Kind::Bool,
         (_, Some("int")) => Kind::Int,
         (_, Some("float")) => Kind::Float,
@@ -343,19 +372,27 @@ fn setting(
         (_, Some("choice")) if !options.is_empty() => Kind::Choice,
         _ => Kind::InGame,
     };
-    let value = saved.cloned().or_else(|| match get("default") {
+    let default = match get("default") {
         Some(Lit::Str(s)) => Some(json!(s)),
         Some(Lit::Num(n)) => Some(json!(n)),
         Some(Lit::Bool(b)) => Some(json!(b)),
+        // What DefiladeSE uses when a mod names none.
+        None => Some(json!(false)),
         _ => None,
-    });
-    let value = match kind {
+    };
+    let fit = |value: Option<Value>| match kind {
         Kind::Bool => json!(value.is_some_and(|v| v.as_bool().unwrap_or(v.as_f64() != Some(0.0)))),
         // Without a known value, the field stays empty instead of showing a wrong one.
         Kind::Int | Kind::Float => value.filter(Value::is_number).unwrap_or_default(),
+        Kind::Action => Value::Null,
         _ => value.filter(Value::is_string).unwrap_or_default(),
     };
-    Some(Setting {
+    let default = default.map(|d| fit(Some(d))).filter(|d| !d.is_null());
+    let value = fit(saved.cloned().or_else(|| default.clone()));
+    // 3 and 3.0 are the same, and the game writes either.
+    let same = |d: &Value| *d == value || (d.is_number() && d.as_f64() == value.as_f64());
+    let changed = !value.is_null() && default.as_ref().is_some_and(|d| !same(d));
+    Setting {
         key: key.into(),
         kind,
         label: words("label").unwrap_or_else(|| readable(key)),
@@ -365,7 +402,10 @@ fn setting(
         max: number("max"),
         step: number("step"),
         options,
-    })
+        default,
+        changed,
+        at_once: spec.iter().any(|(k, _)| k == "callback"),
+    }
 }
 
 type Call = Option<(String, Vec<(String, Lit)>)>;
@@ -679,8 +719,8 @@ func register_setting(key, spec): pass
             &json!({"mode": "Fast (it's \"quick\")", "stale": 1}),
         );
         let keys: Vec<_> = list.iter().map(|s| s.key.as_str()).collect();
-        assert_eq!(keys, ["pitch", "mode", "late", "count", "plain_flag"]);
-        let [pitch, mode, late, count, flag] = &list[..] else {
+        assert_eq!(keys, ["pitch", "mode", "late", "go", "count", "plain_flag"]);
+        let [pitch, mode, late, go, count, flag] = &list[..] else {
             panic!()
         };
         assert_eq!((pitch.kind, &pitch.value), (Kind::Float, &json!(35.3)));
@@ -695,6 +735,11 @@ func register_setting(key, spec): pass
         );
         assert_eq!(mode.value, json!(mode.options[1]));
         assert_eq!(late.kind, Kind::InGame);
+        assert_eq!((go.kind, &go.value), (Kind::Action, &Value::Null));
+        assert_eq!((pitch.changed, mode.changed), (false, true));
+        assert_eq!(mode.default, Some(json!("Slow")));
+        assert_eq!((pitch.at_once, mode.at_once), (true, false));
+        assert_eq!((&count.default, count.changed), (&None, false));
         assert_eq!((count.kind, &count.value), (Kind::Int, &Value::Null));
         assert_eq!(
             (flag.label.as_str(), &flag.value),
@@ -710,7 +755,14 @@ func register_setting(key, spec): pass
             &json!({"b": false, "fog_on": true, "n": 2.5, "x": []}),
         );
         let shown: Vec<_> = list.iter().map(|s| (s.label.as_str(), s.kind)).collect();
-        assert_eq!(shown, [("Fog on", Kind::Bool), ("N", Kind::Float)]);
+        assert_eq!(
+            shown,
+            [
+                ("B", Kind::Action),
+                ("Fog on", Kind::Bool),
+                ("N", Kind::Float)
+            ]
+        );
         assert!(describe(&[], &Value::Null).is_empty());
     }
 
@@ -767,6 +819,30 @@ func register_setting(key, spec): pass
         }
         fs::write(&config, r#"{"mod_settings":[]}"#).unwrap();
         assert!(set(&g, &key, "pitch", json!(40)).is_err());
+    }
+
+    #[test]
+    fn goes_back_to_the_defaults_and_keeps_what_else_a_mod_saved() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "cam", "");
+        fs::write(g.mod_roots[0].join("cam/main.gd"), SCRIPT).unwrap();
+        let key = Key::of(&mods::list(&g)[0]);
+        reset(&g, &key, None).unwrap(); // Nothing was ever saved.
+        let config = g.loader_config.clone().unwrap();
+        let text = r#"{"a":1,"mod_settings":{"cam":{"pitch":35.30,"mode":"x","own":[1],"count":4},"other":{"pitch":2}}}"#;
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, text).unwrap();
+        assert!(!list(&g, &key).unwrap()[0].changed);
+        reset(&g, &key, Some("mode")).unwrap();
+        let saved = |id: &str| read_json(&config).unwrap()["mod_settings"][id].clone();
+        assert_eq!(saved("cam"), json!({"pitch":35.3,"own":[1],"count":4}));
+        reset(&g, &key, None).unwrap();
+        // Its default can't be read, so all at once leaves it.
+        assert_eq!(saved("cam"), json!({"own":[1],"count":4}));
+        reset(&g, &key, Some("count")).unwrap();
+        assert_eq!(saved("cam"), json!({"own":[1]}));
+        assert_eq!(saved("other"), json!({"pitch":2}));
     }
 
     #[test]

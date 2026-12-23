@@ -10,6 +10,7 @@
   <script src="developer.js" defer></script>
   <script src="clashes.js" defer></script>
   <script src="scenarios.js" defer></script>
+  <script src="pages.js" defer></script>
 </head>
 <body>
   <svg hidden aria-hidden="true">
@@ -39,17 +40,24 @@
 
   <h1 class="unseen">Defilade mods</h1>
 
-  <header>
+  <div id="top">
+    <div id="tabs" role="tablist" aria-label="Parts of the manager">
+      <button id="tab-mods" role="tab" aria-selected="true" aria-controls="mods-side">Mods</button>
+      <button id="tab-pages" role="tab" aria-selected="false" aria-controls="pages" tabindex="-1">Mod pages</button>
+      <button id="tab-scenarios" role="tab" aria-selected="false" aria-controls="scenarios" tabindex="-1" hidden>Scenarios</button>
+    </div>
+    <button id="play" class="primary"><svg><use href="#i-play"/></svg><span id="play-text">Play</span></button>
+    <button id="stop" class="primary" hidden><svg><use href="#i-stop"/></svg>Stop game</button>
+  </div>
+
+  <header id="mods-tools">
     <button id="preset" data-menu="presets" aria-expanded="false"><span class="muted">Preset</span><span id="preset-name"></span><svg><use href="#i-down"/></svg></button>
     <button id="save" class="accent" title="Save these changes to the preset" hidden><svg><use href="#i-save"/></svg>Save</button>
     <button id="install" data-menu="adding" aria-expanded="false"><svg><use href="#i-add"/></svg>Add mods</button>
-    <button id="scenes-button" aria-pressed="false" title="Scenarios and open lobbies of The Scenario Box" hidden>Scenarios</button>
     <button id="open" aria-label="Open mods folder" title="Open mods folder"><svg><use href="#i-folder"/></svg></button>
     <button id="refresh" aria-label="Refresh" title="Refresh"><svg><use href="#i-refresh"/></svg></button>
     <button id="options-button" data-menu="options" aria-expanded="false" aria-label="Options" title="Options"><svg><use href="#i-options"/></svg></button>
     <label id="search"><svg><use href="#i-search"/></svg><input id="filter" type="search" aria-label="Filter mods" placeholder="Filter"></label>
-    <button id="play" class="primary"><svg><use href="#i-play"/></svg><span id="play-text">Play</span></button>
-    <button id="stop" class="primary" hidden><svg><use href="#i-stop"/></svg>Stop game</button>
   </header>
 
   <div id="presets" class="menu" hidden>
@@ -98,7 +106,7 @@
 
   <div id="message" role="status" hidden><p id="message-text"></p><button id="message-close" class="bare" aria-label="Dismiss"><svg><use href="#i-close"/></svg></button></div>
 
-  <main>
+  <main id="mods-side">
     <div id="left">
       <div id="scroll">
         <table id="table">
@@ -119,10 +127,23 @@
     <aside id="clashes" aria-label="Mods that clash" hidden></aside>
   </main>
 
-  <section id="scenarios" aria-label="Scenarios and lobbies" hidden>
-    <div id="scenes-list"></div>
+  <main id="scenarios" aria-label="Scenarios and lobbies" hidden>
+    <div>
+      <div class="scenes-head">
+        <h2>Scenarios</h2>
+        <label id="scenes-search"><svg><use href="#i-search"/></svg><input id="scenes-find" type="search" aria-label="Filter scenarios and lobbies" placeholder="Filter"></label>
+      </div>
+      <div id="scenes-list"></div>
+    </div>
     <div id="lobby-list"></div>
-  </section>
+  </main>
+  <main id="pages" hidden>
+    <nav id="pages-side" aria-label="Mods with a page or settings">
+      <label id="pages-search"><svg><use href="#i-search"/></svg><input id="pages-find" type="search" aria-label="Find a setting in any mod" placeholder="Find a setting"></label>
+      <div id="pages-mods"></div>
+    </nav>
+    <div id="page"></div>
+  </main>
 
   <section id="dev" aria-label="Developer log" hidden>
     <div id="dev-options" class="menu" hidden>

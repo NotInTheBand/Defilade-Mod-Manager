@@ -9,7 +9,7 @@ const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
 });
-const bool = (key, label, value) => ({ key, label, kind: "bool", description: "", value, min: null, max: null, step: null, options: [] });
+const bool = (key, label, value) => ({ key, label, kind: "bool", description: "", value, min: null, max: null, step: null, options: [], default: value, at_once: true });
 const number = (key, label, value, min = null, max = null) => ({ ...bool(key, label, value), kind: "int", min, max });
 let mods = [
   mod("sight", "Longer Sight Ranges", "0.9.1", "Marl", "Soldiers and vehicles spot targets from further away.", [number("range", "Extra range (%)", 25, 0, 100), bool("vehicles", "Include vehicles", true)]),
@@ -61,6 +61,35 @@ const find = ({ key }) => {
   return m;
 };
 let running = ["running", "clashrunning", "devgame", "scenariosgame"].includes(state);
+// Pages of mods, as pages.rs works them out.
+const withChanged = (s) => ({ ...s, changed: s.default != null && s.value !== s.default });
+const keyFrom = ({ root, entry, active_folder }) => ({ root, entry, active_folder });
+let began = Date.now() - 754000;
+let times = [["A", 5120, "2026-12-20"], ["B", 2833, "2026-12-21"], ["C", 754, "2026-12-22"]].map(([id, ...cells]) => ({ id, cells }));
+const pageFor = {
+  drone: () => {
+    const seconds = state === "devgame" ? Math.floor((Date.now() - began) / 1000) : null;
+    return { title: "Drone Controls Plus", text: "Waypoints, a return key and a flight log.", live: true, left_out: false, tabs: [
+      { title: "Flights", parts: [
+        { type: "values", items: [{ label: "Seconds in the air", value: seconds }, { label: "Drones ready", value: seconds && 4 }, { label: "Longest flight", value: 5120 }] },
+        { type: "progress", label: "Battery", value: seconds && 100 - (seconds % 100), max: 100 },
+        { type: "buttons", items: [{ label: "Call all drones back", press: "restart", confirm: "" }, { label: "Forget all flights", press: "forget", confirm: "Forget all saved flights? This can't be undone." }] },
+        { type: "heading", text: "Flight log" },
+        { type: "table", columns: ["Seconds", "Day"], rows: times, button: { label: "Remove", press: "remove", confirm: "" }, empty: "" },
+      ] },
+      { title: "Settings", parts: [
+        { type: "settings", keys: ["points", "path", "return", "name", "colour", "size", "sound"] },
+        { type: "text", look: "note", text: "Blue is easiest to see over snow. <b>Not bold</b>" },
+      ] },
+      { title: "Help", parts: [
+        { type: "text", look: "normal", text: "Hold Shift and click on the map to set a waypoint.\nPress R to call a drone back." },
+        { type: "text", look: "warning", text: "Drones without a battery fall down." },
+        { type: "list", items: ["White", "Blue"], empty: "" },
+      ] },
+    ] };
+  },
+  names: () => { throw "This page needs a newer version of the manager."; },
+};
 // Clashes, worked out from the settings and keys below.
 const made = { settings: [], keys: [], used: { F11: "Defilade uses for fullscreen" } };
 const clashing = ["clash", "clashrunning"].includes(state);
@@ -90,6 +119,8 @@ const findClashes = () => {
   }
   return { clashes: list, unread: clashing ? [{ key: { root: 0, entry: "winter", active_folder: true }, name: "Winter Camouflage", file: "winter.pck" }] : [], changes: made };
 };
+// Settings can also be changed while the game runs.
+const changeLive = (action) => (args) => { action(args); };
 const change = (action) => (args) => {
   if (running) throw "Close Defilade first.";
   return action(args);
@@ -262,8 +293,15 @@ const commands = {
   },
   set_all_enabled: change((a) => { for (const m of a.keys.map((key) => find({ key }))) m.active_folder = a.enabled; }),
   remove: change((a) => { const m = find(a); mods = mods.filter((x) => x !== m); }),
-  mod_settings: (a) => find(a).settings,
-  change_setting: change((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),
+  mod_settings: (a) => find(a).settings.map(withChanged),
+  change_setting: changeLive((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),
+  reset_settings: changeLive((a) => { for (const s of find(a).settings) if (!a.setting || a.setting === s.key) s.value = s.default; }),
+  mod_pages: () => mods.filter((m) => m.active_folder && !m.problem).map((m) => ({ ...keyFrom(m), page: Boolean(pageFor[m.id]), settings: m.settings.map(withChanged) })),
+  mod_page: (a) => pageFor[find(a).id](),
+  press_button: ({ button, row }) => {
+    if (button === "restart") began = Date.now();
+    if (button === "remove") times = times.filter((t) => t.id !== row);
+  },
   developer_mode: change(({ on }) => { developer.on = on; }),
   developer_reload_on_save: ({ on }) => { developer.reload = on; },
   developer_find_mistakes: ({ on }) => { developer.find_mistakes = on; },

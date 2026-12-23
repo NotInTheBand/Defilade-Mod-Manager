@@ -13,6 +13,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Saves presets, so you can switch between mod lists.
 - Shares a preset as text you can post in Discord, and makes a preset from one you paste.
 - Changes the order mods load in, and the mods' own settings.
+- Gives each mod a page in a tab of its own, with its settings and whatever else its author puts there.
 - Installs Defilade Script Extender (DefiladeSE), which most mods need, and tells you when a newer version is out.
 - Shows each mod's author, version and Nexus Mods page, and marks the ones with an update.
 - Looks through each mod's files, and warns you before you add one that can do things outside the game.
@@ -131,7 +132,7 @@ A list holds only names, versions and Nexus page numbers. It can't install anyth
 
 ### Scenarios and open lobbies
 
-With our mod The Scenario Box installed, **Scenarios** at the top shows two lists. That mod works without the manager too.
+With our mod The Scenario Box installed, the **Scenarios** tab shows two lists. That mod works without the manager too.
 
 - **Scenarios:** the ones you made, the ones you added, and those that came with the mod, each with the mods it needs. **Play** turns on what is off, after the usual warnings, and starts Defilade with that scenario chosen. You start the battle there.
 - **Open lobbies:** what players had open when your game last looked, how many are in, and which mods each one needs. The manager can't look by itself, because Steam shows lobbies only to the game. So the list says how old it is. While Defilade is at its main menu, **Look again** makes the game look once.
@@ -144,7 +145,17 @@ Mods load from the top of the list down. Drag a mod, or open it and use **Earlie
 
 ### Mod settings
 
-Open a mod to see the same settings as in the F9 menu. You can only change them while the game is closed. The manager reads them from the mod's scripts without running them, so a few can only be changed in the game.
+Open a mod to see the same settings as in the F9 menu. The manager reads them from the mod's scripts without running them, so a few can only be changed in the game.
+
+You can also change them while you play, if you started the game with **Play**. The change goes to the running game as if you had made it in the F9 menu. Some mods only look at a setting when the next battle or the game starts. Nobody has tried this with the real game yet. If you started Defilade from Steam, close it first.
+
+### Mod pages
+
+The **Mod pages** tab lists every mod that is on and has settings. You can find a setting of any mod by its name, undo what you changed until you close the manager, and put a mod back to its own defaults.
+
+A mod can also have a page of its own there, with numbers, tables and buttons. It comes with the mod's zip, so you add it like any mod. The manager draws the page itself: a mod can't run anything in the manager, and its page can only show data from the mod's own folder. Buttons and live numbers work while Defilade runs, started with **Play**.
+
+Do you make mods? [Give your mod a page](docs/mod-pages.md) explains how, with an example to copy.
 
 ### Mods that clash
 

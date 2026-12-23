@@ -852,14 +852,19 @@ async function drawSettings(mod, box) {
   }
   if (!box.isConnected || unsaved(document.activeElement)) return;
   const focus = box.contains(document.activeElement) && document.activeElement.dataset.focus;
-  const note = view.running ? "Close Defilade to change these." : "The same settings as the F9 menu in the game.";
+  const note = view.live ? "Changes go straight to the running game. Some only count from the next battle or start." : view.running ? "Close Defilade to change these." : "The same settings as the F9 menu in the game.";
   box.replaceChildren(...list.map((s) => settingRow(mod, s, box)),
     list.length ? el("p", "note", note) : el("p", "muted", "No settings found for this mod. Some only show up here after you change them in the F9 menu."));
   if (focus) box.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus();
 }
 
-function settingRow(mod, setting, box) {
+// `changed` is told the new value instead of leaving the row as it is.
+function settingRow(mod, setting, box, changed = null) {
   const row = el("label", "setting", el("span", "", setting.label, setting.description && el("small", "", setting.description)));
+  if (setting.kind === "action") {
+    row.append(el("small", "", "A button in the F9 menu"));
+    return row;
+  }
   if (setting.kind === "in_game") {
     row.append(el("small", "", "Change in the game"));
     return row;
@@ -881,7 +886,7 @@ function settingRow(mod, setting, box) {
     }
     input.defaultValue = setting.value ?? "";
   }
-  input.disabled = view.running;
+  input.disabled = view.running && !view.live;
   input.dataset.focus = `setting ${setting.key}`;
   input.onchange = async () => {
     let value = setting.kind === "bool" ? input.checked : number ? input.valueAsNumber : input.value;
@@ -896,10 +901,12 @@ function settingRow(mod, setting, box) {
       say("");
       // Not redrawn, so it can't interrupt typing in the next setting.
       if (input.matches("input:not([type=checkbox])")) input.value = input.defaultValue = String(value);
+      changed?.(value);
     } catch (e) {
       say(String(e), true);
       if (input.matches("input:not([type=checkbox])")) input.value = input.defaultValue;
-      drawSettings(mod, box);
+      if (box) drawSettings(mod, box);
+      else loadPages();
     }
   };
   row.append(input);
@@ -1533,7 +1540,8 @@ async function refresh() {
   if (turn !== loads) return; // A newer refresh has started.
   view = next;
   draw();
-  if (scenes.open) readScenes();
+  if (openTab === "scenarios") readScenes();
+  if (openTab === "pages") loadPages();
   checkFiles();
   // Reading every script takes a while, and nothing here can change while the game runs.
   if (!clashes.found || !(view.running || view.guarded)) checkClashes();
