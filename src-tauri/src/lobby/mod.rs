@@ -2,6 +2,10 @@
 //!
 //! The window's part of `dmm_core::lobby`, only in development builds.
 
+mod marks;
+
+pub use marks::*;
+
 use crate::{change_settings, read_settings};
 use dmm_core::Result;
 use tauri::{plugin::TauriPlugin, AppHandle, Runtime};
