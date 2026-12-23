@@ -32,19 +32,75 @@ pub(crate) fn unpack(archive: &Path, to: &Path) -> Result<()> {
 
 /// Makes every folder, but only writes the files that `want` picks. For a look inside.
 pub(crate) fn unpack_some(archive: &Path, to: &Path, want: Want) -> Result<()> {
+    match format(archive)? {
+        Format::SevenZ => unpack_7z(archive, to, want),
+        Format::Rar => unpack_rar(archive, to, want),
+        Format::Zip => unpack_zip(archive, to, want),
+    }
+}
+
+enum Format {
+    Zip,
+    SevenZ,
+    Rar,
+}
+
+fn format(archive: &Path) -> Result<Format> {
     let mut start = Vec::new();
     let file = ctx(File::open(archive), "Could not open the file")?;
     ctx(
         file.take(8).read_to_end(&mut start),
         "Could not read the file",
     )?;
-    if start.starts_with(b"7z\xBC\xAF\x27\x1C") {
-        unpack_7z(archive, to, want)
+    Ok(if start.starts_with(b"7z\xBC\xAF\x27\x1C") {
+        Format::SevenZ
     } else if start.starts_with(b"Rar!\x1A\x07") {
-        unpack_rar(archive, to, want)
+        Format::Rar
     } else {
-        unpack_zip(archive, to, want)
+        Format::Zip
+    })
+}
+
+/// Whether an archive has a file with such a name, without unpacking anything. For telling mods
+/// from other downloads, so whatever can't be read counts as no.
+pub(crate) fn has_file(archive: &Path, wanted: &dyn Fn(&str) -> bool) -> bool {
+    let is_wanted = |path: &str| wanted(path.rsplit(['/', '\\']).next().unwrap_or_default());
+    match format(archive) {
+        Ok(Format::Zip) => {
+            let zip = File::open(archive).ok();
+            let zip = zip.and_then(|f| zip::ZipArchive::new(f).ok());
+            zip.is_some_and(|z| z.file_names().any(|n| n.is_ok_and(|n| is_wanted(&n))))
+        }
+        Ok(Format::SevenZ) => {
+            use sevenz_rust2::{ArchiveReader, Password};
+            let memory = (MAX_MEMORY / 1024) as usize;
+            let file = File::open(archive).ok();
+            let reader = file.and_then(|f| {
+                ArchiveReader::new_with_memory_limit(f, Password::empty(), memory).ok()
+            });
+            reader.is_some_and(|r| r.archive().files.iter().any(|f| is_wanted(f.name())))
+        }
+        Ok(Format::Rar) => {
+            let rar = rars::ArchiveReader::read_path_with_options(archive, rar_options());
+            rar.is_ok_and(|rar| {
+                let encoding = rar.detect_legacy_name_encoding();
+                rar.members().any(|m| {
+                    let name = m.decoded_name(encoding);
+                    name.is_ok_and(|n| is_wanted(&String::from_utf8_lossy(&n)))
+                })
+            })
+        }
+        Err(_) => false,
     }
+}
+
+fn rar_options<'a>() -> rars::ArchiveReadOptions<'a> {
+    rars::ArchiveReadOptions::new()
+        // Allow for the few headers that aren't files.
+        .with_max_header_count(MAX_FILES as u64 + 100)
+        .with_max_header_bytes(64 * 1024 * 1024)
+        .with_max_rar50_dictionary_bytes(MAX_MEMORY)
+        .with_max_total_output_bytes(MAX_BYTES)
 }
 
 /// Counts what an archive puts on the disk, before it does. A single name can stand for
@@ -275,7 +331,7 @@ fn unpack_7z(archive: &Path, to: &Path, want: Want) -> Result<()> {
 }
 
 fn unpack_rar(archive: &Path, to: &Path, want: Want) -> Result<()> {
-    use rars::{ArchiveReadOptions, ArchiveReader, ErrorKind, ExtractionDecision};
+    use rars::{ArchiveReader, ErrorKind, ExtractionDecision};
     let bad = |e: rars::Error| match e.kind() {
         ErrorKind::PasswordRequired | ErrorKind::BadPassword => PASSWORD.into(),
         // Decryption is left out of our build, and it's the only such feature reading needs.
@@ -283,12 +339,7 @@ fn unpack_rar(archive: &Path, to: &Path, want: Want) -> Result<()> {
         ErrorKind::ResourceLimit => "The archive is too large, or needs too much memory".into(),
         _ => format!("Could not read the .rar file. Try downloading it again. ({e})"),
     };
-    let options = ArchiveReadOptions::new()
-        // Allow for the few headers that aren't files.
-        .with_max_header_count(MAX_FILES as u64 + 100)
-        .with_max_header_bytes(64 * 1024 * 1024)
-        .with_max_rar50_dictionary_bytes(MAX_MEMORY)
-        .with_max_total_output_bytes(MAX_BYTES);
+    let options = rar_options();
     let rar = ArchiveReader::read_path_with_options(archive, options).map_err(bad)?;
     if rar.is_volume() {
         return Err("This .rar is one part of a set, which is not supported. Unpack the set yourself, then zip the mod's folder.".into());

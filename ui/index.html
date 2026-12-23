@@ -78,6 +78,11 @@
     <button id="add-folder" class="row"><svg><use href="#i-folder"/></svg>Choose a folder…</button>
     <button id="new-mod" class="row" hidden><svg><use href="#i-pen"/></svg>Make a new mod…</button>
     <button id="link-mod" class="row" hidden><svg><use href="#i-link"/></svg>Link my mod's folder…</button>
+    <div id="downloads" hidden>
+      <h2 id="downloads-title"></h2>
+      <ul id="download-list" aria-labelledby="downloads-title"></ul>
+      <button id="downloads-add" class="primary"></button>
+    </div>
     <p>Or drag files or folders onto this window.</p>
   </div>
 
@@ -101,6 +106,9 @@
     <h2>Saves</h2>
     <p>Your campaign, saved battles and game settings are copied before each game with mods.</p>
     <button id="saves-open">Put back saves</button>
+    <h2>Removed mods</h2>
+    <p>Mods you remove and versions you replace are kept.</p>
+    <button id="removed-open">Put back a mod</button>
     <h2>Developer mode</h2>
     <label class="tick"><input id="dev-on" type="checkbox">Show tools for making mods</label>
   </div>
@@ -114,7 +122,8 @@
           <thead><tr><th scope="col" class="c-on"><label><input id="all-on" type="checkbox"><span>On</span></label></th><th scope="col" class="c-order" title="The order mods load in, 1 first">Order</th><th scope="col">Mod</th><th scope="col" class="c-version">Version</th><th scope="col" class="c-author">Author</th><th scope="col" class="c-status">Status</th></tr></thead>
           <tbody id="mods"></tbody>
         </table>
-        <div id="empty" hidden><p id="empty-text"></p><button id="empty-choose">Choose folder</button><button id="empty-find"></button></div>
+        <div id="empty" hidden><p>No mods match that filter.</p></div>
+        <section id="start" aria-labelledby="start-title" hidden><h2 id="start-title">Get ready to play with mods</h2><ol id="start-steps"></ol></section>
       </div>
       <div id="chosen" role="group" aria-label="Selected mods" hidden>
         <span id="chosen-count" role="status"></span>
@@ -215,7 +224,7 @@
         <div id="review-rest"></div>
       </div>
       <div class="actions">
-        <p id="review-note" class="muted">Versions you replace move to mods_removed.</p>
+        <p id="review-note" class="muted">You can go back to a version you replace, under Options.</p>
         <button value="no">Cancel</button>
         <button id="review-yes" value="yes" class="primary"></button>
       </div>
@@ -313,6 +322,13 @@
         <button id="confirm-yes" value="yes" class="primary"></button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="removed" class="wide" aria-labelledby="removed-title">
+    <h2 id="removed-title">Removed mods and older versions</h2>
+    <p id="removed-text" class="muted"></p>
+    <ul id="removed-list"></ul>
+    <div class="actions"><button id="removed-close" class="primary">Close</button></div>
   </dialog>
 
   <dialog id="saves" aria-labelledby="saves-title">
