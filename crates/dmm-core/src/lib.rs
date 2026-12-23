@@ -5,6 +5,8 @@
 mod accepted;
 pub mod altered;
 mod beside;
+#[cfg(feature = "lobby-mods")]
+pub mod catchup;
 pub mod changelog;
 pub mod changes;
 pub mod check;

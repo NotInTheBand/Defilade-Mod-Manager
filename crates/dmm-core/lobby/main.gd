@@ -70,6 +70,8 @@ var _scripts := {}
 var _broken := ""
 # asking.gd. Not in the battle's process, where there is nobody to ask.
 var _asking: Node
+# Its "Get missing mods".
+var _catchup: Node
 # In the battle's process: what its window said last.
 var _word := {}
 var _word_file := ""
@@ -125,6 +127,9 @@ func _mod_init(api) -> void:
 		_asking = _api.load_script("asking.gd").new()
 		_asking.setup(_api)
 		add_child(_asking)
+		_catchup = _api.load_script("catchup.gd").new()
+		_catchup.setup(_api, _asking)
+		add_child(_catchup)
 		_tell_mods()
 	_write_state()
 
@@ -138,6 +143,9 @@ func _mod_unload() -> void:
 	# At once, or it would clear what the next one writes beside this player.
 	if _asking != null:
 		_say_outcome("")
+		remove_child(_catchup)
+		_catchup.queue_free()
+		_catchup = null
 		remove_child(_asking)
 		_asking.queue_free()
 		_asking = null

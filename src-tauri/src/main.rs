@@ -1335,6 +1335,24 @@ fn preset_add_list(app: AppHandle, busy: State<Busy>, text: String, name: String
     })
 }
 
+/// Keeps a list as a preset without switching to it, so also while the game runs. Returns its name.
+#[tauri::command(async)]
+fn preset_keep_list(
+    app: AppHandle,
+    busy: State<Busy>,
+    text: String,
+    name: String,
+) -> Result<String> {
+    let list = share::read(&text)?;
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut kept = String::new();
+    change_presets(&app, &game(&app)?, |p, _| {
+        kept = p.keep_list(&name, list)?;
+        Ok(())
+    })?;
+    Ok(kept)
+}
+
 /// Takes a mod that isn't installed out of the current preset.
 #[tauri::command(async)]
 fn preset_forget(app: AppHandle, busy: State<Busy>, id: String) -> Result<()> {
@@ -1429,18 +1447,27 @@ fn open_mods(app: AppHandle) -> Result<()> {
 fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
-    let left_out = start_game(&config_dir(&app)?, &game, found_early(&app), None, false)?;
+    let left_out = start_game(
+        &config_dir(&app)?,
+        &game,
+        found_early(&app),
+        None,
+        false,
+        None,
+    )?;
     show_splash(&app, game);
     Ok(left_out)
 }
 
 /// `ask` is what the snapshot helper does once the game is up. `close` then closes the game.
+/// Steam is asked with `link`, if it has to do more than start the game.
 fn start_game(
     config_dir: &Path,
     game: &Game,
     early: Option<Vec<u8>>,
     ask: Option<&Ask>,
     close: bool,
+    link: Option<String>,
 ) -> Result<saves::LeftOut> {
     if ask.is_some() && extender::status(game) != Status::Installed {
         return Err("Snapshots need DefiladeSE".into());
@@ -1469,7 +1496,7 @@ fn start_game(
             if read_settings_in(config_dir).multiplayer_mods {
                 dmm_core::lobby::prepare(game)?;
             }
-            let link = format!("steam://rungameid/{APP_ID}");
+            let link = link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}"));
             tauri_plugin_opener::open_url(link, None::<&str>).map_err(|e| e.to_string())
         },
     )
@@ -1564,6 +1591,7 @@ fn snapshot_ask(app: AppHandle, busy: State<Busy>, ask: Ask) -> Result<()> {
                 found_early(&app),
                 Some(&ask),
                 false,
+                None,
             )?;
             show_splash(&app, game);
             Ok(())
@@ -1760,7 +1788,9 @@ fn main() {
     #[cfg(feature = "github")]
     let builder = builder.manage(arrived);
     #[cfg(feature = "lobby-mods")]
-    let builder = builder.plugin(lobby::toggle());
+    let builder = builder
+        .plugin(lobby::toggle())
+        .manage(lobby::back::Left::default());
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -1787,6 +1817,12 @@ fn main() {
             lobby::multiplayer_mods,
             #[cfg(feature = "lobby-mods")]
             lobby::set_multiplayer_mods,
+            #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_here,
+            #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_leave,
+            #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_return,
             #[cfg(feature = "lobby-mods")]
             lobby::mod_marks,
             changelog,
@@ -1854,6 +1890,7 @@ fn main() {
             list_saves,
             restore_saves,
             preset_add_list,
+            preset_keep_list,
             preset_forget,
             start_over,
             share_list,

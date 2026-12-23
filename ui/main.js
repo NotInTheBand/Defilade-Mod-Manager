@@ -180,26 +180,32 @@ function withNeeds(mods) {
   return all;
 }
 
+// Asks about mods that reach beyond the game or were taken down. True if there is nothing to ask.
+// `what` is what is about to happen to them, for the question and its button.
+async function sureAbout(mods, what) {
+  const risky = mods.filter((m) => unasked(checkOf(m)).length);
+  const down = mods.filter(takenDown);
+  const doubtful = mods.filter((m) => risky.includes(m) || down.includes(m));
+  if (!doubtful.length) return true;
+  const can = (mod) => unasked(checkOf(mod)).map((f) => `it ${lowerFirst(canDo(f))}`).join("; ");
+  const why = (mod) => {
+    const { said, more } = takenDown(mod) ?? {};
+    const nexus = said && (mods.length === 1 ? `${said} this mod. ${more}` : `${said} it.`);
+    return [nexus, risky.includes(mod) && `The check found that ${can(mod)}.`].filter(Boolean).join(" ");
+  };
+  const question = mods.length === 1
+    ? `${what} ${mods[0].name}? ${why(mods[0])}${risky.length ? " Only go on if you trust whoever made it." : ""}`
+    : `${what} ${count(mods.length, "mod")}? ${doubtful.length === 1 ? "One needs" : `${doubtful.length} need`} a closer look:\n\n${doubtful.map((m) => `${m.name}: ${why(m)}`).join("\n")}\n\nOnly go on if you trust whoever made them.`;
+  return Boolean(await ask(question, what));
+}
+
 async function setAllEnabled(asked, enabled, done = "") {
   const mods = enabled ? withNeeds(asked) : asked;
   const extra = mods.slice(asked.length);
   if (extra.length)
     done = `${done || `Turned on ${named(asked.map((m) => m.name))}`}, and also ${named(extra.map((m) => m.name))}, which ${asked.length === 1 ? "it needs" : "they need"}`;
+  if (enabled && !(await sureAbout(mods, "Turn on"))) return void drawTable();
   const risky = enabled ? mods.filter((m) => unasked(checkOf(m)).length) : [];
-  const down = enabled ? mods.filter(takenDown) : [];
-  const doubtful = mods.filter((m) => risky.includes(m) || down.includes(m));
-  if (doubtful.length) {
-    const what = (mod) => unasked(checkOf(mod)).map((f) => `it ${lowerFirst(canDo(f))}`).join("; ");
-    const why = (mod) => {
-      const { said, more } = takenDown(mod) ?? {};
-      const nexus = said && (mods.length === 1 ? `${said} this mod. ${more}` : `${said} it.`);
-      return [nexus, risky.includes(mod) && `The check found that ${what(mod)}.`].filter(Boolean).join(" ");
-    };
-    const question = mods.length === 1
-      ? `Turn on ${mods[0].name}? ${why(mods[0])}${risky.length ? " Only turn it on if you trust whoever made it." : ""}`
-      : `Turn on ${count(mods.length, "mod")}? ${doubtful.length === 1 ? "One needs" : `${doubtful.length} need`} a closer look:\n\n${doubtful.map((m) => `${m.name}: ${why(m)}`).join("\n")}\n\nOnly turn them on if you trust whoever made them.`;
-    if (!(await ask(question, "Turn on"))) return void drawTable();
-  }
   await run(async () => {
     for (const mod of risky) await trust(mod);
     await invoke("set_all_enabled", { keys: mods.map(keyOf), enabled });
@@ -1574,12 +1580,18 @@ async function readList() {
   }));
   const current = view.presets.list.find((p) => p.current);
   const notes = [];
+  if (list.lost) notes.push(note(`${count(list.lost, "mod")} from this list ${list.lost === 1 ? "is" : "are"} missing in the text. Try copying the whole message again.`));
+  $("paste-name").value = list.name;
+  if (view.running) {
+    $("paste-use").textContent = missing.length ? "Get these mods" : "Continue";
+    notes.push(note("Defilade is running, so nothing is switched yet. The list is kept as a preset, and next you see what you can load into the game."));
+    return $("paste-notes").replaceChildren(...notes);
+  }
   // A list from a stranger must not turn on what the person never accepted.
   const ids = new Set(list.mods.map((m) => m.id));
   const risky = view.mods.filter((m) => !m.enabled && !m.problem && ids.has(m.id) && unasked(checkOf(m)).length);
   if (risky.length) notes.push(el("li", "warn", `This turns on ${risky.map((m) => m.name).join(", ")}, which can do things outside the game. Open ${risky.length === 1 ? "it" : "them"} in the list of mods first to see what.`));
   $("paste-use").textContent = risky.length ? "Make preset anyway" : "Make preset";
-  if (list.lost) notes.push(note(`${count(list.lost, "mod")} from this list ${list.lost === 1 ? "is" : "are"} missing in the text. Try copying the whole message again.`));
   if (view.presets.edited) {
     const save = button("save first", "link", async () => {
       try {
@@ -1595,7 +1607,6 @@ async function readList() {
   }
   notes.push(note("The new preset turns off every mod that isn't on the list. Nothing is downloaded for you."));
   $("paste-notes").replaceChildren(...notes);
-  $("paste-name").value = list.name;
 }
 
 function pasteList(text = "") {
@@ -1618,7 +1629,7 @@ document.addEventListener("paste", (e) => {
   if (!text.includes("Defilade mod list")) return;
   e.preventDefault();
   if (!view.presets) return;
-  if (view.running) return say("Close Defilade to make a preset from that list.", true);
+  if (view.running && !view.live) return say("Close Defilade to make a preset from that list.", true);
   pasteList(text);
 });
 $("paste-close").onclick = () => $("paste").close();
@@ -1626,9 +1637,13 @@ $("paste-text").oninput = readList;
 $("paste-form").onsubmit = async (e) => {
   e.preventDefault();
   const text = $("paste-text").value;
-  const name = $("paste-name").value.trim();
+  let name = $("paste-name").value.trim();
+  const later = view.running;
+  let list;
   try {
-    await invoke("preset_add_list", { text, name });
+    list = await invoke("read_list", { text });
+    if (later) name = await invoke("preset_keep_list", { text, name });
+    else await invoke("preset_add_list", { text, name });
   } catch (error) {
     $("paste-problem").textContent = String(error);
     $("paste-problem").hidden = false;
@@ -1637,6 +1652,10 @@ $("paste-form").onsubmit = async (e) => {
     return;
   }
   $("paste").close();
+  if (later) {
+    await run(async () => {});
+    return getForGame(name, list.mods);
+  }
   picked = null;
   await run(async () => {}, () => `Made the preset ${name}`);
   if (gone().length) getForPreset();
@@ -1670,7 +1689,7 @@ function drawPresets() {
   const { presets, running } = view;
   $("preset").disabled = !presets;
   $("copy-list").disabled = !presets || !(view.mods.some((m) => m.enabled) || presets.gone.length);
-  $("paste-list").disabled = running;
+  $("paste-list").disabled = running && !view.live;
   $("save").hidden = !presets?.edited;
   $("preset-name").textContent = presets?.list.find((p) => p.current).name ?? "";
   $("preset-list").replaceChildren(...(presets?.list ?? []).flatMap((preset) => {
@@ -1839,6 +1858,7 @@ async function refresh() {
     startNote.text = "";
   }
   draw();
+  if ($("missing").open) keepFocus(drawMissing);
   if (openTab === "scenarios") readScenes();
   if (openTab === "pages") loadPages();
   checkFiles();

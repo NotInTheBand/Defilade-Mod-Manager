@@ -229,6 +229,7 @@ func _window() -> void:
 	var Split = load("res://scripts/core/mp_split.gd")
 	_enter(WINDOW)
 	_say("lobby")
+	_check("missing mods can be got from here", _helper()._asking.get_missing.get_connections().size() == 1)
 	_check("both are asked", await _agree(2))
 	_check("both agreed", await _until(func(): return _consent().state() == "yes", 20.0))
 	_check("nothing changes before a match", _state() == "off" and _all(false))
@@ -292,7 +293,7 @@ func _stop(Split: Script) -> void:
 
 func _battle() -> void:
 	load("res://scripts/core/solo_split.gd").i.nonce = NONCE
-	_check("nobody is asked here", _helper()._asking == null)
+	_check("nobody is asked here", _helper()._asking == null and _helper()._catchup == null)
 	await _heard("lobby")
 	_check("hosts", net.host(PORT + 1) == OK)
 	_say("battle-up")
