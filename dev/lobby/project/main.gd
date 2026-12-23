@@ -23,6 +23,9 @@ func _ready() -> void:
 	get_tree().root.add_child.call_deferred(game)
 	await get_tree().process_frame
 	Net = load("res://scripts/core/net.gd")
+	if who == "battle":
+		load("res://scripts/core/solo_split.gd").is_child = true
+		load("res://scripts/core/mp_split.gd").child = true
 	net = Net.new()
 	net.name = "NetSession"
 	Net.session = net
@@ -33,6 +36,9 @@ func _ready() -> void:
 		var script = load("res://scripts/core/%s.gd" % part)
 		script.i = script.new()
 		game.add_child(script.i)
+	var solo = load("res://scripts/core/solo_split.gd")
+	solo.i = solo.new()
+	game.add_child(solo.i)
 	var script := GDScript.new()
 	script.source_code = FileAccess.get_file_as_string(_mods().path_join("DefiladeSE/core/DefiladeSE.gd"))
 	script.reload(false)
@@ -196,3 +202,152 @@ func _stranger() -> void:
 	await _heard("stranger-leave")
 	net.stop()
 	await _until(func(): return false, 0.5)
+
+
+# ---- A normal lobby: the host's window, its battle in a process of its own, and a pal ----
+
+const NONCE := "mp1700000000123456"
+const WINDOW := 21
+const PAL := 22
+const CHATTER := 23
+const LATE := 24
+
+func _lobby() -> Node:
+	return load("res://scripts/core/net_lobby.gd").i
+
+func _enter(id: int) -> void:
+	_lobby().enter(sync.path_join("steam"), id, WINDOW)
+
+func _consent():
+	return _helper()._asking.consent
+
+# As the pop-up does it, once so many are in the lobby.
+func _agree(people: int) -> bool:
+	return await _until(func(): return _consent().people().size() == people and _consent().asks_me() and _consent().answer(true, _consent().question), 20.0)
+
+func _window() -> void:
+	var Split = load("res://scripts/core/mp_split.gd")
+	_enter(WINDOW)
+	_say("lobby")
+	_check("missing mods can be got from here", _helper()._asking.get_missing.get_connections().size() == 1)
+	_check("both are asked", await _agree(2))
+	_check("both agreed", await _until(func(): return _consent().state() == "yes", 20.0))
+	_check("nothing changes before a match", _state() == "off" and _all(false))
+	await _heard("battle-up")
+	_start(Split)
+	_say("ready")
+	_check("a good lobby", await _until(func(): return _state() == "good"))
+	var heard := _answers()
+	_check("the window runs what everybody has and what is for looks", heard.everywhere == false and heard.looks == false)
+	_check("not what belongs to the battle", heard.hosted == true)
+	_check("nor another version, nor the author's no", heard.differs == true and heard.refuses == true)
+	await _heard("battle-good")
+	await _heard("pal-good")
+
+	_check("somebody comes into the lobby", _lobby().put_in(LATE, "Late", {}))
+	_check("mods go off", await _until(func(): return _all(true), 2.0))
+	await _heard("battle-off")
+	await _heard("pal-off")
+	_check("the lobby is bad when they don't answer", await _until(func(): return _state() == "bad"))
+	_lobby().take_out(LATE)
+	await _until(func(): return false, 1.0)
+	_check("for the rest of the match", _state() == "bad" and _all(true))
+	_stop(Split)
+	_say("ended")
+	_check("off after the match", await _until(func(): return _state() == "off") and _all(false))
+
+	# Somebody without the manager answers in chat.
+	_lobby().put_in(CHATTER, "Chatter", {})
+	_check("asked again", await _agree(3) and _consent().state() == "wait")
+	_check("the question is in the chat", await _until(func(): return _lobby().said.any(func(t): return "[Y]" in t), 20.0))
+	await _until(func(): return false, 3.0) # Nobody reads and answers faster, so that wouldn't count.
+	_lobby().link.lobby_message.emit(_lobby().lobby, CHATTER, "yes", 1)
+	_check("a yes in chat counts", await _until(func(): return _consent().state() == "yes", 20.0))
+	await _heard("battle-again")
+	_start(Split)
+	_say("ready-2")
+	_check("good again", await _until(func(): return _state() == "good"))
+	_check("without the mod that not everybody has", _answers().everywhere == true and _answers().looks == false)
+	await _heard("battle-good-2")
+	await _heard("pal-good-2")
+	_stop(Split)
+	_say("over")
+	await _heard("battle-over")
+	await _heard("pal-over")
+	_lobby().leave()
+	await _until(func(): return _state() == "off")
+
+func _start(Split: Script) -> void:
+	_lobby().phase("ready")
+	Split.i.nonce = NONCE
+	Split.i.active = true
+	Split.owner_joining = true
+	net.join("127.0.0.1", PORT + 1)
+
+func _stop(Split: Script) -> void:
+	net.stop()
+	Split.i.active = false
+	Split.owner_joining = false
+	_lobby().phase("open")
+
+func _battle() -> void:
+	load("res://scripts/core/solo_split.gd").i.nonce = NONCE
+	_check("nobody is asked here", _helper()._asking == null and _helper()._catchup == null)
+	await _heard("lobby")
+	_check("hosts", net.host(PORT + 1) == OK)
+	_say("battle-up")
+	_check("the truth until the window has spoken", await _until(func(): return _state() == "wait") and _all(true))
+	_check("good, as the window says", await _until(func(): return _state() == "good", 20.0))
+	_check("both are in", await _until(func(): return net.clients.size() == 2, 20.0))
+	var heard := _answers()
+	_check("the mod for the host runs here", heard.hosted == false and heard.everywhere == false and heard.looks == false)
+	_check("not another version, nor the author's no", heard.differs == true and heard.refuses == true)
+	net.clients[77] = {"stage": 1}
+	await get_tree().process_frame
+	_check("off at once when a third comes in", _all(true))
+	net.clients.erase(77)
+	_check("back when they are gone", await _until(func(): return _answers().hosted == false))
+	_say("battle-good")
+	_check("off with the window", await _until(func(): return _all(true) and _state() != "good", 40.0))
+	_say("battle-off")
+	await _heard("ended")
+	net.stop()
+	await _until(func(): return _state() == "off")
+	_check("the word is gone", await _until(func(): return not FileAccess.file_exists(_helper().word_file(NONCE))))
+	net.host(PORT + 1)
+	_say("battle-again")
+	_check("the next match", await _until(func(): return _state() == "good", 60.0))
+	_check("with the mod for the host", _answers().hosted == false and _answers().everywhere == true)
+	_say("battle-good-2")
+	await _heard("over")
+	_check("off when the window has left", await _until(func(): return _state() != "good" and _all(true)))
+	_say("battle-over")
+	net.stop()
+
+func _pal() -> void:
+	await _heard("lobby")
+	_enter(PAL)
+	_check("is asked", await _agree(2))
+	await _heard("ready")
+	net.join("steam", PORT + 1)
+	_check("a good lobby", await _until(func(): return _state() == "good", 20.0))
+	var heard := _answers()
+	_check("runs what everybody has and what is for looks", heard.everywhere == false and heard.looks == false)
+	_check("not what is for the host", heard.hosted == true and heard.differs == true and heard.refuses == true)
+	_say("pal-good")
+	_check("off with the others", await _until(func(): return _all(true) and _state() != "good", 40.0))
+	_say("pal-off")
+	await _heard("ended")
+	net.stop()
+	_check("off after the match", await _until(func(): return _state() == "off") and _all(false))
+	_check("is asked again", await _agree(3))
+	await _heard("ready-2")
+	net.join("steam", PORT + 1)
+	_check("good again", await _until(func(): return _state() == "good", 20.0))
+	_check("with what is for looks", _answers().looks == false and _answers().everywhere == true)
+	_say("pal-good-2")
+	await _heard("over")
+	net.stop()
+	_lobby().leave()
+	_say("pal-over")
+	await _until(func(): return _state() == "off")
