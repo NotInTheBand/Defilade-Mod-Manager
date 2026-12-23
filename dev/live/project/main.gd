@@ -25,6 +25,10 @@ func _ready() -> void:
 	await get_tree().process_frame
 	print("DefiladeSE ", se.SE_VERSION)
 	var plain: Node = se.mods.plain.instance
+	if Lobby.i.get("state") == null:
+		await _after_an_update()
+		return
+	_check("it finds what it relies on", _state() == "")
 
 	_turn_on("late")
 	game.arena = Node.new()
@@ -32,25 +36,76 @@ func _ready() -> void:
 	game.arena.free()
 	game.arena = null
 	Lobby.i.lobby = 7
-	_check("not in a lobby", "lobby" in await _ask("late") and not _runs("late"))
+	for state in ["starting", "ready", "playing", "something new"]:
+		Lobby.i.state = state
+		_check("not once the match has begun: " + state, "begun" in await _ask("late") and "begun" in await _ask("late", "late", "hold") and not _runs("late"))
 	Lobby.i.lobby = 0
+	Lobby.i.state = "open"
 	_check("loads at the main menu", await _ask("late") == "" and _runs("late"))
 	_check("the other mod keeps running", is_instance_valid(plain) and se.mods.plain.instance == plain)
 	_check("never twice", "already" in await _ask("late") and _copies("late") == 1)
 	_turn_on("child")
 	_check("one that builds on another", await _ask("child") == "" and _runs("child"))
+	Lobby.i.lobby = 7
+	var heard := []
+	se.mods_changed.connect(func(): heard.append(true))
+	_check("in an open lobby it is switched off while its files are moved", await _ask("lobbied", "lobbied", "hold") == "" and "lobbied" in _off())
+	_turn_on("lobbied")
+	_check("and then loads", await _ask("lobbied") == "" and _runs("lobbied") and not "lobbied" in _off())
+	_check("the other mods hear of it", heard.size() == 1)
+	_check("when the manager gives up", await _ask("given_up", "given_up", "hold") == "" and "given_up" in _off() and await _ask("given_up", "given_up", "release") == "" and not "given_up" in _off())
+	_check("the player's own choice stays", await _ask("switched", "switched", "hold") == "" and await _ask("switched", "switched", "release") == "" and "switched" in _off())
+	Lobby.i.lobby = 0
+	var look: Gradient = load("res://look.tres")
+	_pack("looks", "look.tres", '[gd_resource type="Gradient" format=3]\n\n[resource]\noffsets = PackedFloat32Array(0, 0.75)\n')
+	_turn_on("looks")
+	_check("a file the game already uses is loaded again", await _ask("looks") == "" and is_equal_approx(look.offsets[1], 0.75) and _later() == false)
+	var rule = load("res://scripts/rule.gd")
+	rule.kept = "something"
+	_pack("rules", "scripts/rule.gd", "extends RefCounted\nstatic var kept := \"nothing\"\nstatic func says() -> String:\n\treturn \"new\"\n")
+	_turn_on("rules")
+	_check("a script isn't, and the manager is told", await _ask("rules") == "" and rule.kept == "something" and rule.says() == "old" and _later() == true)
 	_turn_on("broken")
 	var said := await _ask("broken")
 	_check("a mistake is told and leaves nothing behind", "main.gd" in said and not se.mods.has("broken") and not "broken" in se.mod_order)
 	_check("one that was switched off under F9", se.mods.switched.status == "disabled" and await _ask("switched") == "" and _runs("switched"))
-	var config = JSON.parse_string(FileAccess.get_file_as_string("user://defiladese_config.json"))
-	_check("and stays on", not "switched" in config.disabled_mods)
+	_check("and stays on", not "switched" in _off())
 	_check("nothing outside the mods folder", "can't be read" in await _ask("late2", "../late"))
 	await _pages()
 	se.reload_all_mods()
 	await get_tree().create_timer(0.6).timeout
-	_check("a reload keeps them, once each", ["plain", "late", "child", "switched"].all(func(id): return _runs(id) and _copies(id) == 1))
+	_check("a reload keeps them, once each", ["plain", "late", "child", "lobbied", "switched"].all(func(id): return _runs(id) and _copies(id) == 1))
 	_check("and what was asked before isn't done again", await _ask("child") == "It is already running.")
+	_done()
+
+# The second run: the game's lobby has another name for its state.
+func _after_an_update() -> void:
+	_check("after an update it says that loading is off", "updated" in _state())
+	_turn_on("late")
+	_check("and refuses", "updated" in await _ask("late") and not _runs("late"))
+	_check("the pages still work", await _tell({"do": "press", "mod": "paged", "key": "add", "row": "x1"}) == "")
+	_done()
+
+func _later():
+	return JSON.parse_string(FileAccess.get_file_as_string(mods.path_join("dmm_live/answer.json"))).later
+
+# The second file keeps Godot from going to the exported version of the first.
+func _pack(id: String, file: String, text: String) -> void:
+	var zip := ZIPPacker.new()
+	zip.open(mods.path_join("../mods_disabled").path_join(id).path_join("files.zip"))
+	for part in [[file, text], [file + ".remap", '[remap]\n\npath="res://%s"\n' % file]]:
+		zip.start_file(part[0])
+		zip.write_file(part[1].to_utf8_buffer())
+		zip.close_file()
+	zip.close()
+
+func _state() -> String:
+	return JSON.parse_string(FileAccess.get_file_as_string(mods.path_join("dmm_live/state.json"))).problem
+
+func _off() -> Array:
+	return JSON.parse_string(FileAccess.get_file_as_string("user://defiladese_config.json")).disabled_mods
+
+func _done() -> void:
 	print("All good." if failed == 0 else "%d failed." % failed)
 	get_tree().quit(mini(failed, 1))
 
@@ -67,9 +122,9 @@ func _copies(id: String) -> int:
 func _turn_on(id: String) -> void:
 	DirAccess.rename_absolute(mods.path_join("../mods_disabled").path_join(id), mods.path_join(id))
 
-func _ask(id: String, folder := id) -> String:
+func _ask(id: String, folder := id, what := "load") -> String:
 	number += 1
-	return await _send({"number": number, "id": id, "folder": folder, "loaded": []}, "request.json", "answer.json")
+	return await _send({"number": number, "do": what, "id": id, "folder": folder, "loaded": []}, "request.json", "answer.json")
 
 func _send(what: Dictionary, request: String, reply: String) -> String:
 	var file := mods.path_join("dmm_live").path_join(request)

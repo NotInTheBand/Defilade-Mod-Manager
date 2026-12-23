@@ -3,3 +3,4 @@ extends Node
 
 static var i
 var lobby := 0
+var state := "open"

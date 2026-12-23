@@ -217,6 +217,22 @@ async function setMany(mods, enabled) {
   return all;
 }
 
+// Into the game that is running.
+async function loadNow(mod) {
+  const risky = unasked(checkOf(mod));
+  if (risky.length) {
+    const what = risky.map((f) => `it ${lowerFirst(canDo(f))}`).join("; ");
+    if (!(await ask(`Load ${mod.name}? The check found that ${what}. Only load it if you trust whoever made it.`, "Load"))) return;
+  }
+  await run(async () => {
+    if (risky.length) await trust(mod);
+    return invoke("load_now", { key: keyOf(mod) });
+  }, (later) => {
+    picked = { ...keyOf(mod), active_folder: true };
+    return `${mod.name} is loaded and stays on.${later ? " A part of it only starts the next time Defilade does." : ""}`;
+  });
+}
+
 async function trust(mod) {
   await invoke("trust_mod", { key: keyOf(mod) });
   checks.asked = "";
@@ -432,7 +448,16 @@ async function install(picks) {
   if (picks.some((p) => p.id === "DefiladeSE") && !$("message").classList.contains("error"))
     say(`${$("message-text").textContent}. It loads your mods, so it isn't in the list with them. Its version and switches are under Options.`);
   if (!added.length) return;
-  if (!$("message").classList.contains("error"))
+  if (view.running) {
+    // Load now is in a mod's details.
+    if (!$("message").classList.contains("error"))
+      say(`${$("message-text").textContent}. To use ${added.length === 1 ? "it" : "one"} in the running game, ${added.length === 1 ? "choose" : "open it and choose"} Load now.`);
+    if (added.length === 1) {
+      $("filter").value = "";
+      picked = keyOf(added[0]);
+      return draw();
+    }
+  } else if (!$("message").classList.contains("error"))
     say(`${$("message-text").textContent}. ${picks.length === 1 ? "It is" : added.length === 1 ? `${added[0].name} is` : "New mods are"} off until you turn ${added.length === 1 ? "it" : "them"} on.`);
   $("filter").value = "";
   choose(added.map(placeOf));
@@ -592,7 +617,7 @@ function onDrag({ payload }) {
   const waiting = $("missing").open && document.querySelectorAll("dialog[open]").length === 1 && !document.body.inert;
   const allowed = (waiting || !occupied()) && paths?.length;
   $("drop").hidden = type !== "enter" || !allowed;
-  $("drop-text").textContent = view.running ? "Close Defilade to add mods" : "Drop to add mods";
+  $("drop-text").textContent = !view.adding ? "Close Defilade to add mods" : "Drop to add mods";
   if (type === "drop" && allowed) (waiting ? addToMissing : addMods)(async () => paths);
 }
 
@@ -904,7 +929,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, clashesOf(mod), markOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, view.live_problem, view.adding, clashesOf(mod), markOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -935,11 +960,10 @@ function drawDetails() {
     }
   }
   if (view.live && !mod.enabled && !mod.problem)
-    body.append(el("div", "alert info", icon("info"), el("span", "", "Defilade is running. At its main menu, this mod can start without a restart. Most mods then count from your next battle."),
-      button("load-now", "link", () => run(() => invoke("load_now", { key: keyOf(mod) }), (later) => {
-        picked = { ...keyOf(mod), active_folder: true };
-        return `${mod.name} is loaded and stays on.${later ? " A part of it only starts the next time Defilade does." : ""}`;
-      }), "Load now")));
+    body.append(el("div", "alert info", icon("info"), el("span", "", view.live_problem
+      ? `Defilade is running, but can't load mods now. ${view.live_problem}`
+      : "Defilade is running. At its main menu, or in a lobby before the match starts, this mod can start without a restart. Most mods then count from your next battle."),
+      !view.live_problem && button("load-now", "link", () => loadNow(mod), "Load now")));
   const wants = mod.enabled && otherVersion(mod);
   if (wants) body.append(el("div", "alert info", icon("info"), el("span", "", `The list this preset came from has version ${wants}. You have ${mod.version}.`)));
   for (const id of mod.enabled ? mod.missing : []) {
@@ -1013,7 +1037,7 @@ function checkSection(mod) {
     el("li", f.asks && !found.trusted ? "warn" : "", icon(f.asks ? "warn" : "info"), el("span", "", canDo(f), el("small", "", f.places.join("; ")))))));
   if (unasked(found).length) {
     const accept = button("trust", "", () => run(() => trust(mod)), icon("tick"), "I trust this mod");
-    accept.disabled = view.running;
+    accept.disabled = !view.adding;
     section.append(accept);
   }
   section.append(el("p", "note", "This check can miss things. Only use mods from people you trust."));
@@ -1274,7 +1298,7 @@ function drawIssues() {
     issues.push(li);
   };
   if (view.running && !view.guarded && extender === "installed") add(false, "Defilade is running without mods. To play with them, close it and choose Play here.");
-  else if (view.running) add(false, view.live ? "Defilade is running. Close it to change mods. To load one that is off, open it here." : "Defilade is running. Close it to change mods.");
+  else if (view.running) add(false, view.live_problem ? `Defilade is running, but can't load mods now. ${view.live_problem}` : view.live ? "Defilade is running. Close it to change mods. To load one that is off, open it here." : "Defilade is running. Close it to change mods.");
   if (view.problem) add(true, view.problem);
   if (view.damaged?.length)
     add(true, `The file with your ${view.damaged.join(" and the one with your ")} is damaged. Starting over makes a new one and keeps the damaged one beside it.`,
@@ -1777,7 +1801,7 @@ function draw() {
   $("play").hidden = Boolean(running && view.guarded);
   $("stop").hidden = !$("play").hidden;
   $("open").disabled = !game;
-  $("install").disabled = !game || running;
+  $("install").disabled = !game || !view.adding;
   $("count").textContent = game ? `${mods.length} installed, ${on} on${gone().length ? `, ${gone().length} to download` : ""}` : "";
   $("steam-note").textContent = modded ? "Starting from Steam plays without mods" : "";
   $("version").textContent = `Version ${versionText()}`;

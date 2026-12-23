@@ -2,7 +2,7 @@ extends Node
 
 # Put here by Defilade Mod Management while a modded game runs. When you press Load now there,
 # this loads that one mod into the running game. The other mods keep running. It only does so
-# at the main menu with no lobby open, and otherwise does nothing.
+# at the main menu and in a lobby whose match hasn't begun, and otherwise does nothing.
 #
 # It also carries messages between the manager's "Mod pages" and the mods: a changed setting, a
 # pressed button, and what a mod wants to show there. See docs/mod-pages.md of the manager.
@@ -13,8 +13,13 @@ const POLL_MS := 400
 const PAGE_REQUEST := "page.json"
 const PAGE_ANSWER := "page_answer.json"
 const SHOWN := "shown.json"
+# Why loading is off in this version of the game or of DefiladeSE, or nothing.
+const STATE := "state.json"
+const LOBBY := "res://scripts/core/net_lobby.gd"
 const SHOW_MS := 1000
 const MOST_SHOWN := 1000000
+# Loading files again stops the whole game for as long as it takes.
+const REFRESH_MS := 4000
 
 var _api
 var _se: Node
@@ -23,6 +28,10 @@ var _last := -1
 var _last_page := -1
 var _shown := {}
 var _news := false
+# The mod that is switched off until it is loaded, because its files are being moved.
+var _held := ""
+# Whether the mod brings something that only the next start takes in.
+var _stale := false
 var _next_show := 0
 
 func _mod_init(api) -> void:
@@ -33,6 +42,8 @@ func _mod_init(api) -> void:
 	_last = int(_read(REQUEST).get("number", 0))
 	_last_page = int(_read(PAGE_REQUEST).get("number", 0))
 	_api.on("manager_show", _on_show)
+	if DisplayServer.get_name() != "headless":
+		_api.save_json(STATE, {"problem": _changed()})
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
@@ -49,10 +60,21 @@ func _process(_delta: float) -> void:
 	if number == _last or number == 0:
 		return
 	_last = number
+	_stale = false
+	var problem := _handle(request)
+	_api.save_json(ANSWER, {"number": number, "problem": problem, "later": _stale})
+
+func _handle(request: Dictionary) -> String:
+	var id := str(request.get("id", ""))
+	if request.get("do") == "release":
+		_release(id)
+		return ""
 	var why := _busy()
-	if why == "":
-		why = _load(str(request.get("id", "")), str(request.get("folder", "")))
-	_api.save_json(ANSWER, {"number": number, "problem": why})
+	if why == "" and request.get("do") == "hold":
+		_hold(id)
+	elif why == "":
+		why = _load(id, str(request.get("folder", "")))
+	return why
 
 func _read(name_of_file: String) -> Dictionary:
 	# Quiet about a file that is being written right now: the next look finds it whole.
@@ -62,24 +84,68 @@ func _read(name_of_file: String) -> Dictionary:
 		return {}
 	return json.data if json.data is Dictionary else {}
 
-func _busy() -> String:
-	if _api.is_in_match():
-		return "Go to Defilade's main menu first. In a battle, only some units would get the change."
-	if _api.is_online_mp() or _in_lobby():
-		return "Leave the lobby first, so that your mods don't change while you play with others."
+# Everything this relies on, looked up by name, because an update can take any of it away. A
+# release build says nothing about a name that isn't there. "" if all is there.
+func _changed() -> String:
+	var loader := ["_load_single_mod", "unload_mod", "save_config", "is_in_match", "is_online_mp"].all(func(n): return _se.has_method(n))
+	loader = loader and _se.get("mods") is Dictionary and _se.get("mod_order") is Array
+	loader = loader and _se.get("mod_search_dirs") is Array and _se.get("config") is Dictionary and _se.has_signal("mods_changed")
+	if not loader:
+		return "This version of DefiladeSE can't load a single mod. Restart Defilade to use it."
+	var script = load(LOBBY) if ResourceLoader.exists(LOBBY) else null
+	var names: Array = script.get_script_property_list().map(func(p): return p.name) if script is Script else []
+	if not script is Script or not "i" in script or not "lobby" in names or not "state" in names:
+		return "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod."
 	return ""
 
-# DefiladeSE only knows about a match that is under way, not about a lobby.
-func _in_lobby() -> bool:
-	var path := "res://scripts/core/net_lobby.gd"
-	var script = load(path) if ResourceLoader.exists(path) else null
-	var lobbies = script.get("i") if script is Script else null
-	return is_instance_valid(lobbies) and lobbies.get("lobby") is int and lobbies.get("lobby") != 0
+func _busy() -> String:
+	var changed := _changed()
+	if changed != "":
+		return changed
+	if _api.is_in_match():
+		return "Go to Defilade's main menu first. In a battle, only some units would get the change."
+	if _api.is_online_mp() or _has_begun():
+		return "The match has already begun. Load it after the match, or in the next lobby before it starts."
+	return ""
+
+# DefiladeSE only knows about a match that is under way. From the moment the host starts it,
+# every player's game builds the map, and the host's starts a process that reads the mods.
+func _has_begun() -> bool:
+	var lobbies = load(LOBBY).get("i")
+	if not is_instance_valid(lobbies) or (lobbies.get("lobby") is int and lobbies.get("lobby") == 0):
+		return false
+	# Anything else, also something that an update of the game brought, counts as begun.
+	return not lobbies.get("lobby") is int or not lobbies.get("state") is String or lobbies.get("state") != "open"
+
+# The host can start the match while the manager moves the files. The battle's own process then
+# must not find a mod that isn't running here.
+func _hold(id: String) -> void:
+	var off = _se.config.get("disabled_mods")
+	if not off is Array:
+		off = []
+		_se.config["disabled_mods"] = off
+	if not id in off:
+		off.append(id)
+		_se.save_config()
+		_held = id
+
+# The manager gave up, and the files are where they were.
+func _release(id: String) -> void:
+	var known = _se.mods.get(id)
+	if known is Dictionary and known.get("status") == "loaded":
+		# It was only slower than the manager waited.
+		_se.unload_mod(id)
+		_se.mods.erase(id)
+		_se.mod_order.erase(id)
+		_se.mods_changed.emit()
+	var off = _se.config.get("disabled_mods")
+	if _held == id and off is Array:
+		off.erase(id)
+		_se.save_config()
+	_held = ""
 
 # "" if the mod runs now, or why it doesn't.
 func _load(id: String, folder: String) -> String:
-	if not _se.has_method("_load_single_mod") or not _se.get("mods") is Dictionary or not _se.get("mod_order") is Array:
-		return "This version of DefiladeSE can't load a single mod. Restart Defilade to use it."
 	var dir := ""
 	for root in _se.mod_search_dirs:
 		if folder.is_valid_filename() and FileAccess.file_exists(str(root).path_join(folder).path_join("mod.json")):
@@ -102,6 +168,7 @@ func _load(id: String, folder: String) -> String:
 	_se._load_single_mod(record)
 	var good: bool = record["status"] == "loaded"
 	if good:
+		_refresh(dir, manifest.get("packs"))
 		# Otherwise it would be off again after a reload, and in a battle's own process.
 		var off = _se.config.get("disabled_mods")
 		if off is Array and id in off:
@@ -116,6 +183,34 @@ func _load(id: String, folder: String) -> String:
 	if is_instance_valid(menu) and menu.has_method("refresh_all"):
 		menu.refresh_all()
 	return "" if good else "DefiladeSE couldn't load it: %s" % str(record["error"])
+
+# What the game loaded before the mod's packs came stays as it was, although the battle's own
+# process finds the new files. So those are loaded again, into the same objects, and whatever
+# uses them changes at once. Not scripts: that would reset what the game keeps in them, and
+# objects that already run would mix old and new.
+func _refresh(dir: String, packs) -> void:
+	var until := Time.get_ticks_msec() + REFRESH_MS
+	var seen := {}
+	for pack in packs if packs is Array else []:
+		var zip := ZIPReader.new()
+		if zip.open(dir.path_join(str(pack))) != OK:
+			_stale = true # A .pck, which can't be looked into.
+			continue
+		for inside in zip.get_files():
+			var path := "res://" + inside.trim_suffix(".remap").trim_suffix(".import")
+			if path.ends_with(".gdc"):
+				path = path.trim_suffix("c")
+			if seen.has(path) or not ResourceLoader.has_cached(path):
+				continue
+			seen[path] = true
+			var old := ResourceLoader.get_cached_ref(path)
+			if old == null:
+				continue
+			if old is Script or Time.get_ticks_msec() > until:
+				_stale = true
+			elif ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REPLACE) != old:
+				_stale = true
+		zip.close()
 
 # A setting goes the same way as from the F9 menu, so a mod can't tell the two apart.
 func _page() -> void:

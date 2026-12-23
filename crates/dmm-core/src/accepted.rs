@@ -1,8 +1,9 @@
 //! Looks after the list of what the player accepted for each mod while mods run. A mod can
 //! write to that file, so that its next version isn't asked about.
 //!
-//! The manager itself doesn't change the list while the game runs, so any change then came
-//! from something else, and the list is put back at once.
+//! The manager doesn't write the list while the game runs. What the player accepts then, it tells
+//! the guard, which writes it down itself. So any other change came from something else, and the
+//! list is put back.
 
 use crate::{check::Trusted, files};
 use std::fs;
@@ -76,6 +77,29 @@ impl Accepted {
         self.before = whole(&self.file);
     }
 
+    /// The player accepted more while the game runs. The window told us, so it is no change of
+    /// something else.
+    pub fn add(&mut self, more: Trusted) {
+        if self.running {
+            // Only to note what was changed. The list is written below either way.
+            let _ = self.put_back();
+        }
+        let known = match self.running {
+            true => self.before.clone(),
+            false => None,
+        };
+        // Nothing is known from before if the game was already open when this began.
+        let known = known.or_else(|| whole(&self.file)).unwrap_or_default();
+        let mut all = Trusted::parse(known.as_deref().unwrap_or_default());
+        all.extend(more);
+        let Ok(bytes) = serde_json::to_vec_pretty(&all) else {
+            return;
+        };
+        // If this fails, it is tried again when the game has closed.
+        let _ = files::replace(&self.file, |f| f.write_all(&bytes));
+        self.before = Some(Some(bytes));
+    }
+
     fn put_back(&mut self) -> io::Result<()> {
         let Some(before) = &self.before else {
             return Ok(());
@@ -133,6 +157,24 @@ mod tests {
         a.look(false);
         assert_eq!(fs::read_to_string(&file).unwrap(), FORGED);
         assert_eq!(a.changed.mods, ["bad"]);
+    }
+
+    #[test]
+    fn writes_down_what_the_player_accepts_during_a_game() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("trusted.json");
+        let mut a = Accepted::new(&file, false);
+        a.look(true);
+        a.add(Trusted::parse(br#"{"new": ["internet"]}"#));
+        let has = |id: &str| fs::read_to_string(&file).unwrap().contains(id);
+        assert!(has("new") && !a.changed.changed);
+        fs::write(&file, FORGED).unwrap();
+        a.add(Trusted::parse(OWN.as_bytes()));
+        assert!(has("new") && has("maps") && !has("bad"));
+        assert_eq!(a.changed.mods, ["bad", "maps"]);
+        fs::write(&file, FORGED).unwrap();
+        a.look(false);
+        assert!(has("new") && has("maps") && !has("bad") && !a.changed.left);
     }
 
     #[test]

@@ -89,6 +89,36 @@ pub(crate) struct Mods {
     working_on: Vec<String>,
 }
 
+/// A mod that the player added while the game ran, with the fingerprints of its files as they
+/// were installed. The window tells the guard, which then treats it as if it had been there.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Added {
+    whole: Place,
+    files: BTreeMap<String, String>,
+}
+
+impl Added {
+    /// Only for a mod that is off, because one that is on may have been changed by itself.
+    pub fn of(game: &Game, m: &mods::Mod) -> Option<Added> {
+        let whole = Place {
+            root: m.root,
+            on: false,
+            entry: m.entry.clone(),
+            path: String::new(),
+        };
+        let dir = path_of(game, &whole).filter(|d| !m.active_folder && is_real_folder(d))?;
+        let (mut seen, mut left, mut found) = (0, MAX_READ_ALL, vec![]);
+        files_in(&whole, &dir, &mut seen, &mut found);
+        let files = found.into_iter().filter_map(|place| {
+            let path = path_of(game, &place)?;
+            let (print, _) = read(&path, place.path == MANIFEST, &mut left)?;
+            Some((place.path, print))
+        });
+        let files = files.collect();
+        Some(Added { whole, files })
+    }
+}
+
 /// One change, as the report keeps it. Mods can write to the report, so none of it is trusted.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Change {
@@ -184,6 +214,27 @@ impl Mods {
             mods.files.insert(place, File { print, bytes });
         }
         mods
+    }
+
+    /// From now on it counts as there before the game, with these files.
+    pub fn add(&mut self, game: &Game, added: Added) {
+        let Added { whole, files } = added;
+        self.files.retain(|p, _| !p.is_in(&whole));
+        let mut left = MAX_READ_ALL;
+        for (path, print) in files {
+            let place = Place {
+                path,
+                ..whole.clone()
+            };
+            // It may have been loaded since. Another content is never taken for the one from before.
+            let now = [place.clone(), place.elsewhere()];
+            let now = now.iter().filter_map(|p| path_of(game, p));
+            let found = now.filter_map(|p| read(&p, place.path == MANIFEST, &mut left));
+            let bytes = found.filter(|(now, _)| *now == print).find_map(|(_, b)| b);
+            let bytes = bytes.filter(|b| b.len() as u64 <= MAX_KEPT);
+            self.files.insert(place, File { print, bytes });
+        }
+        self.folders.insert(whole);
     }
 
     /// Whether this folder was in the other place before, with the same program files.
@@ -633,6 +684,42 @@ mod tests {
         std::os::unix::fs::symlink(&mine, g.dir.join("mods/victim")).unwrap();
         put_back(&g, &found.all).unwrap();
         assert_eq!(fs::read_to_string(mine.join("main.gd")).unwrap(), "two");
+    }
+
+    #[test]
+    fn a_mod_the_player_added_counts_as_there_before() {
+        let t = tempfile::tempdir().unwrap();
+        let g = setup(t.path());
+        let mut before = Mods::take(&g);
+        for name in ["asked", "spoiled", "stowaway"] {
+            put(
+                &g,
+                &format!("mods_disabled/{name}/mod.json"),
+                &format!(r#"{{"id":"{name}"}}"#),
+            );
+            put(&g, &format!("mods_disabled/{name}/main.gd"), "extends Node");
+        }
+        // A newer version of one that was there.
+        put(&g, "mods_disabled/resting/main.gd", "extends Node # 2");
+        for m in mods::list(&g).iter().filter(|m| m.id != "stowaway") {
+            let added = Added::of(&g, m);
+            assert_eq!(added.is_some(), !m.active_folder);
+            if let Some(added) = added {
+                // As it reaches the guard.
+                let text = serde_json::to_string(&added).unwrap();
+                before.add(&g, serde_json::from_str(&text).unwrap());
+            }
+        }
+        assert_eq!(before.changes(&g, &[]).new, ["stowaway"]);
+        for name in ["asked", "spoiled"] {
+            let from = g.dir.join("mods_disabled").join(name);
+            fs::rename(from, g.mod_roots[0].join(name)).unwrap();
+        }
+        put(&g, "mods/spoiled/main.gd", "extends Node # and more");
+        let loaded = ["asked".to_string(), "spoiled".to_string()];
+        let found = before.changes(&g, &loaded);
+        assert_eq!(found.new, ["spoiled", "stowaway"]);
+        assert!(found.different.is_empty() && found.gone.is_empty());
     }
 
     #[test]
