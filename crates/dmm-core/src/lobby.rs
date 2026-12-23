@@ -23,7 +23,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Also its id. `install` refuses a mod that calls itself this.
 pub(crate) const FOLDER: &str = "dmm_lobby";
 /// Its scripts. `main.gd` loads the others.
-const PARTS: [(&str, &str); 1] = [("main.gd", include_str!("../lobby/main.gd"))];
+const PARTS: [(&str, &str); 2] = [
+    ("main.gd", include_str!("../lobby/main.gd")),
+    ("catchup.gd", include_str!("../lobby/catchup.gd")),
+];
 /// The mods it may answer, for this one game.
 const LIST: &str = "lobby.json";
 /// Other files that change during a game.
@@ -38,7 +41,7 @@ const LABEL: &str = "lobby_mods";
 /// Mods we leave alone whatever they say. The Undead's licence doesn't allow changing it.
 const NEVER: [&str; 1] = ["zombie_defilade"];
 
-fn folder(game: &Game) -> Option<PathBuf> {
+pub(crate) fn folder(game: &Game) -> Option<PathBuf> {
     Some(game.mod_roots.first()?.join(FOLDER))
 }
 

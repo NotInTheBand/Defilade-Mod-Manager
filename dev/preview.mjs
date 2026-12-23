@@ -16,6 +16,8 @@ const FILES = {
   "/splash.html": ["../ui/splash.html", "text/html"],
   "/splash.css": ["../ui/splash.css", "text/css"],
   "/splash.js": ["../ui/splash.js", "text/javascript"],
+  // Only in development builds, see src-tauri/src/lobby.
+  "/lobby-back.js": ["../src-tauri/src/lobby/back.js", "text/javascript"],
   "/fake-backend.js": ["fake-backend.js", "text/javascript"],
 };
 for (const name of await readdir(here("../ui/splash"))) FILES[`/splash/${name}`] = [`../ui/splash/${name}`, "image/webp"];
@@ -25,6 +27,6 @@ createServer(async (req, res) => {
   const file = FILES[new URL(req.url, "http://localhost").pathname];
   if (!file) return res.writeHead(404).end();
   let body = await readFile(here(file[0]));
-  if (file[1] === "text/html") body = String(body).replace("<script", '<script src="fake-backend.js"></script>\n  <script');
+  if (file[1] === "text/html") body = String(body).replace("<script", '<script src="fake-backend.js"></script>\n  <script src="lobby-back.js"></script>\n  <script');
   res.writeHead(200, { "content-type": `${file[1]}; charset=utf-8`, "content-security-policy": app.security.csp }).end(body);
 }).listen(5178, "127.0.0.1", () => console.log("http://127.0.0.1:5178"));

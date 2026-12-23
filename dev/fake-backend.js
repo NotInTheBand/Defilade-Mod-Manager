@@ -2,6 +2,7 @@
 // Add ?state=nogame, first (nothing installed yet), nomods, many, noextender, running, steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
+// lobby (running, in a lobby), lobbylater (the same, with the window opened later),
 // scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
@@ -64,7 +65,11 @@ const find = ({ key }) => {
   if (!m) throw `"${key.entry}" is no longer there`;
   return m;
 };
-let running = ["running", "clashrunning", "devgame", "scenariosgame", "steam"].includes(state);
+let running = ["running", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater"].includes(state);
+// In a lobby of a running game. In "lobbylater" the window was closed since Play.
+let inLobby = running && state.startsWith("lobby");
+let leftLobby = false;
+const canAdd = () => !running || state === "lobby";
 // Pages of mods, as pages.rs works them out.
 const withChanged = (s) => ({ ...s, changed: s.default != null && s.value !== s.default });
 const keyFrom = ({ root, entry, active_folder }) => ({ root, entry, active_folder });
@@ -127,6 +132,10 @@ const findClashes = () => {
 const changeLive = (action) => (args) => { action(args); };
 const change = (action) => (args) => {
   if (running) throw "Close Defilade first.";
+  return action(args);
+};
+const changeAdding = (action) => (args) => {
+  if (!canAdd()) throw "Close Defilade first.";
   return action(args);
 };
 const wrong = (title, advice, serious = true) => ({ title, advice, serious });
@@ -209,7 +218,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
       guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : none ? "missing" : "installed",
@@ -263,7 +272,7 @@ const commands = {
   choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => ({ battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] }), stop_game: () => { running = false; report.stopped = true; },
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
-  scan_mods: change(({ paths }) => {
+  scan_mods: changeAdding(({ paths }) => {
     const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "lookalike" ? [lookalike] : id === "smoke" || (id === "input_helper" && state === "risky") ? [online, deletes] : [], changes: null, trusted: false });
     if (paths[0].endsWith(".zip")) return { mods: [found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0")], failed: [], other: [] };
     // In the window with mods to download, dropped files are what it waits for.
@@ -286,7 +295,7 @@ const commands = {
       other: ["ModSetup.exe", "readme.txt"],
     };
   }),
-  install_mods: change(({ items }) => {
+  install_mods: changeAdding(({ items }) => {
     const ids = items.flatMap((i) => i.ids);
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
@@ -433,6 +442,15 @@ const commands = {
     presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
     commands.preset_switch({ name });
   }),
+  preset_keep_list: ({ text, name }) => {
+    const items = listItems(text);
+    for (const i of items) listed[i.id] = i;
+    presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
+    return name;
+  },
+  lobby_here: () => ({ open: running && inLobby, left: !running && leftLobby }),
+  lobby_leave: () => { running = inLobby = false; leftLobby = true; },
+  lobby_return: ({ preset }) => { commands.preset_switch({ name: preset }); running = inLobby = true; leftLobby = false; },
   preset_forget: ({ id }) => { preset.on = preset.on.filter((x) => x !== id); preset.order = preset.order.filter((x) => x !== id); },
   open_gone_page: () => {},
   preset_rename: ({ from, to }) => { presets.find((p) => p.name === from).name = to; },

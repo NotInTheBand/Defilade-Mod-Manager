@@ -454,23 +454,29 @@ impl Presets {
 
     /// Makes a preset of a shared list and switches to it.
     pub fn add_list(&mut self, name: &str, list: List, game: &Game) -> Result<()> {
-        let name = self.usable(name, None)?;
-        let entry = |i: Item| Entry {
-            id: i.id,
-            name: i.name,
-            on: true,
-            wants: Some(i.version),
-            mod_id: i.mod_id,
-        };
-        let preset = Preset {
-            name,
-            mods: list.items.into_iter().map(entry).collect(),
-            settings: None,
-        };
+        let preset = Preset::of(self.usable(name, None)?, list);
         self.go_to(&preset, game)?;
         self.list.push(preset);
         self.current = self.list.len() - 1;
         Ok(())
+    }
+
+    /// Makes a preset of a shared list for later, without switching to it, because the game is
+    /// running. If there is one with the same mods from the same list, that one stays. Returns
+    /// its name.
+    pub fn keep_list(&mut self, name: &str, list: List) -> Result<String> {
+        let ids = |p: &Preset| -> Vec<_> {
+            let on = p.mods.iter().filter(|e| e.on);
+            on.map(|e| (e.id.clone(), e.wants.clone())).collect()
+        };
+        let mut preset = Preset::of(String::new(), list);
+        if let Some(same) = self.list.iter().find(|p| ids(p) == ids(&preset)) {
+            return Ok(same.name.clone());
+        }
+        let name = self.usable(name, None)?;
+        preset.name.clone_from(&name);
+        self.list.push(preset);
+        Ok(name)
     }
 
     /// Gives mods the current preset was waiting for their place, now that they are installed.
@@ -557,6 +563,21 @@ impl Presets {
 }
 
 impl Preset {
+    fn of(name: String, list: List) -> Preset {
+        let entry = |i: Item| Entry {
+            id: i.id,
+            name: i.name,
+            on: true,
+            wants: Some(i.version),
+            mod_id: i.mod_id,
+        };
+        Preset {
+            name,
+            mods: list.items.into_iter().map(entry).collect(),
+            settings: None,
+        }
+    }
+
     fn apply(&self, game: &Game) -> Result<()> {
         let wants = |m: &Mod| self.mods.iter().any(|e| e.on && e.id == m.id);
         let mods = mods::list(game);
@@ -792,6 +813,15 @@ mod tests {
 
         assert!(p.add_list("Default", list(), &g).is_err());
         assert_eq!(state(&g), "a+ b+ extra+");
+        // For later, while the game runs: nothing is switched, and it is there only once.
+        let before = p.current;
+        assert_eq!(p.keep_list("Later", list()).unwrap(), "Later");
+        assert_eq!(p.keep_list("Again", list()).unwrap(), "Later");
+        assert_eq!(
+            (p.current, p.list.pop().unwrap().name.as_str()),
+            (before, "Later")
+        );
+        assert!(p.keep_list("Default", list()).is_err());
         p.add_list("Friend", list(), &g).unwrap();
         assert_eq!(state(&g), "b+ a+ extra-");
         let view = p.view(&mods::list(&g));

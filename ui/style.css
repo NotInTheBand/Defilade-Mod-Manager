@@ -197,6 +197,7 @@ dialog p { white-space: pre-line; }
 .wide textarea { width: 100%; margin: 10px 0 0; padding: 8px; display: block; resize: none; font: 12px/1.5 ui-monospace, Consolas, Menlo, monospace; color: var(--text); background: var(--bg); border: 1px solid #5a626e; border-radius: 4px; user-select: text; -webkit-user-select: text; }
 #paste-problem, #paste-summary { margin-top: 10px; }
 #missing-about, #missing-note { font-size: 13px; }
+#missing-about { white-space: pre-line; }
 #missing-note { margin-top: 10px; }
 #missing-note:empty { display: none; }
 #missing-list { max-height: calc(100vh - 260px); margin-top: 12px; padding: 0 12px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font-size: 13px; }
@@ -258,7 +259,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #report .actions { margin-top: 6px; }
 #drop { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; background: rgb(18 20 23 / .85); font-size: 18px; font-weight: 600; pointer-events: none; }
 #drop::before { content: ""; position: absolute; inset: 12px; border: 2px dashed var(--accent); border-radius: 8px; }
-.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
 #saves { width: 560px; max-width: none; }
 #saves h2 { margin-bottom: 12px; font-size: 16px; }

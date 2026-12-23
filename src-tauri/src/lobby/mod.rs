@@ -2,6 +2,8 @@
 //!
 //! The window's part of `dmm_core::lobby`, only in development builds.
 
+pub mod back;
+
 use crate::{change_settings, read_settings};
 use dmm_core::Result;
 use tauri::{plugin::TauriPlugin, AppHandle, Runtime};
@@ -10,6 +12,7 @@ use tauri::{plugin::TauriPlugin, AppHandle, Runtime};
 pub fn toggle<R: Runtime>() -> TauriPlugin<R> {
     tauri::plugin::Builder::new("lobby-mods")
         .js_init_script(include_str!("toggle.js").to_string())
+        .js_init_script(include_str!("back.js").to_string())
         .build()
 }
 
