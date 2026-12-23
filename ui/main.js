@@ -600,7 +600,7 @@ function row(mod) {
   tr.append(
     cell("td", "c-on", el("label", "", toggle)),
     order,
-    cell("th", "", name),
+    cell("th", "c-name", el("div", "", name, markButton(mod))),
     cell("td", "c-version", versionOf(mod) || "Unknown"),
     cell("td", "c-author", authorOf(mod) || "Unknown"),
     cell("td", "c-status", status(mod)),
@@ -699,6 +699,7 @@ function drawTable() {
   $("scroll").scrollTop = scroll;
   $("table").classList.toggle("narrow", isOpen());
   $("table").hidden = rows.length === 0;
+  keepTip();
   drawChosen();
   $("empty").hidden = rows.length > 0;
   $("empty-choose").hidden = Boolean(view.game);
@@ -771,7 +772,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, clashesOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, clashesOf(mod), markOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -824,7 +825,7 @@ function drawDetails() {
   const unpublished = !mod.source && view.developer?.mods.includes(mod.id);
   if (!mod.problem && !unpublished) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
 
-  body.append(checkSection(mod));
+  body.append(markSection(mod), checkSection(mod));
 
   if (place >= 0) {
     const earlier = button("earlier", "", () => move(mod, place - 1), icon("up"), "Earlier");
@@ -1672,6 +1673,7 @@ async function refresh() {
   if (openTab === "scenarios") readScenes();
   if (openTab === "pages") loadPages();
   checkFiles();
+  checkMarks();
   // Reading every script takes a while, and nothing here can change while the game runs.
   if (!clashes.found || !(view.running || view.guarded)) checkClashes();
   if (!view.running) checkAffected();
