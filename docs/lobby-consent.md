@@ -1,0 +1,118 @@
+# Asking everybody in the lobby whether mods may be on
+
+For people who work on this. **In development and in no release.** It belongs to the feature `lobby-mods`, which is off
+by default. Read in the game's scripts of v0.1.261 and tried outside the game only (December 2026).
+
+## The rules in words
+
+- **The question** is always the same: "May these mods be on in this match?" It is about the people who are in the
+  lobby now and the exact files of the mods they have on. The game's version is the same for all of them anyway.
+- **It is only asked** when at least two people are in the lobby and an answer decides something: at least one mod asks
+  whether it is online, or can't be told (`asks` 1 or 2), isn't `never`, and could be on. Mods of kind `everyone` or
+  `""` can't be on while somebody plays without the companion, so they don't count then. Mods that run online anyway are shown, and the text
+  says that an answer doesn't change them.
+- **A yes** is a press on Agree in the pop-up, or a yes in chat. Nothing else is: closing the pop-up, pressing Ready,
+  taking a seat, having agreed yesterday or having the manager isn't one.
+- **A no** leaves the mods off. Everybody can still play, and the pop-up has a calm line for it, no reproach.
+- **No answer** is never a yes. There is no time limit, the host can start whenever they like, and then the mods stay off.
+- Everybody can change their answer as long as they are in the lobby.
+- **Asked again** when somebody joins, when a mod is there that wasn't in the question (also other files of the same mod,
+  or another label), and after a match that really began. **Not** asked again when somebody leaves, a mod is turned off,
+  or somebody gets a mod that was in the question already: all of that was agreed to. So catching up with "Get missing
+  mods" asks nobody again, as long as the files are the same.
+- If somebody comes in and goes again before answering, what the others had agreed to holds again.
+- During a match nobody is asked. Whoever comes in then has no answer, so nothing is agreed while they are there.
+- Whoever stands at the game's password door isn't in the lobby yet: not counted, not asked, not shown a list.
+- Someone with a changed companion can lie. This helps honest people agree. It is no protection against cheating.
+
+## Who has the manager
+
+Our companion writes short texts beside its player in the lobby (Steam's member data; it never writes the lobby's own
+data, which belongs to the game). Strangers write them too, so everything is checked and cut by `consent.gd`. It keeps out
+of The Scenario Box's lobbies, which compare mods themselves.
+
+| Key | Value |
+| --- | --- |
+| `dmm` | `1`: the version of these rules. Whoever has it gets the pop-up |
+| `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if there are too many: then nobody can agree |
+| `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
+| `dmm_round` | On the asker: 8 letters, new after every match |
+| `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
+
+- **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up
+  later, they get the pop-up and their chat answer no longer counts.
+- **The asker** is one player: the lobby's owner if they have the companion, else the lowest Steam number among those who
+  have it. Only the asker writes in chat and reads answers there. If the asker leaves, the next one goes on with the same round.
+- Nobody writes a line in chat if everybody has the companion.
+- Lines that the companion writes in chat begin with `[Mods] `. For people with the companion they are taken out of the
+  chat box on their own PC, but only if they come from the asker.
+
+`dmm_mods` is JSON: `[[id, name, version, print, kind, asks, page, hint], ...]`. `print`: the first 12 letters of
+the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never` or `""` (nobody said: shown as "Not tested online", treated like
+`everyone`). `asks`: 1 asks whether it is online, 0 doesn't, 2 can't tell. `page`: number on Nexus Mods or 0. `hint`: `host`,
+`everyone` or `""`, what the manager guesses when nobody gave a label. It is shown as a guess and never counts. If it gets
+too long, the names go first, then the versions.
+
+`code`: 12 letters of a SHA-256 over the round, the Steam numbers and the mods (id, print, kind), all sorted. Everybody
+works it out from what they see. Each companion remembers what every code of this lobby stood for. An answer counts if its
+question covers what is there now: same round, no other people, no other mods.
+
+## Parts, all in `crates/dmm-core/lobby/`
+
+| File | |
+| --- | --- |
+| `consent.gd` | The rules above. Knows neither Steam nor the game nor a window |
+| `lobby_line.gd` | The only file that touches the game's lobby. No searching, no lobby data, no connection |
+| `consent_page.gd` | The pop-up and the small button that opens it again |
+| `asking.gd` | A node that puts these and the chat together. `main.gd` adds it |
+| `chat_consent.gd` | Question, answers and confirmation in chat. Plain data in and out. Not in this folder yet |
+| `main.gd` | Whether the lobby is good or bad for mods, and what mods hear. Not in this folder yet |
+
+### For `main.gd`
+
+    var asking = api.load_script("asking.gd").new()
+    asking.setup(api)                 # before add_child
+    asking.set_mods(list)             # [{id, name, version, print, kind, asks, page, hint}], again whenever it changes
+    asking.changed                    # signal: anything below may be different
+    asking.consent.state()            # "none" no question, "wait", "yes" everybody agreed, "no"
+    asking.consent.mine()             # true, false, null: what this player said
+    asking.consent.others()           # [{number, name, agree, mods}]. `number` is the Steam number
+    asking.consent.missing()          # mods of kind everyone or "" that others have and this PC doesn't, or has with other files
+
+`others()` has `agree` as true, false or null for no answer, and `mods` as `id -> mod`, or null for people without the companion.
+
+### For `chat_consent.gd`
+
+`asking.gd` runs it on the asker's PC only and calls
+
+    people([{id, name}])              # everybody who has to be asked in chat, whenever that changes
+    question(code, mods)              # a new question, or "" when there is none or a match starts. mods: [{id, name, version, kind, asks}]
+    heard(id, text)                   # every chat line of anybody, also our own when Steam sends them back
+    tick(now)                         # seconds
+    still = func(code) -> bool        # set by asking.gd: whether an answer to that older question would still count
+
+    signal say(text)                  # one line of at most 120 letters, already with `[Mods] ` in front
+    signal answered(id, "yes" | "no" | "", code)     # "" takes an answer back. code: the question it was an answer to
+
+What was answered goes into `dmm_chat`. `consent.gd` decides whether it still counts.
+
+### For "Get missing mods"
+
+The pop-up shows a button "Get missing mods" when `missing()` isn't empty and somebody has connected to
+`asking.get_missing` (signal, with that list). Afterwards `main.gd` calls `set_mods` again. The pop-up steps aside while
+another window of ours is open: `asking.aside(true)`, and `false` to come back.
+
+## Trying it
+
+Both need nothing from the game. `rules.gd` puts several made-up PCs in one lobby, and `window.tscn` runs the pop-up with a
+made-up lobby, mouse and keys, and saves pictures.
+
+```
+godot --headless --path dev/consent --script rules.gd
+PICTURES=<folder> godot --path dev/consent window.tscn
+```
+
+## Not tried yet
+
+The real game and Steam. To look at first: whether the small button lies over something of the game's lobby page, whether a
+quick match counts as a normal lobby (it shouldn't ask strangers there), and how fast Steam passes the marks on.

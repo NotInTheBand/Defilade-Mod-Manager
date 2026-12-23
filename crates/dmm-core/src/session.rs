@@ -240,6 +240,8 @@ fn restore(game: &Game) -> Result<()> {
     extender::disarm(game, !ours)?;
     closing::clean(game);
     live::clean(game);
+    #[cfg(feature = "lobby-mods")]
+    crate::lobby::clean(game);
     if let Some(m) = marker {
         let _ = fs::remove_file(m);
     }

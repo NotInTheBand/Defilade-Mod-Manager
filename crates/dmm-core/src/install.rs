@@ -130,6 +130,8 @@ pub(crate) fn is_usable(id: &str) -> bool {
         live::FOLDER,
         names::FOLDER,
         snapshots::HELPER_FOLDER,
+        #[cfg(feature = "lobby-mods")]
+        crate::lobby::FOLDER,
     ];
     is_plain_name(id) && is_safe_name(id) && !taken.iter().any(|t| id.eq_ignore_ascii_case(t))
 }
