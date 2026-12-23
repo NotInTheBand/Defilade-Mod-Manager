@@ -23,6 +23,7 @@ use dmm_core::{
     notes,
     order::{self, Key},
     pack::{self, Packed},
+    pages,
     presets::{self, Presets},
     report::{self, LastGame},
     saves::{self, Saves},
@@ -685,9 +686,81 @@ fn change_setting(
     setting: String,
     value: serde_json::Value,
 ) -> Result<()> {
-    change(&app, &busy, |game| {
-        settings::set(game, &key, &setting, value)
+    let set = |live: bool| if live { live::set } else { settings::set };
+    settle(&app, &busy, |game, live| {
+        set(live)(game, &key, &setting, value)
     })
+}
+
+/// Back to the mod's own default, for one setting or for all of them.
+#[tauri::command(async)]
+fn reset_settings(
+    app: AppHandle,
+    busy: State<Busy>,
+    key: Key,
+    setting: Option<String>,
+) -> Result<()> {
+    settle(&app, &busy, |game, live| match live {
+        true => live::reset(game, &key, setting.as_deref()),
+        false => settings::reset(game, &key, setting.as_deref()),
+    })
+}
+
+/// Whether the game that is running listens to this window.
+fn is_live(game: &Game) -> bool {
+    session::game_running(game.build) && session::guarded(game) && live::is_there(game)
+}
+
+/// Changes settings, in the running game if it listens and otherwise in its file. The action
+/// is told which.
+fn settle(
+    app: &AppHandle,
+    busy: &State<Busy>,
+    action: impl FnOnce(&Game, bool) -> Result<()>,
+) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(app)?;
+    let live = is_live(&game);
+    if !live {
+        refuse_while_running(&game)?;
+    }
+    action(&game, live)
+}
+
+/// The mods that are on, for the list beside their pages.
+#[tauri::command(async)]
+fn mod_pages(app: AppHandle) -> Result<Vec<pages::Entry>> {
+    Ok(pages::all(&game(&app)?))
+}
+
+/// A mod's own page. Asked for again and again while the game runs, so it doesn't wait for
+/// other work.
+#[tauri::command(async)]
+fn mod_page(app: AppHandle, key: Key) -> Result<pages::Page> {
+    let game = game(&app)?;
+    let live = is_live(&game);
+    pages::read(&game, &key, live)
+}
+
+/// Presses a button on a mod's page, or one of its buttons from the F9 menu.
+#[tauri::command(async)]
+fn press_button(
+    app: AppHandle,
+    busy: State<Busy>,
+    key: Key,
+    button: String,
+    row: Option<String>,
+    setting: bool,
+) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    if !is_live(&game) {
+        return Err("Start Defilade with Play here first".into());
+    }
+    match setting {
+        true => live::action(&game, &key, &button),
+        false => pages::press(&game, &key, &button, row.as_deref()),
+    }
 }
 
 #[derive(Serialize)]
@@ -1418,6 +1491,10 @@ fn main() {
             reorder,
             mod_settings,
             change_setting,
+            reset_settings,
+            mod_pages,
+            mod_page,
+            press_button,
             find_clashes,
             turn_off_part,
             move_key,

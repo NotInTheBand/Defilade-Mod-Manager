@@ -19,6 +19,9 @@ Only versions that players could download are listed, newest first. The manager 
 - Developer mode can find mistakes that Defilade itself never reports. Turn on "Find hidden mistakes" in the log's options, play with your mod, and the log names the file and line.
 - Developer mode can write notes for an AI assistant into your mod's folder, with what works in DefiladeSE and what to avoid.
 - Those notes come with a guide to how Defilade is built, for AI assistants and for people. You can also copy it from the log's options and paste it into a chat.
+- A new tab, **Mod pages**, shows the settings of all your mods in one place. Find any setting by name, undo what you changed, or go back to a mod's defaults.
+- Mods can bring their own page for that tab, with numbers, tables and buttons. It comes with the mod's zip, and removing the mod removes it. Pages only hold data, so a mod can't run anything in the manager.
+- Change mod settings while Defilade is running, if you started it with **Play**.
 - Save a battle as a snapshot and start Defilade straight into it, to test a mod (developer mode). It can also start a battle of the size you choose and save that.
 - Take and start snapshots from a script or an AI assistant.
 - A picture shows while Defilade starts, and tells you if the game didn't open. You can turn it off in Options.

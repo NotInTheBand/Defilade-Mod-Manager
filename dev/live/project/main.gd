@@ -2,12 +2,13 @@ extends Node
 # Starts DefiladeSE as its native part would, then asks the helper to load mods as the manager does.
 
 var se: Node
+var game: Node
 var mods: String
 var number := 0
 var failed := 0
 
 func _ready() -> void:
-	var game = load("res://game.gd").new()
+	game = load("res://game.gd").new()
 	game.name = "Main"
 	get_tree().root.add_child.call_deferred(game)
 	await get_tree().process_frame
@@ -45,6 +46,7 @@ func _ready() -> void:
 	var config = JSON.parse_string(FileAccess.get_file_as_string("user://defiladese_config.json"))
 	_check("and stays on", not "switched" in config.disabled_mods)
 	_check("nothing outside the mods folder", "can't be read" in await _ask("late2", "../late"))
+	await _pages()
 	se.reload_all_mods()
 	await get_tree().create_timer(0.6).timeout
 	_check("a reload keeps them, once each", ["plain", "late", "child", "switched"].all(func(id): return _runs(id) and _copies(id) == 1))
@@ -67,15 +69,47 @@ func _turn_on(id: String) -> void:
 
 func _ask(id: String, folder := id) -> String:
 	number += 1
-	var file := mods.path_join("dmm_live/request.json")
+	return await _send({"number": number, "id": id, "folder": folder, "loaded": []}, "request.json", "answer.json")
+
+func _send(what: Dictionary, request: String, reply: String) -> String:
+	var file := mods.path_join("dmm_live").path_join(request)
 	var f := FileAccess.open(file + ".tmp", FileAccess.WRITE)
-	f.store_string(JSON.stringify({"number": number, "id": id, "folder": folder, "loaded": []}))
+	f.store_string(JSON.stringify(what))
 	f.close()
 	DirAccess.rename_absolute(file + ".tmp", file)
 	for i in 100:
 		await get_tree().create_timer(0.05).timeout
-		var answer := mods.path_join("dmm_live/answer.json")
+		var answer := mods.path_join("dmm_live").path_join(reply)
 		var said = JSON.parse_string(FileAccess.get_file_as_string(answer)) if FileAccess.file_exists(answer) else null
-		if said is Dictionary and int(said.number) == number:
+		if said is Dictionary and int(said.number) == what.number:
 			return said.problem
 	return "no answer"
+
+# What the manager's "Mod pages" ask for.
+func _pages() -> void:
+	var paged: Node = se.mods.paged.instance
+	game.arena = Node.new() # Unlike a new mod, all of this also works in a battle.
+	_check("a setting reaches the mod", await _tell({"do": "set", "mod": "paged", "key": "count", "value": 7, "kind": "int"}) == "" and typeof(paged.count) == TYPE_INT and paged.count == 7)
+	var config = JSON.parse_string(FileAccess.get_file_as_string("user://defiladese_config.json"))
+	_check("and is saved", config.mod_settings.paged.count == 7)
+	_check("a setting of a mod that is off is saved too", await _tell({"do": "set", "mod": "elsewhere", "key": "a", "value": true, "kind": "bool"}) == "" and se.config.mod_settings.elsewhere.a == true)
+	_check("a button from the F9 menu", await _tell({"do": "action", "mod": "paged", "key": "go"}) == "" and paged.gone == 1)
+	_check("only a button", "button" in await _tell({"do": "action", "mod": "paged", "key": "count"}))
+	_check("a button on the page", await _tell({"do": "press", "mod": "paged", "key": "add", "row": "x1"}) == "" and paged.pressed == [["add", "x1"]])
+	_check("a mod whose function fails still gives an answer", await _tell({"do": "press", "mod": "paged", "key": "fail", "row": ""}) == "")
+	_check("a mod that isn't there", "running" in await _tell({"do": "press", "mod": "nobody", "key": "add", "row": ""}))
+	_check("nothing else can be asked for", "ask" in await _tell({"do": "", "mod": "paged"}))
+	await get_tree().create_timer(1.6).timeout
+	var shown = JSON.parse_string(FileAccess.get_file_as_string(mods.path_join("dmm_live/shown.json")))
+	_check("the page gets what a mod shows", shown is Dictionary and shown.paged.men == 12 and shown.paged.rows[0].id == "x1" and shown.paged.later == true)
+	_check("and nothing strange", not "strange" in shown)
+	_check("the example counts", shown.example_page_mod.seconds > 0)
+	_check("and keeps a time", await _tell({"do": "press", "mod": "example_page_mod", "key": "restart", "row": ""}) == "" and JSON.parse_string(FileAccess.get_file_as_string(mods.path_join("example_page_mod/times.json"))).all.size() == 1)
+	game.arena.free()
+	game.arena = null
+
+var asked := 0
+func _tell(what: Dictionary) -> String:
+	asked += 1
+	what.number = asked
+	return await _send(what, "page.json", "page_answer.json")
