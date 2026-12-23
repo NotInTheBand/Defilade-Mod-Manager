@@ -2,6 +2,7 @@
 // Add ?state=nogame, first (nothing installed yet), nomods, many, noextender, running, livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
+// lobby (running, in a lobby), lobbylater (the same, with the window opened later),
 // marks (a development build with single player mods), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
@@ -71,7 +72,12 @@ const find = ({ key }) => {
   if (!m) throw `"${key.entry}" is no longer there`;
   return m;
 };
-let running = ["running", "livegone", "clashrunning", "devgame", "scenariosgame", "steam"].includes(state);
+let running = ["running", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater"].includes(state);
+// In a lobby of a running game. In "lobbylater" the window was closed since Play.
+let inLobby = running && state.startsWith("lobby");
+let leftLobby = false;
+// What also works beside a running game.
+const canAdd = () => !running || ["running", "clashrunning", "lobby"].includes(state);
 // Pages of mods, as pages.rs works them out.
 const withChanged = (s) => ({ ...s, changed: s.default != null && s.value !== s.default });
 const keyFrom = ({ root, entry, active_folder }) => ({ root, entry, active_folder });
@@ -136,8 +142,10 @@ const change = (action) => (args) => {
   if (running) throw "Close Defilade first.";
   return action(args);
 };
-// What also works beside a running game.
-const changeBeside = (action) => (args) => (["running", "clashrunning"].includes(state) ? action : change(action))(args);
+const changeBeside = (action) => (args) => {
+  if (!canAdd()) throw "Close Defilade first.";
+  return action(args);
+};
 const wrong = (title, advice, serious = true) => ({ title, advice, serious });
 let report = {
   ended: 1797900000, hidden: false, game_updated: state === "updated", text: "Played for 12 min on windows.\n\nProblems found:\n- made up",
@@ -226,7 +234,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: !running || ["running", "clashrunning"].includes(state), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
       guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : none ? "missing" : "installed",
@@ -477,6 +485,15 @@ const commands = {
     presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
     commands.preset_switch({ name });
   }),
+  preset_keep_list: ({ text, name }) => {
+    const items = listItems(text);
+    for (const i of items) listed[i.id] = i;
+    presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
+    return name;
+  },
+  lobby_here: () => ({ open: running && inLobby, left: !running && leftLobby }),
+  lobby_leave: () => { running = inLobby = false; leftLobby = true; },
+  lobby_return: ({ preset }) => { commands.preset_switch({ name: preset }); running = inLobby = true; leftLobby = false; },
   preset_forget: ({ id }) => { preset.on = preset.on.filter((x) => x !== id); preset.order = preset.order.filter((x) => x !== id); },
   open_gone_page: () => {},
   preset_rename: ({ from, to }) => { presets.find((p) => p.name === from).name = to; },

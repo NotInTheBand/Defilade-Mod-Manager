@@ -15,6 +15,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 - `snapshots.rs` (in the core): saves battles to start straight into. `dev/snapshots/run.sh` tries the snapshot helper in a stand-in game. `dev/snapshots/trial/trial.py` tries it in a separate copy of the real one, without anyone at the keyboard.
 - `dev/closing/run.sh`: closes the released engine while a mod holds models, without and with the helper in `crates/dmm-core/closing`.
 - `dev/keys/run.sh`: tries that helper in a real Godot with DefiladeSE.
+- `dev/catchup/run.sh`: tries "Get missing mods" of the lobby helper in Godot, alone and with the real pop-up on a made-up Steam, without DefiladeSE.
 - `crates/dmm-core/lobby`, `dev/consent`: asks everybody in a lobby whether mods may be on. In development and in no release. `docs/lobby-consent.md` has the rules and how to try it; keep it true.
 - `dev/live/run.sh`: tries the helper in `crates/dmm-core/live` the same way: Load now, and what pages send and get.
 - `dev/lobby/run.sh`: tries mods in agreed lobbies, see below.
@@ -84,6 +85,10 @@ Presets and settings: all presets share the mods' settings, except those with `s
 Marks beside mod names (`ui/marks.js`): the window only shows what the `mod_marks` command sends, texts included. That command belongs to the `lobby-mods` feature, which must not ship (the user, December 2026), so its texts are in `src-tauri/src/lobby/marks.rs` and never in `ui`, which goes into every build. They only promise what `outlook` in `lobby.rs` says an agreed lobby can do for that mod. See them with `/?state=marks` in the preview.
 
 The window with mods to download is `ui/missing.js`, for presets, scenarios and lobbies.
+
+A list pasted while the game runs (`getForGame` in `ui/missing.js`): `keep_list` in `presets.rs` keeps it as a preset without switching, because the game's settings and mods can't change then. The window works out from the current view what runs, what can be loaded (`load_now`) and what needs a restart. A mod that runs in another version, or that said it is only partly on, always needs one. `view.adding` says whether downloads can be added right now.
+
+Getting a lobby's mods (only with `lobby-mods`, asked for by the user in December 2026): `lobby/catchup.gd` shows "Get missing mods" in the game, puts the host's list in the clipboard and writes which lobby this is. `catchup.rs` and `src-tauri/src/lobby/back.*` close the game and start it again through `steam://joinlobby/...`, with which Steam passes the lobby to the game. Seen in the game's code that it takes that at its start, never tried. Nothing may be downloaded or loaded because a host's list asks for it. `dev/catchup/run.sh` tries the window in the game and compares the copied text with `list-example.txt`, which a Rust test reads. `npm run preview` with `?state=lobby` or `lobbylater` shows the manager's side.
 
 Settings: the config holds only values. Types and labels exist only in `register_setting(...)` calls in the mods' scripts, so `settings.rs` parses those as text and never runs them. Choices built at run time come back as `in_game`.
 

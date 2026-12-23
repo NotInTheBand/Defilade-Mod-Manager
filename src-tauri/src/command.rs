@@ -125,7 +125,7 @@ fn answer(c: &Command) -> Result<Value> {
         read_log(&game, &mut heard);
         snapshots::request(&game, &ask, c.close)?
     } else if matches!(ask, Ask::Make { .. } | Ask::Load { .. }) {
-        start_game(&dir, &game, None, Some(&ask), c.close)?;
+        start_game(&dir, &game, None, Some(&ask), c.close, None)?;
         1
     } else {
         return Err("Defilade isn't running".into());
