@@ -116,7 +116,8 @@ Battle snapshots (`snapshots.rs`, helper mod `mods/dmm_snapshots`): the game its
 - The battle has to stand still while it is saved, and a loaded one starts standing still under the pause menu, so the helper sees to both. With DefiladeSE's single process switched off, a skirmish runs in a second process; `save_now` gets the save from there. A loaded battle always runs in one process.
 - `make` uses the game's Performance battles. They can be saved only if they were started from the main menu, and nothing can be loaded from inside one, so the helper goes back to the menu first. In them the generals and supplies stand still (`holding`). The game drops that on loading and the helper sets it again.
 - What people do in the window, scripts and AI assistants do with `defilade-mod-manager snapshot …` (`command.rs`), which prints JSON. A Windows release build has no console, so its output only shows when it is piped, as in `… | Out-Host`.
-- Two loads needn't play out alike, because the time the AI gets depends on the PC. Compare averages, not single runs.
+- Two loads don't play out alike: 24 seconds after loading, half the men stood more than 2 m apart (v0.1.261, December 2026). Compare averages, not single runs.
+- Tried in a copy of the real game on Windows in December 2026 with `trial.py`, 10 starts: battles of 22, 100 and 300 men came back complete and in place, with vehicles, squads and battle time, and so did one saved from a second process. Not tried there: the commands and the window with Steam, Mac, Proton, and a snapshot from before an update of the game.
 
 ## Vanilla from Steam, modded from the manager
 
