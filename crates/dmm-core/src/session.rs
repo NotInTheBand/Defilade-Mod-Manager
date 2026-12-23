@@ -9,6 +9,7 @@ use crate::{
     accepted::Accepted,
     altered,
     beside::Beside,
+    check::Trusted,
     closing, ctx, exits,
     extender::{self, Before, Status},
     game::{Build, Game},
@@ -17,12 +18,25 @@ use crate::{
     saves::{self, LeftOut},
     Result,
 };
+use serde::{Deserialize, Serialize};
 use std::cell::{OnceCell, RefCell};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
+
+/// What the window tells the guard while a game runs, a line of JSON each. It comes through the
+/// guard's standard input, because mods can change every file.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum News {
+    /// The player accepted what these mods can do.
+    Accepted(Trusted),
+    /// The player added or updated this mod.
+    Added(altered::Added),
+}
 
 /// Holds the id of the process that will put things back.
 const MARKER: &str = "dmm-session";
@@ -280,13 +294,18 @@ pub fn play(
 
 /// Waits for the game to start and close again, then makes it vanilla. `accepted` is the file
 /// with what the person accepted for each mod, which mods mustn't change. `early` is from before
-/// Play was pressed.
-pub fn guard(dir: &Path, accepted: Option<&Path>, early: Option<Slow>) -> Result<()> {
+/// Play was pressed. `news` is what the window tells while the game runs.
+pub fn guard(
+    dir: &Path,
+    accepted: Option<&Path>,
+    early: Option<Slow>,
+    news: Option<Receiver<News>>,
+) -> Result<()> {
     let game = Game::at(dir).ok_or("Defilade isn't in that folder")?;
     // Before `play` hears from us and starts the game, so before any mod runs.
     let before = Before::take(&game);
     let beside = Beside::take(&game);
-    let altered = altered::Mods::take(&game);
+    let altered = RefCell::new(altered::Mods::take(&game));
     let later = Later::take(early);
     let accepted = accepted.map(|file| Accepted::new(file, game_running(game.build)));
     let accepted = RefCell::new(accepted);
@@ -295,7 +314,21 @@ pub fn guard(dir: &Path, accepted: Option<&Path>, early: Option<Slow>) -> Result
     // When the game started, and which version of it. Steam may update it before that.
     let first = OnceCell::new();
     let watcher = RefCell::new(exits::Watcher::default());
+    let hear = || {
+        for said in news.iter().flat_map(|n| n.try_iter()) {
+            match said {
+                News::Accepted(more) => {
+                    if let Some(accepted) = accepted.borrow_mut().as_mut() {
+                        accepted.add(more);
+                    }
+                }
+                News::Added(added) => altered.borrow_mut().add(&game, added),
+            }
+        }
+    };
     let running = || {
+        // First, so that what the player accepted isn't taken for something a mod wrote.
+        hear();
         let mut found = processes(game.build);
         let mut watcher = watcher.borrow_mut();
         found.retain(|p| !p.itself || watcher.see(p.pid, p.started));
@@ -347,6 +380,7 @@ pub fn guard(dir: &Path, accepted: Option<&Path>, early: Option<Slow>) -> Result
     // Only now, because this reads what mods wrote and nothing in there may get in the way of
     // the above. The window goes on watching until the marker is gone.
     let stopped = take_stopped(&game);
+    hear();
     if let Some((started, build)) = first.into_inner() {
         let loaded = live::loaded(&game);
         let _ = names::played(&game, build.as_deref());
@@ -358,7 +392,7 @@ pub fn guard(dir: &Path, accepted: Option<&Path>, early: Option<Slow>) -> Result
             stopped,
             changed,
             beside: beside.changes(&game),
-            altered: altered.changes(&game, &loaded),
+            altered: altered.borrow().changes(&game, &loaded),
             loaded,
             later: later.changes(started),
             accepted: accepted.into_inner().map(|a| a.changed).unwrap_or_default(),
@@ -687,7 +721,7 @@ mod tests {
             &g,
             || {
                 let dir = g.dir.clone();
-                std::thread::spawn(move || guard(&dir, None, None));
+                std::thread::spawn(move || guard(&dir, None, None, None));
                 Ok(())
             },
             || Ok(()),

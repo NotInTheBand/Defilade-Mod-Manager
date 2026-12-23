@@ -61,7 +61,11 @@ For a test build of the newest code, open the latest successful run on the [Acti
 
 Close the game before you change mods. The game reads them when it starts, and DefiladeSE can overwrite changes made while it is running.
 
-There is one exception: a mod that is off can be loaded while you play. Go to Defilade's main menu, leave any lobby, open the mod in the manager and press **Load now**. Your other mods keep running, and this one stays on for the next time too. Most mods then count from your next battle. The game has to be started with **Play**. Nobody has tried this with the real game yet. Turning mods off, updating them and adding new ones still needs the game closed.
+There is one exception: a mod that is off can be loaded while Defilade runs. Go to its main menu, or stay in a lobby whose match hasn't started, open the mod in the manager and press **Load now**. Your other mods keep running, and this one stays on for the next time too. Most mods then count from your next battle. The game has to be started with **Play**. Nobody has tried this with the real game yet.
+
+You can also add new mods while it runs, and newer versions of mods that are off. They are checked as always, and you're asked about anything that reaches beyond the game. For that, the manager's window has to stay open from **Play** on. Turning mods off and updating ones that are on still needs the game closed. If an update of Defilade or DefiladeSE takes away something that loading needs, the manager says so and you restart the game instead.
+
+A mod loaded this way comes after the others until the next start, whatever its place in the list. If it changes the same thing as another mod, restart Defilade before you play with it.
 
 Mods are scripts that run with the same access to your computer as the game. Only install ones you trust, and see [what the check tells you](#what-a-mod-can-do).
 
@@ -201,7 +205,7 @@ The report also says when new program files, such as a `.dll`, turned up next to
 
 It tells you as well when program files of your mods changed while you played, or a mod was added. A mod can write itself into another one, and would then stay after you remove it. **Put them back** restores your mods as they were before that game, and keeps what was there in `mods_removed`. Files over 1 MB can't be put back, so add that mod's download again. Mods you're working on in developer mode are left out.
 
-The manager also watches its own list of the mod warnings you accepted. If something changes that while the game runs, it puts the list back and names the mods that were added to it. So you can only accept a mod's warnings while the game is closed.
+The manager also watches its own list of the mod warnings you accepted. If something changes that while the game runs, it puts the list back and names the mods that were added to it. What you accept in the manager's window while the game runs still counts.
 
 The last thing it looks for is what was set to start by itself while you played: with your computer, when you sign in, or as a scheduled task. Other programs do that too, for example when they update themselves, so the manager shows you what is new and changes nothing. If it couldn't read one of these places, the report says so. It knows the usual places, not every one, and can't see what a program does after the game has closed.
 
