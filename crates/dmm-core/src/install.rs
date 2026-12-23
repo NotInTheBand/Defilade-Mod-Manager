@@ -5,7 +5,7 @@ use crate::{
     closing, ctx, developer, extender,
     extender::EXTENDER_FOLDER,
     game::{Build, Game},
-    keys,
+    keys, live,
     mods::{self, is_plain_name, Manifest},
     names,
     nexus::{self, Source},
@@ -91,6 +91,7 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
             keys::FOLDER,
             developer::FOLDER,
             closing::FOLDER,
+            live::FOLDER,
             names::FOLDER,
         ];
         if !is_plain_name(&m.id)

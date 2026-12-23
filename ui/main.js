@@ -718,7 +718,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -748,6 +748,12 @@ function drawDetails() {
       body.append(more);
     }
   }
+  if (view.live && !mod.enabled && !mod.problem)
+    body.append(el("div", "alert info", icon("info"), el("span", "", "Defilade is running. At its main menu, this mod can start without a restart. Most mods then count from your next battle."),
+      button("load-now", "link", () => run(() => invoke("load_now", { key: keyOf(mod) }), (later) => {
+        picked = { ...keyOf(mod), active_folder: true };
+        return `${mod.name} is loaded and stays on.${later ? " A part of it only starts the next time Defilade does." : ""}`;
+      }), "Load now")));
   const wants = mod.enabled && otherVersion(mod);
   if (wants) body.append(el("div", "alert info", icon("info"), el("span", "", `The list this preset came from has version ${wants}. You have ${mod.version}.`)));
   for (const id of mod.enabled ? mod.missing : []) {
@@ -1035,7 +1041,7 @@ function drawIssues() {
     const li = el("li", warning ? "warning" : "", icon(warning ? "warn" : "info"), el("span", "", text), ...actions.filter(Boolean));
     issues.push(li);
   };
-  if (view.running) add(false, "Defilade is running. Close it to change mods.");
+  if (view.running) add(false, view.live ? "Defilade is running. Close it to change mods. To load one that is off, open it here." : "Defilade is running. Close it to change mods.");
   if (view.problem) add(true, view.problem);
   if (view.damaged?.length)
     add(true, `The file with your ${view.damaged.join(" and the one with your ")} is damaged. Starting over makes a new one and keeps the damaged one beside it.`,
