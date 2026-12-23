@@ -6,10 +6,12 @@
 //! it the next time the app opens.
 
 use crate::{
+    altered,
     beside::Beside,
     ctx, exits,
     extender::{self, Before, Status},
     game::{Build, Game},
+    later::Later,
     mods, names, newest, report,
     saves::{self, LeftOut},
     Result,
@@ -276,6 +278,8 @@ pub fn guard(dir: &Path) -> Result<()> {
     // Before `play` hears from us and starts the game, so before any mod runs.
     let before = Before::take(&game);
     let beside = Beside::take(&game);
+    let altered = altered::Mods::take(&game);
+    let later = Later::take();
     let played = newest::lineup(&game, &mods::list(&game));
     mark(&game)?;
     // When the game started, and which version of it. Steam may update it before that.
@@ -340,6 +344,8 @@ pub fn guard(dir: &Path) -> Result<()> {
             stopped,
             changed,
             beside: beside.changes(&game),
+            altered: altered.changes(&game),
+            later: later.changes(),
         };
         let _ = report::record(&game, seen);
     }

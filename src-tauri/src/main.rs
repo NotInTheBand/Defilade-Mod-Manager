@@ -658,6 +658,12 @@ fn take_out_files(app: AppHandle, busy: State<Busy>) -> Result<()> {
     change(&app, &busy, report::take_out_files)
 }
 
+/// Undoes what the last game changed in mods.
+#[tauri::command(async)]
+fn put_mods_back(app: AppHandle, busy: State<Busy>) -> Result<usize> {
+    change(&app, &busy, report::put_mods_back)
+}
+
 #[tauri::command(async)]
 fn hide_game_update(app: AppHandle, busy: State<Busy>) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -1196,6 +1202,7 @@ fn main() {
             set_switch,
             hide_problems,
             take_out_files,
+            put_mods_back,
             hide_game_update,
             affected_mods,
             hide_affected,

@@ -164,9 +164,13 @@ Some crashes leave nothing in the logs, such as one while the game is closing. T
 
 If a game with mods freezes, switch to the manager and choose **Stop game**, where **Play** was. That ends Defilade at once, so you lose everything since your last save. If you were in an online match, you leave it.
 
-After a crash or a stop, the manager names the mods that are new or changed since your last good game, and can start Defilade again without them. A good game is one of at least 10 minutes with no serious problem in it. Mods that need one of the new ones are turned off along with them. This is only a hint about what to try first: all mods run inside one program, so the manager can't tell which one caused it. Turn them back on in the list whenever you like.
+After a crash or a stop, or when one of the changes below was found, the manager names the mods that are new or changed since your last good game, and can start Defilade again without them. A good game is one of at least 10 minutes with no serious problem in it. Mods that need one of the new ones are turned off along with them. This is only a hint about what to try first: all mods run inside one program, so the manager can't tell which one caused it. Turn them back on in the list whenever you like.
 
 The report also says when new program files, such as a `.dll`, turned up next to Defilade while you played, or when existing ones changed. Windows can load such a file each time Defilade starts, even without mods. **Move them out** puts the new ones in `mods_removed` in Defilade's folder. For changed ones, let Steam verify the game's files. The manager says nothing about this if Steam updated the game in the meantime.
+
+It tells you as well when program files of your mods changed while you played, or a mod was added. A mod can write itself into another one, and would then stay after you remove it. **Put them back** restores your mods as they were before that game, and keeps what was there in `mods_removed`. Files over 1 MB can't be put back, so add that mod's download again. Mods you're working on in developer mode are left out.
+
+The last thing it looks for is what was set to start by itself while you played: with your computer, when you sign in, or as a scheduled task. Other programs do that too, for example when they update themselves, so the manager shows you what is new and changes nothing. It knows the usual places, not every one, and can't see what a program does after the game has closed.
 
 It also tells you when Steam has updated Defilade since your last game with mods, because an update can break them.
 
