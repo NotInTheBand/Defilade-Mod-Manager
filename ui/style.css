@@ -434,3 +434,23 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .buttons.wrap { flex-wrap: wrap; }
 .page-foot { display: flex; align-items: center; gap: 12px; }
 .page-foot .note { flex: 1; margin: 0; }
+
+/* Marks beside the names of mods. */
+.c-name > div { display: flex; align-items: center; gap: 8px; }
+.c-name .name { flex: 1; width: auto; min-width: 0; }
+.mark { height: 20px; gap: 4px; padding: 0 7px 0 5px; font-size: 12px; font-weight: 400; color: #c6d9f2; background: #26354a; border-color: #4a668c; border-radius: 10px; }
+.mark:hover:enabled { background: #30435e; }
+.mark svg { width: 12px; height: 12px; stroke-width: 2.2; }
+.mark.unknown { color: var(--muted); background: none; border-style: dashed; border-color: #6a7380; }
+.mark.unknown:hover:enabled { background: var(--raised); }
+tr:is(.picked, .chosen) .mark.single { background: #1b2738; }
+.mark:focus-visible { outline-offset: 1px; }
+.narrow .mark { width: 22px; padding: 0; }
+.narrow .mark span { display: none; }
+#tip { position: fixed; z-index: 2; width: max-content; max-width: 300px; padding: 8px 11px 9px; background: var(--raised); border: 1px solid #4d545f; border-radius: 6px; box-shadow: 0 6px 18px rgb(0 0 0 / .45); user-select: text; -webkit-user-select: text; }
+#tip b, #tip span { display: block; }
+.online { display: flex; gap: 8px; }
+.online svg { width: 14px; height: 14px; margin-top: 2px; color: var(--accent); }
+.online.unknown svg { color: var(--muted); }
+.online b { font-weight: 600; }
+.online small { display: block; font-size: 13px; color: var(--muted); }

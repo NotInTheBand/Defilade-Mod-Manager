@@ -132,15 +132,7 @@ fn write_list(dir: &Path, mods: Map<String, Value>) -> Result<()> {
 fn entry(game: &Game, m: &Mod) -> Option<(String, Value)> {
     let dir = mods::path_of(game, m);
     let manifest = read_json(&dir.join("mod.json")).ok()?;
-    let left_alone = NEVER.iter().any(|n| m.id.eq_ignore_ascii_case(n));
-    let kind = match manifest[LABEL].as_str() {
-        _ if left_alone => "never",
-        Some(kind @ ("visual" | "host" | "everyone")) => kind,
-        // Nobody said, so it counts as needed on every PC.
-        None if manifest[LABEL].is_null() => "",
-        // Also for a word we don't know: it may mean no.
-        _ => "never",
-    };
+    let kind = kind_of(&m.id, &manifest);
     let record = online::look(&dir);
     // Only shown to players, as a guess. It never counts as what the author said.
     let hint = match kind {
@@ -162,6 +154,41 @@ fn entry(game: &Game, m: &Mod) -> Option<(String, Value)> {
         "page": m.source.as_ref().map_or(0, |s| s.mod_id),
     });
     Some((m.id.clone(), about))
+}
+
+fn kind_of<'a>(id: &str, manifest: &'a Value) -> &'a str {
+    match manifest[LABEL].as_str() {
+        _ if NEVER.iter().any(|n| id.eq_ignore_ascii_case(n)) => "never",
+        Some(kind @ ("visual" | "host" | "everyone")) => kind,
+        // Nobody said, so it counts as needed on every PC.
+        None if manifest[LABEL].is_null() => "",
+        // Also for a word we don't know: it may mean no.
+        _ => "never",
+    }
+}
+
+/// What an agreed lobby can do for a mod that asks whether it is online.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outlook {
+    Runs,
+    /// Some of it looks at the network state itself, which our answer doesn't reach.
+    Partly,
+    /// All of it does.
+    OutOfReach,
+    /// Its author or its licence says no.
+    LeftAlone,
+}
+
+pub fn outlook(game: &Game, m: &Mod, record: &Record) -> Outlook {
+    let itself = |u: &online::Use| u.form == Form::Network && !u.covered;
+    match read_json(&mods::path_of(game, m).join("mod.json")) {
+        Ok(manifest) if kind_of(&m.id, &manifest) != "never" => match reached(record) {
+            false => Outlook::OutOfReach,
+            true if record.uses.iter().any(itself) => Outlook::Partly,
+            true => Outlook::Runs,
+        },
+        _ => Outlook::LeftAlone,
+    }
 }
 
 /// 1 if the mod asks whether it is online, 0 if not, 2 if that can't be told.
@@ -228,11 +255,14 @@ mod tests {
         put(root, "direct", "");
         let direct = "extends Node\nfunc _process(_d):\n\tif Net.is_client():\n\t\treturn\n";
         fs::write(root.join("direct/main.gd"), direct).unwrap();
+        put(root, "both", "");
+        let both = format!("{ASKS}\nfunc other():\n\tif Net.is_client():\n\t\treturn\n");
+        fs::write(root.join("both/main.gd"), both).unwrap();
         fs::write(root.join("silent/main.gd"), "extends Node\n").unwrap();
         asking(&t.path().join("mods_disabled"), "off", "");
         prepare(&g).unwrap();
         let all = listed(&g);
-        assert_eq!(all.as_object().unwrap().len(), 8);
+        assert_eq!(all.as_object().unwrap().len(), 9);
         let is = |id: &str| (all[id]["kind"].as_str().unwrap(), all[id]["asks"] != 0);
         assert_eq!([is("older"), is("looks")], [("", true), ("visual", true)]);
         assert_eq!([is("hosted"), is("silent")], [("host", true), ("", false)]);
@@ -246,6 +276,18 @@ mod tests {
         assert_eq!(all["direct"]["reached"], false);
         assert_eq!(all["older"]["reached"], true);
         assert_eq!(before("older"), ASKS.as_bytes(), "no mod's file changes");
+
+        let found = online::all(&g);
+        let outlook_of = |id: &str| {
+            let (m, record) = found.iter().find(|(m, _)| m.id == id).unwrap();
+            outlook(&g, m, record)
+        };
+        assert_eq!(outlook_of("older"), Outlook::Runs);
+        assert_eq!(outlook_of("direct"), Outlook::OutOfReach);
+        assert_eq!(outlook_of("both"), Outlook::Partly);
+        for id in ["refuses", "odd", "zombie_defilade"] {
+            assert_eq!(outlook_of(id), Outlook::LeftAlone);
+        }
 
         // The helper itself never shows, and goes again without a trace.
         assert!(mods::list(&g).iter().all(|m| m.id != FOLDER));

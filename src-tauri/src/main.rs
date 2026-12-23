@@ -1754,6 +1754,8 @@ fn main() {
             lobby::back::lobby_leave,
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_return,
+            #[cfg(feature = "lobby-mods")]
+            lobby::mod_marks,
             changelog,
             open_mod_page,
             find_on_nexus,

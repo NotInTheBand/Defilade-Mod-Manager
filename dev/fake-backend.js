@@ -3,7 +3,7 @@
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later),
-// scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
+// marks (a development build with single player mods), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state");
@@ -211,6 +211,14 @@ let damaged = state === "damaged";
 const commands = {
   start_over: () => { damaged = false; return ["presets.damaged.json"]; },
   check_files: () => mods.map((m) => ({ root: m.root, entry: m.entry, active_folder: m.active_folder, findings: findings[m.entry] ?? [], trusted: trusted.has(m.entry) || !(findings[m.entry] ?? []).some((f) => f.asks) })),
+  mod_marks: () => {
+    if (state !== "marks") throw "Command mod_marks not found";
+    const single = { look: "single", label: "Single player", text: "This mod holds back all or part of itself in online matches. In lobbies the mod manager finds appropriate, it will allow hosting it in multiplayer." };
+    const unknown = { look: "unknown", label: "Single player?", text: "The manager can't tell whether this mod is single player, because the manager can't look inside all of its files: winter.pck is packed." };
+    const direct = { ...single, text: "This mod holds back all or part of itself in online matches. The mod manager can't allow it in multiplayer, because the mod looks at the connection itself." };
+    const looks = { sight: single, tunnel: direct, night: single, drone: single, winter: unknown, maps: unknown };
+    return mods.filter((m) => looks[m.id]).map((m) => ({ ...keyFrom(m), ...looks[m.id] }));
+  },
   trust_mod: ({ key }) => { trusted.add(key.entry); },
   load: () => {
     const on = new Set(mods.filter((m) => m.active_folder && !m.problem).map((m) => m.id));
