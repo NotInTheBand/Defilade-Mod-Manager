@@ -13,6 +13,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -52,6 +53,85 @@ pub struct Setting {
     pub changed: bool,
     /// The mod is told at once when this changes in a running game.
     pub at_once: bool,
+    /// Only known because it has a saved value. It can also be something the mod notes for
+    /// itself, such as a score.
+    #[serde(skip)]
+    pub(crate) guessed: bool,
+}
+
+/// Saved values, by mod and then by setting. Null where the mod uses its default.
+pub(crate) type Saved = BTreeMap<String, BTreeMap<String, Option<Value>>>;
+
+type Registered = BTreeMap<String, Vec<(Setting, Option<Value>)>>;
+
+/// Every setting that the installed mods register, by the mod's id, with its saved value. Reads
+/// the scripts of all mods, so it takes a moment.
+pub(crate) fn registered(game: &Game) -> Result<Registered> {
+    let config = config(game)?;
+    let mut all = BTreeMap::new();
+    let mut mods = mods::list(game);
+    // Of two copies, the one that is on counts.
+    mods.sort_by_key(|m| !m.enabled);
+    for m in mods.iter().filter(|m| m.problem.is_none()) {
+        if all.contains_key(&m.id) {
+            continue;
+        }
+        let saved = &config["mod_settings"][&m.id];
+        let scripts = scripts(&mods::path_of(game, m)).into_iter();
+        let scripts: Vec<String> = scripts.map(|(_, text)| text).collect();
+        let known = describe(&scripts, saved).into_iter();
+        let known = known.filter(|s| !s.guessed && s.kind != Kind::Action);
+        let with_saved = known.map(|s| {
+            let value = saved.get(&s.key).cloned();
+            (s, value)
+        });
+        all.insert(m.id.clone(), with_saved.collect());
+    }
+    Ok(all)
+}
+
+/// Saves many values at once, the later lists over the earlier ones. The game has to be closed.
+pub(crate) fn put(game: &Game, lists: &[&Saved]) -> Result<()> {
+    let bad = "DefiladeSE's settings file isn't in the expected form";
+    let before = config(game)?;
+    let mut after = if before.is_null() {
+        json!({})
+    } else {
+        before.clone()
+    };
+    for (id, values) in lists.iter().flat_map(|l| l.iter()) {
+        for (key, value) in values {
+            if let Some(value) = value {
+                let mut part = after.as_object_mut().ok_or(bad)?;
+                for name in ["mod_settings", id] {
+                    let next = part.entry(name).or_insert(Value::Null);
+                    if next.is_null() {
+                        *next = json!({});
+                    }
+                    part = next.as_object_mut().ok_or(bad)?;
+                }
+                part.insert(key.clone(), value.clone());
+            } else if let Some(of_mod) = after
+                .get_mut("mod_settings")
+                .and_then(|all| all.get_mut(id)?.as_object_mut())
+            {
+                of_mod.remove(key);
+            }
+        }
+    }
+    if after == before || (before.is_null() && after == json!({})) {
+        return Ok(());
+    }
+    change_config(game, |config| {
+        *config = after;
+        Ok(())
+    })
+}
+
+/// DefiladeSE's settings file, or null if there is none yet.
+pub(crate) fn config(game: &Game) -> Result<Value> {
+    let path = game.loader_config.as_ref().filter(|p| p.exists());
+    path.map_or(Ok(Value::Null), |p| read_json(p))
 }
 
 fn find(game: &Game, key: &Key) -> Result<Mod> {
@@ -63,8 +143,7 @@ fn find(game: &Game, key: &Key) -> Result<Mod> {
 
 pub fn list(game: &Game, key: &Key) -> Result<Vec<Setting>> {
     let m = find(game, key)?;
-    let config = game.loader_config.as_ref().filter(|p| p.exists());
-    let config = config.map_or(Ok(Value::Null), |p| read_json(p))?;
+    let config = config(game)?;
     let saved = &config["mod_settings"][&m.id];
     let scripts = scripts(&mods::path_of(game, &m));
     let scripts: Vec<String> = scripts.into_iter().map(|(_, text)| text).collect();
@@ -176,8 +255,7 @@ pub(crate) fn owner(game: &Game, key: &Key) -> Result<(String, String)> {
 
 /// The saved value, or nothing while the mod uses its default.
 pub(crate) fn saved(game: &Game, id: &str, setting: &str) -> Result<Option<Value>> {
-    let config = game.loader_config.as_ref().filter(|p| p.exists());
-    let config = config.map_or(Ok(Value::Null), |p| read_json(p))?;
+    let config = config(game)?;
     Ok(config["mod_settings"][id].get(setting).cloned())
 }
 
@@ -322,6 +400,7 @@ fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
                     default: None,
                     changed: false,
                     at_once: false,
+                    guessed: true,
                 });
             }
         }
@@ -405,6 +484,7 @@ fn setting(text: &str, key: &str, spec: &[(String, Lit)], saved: Option<&Value>)
         default,
         changed,
         at_once: spec.iter().any(|(k, _)| k == "callback"),
+        guessed: false,
     }
 }
 

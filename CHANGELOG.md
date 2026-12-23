@@ -45,6 +45,8 @@ Only versions that players could download are listed, newest first. The manager 
 - A mod that clashes says with which mod and over what when you open it. If neither mod has a setting for it, you can turn one of them off right there.
 - Go from a mod to its page with settings and back with one click. Ctrl+F goes to the search box.
 - Developer mode remembers whether you closed the log.
+- Save a preset with its own mod settings, so "Hard" and "With friends" can use the same mods with different options. Your other presets keep sharing theirs.
+- Get all mods a preset, a scenario or a lobby still needs from one window. It opens each page in turn, takes the files you drop on it and ticks the mods off.
 
 ## 0.6.0 (2026-12-22)
 

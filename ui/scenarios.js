@@ -105,12 +105,13 @@ function sceneCard(scene) {
   const why = scene.unfinished ? "Its map isn't chosen yet, so it can't be played."
     : missing.length ? `Needs ${named(missing.map((m) => m.name))}, which you don't have.`
       : view.running && n > 0 ? "Close Defilade to turn on what it needs." : "";
+  const get = missing.length > 0 && button(`get ${id}`, "", () => getNeeds(scene.title, scene.needs), missing.length === 1 ? "Get it" : `Get these ${missing.length}`);
   return el("section", "scene",
     el("div", "scene-top", el("div", "", el("h3", "", scene.title),
       el("p", "muted", dotted([scene.group, minutes(scene.minutes), scene.seats > 1 && `1 to ${scene.seats} players`]))), play),
     scene.about && el("p", "scene-about", scene.about),
     needList(others, id),
-    why && el("p", "warn", why));
+    why && el("p", "warn", why), get);
 }
 
 // ---- Lobbies ----
@@ -141,13 +142,15 @@ function lobbyCard(lobby, i) {
   const mods = off(lobby.needs);
   const turn = mods.length > 0 && button(`on ${id}`, "", () => turnOn(lobby.needs), mods.length === 1 ? "Turn it on" : `Turn on these ${mods.length}`);
   if (turn) turn.disabled = view.running;
+  const missing = missingOf(lobby.needs).length;
+  const get = missing > 0 && button(`get ${id}`, "", () => getNeeds(lobby.title, lobby.needs), missing === 1 ? "Get the missing mod" : `Get the ${missing} missing mods`);
   return el("section", "scene",
     el("h3", "", lobby.title),
     el("p", "muted", dotted([`${lobby.people} of ${Math.max(lobby.seats, lobby.people)} players`, lobby.versus ? "against each other" : "together", minutes(lobby.minutes), STATES[lobby.state] ?? "", lobby.locked && "password"])),
     lobby.about && el("p", "scene-about", lobby.about),
     lobby.needs.length > 0 && el("p", "muted", "Needs these mods:"),
     needList(lobby.needs, id),
-    turn,
+    (turn || get) && el("div", "buttons wrap", turn, get),
     !lobby.same_game && el("p", "warn", "The host has another version of Defilade."),
     lobby.have && el("p", "muted", "You have this scenario."));
 }

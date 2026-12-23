@@ -1,5 +1,9 @@
-//! Named mod lists: which mods are on, and the order they load in. Mod settings are not
-//! part of a preset. Mods are matched by id, so a preset survives updates and reinstalls.
+//! Named mod lists: which mods are on, and the order they load in. Mods are matched by id, so a
+//! preset survives updates and reinstalls.
+//!
+//! All presets share the mods' settings, except those that were made to keep their own. While
+//! one of those is in use, the shared settings are put aside in `shared`, and leaving it puts
+//! them back.
 //!
 //! A preset can also want mods that aren't installed, mostly because it was made from a list
 //! someone shared. It keeps those until they are installed or taken out.
@@ -10,10 +14,13 @@ use crate::{
     is_damaged,
     mods::{self, Mod},
     nexus, order,
+    settings::{self, Kind, Saved},
     share::{self, Item, List, Shared},
     write_json, Result,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -38,6 +45,19 @@ struct Preset {
     name: String,
     /// In load order.
     mods: Vec<Entry>,
+    /// By mod and setting. None if the preset uses the shared settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settings: Option<Settings>,
+}
+
+type Settings = BTreeMap<String, BTreeMap<String, Kept>>;
+
+/// A setting as a preset keeps it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Kept {
+    value: Value,
+    /// The mod's own default. Then the mod decides again, also after an update.
+    default: bool,
 }
 
 /// Never empty: there is always a current preset.
@@ -45,6 +65,9 @@ struct Preset {
 pub struct Presets {
     current: usize,
     list: Vec<Preset>,
+    /// What all other presets use, while the current one has settings of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shared: Option<Saved>,
 }
 
 #[derive(Debug, Serialize)]
@@ -52,6 +75,7 @@ pub struct Summary {
     pub name: String,
     pub on: usize,
     pub current: bool,
+    pub own_settings: bool,
 }
 
 /// What the window shows.
@@ -140,6 +164,28 @@ fn with_gone(saved: &[Entry], mods: &[Mod]) -> Vec<Entry> {
     now
 }
 
+/// The settings of the mods that are on, as they are now. Those of other mods stay as `before`.
+fn kept_settings(before: Settings, mods: &[Mod], game: &Game) -> Result<Settings> {
+    let mut all = before;
+    for (id, list) in settings::registered(game)? {
+        if !installed(mods, &id).is_some_and(|m| m.enabled) {
+            continue;
+        }
+        let keep = |(s, saved): (settings::Setting, Option<Value>)| {
+            let default = s.default.is_some() && !s.changed;
+            let value = saved.or(s.default)?;
+            Some((s.key, Kept { value, default }))
+        };
+        all.insert(id, list.into_iter().filter_map(keep).collect());
+    }
+    Ok(all)
+}
+
+/// 3 and 3.0 are the same, and the game writes either.
+fn same_value(a: &Value, b: &Value) -> bool {
+    a == b || (a.is_number() && b.is_number() && a.as_f64() == b.as_f64())
+}
+
 /// The copy of a mod that counts: the one that is on, if any.
 fn installed<'a>(mods: &'a [Mod], id: &str) -> Option<&'a Mod> {
     let copies = mods.iter().filter(|m| m.problem.is_none() && m.id == id);
@@ -173,7 +219,9 @@ impl Presets {
                 list: vec![Preset {
                     name: "Default".into(),
                     mods: snapshot(mods),
+                    settings: None,
                 }],
+                shared: None,
             });
         }
         let bytes = ctx(fs::read(file), "Could not read your presets")?;
@@ -207,6 +255,7 @@ impl Presets {
             name: p.name.clone(),
             on: p.mods.iter().filter(|e| e.on).count(),
             current: i == self.current,
+            own_settings: p.settings.is_some(),
         };
         let saved = &self.list[self.current].mods;
         let now = snapshot(mods);
@@ -243,6 +292,75 @@ impl Presets {
         }
     }
 
+    /// Whether settings differ from what the current preset keeps. Reads no scripts, because the
+    /// window asks for this all the time.
+    pub fn settings_changed(&self, mods: &[Mod], game: &Game) -> bool {
+        let Some(kept) = &self.list[self.current].settings else {
+            return false;
+        };
+        let Ok(config) = settings::config(game) else {
+            return false; // Whoever wants to change something hears why.
+        };
+        let differs = |id: &str, key: &str, k: &Kept| {
+            let now = config["mod_settings"][id].get(key);
+            now.map_or(!k.default, |v| !same_value(v, &k.value))
+        };
+        let on = kept
+            .iter()
+            .filter(|(id, _)| installed(mods, id).is_some_and(|m| m.enabled));
+        on.into_iter()
+            .any(|(id, all)| all.iter().any(|(key, k)| differs(id, key, k)))
+    }
+
+    /// Whether adding a preset like this changes settings, which needs the game to be closed.
+    pub fn leaves_own_settings(&self, own_settings: bool) -> bool {
+        self.list[self.current].settings.is_some() && !own_settings
+    }
+
+    /// Puts the settings in place for a preset that comes after the current one.
+    fn use_settings(&mut self, next: Option<&Settings>, game: &Game) -> Result<()> {
+        if next.is_none() && self.shared.is_none() {
+            return Ok(());
+        }
+        let known = settings::registered(game)?;
+        let mut shared = self.shared.clone().unwrap_or_default();
+        let mut own = Saved::new();
+        for (id, list) in next.map(|_| &known).into_iter().flatten() {
+            // A mod that came while a preset with its own settings was in use has none put aside.
+            let now = || list.iter().map(|(s, v)| (s.key.clone(), v.clone()));
+            shared.entry(id.clone()).or_insert_with(|| now().collect());
+        }
+        for (id, values) in next.into_iter().flatten() {
+            let Some(list) = known.get(id) else { continue };
+            for (key, kept) in values {
+                // An update can have dropped the setting, or no longer allow the value.
+                let Some((s, _)) = list.iter().find(|(s, _)| s.key == *key) else {
+                    continue;
+                };
+                let value = match s.kind {
+                    _ if kept.default => None,
+                    Kind::InGame => Some(kept.value.clone()),
+                    _ => match s.accept(kept.value.clone()) {
+                        Ok(v) => Some(v),
+                        Err(_) => continue,
+                    },
+                };
+                own.entry(id.clone())
+                    .or_default()
+                    .insert(key.clone(), value);
+            }
+        }
+        settings::put(game, &[&shared, &own])?;
+        self.shared = next.map(|_| shared);
+        Ok(())
+    }
+
+    /// Turns mods on and off, orders them and sets their settings to match a preset.
+    fn go_to(&mut self, preset: &Preset, game: &Game) -> Result<()> {
+        preset.apply(game)?;
+        self.use_settings(preset.settings.as_ref(), game)
+    }
+
     fn find(&self, name: &str) -> Result<usize> {
         let found = self.list.iter().position(|p| p.name == name);
         found.ok_or_else(|| format!("There is no preset called \"{name}\""))
@@ -268,11 +386,25 @@ impl Presets {
         Ok(name.into())
     }
 
-    /// Saves the mods as they are now as a new preset, and makes it the current one.
-    pub fn add(&mut self, name: &str, mods: &[Mod]) -> Result<()> {
+    /// Saves the mods as they are now as a new preset, and makes it the current one. With
+    /// `own_settings` it also keeps their settings.
+    pub fn add(&mut self, name: &str, own_settings: bool, game: &Game) -> Result<()> {
         let name = self.usable(name, None)?;
-        let mods = with_gone(&self.list[self.current].mods, mods);
-        self.list.push(Preset { name, mods });
+        let now = mods::list(game);
+        let current = &self.list[self.current];
+        let mods = with_gone(&current.mods, &now);
+        let settings = if own_settings {
+            let before = current.settings.clone().unwrap_or_default();
+            Some(kept_settings(before, &now, game)?)
+        } else {
+            None
+        };
+        self.use_settings(settings.as_ref(), game)?;
+        self.list.push(Preset {
+            name,
+            mods,
+            settings,
+        });
         self.current = self.list.len() - 1;
         Ok(())
     }
@@ -333,8 +465,9 @@ impl Presets {
         let preset = Preset {
             name,
             mods: list.items.into_iter().map(entry).collect(),
+            settings: None,
         };
-        preset.apply(game)?;
+        self.go_to(&preset, game)?;
         self.list.push(preset);
         self.current = self.list.len() - 1;
         Ok(())
@@ -357,7 +490,11 @@ impl Presets {
     /// Takes a mod that isn't installed out of the current preset.
     pub fn forget(&mut self, id: &str, mods: &[Mod]) {
         if installed(mods, id).is_none() {
-            self.list[self.current].mods.retain(|e| e.id != id);
+            let p = &mut self.list[self.current];
+            p.mods.retain(|e| e.id != id);
+            if let Some(settings) = &mut p.settings {
+                settings.remove(id);
+            }
         }
     }
 
@@ -378,9 +515,14 @@ impl Presets {
     }
 
     /// Updates the current preset to the mods as they are now.
-    pub fn save(&mut self, mods: &[Mod]) {
+    pub fn save(&mut self, game: &Game) -> Result<()> {
+        let mods = mods::list(game);
         let p = &mut self.list[self.current];
-        p.mods = with_gone(&p.mods, mods);
+        if let Some(before) = &p.settings {
+            p.settings = Some(kept_settings(before.clone(), &mods, game)?);
+        }
+        p.mods = with_gone(&p.mods, &mods);
+        Ok(())
     }
 
     pub fn rename(&mut self, from: &str, to: &str) -> Result<()> {
@@ -392,7 +534,7 @@ impl Presets {
     /// Turns mods on and off, and orders them, to match a preset.
     pub fn switch(&mut self, name: &str, game: &Game) -> Result<()> {
         let i = self.find(name)?;
-        self.list[i].apply(game)?;
+        self.go_to(&self.list[i].clone(), game)?;
         self.current = i;
         Ok(())
     }
@@ -405,7 +547,7 @@ impl Presets {
         }
         if i == self.current {
             let next = usize::from(i == 0);
-            self.list[next].apply(game)?;
+            self.go_to(&self.list[next].clone(), game)?;
             self.current = next;
         }
         self.list.remove(i);
@@ -476,7 +618,7 @@ mod tests {
         let mut keys: Vec<Key> = mods::list(&g).iter().map(Key::of).collect();
         keys.reverse();
         order::set(&g, &keys).unwrap();
-        p.add(" Realism ", &mods::list(&g)).unwrap();
+        p.add(" Realism ", false, &g).unwrap();
         assert_eq!(state(&g), "c+ b+ a-");
         p.write(&file).unwrap();
 
@@ -498,6 +640,99 @@ mod tests {
     }
 
     #[test]
+    fn keeps_settings_apart() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b"] {
+            add(&g.mod_roots[0], id, "");
+            fs::write(
+                g.mod_roots[0].join(id).join("main.gd"),
+                "func _init():\n\tapi.register_setting(\"size\", {\"type\": \"int\", \"default\": 1, \"max\": 9})\n",
+            )
+            .unwrap();
+        }
+        let config = g.loader_config.clone().unwrap();
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(
+            &config,
+            r#"{"x":1,"mod_settings":{"a":{"size":2,"score":5}}}"#,
+        )
+        .unwrap();
+        let values = || settings::config(&g).unwrap()["mod_settings"].clone();
+        let set = |id: &str, n: i64| {
+            let m = mods::list(&g).into_iter().find(|m| m.id == id).unwrap();
+            settings::set(&g, &Key::of(&m), "size", n.into()).unwrap();
+        };
+        let changed = |p: &Presets| p.settings_changed(&mods::list(&g), &g);
+
+        let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
+        p.add("Hard", true, &g).unwrap();
+        assert!(!changed(&p));
+        set("a", 7);
+        set("b", 8);
+        assert!(changed(&p));
+        p.save(&g).unwrap();
+        assert!(!changed(&p));
+        // Nothing the mod notes for itself goes back.
+        let note = |n: i64| {
+            let mut c = settings::config(&g).unwrap();
+            c["mod_settings"]["a"]["score"] = n.into();
+            fs::write(&config, c.to_string()).unwrap();
+        };
+        note(6);
+        let file = t.path().join("app/presets.json");
+        p.write(&file).unwrap();
+        let mut p = Presets::read(&file, &[]).unwrap();
+
+        p.switch("Default", &g).unwrap();
+        assert_eq!(
+            values(),
+            serde_json::json!({"a": {"size": 2, "score": 6}, "b": {}})
+        );
+        assert!(p.shared.is_none());
+        set("b", 3);
+        assert!(!changed(&p));
+        p.switch("Hard", &g).unwrap();
+        assert_eq!(
+            (&values()["a"]["size"], &values()["b"]["size"]),
+            (&7.into(), &8.into())
+        );
+        assert!(!changed(&p));
+
+        // From one with its own settings to another, and by undoing.
+        set("a", 1);
+        p.add("Easy", true, &g).unwrap();
+        p.switch("Hard", &g).unwrap();
+        assert_eq!(values()["a"]["size"], 7);
+        set("a", 4);
+        p.switch("Hard", &g).unwrap();
+        assert_eq!(values()["a"]["size"], 7);
+        p.switch("Easy", &g).unwrap();
+        // The default is left to the mod.
+        assert_eq!(values()["a"].get("size"), None);
+        assert!(!changed(&p));
+        p.delete("Easy", &g).unwrap();
+        assert_eq!(
+            (&values()["a"]["size"], &values()["b"]["size"]),
+            (&2.into(), &3.into())
+        );
+
+        // An update no longer allows the value.
+        let main = g.mod_roots[0].join("a/main.gd");
+        let text = fs::read_to_string(&main).unwrap();
+        fs::write(&main, text.replace('9', "5")).unwrap();
+        p.switch("Hard", &g).unwrap();
+        assert_eq!(
+            (&values()["a"]["size"], &values()["b"]["size"]),
+            (&2.into(), &8.into())
+        );
+        assert!(p.leaves_own_settings(false) && !p.leaves_own_settings(true));
+        p.add("Shared", false, &g).unwrap();
+        assert_eq!(values()["b"]["size"], 3);
+        assert_eq!(settings::config(&g).unwrap()["x"], 1);
+    }
+
+    #[test]
     fn copes_with_mods_that_come_and_go() {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());
@@ -506,7 +741,7 @@ mod tests {
         let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
         mods::remove(&g, 0, "a", true).unwrap();
         // Kept until the person takes it out, also when saving.
-        p.save(&mods::list(&g));
+        p.save(&g).unwrap();
         let view = p.view(&mods::list(&g));
         assert!(!view.edited);
         assert_eq!((view.gone.len(), view.gone[0].id.as_str()), (1, "a"));
@@ -616,7 +851,7 @@ mod tests {
         add(&g.mod_roots[0], "a", "");
         add(&g.mod_roots[0], "b", "");
         let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
-        p.add("Other", &mods::list(&g)).unwrap();
+        p.add("Other", false, &g).unwrap();
         let m = mods::list(&g).remove(0);
         mods::remove(&g, 0, "a", true).unwrap();
         p.removed(&m, &mods::list(&g));
@@ -651,6 +886,7 @@ mod tests {
         p.list.push(Preset {
             name: "Nothing".into(),
             mods: vec![],
+            settings: None,
         });
         // Someone unpacks a new version by hand while the old one is off.
         add(&t.path().join("mods_disabled"), "b", "");
@@ -664,10 +900,11 @@ mod tests {
     #[test]
     fn checks_names_and_damaged_files() {
         let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
         let mut p = Presets::read(&t.path().join("none"), &[]).unwrap();
-        assert!(p.add("  ", &[]).is_err());
-        assert!(p.add("default", &[]).is_err());
-        assert!(p.add(&"x".repeat(61), &[]).is_err());
+        assert!(p.add("  ", false, &g).is_err());
+        assert!(p.add("default", false, &g).is_err());
+        assert!(p.add(&"x".repeat(61), false, &g).is_err());
         p.rename("Default", "DEFAULT").unwrap();
         assert!(p.rename("Default", "x").is_err());
 
