@@ -11,7 +11,8 @@ const usedKeys = () => {
   const { keys = [], settings = [], used = {} } = clashes.found?.changes ?? {};
   return [...keys.filter((k) => used[k.to]), ...settings.filter((s) => used[s.after])];
 };
-const hasClash = (mod) => loudClashes().some((c) => c.parts.some((p) => sameKey(p.key, keyOf(mod))));
+const clashesOf = (mod) => loudClashes().filter((c) => c.parts.some((p) => sameKey(p.key, keyOf(mod))));
+const hasClash = (mod) => clashesOf(mod).length > 0;
 
 const VALUES = {
   hp: "health", max_hp: "most health", spare_mags: "spare magazines", move_speed: "speed", burn: "fire",
@@ -66,9 +67,22 @@ function clashCard(clash) {
     p.hotkey ? hotkeyRow(p) : isKey && el("p", "muted", `${p.name} listens for this key itself, so it can't be changed here.`),
     ...p.switches.map((s) => switchRow(p, s)),
   ]).filter(Boolean);
-  if (!rows.length) rows.push(el("p", "muted", "Neither mod has a setting for this. If something doesn't work, turn off one of the mods."));
-  return el("section", isLoud(clash) ? "clash loud" : "clash",
+  if (!rows.length) rows.push(
+    el("p", "muted", "Neither mod has a setting for this. If something doesn't work, turn off one of the mods."),
+    el("div", "buttons wrap after", ...clash.parts.map(offButton)));
+  const card = el("section", isLoud(clash) ? "clash loud" : "clash",
     el("h3", "", icon(isLoud(clash) ? "warn" : "info"), clashTitle(clash)), el("p", "", clashText(clash)), ...rows);
+  card.dataset.what = clash.what[0];
+  return card;
+}
+
+function offButton({ key, name }) {
+  const off = button(`off ${key.entry}`, "", () => {
+    const mod = view.mods.find((m) => sameKey(m, key));
+    if (mod) setAllEnabled([mod], false, `Turned off ${name}`);
+  }, `Turn off ${name}`);
+  off.disabled = view.running;
+  return off;
 }
 
 function undoRow(name, text, id, command, args) {
@@ -130,12 +144,14 @@ function drawClashes() {
   body.scrollTop = scroll;
 }
 
-function toggleClashes(open) {
+// `clash` is the one to scroll to.
+function toggleClashes(open, clash = null) {
   clashes.open = open;
   if (openTab !== "mods") showTab("mods");
   if (open) picked = null;
   draw();
   (open ? document.querySelector('[data-focus="close clashes"]') : $("clash-link")).focus();
+  if (clash) document.querySelector(`#clashes [data-what="${CSS.escape(clash.what[0])}"]`)?.scrollIntoView({ block: "nearest" });
 }
 
 // Runs in the background, because reading every script takes a moment.
@@ -158,6 +174,7 @@ async function checkClashes() {
   const inPanel = $("clashes").contains(document.activeElement);
   keepFocus(() => {
     drawTable();
+    drawDetails();
     drawIssues();
     drawClashes();
   });

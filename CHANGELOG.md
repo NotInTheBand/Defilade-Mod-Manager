@@ -33,6 +33,12 @@ Only versions that players could download are listed, newest first. The manager 
 - Update the manager with one button. If you got it from GitHub, press Update when a new version is out. It never updates by itself, and if the new version doesn't start, you get your old one back.
 - Some mods could crash Defilade while it closed, because they left models behind. The manager now clears those away first.
 - Developer mode can pack your mod into a zip for Nexus Mods, and tells you what to look at before you upload it.
+- Switch presets without losing changes: the manager offers to save them first. "Undo changes" in the preset menu goes back to what you saved.
+- Got a mod list on Discord? Copy it and press Ctrl+V in the manager. When a preset needs several downloads, Next goes through them one by one.
+- Type a number to move a mod in the load order, instead of dragging it past every other mod.
+- A mod that clashes says with which mod and over what when you open it. If neither mod has a setting for it, you can turn one of them off right there.
+- Go from a mod to its page with settings and back with one click. Ctrl+F goes to the search box.
+- Developer mode remembers whether you closed the log.
 
 ## 0.6.0 (2026-12-22)
 

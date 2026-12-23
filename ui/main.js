@@ -66,13 +66,16 @@ function say(text, error = false) {
   $("message").classList.toggle("error", error);
 }
 
-function ask(text, yes) {
+// True for yes. With `other`, a third button, picking that one gives "other".
+function ask(text, yes, other = "") {
   const dialog = $("confirm");
   $("confirm-text").textContent = plain(text);
   $("confirm-yes").textContent = yes;
+  $("confirm-other").textContent = other;
+  $("confirm-other").hidden = !other;
   dialog.returnValue = "no";
   dialog.showModal();
-  return new Promise((done) => (dialog.onclose = () => done(dialog.returnValue === "yes")));
+  return new Promise((done) => (dialog.onclose = () => done(dialog.returnValue === "other" ? "other" : dialog.returnValue === "yes")));
 }
 
 const keyOf = (mod) => ({ root: mod.root, entry: mod.entry, active_folder: mod.active_folder });
@@ -222,14 +225,19 @@ function move(mod, to) {
 async function switchPreset(name) {
   const current = view.presets.list.find((p) => p.current);
   if (name === current.name && !view.presets.edited) return closeMenus();
+  let save = false;
   if (view.presets.edited) {
-    const question = name === current.name
-      ? `Go back to the saved ${name}? Changes since then are lost.`
-      : `Switch to ${name} without saving the changes to ${current.name}?`;
-    if (!(await ask(question, name === current.name ? "Go back" : "Switch"))) return;
+    const answer = name === current.name
+      ? await ask(`Go back to the saved ${name}? Changes since then are lost.`, "Go back")
+      : await ask(`Your changes to ${current.name} aren't saved. Save them before switching to ${name}?`, "Save and switch", "Don't save");
+    if (!answer) return;
+    save = name !== current.name && answer !== "other";
   }
   closeMenus();
-  run(() => invoke("preset_switch", { name }));
+  run(async () => {
+    if (save) await invoke("preset_save");
+    await invoke("preset_switch", { name });
+  });
 }
 
 async function deletePreset(preset) {
@@ -566,9 +574,11 @@ function row(mod) {
     e.preventDefault();
     chooseWith(e, mod);
   };
+  const order = cell("td", "c-order", el("span", "", grip, place < 0 ? "–" : String(place + 1)));
+  if ($("filter").value && !mod.problem && !view.running) order.title = "Clear the filter to drag mods";
   tr.append(
     cell("td", "c-on", el("label", "", toggle)),
-    cell("td", "c-order", el("span", "", grip, place < 0 ? "–" : String(place + 1))),
+    order,
     cell("th", "", name),
     cell("td", "c-version", versionOf(mod) || "Unknown"),
     cell("td", "c-author", authorOf(mod) || "Unknown"),
@@ -680,7 +690,9 @@ function drawTable() {
 
 function drawGone(mod) {
   picked = { gone: mod.id };
-  const now = JSON.stringify([mod, view.running]);
+  const all = gone();
+  const at = all.indexOf(mod);
+  const now = JSON.stringify([mod, view.running, at, all.length]);
   if (now === shown) return;
   shown = now;
   delete $("details").dataset.mod;
@@ -693,11 +705,23 @@ function drawGone(mod) {
       el("section", "", el("h3", "", "Nexus Mods"),
         el("div", "order", el("span", "", link ? `Mod ${mod.mod_id}` : "Page unknown"),
           button("page", "link", () => openGone(mod), link ? "Open mod page" : "Search Nexus Mods"))),
-      el("p", "muted", "Download it there, then choose Add mods and pick the file. It takes this place in the load order.")),
+      el("p", "muted", "Download it there, then choose Add mods and pick the file. It takes this place in the load order."),
+      all.length > 1 && el("div", "order", el("span", "", `Number ${at + 1} of ${all.length} to download`),
+        button("next gone", "", () => {
+          showGone(all[(at + 1) % all.length]);
+          document.querySelector('[data-focus="next gone"]')?.focus();
+        }, icon("later"), "Next"))),
     el("div", "foot", button("forget", "", () => {
       picked = null;
       run(() => invoke("preset_forget", { id: mod.id }), `${mod.name} is no longer in this preset`);
     }, icon("bin"), "Take out of preset")));
+}
+
+function showGone(mod) {
+  picked = { gone: mod.id };
+  $("filter").value = "";
+  draw();
+  document.querySelector("tr.picked")?.scrollIntoView({ block: "nearest" });
 }
 
 const openGone = (mod) => mod.mod_id != null ? run(() => invoke("open_gone_page", { id: mod.id })) : openPage("mods");
@@ -718,7 +742,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, clashesOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -761,6 +785,12 @@ function drawDetails() {
     body.append(el("div", "alert", icon("warn"), el("span", "", text), action));
   }
 
+  for (const clash of clashesOf(mod)) {
+    const others = named([...new Set(clash.parts.filter((p) => !sameKey(p.key, keyOf(mod))).map((p) => p.name))]);
+    body.append(el("div", "alert", icon("warn"), el("span", "", `Clashes with ${others}: ${clashTitle(clash)}.`),
+      button(`clash ${clash.what[0]}`, "link", () => toggleClashes(true, clash), "Show it")));
+  }
+
   // A mod the person is still making has no page yet.
   const unpublished = !mod.source && view.developer?.mods.includes(mod.id);
   if (!mod.problem && !unpublished) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
@@ -773,7 +803,8 @@ function drawDetails() {
     earlier.disabled = view.running || place === 0;
     later.disabled = view.running || place === mods.length - 1;
     body.append(el("section", "", el("h3", "", "Load order"),
-      el("div", "order", el("span", "", `Number ${place + 1} of ${mods.length}, 1 loads first`), earlier, later)));
+      el("div", "order", placeField(mod, place, mods.length), earlier, later),
+      el("p", "note", "1 loads first. If two mods change the same thing, the later one usually counts. If they use the same key, the earlier one gets it.")));
     const settings = el("section", "", el("h3", "", "Settings"));
     // Keep the old list while the new one loads, so nothing jumps.
     const old = same && $("details").querySelector(".settings");
@@ -790,6 +821,25 @@ function drawDetails() {
     button("open", "", () => run(() => invoke("open_mod", { key: keyOf(mod) })), icon("folder"), "Open folder"), remove);
   $("details").replaceChildren(body, foot);
   if (same) body.scrollTop = scroll;
+}
+
+// Moves a mod far without dragging it past every other one.
+function placeField(mod, place, total) {
+  const input = el("input", "place");
+  input.type = "number";
+  input.min = 1;
+  input.max = total;
+  input.defaultValue = place + 1;
+  input.disabled = view.running;
+  input.dataset.focus = "place";
+  input.setAttribute("aria-label", "Place in the load order");
+  input.onchange = () => {
+    const to = Math.round(input.valueAsNumber);
+    // Redrawn with the new number if the move works.
+    input.value = input.defaultValue;
+    if (!Number.isNaN(to)) move(mod, Math.min(Math.max(to, 1), total) - 1);
+  };
+  return el("span", "", "Number ", input, ` of ${total}`);
 }
 
 function checkSection(mod) {
@@ -809,7 +859,7 @@ function checkSection(mod) {
 }
 
 // Something typed but not saved yet.
-const unsaved = (input) => Boolean(input?.matches(".setting input:not([type=checkbox])")) && input.value !== input.defaultValue;
+const unsaved = (input) => Boolean(input?.matches(".setting input:not([type=checkbox]), .place")) && input.value !== input.defaultValue;
 
 function nexusRow(mod) {
   const known = onNexus(mod);
@@ -855,6 +905,9 @@ async function drawSettings(mod, box) {
   const note = view.live ? "Changes go straight to the running game. Some only count from the next battle or start." : view.running ? "Close Defilade to change these." : "The same settings as the F9 menu in the game.";
   box.replaceChildren(...list.map((s) => settingRow(mod, s, box)),
     list.length ? el("p", "note", note) : el("p", "muted", "No settings found for this mod. Some only show up here after you change them in the F9 menu."));
+  // The tab only has the mods that are on.
+  if (mod.enabled && (mod.page || list.length))
+    box.append(button("to page", "link after", () => showPageOf(mod), mod.page ? "Open this mod's page" : "Show in Mod pages"));
   if (focus) box.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus();
 }
 
@@ -1097,12 +1150,7 @@ function drawIssues() {
       button("settle", "link", () => toggleClashes(true), loud.length === 1 ? "Show it" : "Show them"));
   if (presets?.gone.length)
     add(true, presets.gone.length === 1 ? `${presets.gone[0].name} is in this preset but isn't installed.` : `${presets.gone.length} mods in this preset aren't installed.`,
-      button("show gone", "link", () => {
-        picked = { gone: presets.gone[0].id };
-        $("filter").value = "";
-        draw();
-        document.querySelector("tr.picked")?.scrollIntoView({ block: "nearest" });
-      }, presets.gone.length === 1 ? "Show it" : "Show the first"));
+      button("show gone", "link", () => showGone(presets.gone[0]), presets.gone.length === 1 ? "Show it" : "Show the first"));
   if (game && extender === "installed" && update.state === "outdated") {
     add(false, `A newer DefiladeSE came out on ${dateOf(update.published)}. ${game.build === "mac" ? "Download the .zip of its Mac version, then add it here." : "Download its .zip, then add it here."}`,
       button("update", "link", () => openPage("extender"), "Get update"));
@@ -1322,15 +1370,28 @@ async function readList() {
   if (risky.length) notes.push(el("li", "warn", `This turns on ${risky.map((m) => m.name).join(", ")}, which can do things outside the game. Open ${risky.length === 1 ? "it" : "them"} in the list of mods first to see what.`));
   $("paste-use").textContent = risky.length ? "Make preset anyway" : "Make preset";
   if (list.lost) notes.push(note(`${count(list.lost, "mod")} from this list ${list.lost === 1 ? "is" : "are"} missing in the text. Try copying the whole message again.`));
-  if (view.presets.edited) notes.push(note(`Your changes to ${current.name} aren't saved. Making this preset loses them.`));
+  if (view.presets.edited) {
+    const save = button("save first", "link", async () => {
+      try {
+        await invoke("preset_save");
+        view.presets.edited = false;
+        line.replaceChildren(`Saved your changes to ${plain(current.name)}.`);
+      } catch (e) {
+        line.append(` ${e}`);
+      }
+    }, "Save them first");
+    const line = el("li", "", `Your changes to ${current.name} aren't saved. Making this preset loses them. `, save);
+    notes.push(line);
+  }
   notes.push(note("The new preset turns off every mod that isn't on the list. Nothing is downloaded for you."));
   $("paste-notes").replaceChildren(...notes);
   $("paste-name").value = list.name;
 }
 
-function pasteList() {
+function pasteList(text = "") {
   closeMenus();
   $("paste-form").reset();
+  $("paste-text").value = text;
   readList();
   $("paste").showModal();
   $("paste-text").focus();
@@ -1339,7 +1400,17 @@ function pasteList() {
 $("copy-list").onclick = shareList;
 $("share-copy").onclick = copyList;
 $("share-close").onclick = () => $("share").close();
-$("paste-list").onclick = pasteList;
+$("paste-list").onclick = () => pasteList();
+// Pasting a list anywhere in the window does the same.
+document.addEventListener("paste", (e) => {
+  if (occupied() || e.target.closest?.("input, textarea")) return;
+  const text = e.clipboardData?.getData("text/plain") ?? "";
+  if (!text.includes("Defilade mod list")) return;
+  e.preventDefault();
+  if (!view.presets) return;
+  if (view.running) return say("Close Defilade to make a preset from that list.", true);
+  pasteList(text);
+});
 $("paste-close").onclick = () => $("paste").close();
 $("paste-text").oninput = readList;
 $("paste-form").onsubmit = async (e) => {
@@ -1391,7 +1462,7 @@ function drawPresets() {
   $("paste-list").disabled = running;
   $("save").hidden = !presets?.edited;
   $("preset-name").textContent = presets?.list.find((p) => p.current).name ?? "";
-  $("preset-list").replaceChildren(...(presets?.list ?? []).map((preset) => {
+  $("preset-list").replaceChildren(...(presets?.list ?? []).flatMap((preset) => {
     const li = el("li", preset.current ? "current" : "", icon("tick"));
     if (renaming === preset.name) {
       const input = el("input");
@@ -1426,7 +1497,10 @@ function drawPresets() {
       drawPresets();
       document.querySelector('[data-focus="rename"]').select();
     }), bin);
-    return li;
+    if (!preset.current || !presets.edited) return li;
+    const back = button("undo changes", "link", () => switchPreset(preset.name), "Undo changes");
+    back.disabled = running;
+    return [li, el("li", "edited", el("span", "", "Changed since you saved it"), back)];
   }));
 }
 
@@ -1493,6 +1567,13 @@ document.addEventListener("keydown", (e) => {
     picked = null;
     draw();
   }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() !== "f" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || occupied()) return;
+  e.preventDefault();
+  closeMenus();
+  $({ mods: "filter", pages: "pages-find", scenarios: "scenes-find" }[openTab]).select();
 });
 
 document.addEventListener("keydown", (e) => {

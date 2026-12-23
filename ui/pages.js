@@ -86,6 +86,23 @@ function openPageOf(entry, now = true) {
   if (now) loadPage();
 }
 
+// From the list of mods, and back.
+function showPageOf(mod) {
+  $("pages-find").value = "";
+  openPageOf(mod, false);
+  showTab("pages");
+  $("tab-pages").focus();
+}
+
+function showInMods(mod) {
+  picked = keyOf(mod);
+  $("filter").value = "";
+  showTab("mods");
+  draw();
+  document.querySelector("tr.picked")?.scrollIntoView({ block: "nearest" });
+  focusName(mod);
+}
+
 function drawPages(problem = "") {
   if (openTab !== "pages" || unsaved(document.activeElement)) return;
   const words = $("pages-find").value.trim().toLowerCase();
@@ -150,7 +167,8 @@ function pageBody(problem) {
   const settings = new Map(entry.settings.map((s) => [s.key, s]));
   const title = page?.title || mod.name;
   const text = page ? page.text : mod.description;
-  const out = [piece("head", [title, text], () => el("div", "page-head", el("h2", "", title), text && el("p", "muted about long", text)))];
+  const out = [piece("head", [title, text], () => el("div", "page-head",
+    el("div", "", el("h2", "", title), button("to mods", "link", () => showInMods(pageOf(entry)), "Show in Mods")), text && el("p", "muted about long", text)))];
   const alert = (kind, text) => out.push(piece("alert", text, () => el("div", `alert ${kind}`, icon(kind || "warn"), el("span", "", text))));
   if (problem) alert("", `This mod's own page can't be shown. ${problem}`);
   if (view.running && !view.live) alert("info", "This game wasn't started with Play here, so nothing can be changed until you close it.");

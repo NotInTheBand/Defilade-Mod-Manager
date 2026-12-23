@@ -11,7 +11,7 @@ use crate::{
     keys, live, names,
     nexus::Source,
     order::{self, Key},
-    snapshots,
+    pages, snapshots,
     text::{one_line, paragraphs},
     write_json, Result,
 };
@@ -201,6 +201,8 @@ pub struct Mod {
     pub problem: Option<String>,
     /// The download it came from, if that is known.
     pub source: Option<Source>,
+    /// It has a page of its own for the manager to show.
+    pub page: bool,
 }
 
 pub(crate) fn sibling(root: &Path, name: &str) -> PathBuf {
@@ -274,6 +276,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             priority: manifest.priority,
             problem,
             source,
+            page: pages::has(&path),
             entry,
         });
     }

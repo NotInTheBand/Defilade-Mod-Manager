@@ -5,7 +5,7 @@ const MAX_LINES = 3000;
 let log = []; // Messages from the game and results of checks, oldest first.
 let position = {}; // How far the log of the game has been read.
 let reading = false;
-let logOpen = true;
+let logOpen = localStorage.getItem("log-closed") === null;
 
 const working = () => view.mods.filter((m) => view.developer?.mods.includes(m.id));
 const linkOf = (mod) => view.developer?.links.find((l) => sameKey(l, mod))?.folder;
@@ -120,6 +120,8 @@ $("dev-clear").onclick = () => {
 $("dev-problems").onchange = $("dev-from").onchange = drawLog;
 $("dev-toggle").onclick = () => {
   logOpen = !logOpen;
+  if (logOpen) localStorage.removeItem("log-closed");
+  else localStorage.setItem("log-closed", "yes");
   drawDeveloper();
   $("dev-log").scrollTop = $("dev-log").scrollHeight;
 };
