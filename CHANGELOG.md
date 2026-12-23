@@ -19,6 +19,8 @@ Only versions that players could download are listed, newest first. The manager 
 - Developer mode can find mistakes that Defilade itself never reports. Turn on "Find hidden mistakes" in the log's options, play with your mod, and the log names the file and line.
 - Developer mode can write notes for an AI assistant into your mod's folder, with what works in DefiladeSE and what to avoid.
 - Those notes come with a guide to how Defilade is built, for AI assistants and for people. You can also copy it from the log's options and paste it into a chat.
+- Save a battle as a snapshot and start Defilade straight into it, to test a mod (developer mode). It can also start a battle of the size you choose and save that.
+- Take and start snapshots from a script or an AI assistant.
 - A picture shows while Defilade starts, and tells you if the game didn't open. You can turn it off in Options.
 - The check of a mod's files goes through its scripts step by step, without running them. It finds more tricks, such as changing other mods or sending your files away, and names the website, program or folder.
 - Get asked again when an update of a mod you trust reaches another website, program or folder.

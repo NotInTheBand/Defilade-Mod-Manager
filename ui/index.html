@@ -6,6 +6,7 @@
   <title>Defilade Mod Management</title>
   <link rel="stylesheet" href="style.css">
   <script src="main.js" defer></script>
+  <script src="snapshots.js" defer></script>
   <script src="developer.js" defer></script>
   <script src="clashes.js" defer></script>
 </head>
@@ -131,6 +132,7 @@
       <button id="dev-check"><svg><use href="#i-tick"/></svg>Check my mods</button>
       <button id="dev-reload"><svg><use href="#i-refresh"/></svg>Reload in game</button>
       <button id="dev-names"><svg><use href="#i-search"/></svg>Look up names</button>
+      <button id="dev-snapshots">Snapshots</button>
       <span class="gap"></span>
       <label class="tick"><input id="dev-problems" type="checkbox">Problems only</label>
       <select id="dev-from" aria-label="Show messages from"></select>
@@ -245,6 +247,26 @@
         <button class="primary">Make mod</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="snapshots" class="wide" aria-labelledby="snapshots-title">
+    <h2 id="snapshots-title">Battle snapshots</h2>
+    <p class="muted">Save a battle once, and start Defilade straight into it whenever you want to test something. They are kept apart from your own saved battles.</p>
+    <ul id="snapshot-list"></ul>
+    <form id="snapshot-form">
+      <h3 id="snapshot-new"></h3>
+      <div class="pair">
+        <span><label for="snapshot-name">Name</label><input id="snapshot-name" maxlength="60" autocomplete="off" required></span>
+        <span><label for="snapshot-men" id="snapshot-men-label"></label><input id="snapshot-men" type="number" min="2" max="1000" step="1"></span>
+        <button id="snapshot-take" class="primary"></button>
+      </div>
+      <p id="snapshot-about" class="muted"></p>
+    </form>
+    <p id="snapshot-state" role="status"></p>
+    <div class="actions">
+      <button id="snapshot-stop">Stop waiting</button>
+      <button id="snapshots-close">Close</button>
+    </div>
   </dialog>
 
   <dialog id="changelog" class="wide" aria-labelledby="changelog-title">

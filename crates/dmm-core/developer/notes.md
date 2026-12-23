@@ -24,6 +24,21 @@ Fix what it names before anything else. Check the names it lists as looked for b
 misspelled. If a function never ran, find out why before you call it done. Never make up the name of a property or
 function of the game. If you aren't sure that one exists, say so and have it tried.
 
+## Trying it in a battle by yourself
+
+If you can run programs on the person's computer, the mod manager can start Defilade straight into a saved battle.
+It opens the game on their screen, so **ask them first**, and ask where their mod manager's program is. It needs its
+developer mode on. In PowerShell, add `| Out-Host`.
+
+```
+<mod manager> snapshot make "100 men" --men 100 --close
+<mod manager> snapshot start "100 men" --seconds 60 --close
+```
+
+The first makes a battle and saves it, once. The second starts it with the mods that are on, runs it for a minute,
+closes the game and answers in JSON: how fast it ran, how many men were left, and the problems in the log. Two runs
+of one battle can go differently, so compare several. `snapshot` alone lists the rest. It never works online.
+
 ## How the game is built
 
 `{guide}` beside this file explains it: the game object, soldiers and their minds, squads, vehicles, money, threads,

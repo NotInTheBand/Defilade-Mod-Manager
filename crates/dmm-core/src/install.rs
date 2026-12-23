@@ -9,7 +9,7 @@ use crate::{
     mods::{self, is_plain_name, Manifest},
     names,
     nexus::{self, Source},
-    order,
+    order, snapshots,
     unpack::{copy_in, is_safe_name, unpack, unpack_some},
     Result,
 };
@@ -93,6 +93,7 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
             closing::FOLDER,
             live::FOLDER,
             names::FOLDER,
+            snapshots::HELPER_FOLDER,
         ];
         if !is_plain_name(&m.id)
             || !is_safe_name(&m.id)

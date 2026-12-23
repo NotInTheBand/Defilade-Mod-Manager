@@ -1,6 +1,7 @@
 // No console window behind the app in Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod command;
 mod splash;
 
 #[cfg(feature = "github")]
@@ -29,6 +30,7 @@ use dmm_core::{
     session,
     settings::{self, Setting, Switch},
     share::{self, Shared},
+    snapshots::{self, Ask, Snapshot},
     updates::{self, Check},
     Result,
 };
@@ -54,6 +56,9 @@ const SLOW_AGE: u64 = 600;
 const MAX_INPUT: u64 = 4 * 1024 * 1024;
 const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3";
 const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
+/// As in `tauri.conf.json`. A test compares the two.
+const IDENTIFIER: &str = "io.github.notintheband.defilade-mod-manager";
+const SETTINGS: &str = "settings.json";
 const PRESETS: &str = "presets.json";
 /// What was changed to end clashes, for undoing it.
 const CLASHES: &str = "clashes.json";
@@ -181,12 +186,26 @@ fn config_dir(app: &AppHandle) -> Result<PathBuf> {
     }
 }
 
+/// The same folder, for when there is no window.
+fn config_dir_without_app() -> Result<PathBuf> {
+    match std::env::var_os(CONFIG_DIR) {
+        Some(dir) => Ok(dir.into()),
+        None => dirs::config_dir()
+            .map(|d| d.join(IDENTIFIER))
+            .ok_or_else(|| "Could not find the settings".into()),
+    }
+}
+
 fn settings_file(app: &AppHandle) -> Result<PathBuf> {
-    Ok(config_dir(app)?.join("settings.json"))
+    Ok(config_dir(app)?.join(SETTINGS))
 }
 
 fn read_settings(app: &AppHandle) -> Settings {
-    let Some(bytes) = settings_file(app).ok().and_then(|f| std::fs::read(f).ok()) else {
+    config_dir(app).map_or_else(|_| Settings::default(), |dir| read_settings_in(&dir))
+}
+
+fn read_settings_in(dir: &Path) -> Settings {
+    let Ok(bytes) = std::fs::read(dir.join(SETTINGS)) else {
         return Settings::default();
     };
     // If it is damaged, the person may have turned the update checks off, so don't go online.
@@ -227,7 +246,9 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
     let game = find_game(&app);
     let mut problems = Vec::new();
     if let Some(g) = &game {
-        problems.extend(session::tidy(g, || spawn_guard(&app, g)).err());
+        problems.extend(
+            session::tidy(g, || spawn_guard(&config_dir(&app)?, g, found_early(&app))).err(),
+        );
     }
     let running = game
         .as_ref()
@@ -785,7 +806,7 @@ fn developer_mode(app: AppHandle, busy: State<Busy>, on: bool) -> Result<()> {
         change_developer(&app, |c| c.on = on)?;
         match on {
             true => Ok(()), // The helper goes in when a game starts.
-            false => developer::clean(game),
+            false => developer::clean(game).and(snapshots::clean(game)),
         }
     })
 }
@@ -1112,25 +1133,51 @@ fn open_mods(app: AppHandle) -> Result<()> {
 fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
-    if !session::active(&game) {
-        developer::prepare(&game, &Config::read(&developer_file(&app)?))?;
-        // Playing matters more than this list.
-        let _ = names::prepare(&game, &config_dir(&app)?.join(NAMES));
-    }
-    let left_out = session::play(
-        &game,
-        || spawn_guard(&app, &game),
-        || {
-            app.opener()
-                .open_url(format!("steam://rungameid/{APP_ID}"), None::<&str>)
-                .map_err(|e| e.to_string())
-        },
-    )?;
-    if read_settings(&app).splash {
-        let (own, with) = (app.clone(), game.clone());
-        splash::show(&app, game, move || splash_mods(&own, &with));
-    }
+    let left_out = start_game(&config_dir(&app)?, &game, found_early(&app), None, false)?;
+    show_splash(&app, game);
     Ok(left_out)
+}
+
+/// `ask` is what the snapshot helper does once the game is up. `close` then closes the game.
+fn start_game(
+    config_dir: &Path,
+    game: &Game,
+    early: Option<Vec<u8>>,
+    ask: Option<&Ask>,
+    close: bool,
+) -> Result<saves::LeftOut> {
+    if ask.is_some() && extender::status(game) != Status::Installed {
+        return Err("Snapshots need DefiladeSE".into());
+    }
+    if !session::active(game) {
+        let config = Config::read(&config_dir.join(DEVELOPER));
+        developer::prepare(game, &config)?;
+        snapshots::prepare(game, config.on, ask, close)?;
+        // Playing matters more than this list. Writing it takes time in the game, which would
+        // spoil what a test measures, so it waits for a game without one.
+        let store = config_dir.join(NAMES);
+        let _ = match ask {
+            Some(_) => names::collect(game, &store),
+            None => names::prepare(game, &store),
+        };
+    } else if ask.is_some() {
+        return Err("Defilade is already running or starting".into());
+    }
+    session::play(
+        game,
+        || spawn_guard(config_dir, game, early),
+        || {
+            let link = format!("steam://rungameid/{APP_ID}");
+            tauri_plugin_opener::open_url(link, None::<&str>).map_err(|e| e.to_string())
+        },
+    )
+}
+
+fn show_splash(app: &AppHandle, game: Game) {
+    if read_settings(app).splash {
+        let (own, with) = (app.clone(), game.clone());
+        splash::show(app, game, move || splash_mods(&own, &with));
+    }
 }
 
 /// Nothing if this game runs without mods.
@@ -1156,16 +1203,64 @@ fn stop_game(app: AppHandle) -> Result<()> {
     session::stop(&game(&app)?)
 }
 
+#[derive(Serialize)]
+struct Snapshots {
+    list: Vec<Snapshot>,
+    /// What the helper in the game is doing, while the game runs.
+    state: Option<snapshots::State>,
+}
+
+#[tauri::command(async)]
+fn snapshot_list(app: AppHandle) -> Result<Snapshots> {
+    let game = game(&app)?;
+    let running = session::game_running(game.build);
+    Ok(Snapshots {
+        list: snapshots::list(&game, &mods::list(&game)),
+        state: running.then(|| snapshots::state(&game)).flatten(),
+    })
+}
+
+/// Asks the game that is running, or starts it for this.
+#[tauri::command(async)]
+fn snapshot_ask(app: AppHandle, busy: State<Busy>, ask: Ask) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    match session::game_running(game.build) {
+        true => snapshots::request(&game, &ask, false).map(|_| ()),
+        false if matches!(ask, Ask::Make { .. } | Ask::Load { .. }) => {
+            start_game(
+                &config_dir(&app)?,
+                &game,
+                found_early(&app),
+                Some(&ask),
+                false,
+            )?;
+            show_splash(&app, game);
+            Ok(())
+        }
+        false => Err("Defilade isn't running".into()),
+    }
+}
+
+#[tauri::command(async)]
+fn snapshot_delete(app: AppHandle, busy: State<Busy>, id: String) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    snapshots::delete(&game(&app)?, &id)
+}
+
 /// How long the guard may take to start. Normally well under a second.
 const GUARD_TIME: Duration = Duration::from_secs(20);
 
+/// What `look_early` found last, for the guard. Nothing if it isn't done yet.
+fn found_early(app: &AppHandle) -> Option<Vec<u8>> {
+    let early = app.state::<Early>();
+    let last = early.last.lock().unwrap_or_else(|e| e.into_inner());
+    last.as_ref().and_then(|e| serde_json::to_vec(e).ok())
+}
+
 /// Runs this program again without a window, to clean up when the game closes. Returns once
 /// that is at work.
-fn spawn_guard(app: &AppHandle, game: &Game) -> Result<()> {
-    let accepted = config_dir(app)?.join(TRUSTED);
-    let early = app.state::<Early>();
-    let early = early.last.lock().unwrap_or_else(|e| e.into_inner());
-    let early = early.as_ref().and_then(|e| serde_json::to_vec(e).ok());
+fn spawn_guard(config_dir: &Path, game: &Game, early: Option<Vec<u8>>) -> Result<()> {
     // An AppImage's own files disappear when it closes, so start the AppImage itself.
     let exe = match std::env::var_os("APPIMAGE") {
         Some(path) => PathBuf::from(path),
@@ -1178,7 +1273,7 @@ fn spawn_guard(app: &AppHandle, game: &Game) -> Result<()> {
     let mut guard = command
         .arg(GUARD)
         .arg(&game.dir)
-        .arg(accepted)
+        .arg(config_dir.join(TRUSTED))
         .arg(FROM_INPUT)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
@@ -1244,7 +1339,12 @@ fn stay_here<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    if args.next().is_some_and(|a| a == GUARD) {
+    let first = args.next();
+    if first.as_ref().is_some_and(|a| a == command::NAME) {
+        let args: Vec<_> = args.map(|a| a.to_string_lossy().into_owned()).collect();
+        std::process::exit(command::run(&args));
+    }
+    if first.is_some_and(|a| a == GUARD) {
         let done = args.next().map(|dir| {
             let accepted = args.next().map(PathBuf::from);
             let early = args.next().filter(|a| a == FROM_INPUT).and_then(|_| {
@@ -1332,6 +1432,9 @@ fn main() {
             hide_affected,
             developer_names,
             developer_mode,
+            snapshot_list,
+            snapshot_ask,
+            snapshot_delete,
             developer_reload_on_save,
             developer_find_mistakes,
             developer_work_on,
@@ -1370,4 +1473,14 @@ fn main() {
         ])
         .run(context)
         .expect("could not start Defilade Mod Management");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn finds_the_same_settings_without_a_window() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["identifier"], super::IDENTIFIER);
+    }
 }
