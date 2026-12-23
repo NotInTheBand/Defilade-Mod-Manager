@@ -166,6 +166,8 @@ After a game with mods, the manager reads DefiladeSE's and the game's logs. If a
 
 Defilade doesn't record mistakes that mods make during a battle, so the report can't explain those.
 
+Some mods leave models behind when the game closes, and that can crash it. While you play with mods, a small helper mod called `dmm_closing` sits in your mods folder and clears those away once all mods are gone. It does nothing before that, and it is removed after the game. It misses models it can't tell from the game's own.
+
 Some crashes leave nothing in the logs, such as one while the game is closing. The manager notices those by the exit code the game ends with. That shows that Defilade crashed, not why or which mod did it. On Linux this needs kernel 6.15 or newer. On an older one, the copied report says `Exit codes: unknown`, and only crashes that the logs mention are found.
 
 If a game with mods freezes, switch to the manager and choose **Stop game**, where **Play** was. That ends Defilade at once, so you lose everything since your last save. If you were in an online match, you leave it.
@@ -256,8 +258,11 @@ Open the options and tick **Show tools for making mods**. It is off unless you t
 - **Find hidden mistakes:** the released game doesn't report mistakes in a script that is already running. Calling something that doesn't exist, or using an empty variable, is skipped without a word. Tick **Find hidden mistakes while I play** in the log's own options, and the log names them with their file and line. When the mods reload or the game closes, it also lists the functions that never ran, and the names your mod looked for with care but never found.
 - **Notes for an AI assistant:** a button in the details of a mod you're working on puts `AGENTS.md` and `DEFILADE.md` in its folder. Most assistants read that by themselves. It explains how Defilade mods work, lists what your version of DefiladeSE offers, and names what often goes wrong. Files of those names that you wrote yourself are left alone.
 - **Guide to Defilade:** [`DEFILADE.md`](crates/dmm-core/developer/game.md) explains how the game is built: its main systems, soldiers and their minds, squads, money, threads, online games, and safe ways to change things. It says how sure each part is. For an AI in a chat, which can't read your files, **Copy the guide to Defilade** in the log's own options puts it on the clipboard.
+- **Pack for Nexus Mods:** tick **I'm working on this mod** in the mod's details, then choose this button to save a zip that you can upload yourself. It leaves out hidden files, backups, logs and the notes for an AI assistant that this app made, and test-installs the zip before it saves it. The log lists what to look at first, such as a missing author, a file that may hold your own settings, or what players will be warned about. Nothing is uploaded for you.
 
 Finding hidden mistakes only covers mods you're working on. The manager's helper adds checks to their scripts in memory, and no file changes. Those mods run slower meanwhile, so turn it off to judge how smoothly they run. It pauses in online games. It doesn't see everything, so an empty log doesn't prove that a mod works. Using something that was already removed, such as a dead soldier, can crash the game, so use `is_instance_valid` for things you keep, and log what matters.
+
+If your mod still holds models when the game closes, the log names the variable they are in. Free them in `_exit_tree()`, because DefiladeSE 1.1.3 calls `_mod_unload()` only for a reload or when the mod is turned off.
 
 While developer mode is on, a small helper mod called `dmm_developer` sits in your mods folder. It writes the log and reloads mods, and turning developer mode off removes it. The same goes for `dmm_snapshots`, which takes and starts snapshots. The snapshots themselves stay in `battle_snapshots`, beside your mods folder.
 

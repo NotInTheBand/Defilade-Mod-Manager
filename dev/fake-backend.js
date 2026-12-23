@@ -282,6 +282,13 @@ const commands = {
     asked = ask.do === "stop" ? { ...asked, stage: "done" } : ask.do === "take" ? { ...asked, stage: "waiting", want: ask.men } : { ...asked, stage: "loading", testing: true };
   },
   snapshot_delete: ({ id }) => { snapshots = snapshots.filter((s) => s.id !== id); },
+  developer_pack: ({ key }) => {
+    const { id, version } = find({ key });
+    return { path: `D:\\Uploads\\${id}-${version}.zip`, files: 12, left_out: [".git", "main.gd.bak"], mistakes: [
+      { mod: id, file: "mod.json", line: null, text: 'It has no "description".', sure: false },
+      { mod: id, file: "own.json", line: null, text: "The mod writes this file, so it may hold your own settings or progress.", sure: false },
+    ] };
+  },
   find_clashes: () => { if (state === "problem") throw "Could not read your clash choices"; return findClashes(); },
   turn_off_part: change(({ key, setting }) => {
     const m = find({ key });

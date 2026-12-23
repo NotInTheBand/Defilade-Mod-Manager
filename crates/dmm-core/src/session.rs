@@ -9,7 +9,7 @@ use crate::{
     accepted::Accepted,
     altered,
     beside::Beside,
-    ctx, exits,
+    closing, ctx, exits,
     extender::{self, Before, Status},
     game::{Build, Game},
     later::Later,
@@ -238,6 +238,7 @@ fn restore(game: &Game) -> Result<()> {
     // With a marker, the loader in the game folder is one we put there, not a newer one.
     let ours = marker.as_ref().is_some_and(|m| m.is_file());
     extender::disarm(game, !ours)?;
+    closing::clean(game);
     if let Some(m) = marker {
         let _ = fs::remove_file(m);
     }
@@ -264,6 +265,8 @@ pub fn play(
     let _ = extender::disarm(game, true);
     let _ = take_stopped(game);
     mark(game)?;
+    // Mods also run without it.
+    let _ = closing::prepare(game);
     let started = extender::arm(game)
         .and_then(|()| spawn_guard())
         .and_then(|()| launch());
@@ -415,6 +418,7 @@ mod tests {
         assert_eq!(live(&g), "game");
         assert_eq!(extender::status(&g), Status::Installed);
 
+        let helper = g.mod_roots[0].join(closing::FOLDER);
         // A Steam update in between must survive the round trip.
         fs::write(t.path().join(DLL), "game v2").unwrap();
         play(
@@ -422,6 +426,7 @@ mod tests {
             || Ok(()),
             || {
                 assert_eq!(live(&g), LOADER);
+                assert!(helper.is_dir());
                 Ok(())
             },
         )
@@ -430,6 +435,7 @@ mod tests {
         assert!(guarded(&g));
         restore(&g).unwrap();
         assert_eq!(live(&g), "game v2");
+        assert!(!helper.exists());
         assert!(!guarded(&g));
     }
 
@@ -499,9 +505,12 @@ mod tests {
             let mut guard = std::process::Command::new(&program)
                 .args(["--ignored", "--exact", "session::tests::stays_open"])
                 .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
                 .spawn()
                 .unwrap();
+            // Until it runs, Linux can still show it as this program.
+            let out = guard.stdout.as_mut().unwrap();
+            std::io::Read::read_exact(out, &mut [0]).unwrap();
             fs::write(marker(&g).unwrap(), guard.id().to_string()).unwrap();
             let counted = guarded(&g);
             // What the window does while the game is still starting.
