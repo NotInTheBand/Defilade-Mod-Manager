@@ -1,7 +1,7 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
-// clashrunning, clashused, takendown, crash, quiet, stopped, leftover, updated,
+// clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
@@ -93,6 +93,11 @@ let report = {
     wrong("Quiet Radio Chatter reported a problem", "no <b>radio</b> found on this map", false),
     wrong("The graphics card stopped answering", "This can also happen without mods. Update the graphics driver, and try once with your mods off."),
   ] : state === "leftover" ? [{ ...wrong("New program files turned up in Defilade's folder while you played", "They can run every time Defilade starts, also without mods. If you didn't add them yourself, move them out and be careful with mods you added lately."), files: ["version.dll", "winmm.dll"] }]
+    : state === "altered" ? [
+      { ...wrong("Mods were changed while you played", "A mod can write itself into another one, and then stays when you remove it. If it wasn't you, put them back as they were before you played. What is there now is kept in mods_removed. Be careful with mods you added lately."), found: ["Changed: Squad Names, <b>Longer</b> Sight Ranges", "Added or moved: helper"], can_put_back: true },
+      { ...wrong("Something was set to start by itself while you played", "It may be another program on your computer, such as one that updated itself. If you don't know it, switch it off, and be careful with mods you added lately. Windows lists most of it in Settings under Apps, Startup, and scheduled tasks in Task Scheduler."), found: ["Starts with Windows, odd: C:\\Users\\you\\AppData\\Local\\Temp\\a-long-made-up-folder-name\\odd.exe --quiet"] },
+      { ...wrong("Something changed which mod warnings you accepted", "That can keep the manager from asking you about a mod. It was put back as it was before you played. Mods have no good reason to do this, so be careful with those named here and any you added lately."), found: ["Accepted without you: Squad Names"] },
+    ]
     : state === "quiet" ? [wrong("Quiet Radio Chatter reported a problem", "no radio found on this map", false)] : [],
 };
 // Made-up names, not the game's.
@@ -110,7 +115,7 @@ const names = [
   { script: "res://scripts/units/kite.gd", class: "", text: "signal string_cut(by: Node)", what: null, before: "" },
 ];
 report.stopped = state === "stopped";
-report.newest = state === "crash" ? [{ root: 0, entry: "radio", active_folder: true, name: "Quiet Radio Chatter", needs_new: false }]
+report.newest = ["crash", "altered"].includes(state) ? [{ root: 0, entry: "radio", active_folder: true, name: "Quiet Radio Chatter", needs_new: false }]
   : state === "stopped" ? ["tunnel", "winter", "drone"].map((entry) => ({ root: 0, entry, active_folder: true, name: mods.find((m) => m.entry === entry).name, needs_new: entry === "drone" })) : [];
 let switches = ["single_process_sp", "show_corner_badge"];
 const link = { root: 0, entry: "drone", active_folder: true, folder: "D:\\Projects\\drone-controls" };
@@ -285,6 +290,7 @@ const commands = {
   }),
   set_switch: change((a) => { switches = switches.filter((s) => s !== a.switch).concat(a.on ? a.switch : []); }),
   take_out_files: () => { report.problems = []; },
+  put_mods_back: () => { report.problems = report.problems.slice(1); return 0; },
   hide_problems: () => { report.hidden = true; },
   affected_mods: () => broken,
   hide_affected: () => { broken = []; },

@@ -2,6 +2,8 @@
 //!
 //! Everything here is plain file work, so it can be tested without the game or a window.
 
+mod accepted;
+mod altered;
 mod beside;
 pub mod changelog;
 pub mod changes;
@@ -15,6 +17,7 @@ mod files;
 pub mod game;
 pub mod install;
 pub mod keys;
+mod later;
 mod mac;
 pub mod manager;
 pub mod mistakes;
