@@ -159,10 +159,10 @@ function drawLobbies() {
   const find = button("find-lobbies", "", findLobbies, icon("refresh"), looking ? "Looking…" : "Look again");
   find.disabled = !canAskGame() || Boolean(looking);
   const about = !seen ? "No list yet. When you look for lobbies in the game, they show up here too."
-    : `${seen.lobbies.length ? count(seen.lobbies.length, "lobby", "lobbies") : "No lobbies"}, seen ${ago(seen.age)}.${seen.age > 900 ? " Some may have closed since." : ""}`;
+    : `${seen.lobbies.length ? count(seen.lobbies.length, "lobby", "lobbies") : "No lobbies"}, seen ${ago(seen.age)}.${seen.age > 900 ? " Some may have closed since." : ""}${seen.lobbies.length ? " You join them in the game." : ""}`;
   return [
     el("div", "scenes-head", el("h2", "", "Open lobbies"), find,
-      button("open-lobbies", "", openLobbies, view.running ? "Show in Defilade" : "Start Defilade there")),
+      button("open-lobbies", "", openLobbies, view.running ? "Show in Defilade" : "Open in Defilade")),
     el("p", "muted", `${about}${canAskGame() ? "" : " Only the game can look for new ones."}`),
     top.length > 0 && el("p", "", `Popular now: ${top.map((t) => `${t.title} (${t.lobbies} lobbies, ${count(t.people, "player")})`).join(", ")}`),
     ...lobbies.map(lobbyCard),
