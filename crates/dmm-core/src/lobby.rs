@@ -12,7 +12,7 @@ use crate::{
     ctx,
     game::Game,
     mods::{self, read_json, Mod},
-    online::{self, Answer, Record},
+    online::{self, Answer, Form, Record},
     write_json, Result,
 };
 use serde_json::{json, Map, Value};
@@ -143,6 +143,7 @@ fn entry(game: &Game, m: &Mod) -> Option<(String, Value)> {
         "print": record.print.get(..PRINT)?,
         "kind": kind,
         "asks": asks(&record),
+        "reached": reached(&record),
         "page": m.source.as_ref().map_or(0, |s| s.mod_id),
     });
     Some((m.id.clone(), about))
@@ -155,6 +156,13 @@ fn asks(record: &Record) -> u8 {
         Answer::NotFound => 0,
         Answer::CantTell => 2,
     }
+}
+
+/// Whether our answer gets to the mod. One that only looks at the network state itself doesn't
+/// hear it, so nobody should be told that it runs.
+fn reached(record: &Record) -> bool {
+    let asks_us = |form| matches!(form, Form::Call | Form::ByName | Form::Unclear);
+    record.answer != Answer::Asks || record.uses.iter().any(|u| asks_us(u.form))
 }
 
 /// It does nothing without a game started just before, so a failure doesn't matter.
@@ -202,11 +210,14 @@ mod tests {
             asking(root, id, label);
         }
         put(root, "silent", "");
+        put(root, "direct", "");
+        let direct = "extends Node\nfunc _process(_d):\n\tif Net.is_client():\n\t\treturn\n";
+        fs::write(root.join("direct/main.gd"), direct).unwrap();
         fs::write(root.join("silent/main.gd"), "extends Node\n").unwrap();
         asking(&t.path().join("mods_disabled"), "off", "");
         prepare(&g).unwrap();
         let all = listed(&g);
-        assert_eq!(all.as_object().unwrap().len(), 7);
+        assert_eq!(all.as_object().unwrap().len(), 8);
         let is = |id: &str| (all[id]["kind"].as_str().unwrap(), all[id]["asks"] != 0);
         assert_eq!([is("older"), is("looks")], [("", true), ("visual", true)]);
         assert_eq!([is("hosted"), is("silent")], [("host", true), ("", false)]);
@@ -214,6 +225,8 @@ mod tests {
             assert_eq!(is(id).0, "never");
         }
         assert_eq!(all["hosted"]["print"].as_str().unwrap().len(), PRINT);
+        assert_eq!(all["direct"]["reached"], false);
+        assert_eq!(all["older"]["reached"], true);
         assert_eq!(before("older"), ASKS.as_bytes(), "no mod's file changes");
 
         // The helper itself never shows, and goes again without a trace.

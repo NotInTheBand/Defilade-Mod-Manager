@@ -17,6 +17,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 - `dev/keys/run.sh`: tries that helper in a real Godot with DefiladeSE.
 - `dev/catchup/run.sh`: tries "Get missing mods" of the lobby helper in Godot, without DefiladeSE.
 - `dev/live/run.sh`: tries the helper in `crates/dmm-core/live` the same way: Load now, and what pages send and get.
+- `dev/lobby/run.sh`: tries mods in agreed lobbies, see below.
 - `dev/names/run.sh`: tries the helper in `crates/dmm-core/names` in a stand-in game, run by a release build of Godot with DefiladeSE.
 - `dev/lobby/chat_consent.gd`: tries `crates/dmm-core/lobby/chat_consent.gd`, which asks players without the manager in the lobby's chat whether they consent to the mods. `godot --headless --script dev/lobby/chat_consent.gd`, with `-- show` for the chat as players see it. **In development, never in a release**, and not yet tried in the game. A yes counts only if it is surely meant for the question, a no always does, and an answer belongs to a Steam number, never to a name. What it says must fit in 120 letters, in few lines.
 - `dev/layers`: a prototype helper mod that stacks the scripts of two mods that replace the same game script. `dev/layers/test/run.sh` tries it in a real Godot with DefiladeSE. Not shipped or written by the app yet.
@@ -35,6 +36,19 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 - Before pushing: `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings` (CI enforces both)
 - Try real archives safely: `cargo run -p dmm-core --example try_install -- <fake game folder> <archive>...`. The fake folder needs empty `Defilade.exe` and `Defilade.pck` files. Don't test against the real install. For the app itself, set `DMM_CONFIG_DIR` to a throwaway folder (it holds `settings.json` with `game_dir`, and `presets.json`), and on Windows point `APPDATA` at another one, or the app reads the real mods folder and DefiladeSE settings there.
 - Keep one test build for the user, at `target/release`. Two copies side by side led them to test the old one.
+
+## Mods in agreed lobbies: development only
+
+Asked for by the user in December 2026: mods that hold back online should run in a match where every player agreed. **It doesn't ship** until the user says so, and no changelog line, README or Nexus text mentions it.
+
+- Everything is behind the Cargo feature `lobby-mods`, off by default: `lobby.rs`, `crates/dmm-core/lobby/`, `src-tauri/src/lobby/`. Nothing of it may be in `ui/`, because that whole folder goes into every program; window parts are scripts in `src-tauri/src/lobby/`. Each file carries the mark `dmm-lobby-mods-not-for-release`.
+- `.github/no-lobby-mods.py` fails a build whose program contains the mark, and `src-tauri/build.rs` refuses the feature for a version without a test label. Never weaken either to get a build through.
+- A test build with it: `npx tauri build --no-bundle -- --features lobby-mods`. Don't give it to players.
+- How it works: DefiladeSE gives each mod an object of its own to ask things (`_api_script`). The helper `mods/dmm_lobby` puts a version of that in place whose `is_online_mp()` asks it first, by mod id. No script of a mod is changed, in memory or on disk, and however a mod wraps the question, it ends up there. A mod that reads the game's network state itself isn't reached. DefiladeSE's own `is_online_mp()` keeps telling the truth. Never change that, the game's checks or anything of Steam.
+- `judge` in `main.gd` is the only place that decides. One missing or withdrawn yes is enough for the truth. It looks at who is in the match in every frame in which a mod asks, so somebody who comes in ends it at once.
+- For now a yes can only come from a second copy on the same PC, through cards in the folder for temporary files, bound to the connection's number. The host's battle in a process of its own always hears the truth.
+- `lobby_mods` in a mod's `mod.json`: `visual`, `host`, `everyone` or `never`. Nothing means `everyone`. The Undead counts as `never`.
+- `dev/lobby/run.sh` tries it with three copies of a made-up game. Not tried in the real game (December 2026).
 
 ## How Defilade modding works
 
