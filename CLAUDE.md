@@ -64,6 +64,8 @@ Shared lists: a line is `1. name | version | id | page`, inside a code block bec
 
 Presets and settings: all presets share the mods' settings, except those with `settings` in `presets.json`. While one of those is in use, the shared ones are in `shared`, and `use_settings` in `presets.rs` puts them back on leaving it. So whatever switches presets goes through `go_to`. Only settings that a script registers are kept or put back, because mods also note other things among them (`guessed`). `settings_changed` runs at every refresh, so it reads no scripts.
 
+Marks beside mod names (`ui/marks.js`): the window only shows what the `mod_marks` command sends, texts included. That command belongs to the `lobby-mods` feature, which must not ship (the user, December 2026), so never put its texts in `ui`, which goes into every build. See them with `/?state=marks` in the preview.
+
 The window with mods to download is `ui/missing.js`, for presets, scenarios and lobbies.
 
 Settings: the config holds only values. Types and labels exist only in `register_setting(...)` calls in the mods' scripts, so `settings.rs` parses those as text and never runs them. Choices built at run time come back as `in_game`.
