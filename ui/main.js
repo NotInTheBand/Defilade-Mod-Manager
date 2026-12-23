@@ -1522,6 +1522,7 @@ function draw() {
   drawClashes();
   drawDeveloper();
   drawIssues();
+  drawScenes();
 }
 
 let loads = 0;
@@ -1532,6 +1533,7 @@ async function refresh() {
   if (turn !== loads) return; // A newer refresh has started.
   view = next;
   draw();
+  if (scenes.open) readScenes();
   checkFiles();
   // Reading every script takes a while, and nothing here can change while the game runs.
   if (!clashes.found || !(view.running || view.guarded)) checkClashes();

@@ -330,3 +330,25 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 /* A button below a setting. */
 .after { margin-top: 10px; }
 #dev-guide { margin-top: 8px; }
+
+#scenes-button[aria-pressed=true] { background: var(--picked); border-color: var(--accent); color: var(--accent); }
+#scenarios { flex: 1; min-height: 0; display: flex; }
+#scenarios > div { flex: 1; min-width: 0; overflow-y: auto; padding: 0 16px 16px; }
+#lobby-list { background: var(--panel); border-left: 1px solid var(--line); }
+#scenarios :is(p, h3, span) { overflow-wrap: anywhere; }
+.scenes-head { min-height: 48px; display: flex; align-items: center; gap: 8px; }
+.scenes-head h2 { flex: 1; font-size: 16px; }
+.scenes-head button { height: 28px; }
+.scene { margin-top: 10px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+#scenes-list .scene { background: var(--panel); }
+.scene h3 { margin: 0; font-size: 14px; color: var(--text); }
+.scene > button { height: 28px; margin-top: 8px; }
+.scene > .warn { margin-top: 6px; }
+.scene-top { display: flex; align-items: flex-start; gap: 10px; }
+.scene-top > div { flex: 1; min-width: 0; }
+.scene-top button { height: 28px; padding: 0 12px; }
+.scene-about { margin: 6px 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.needs { margin-top: 4px; }
+.needs li { display: flex; align-items: center; gap: 10px; padding: 3px 0; border-top: 1px solid var(--faint); }
+.needs li span:first-child { flex: 1; min-width: 0; }
+.needs li span:last-child { flex: none; }

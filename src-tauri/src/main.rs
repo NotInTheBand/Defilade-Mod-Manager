@@ -27,6 +27,7 @@ use dmm_core::{
     report::{self, LastGame},
     saves::{self, Saves},
     scan::{self, Scan},
+    scenarios::{self, Scenario, Seen, Wish},
     session,
     settings::{self, Setting, Switch},
     share::{self, Shared},
@@ -1163,6 +1164,7 @@ fn start_game(
     } else if ask.is_some() {
         return Err("Defilade is already running or starting".into());
     }
+    scenarios::say_hello(game, env!("CARGO_PKG_VERSION"));
     session::play(
         game,
         || spawn_guard(config_dir, game, early),
@@ -1192,6 +1194,34 @@ fn splash_mods(app: &AppHandle, game: &Game) -> Option<splash::Mods> {
         preset: current.map(|p| p.name),
         on: mods.iter().filter(|m| m.enabled).count(),
     })
+}
+
+/// Every scenario for The Scenario Box, and what each one needs.
+#[tauri::command(async)]
+fn scenario_list(app: AppHandle) -> Result<Vec<Scenario>> {
+    Ok(scenarios::list(&game(&app)?))
+}
+
+/// The open lobbies that The Scenario Box saw last in the game.
+#[tauri::command(async)]
+fn lobby_list(app: AppHandle) -> Result<Option<Seen>> {
+    Ok(scenarios::lobbies(&game(&app)?))
+}
+
+/// Asks The Scenario Box to show something, in this game or the one that is started next.
+#[tauri::command(async)]
+fn scenario_wish(app: AppHandle, busy: State<Busy>, wish: Wish) -> Result<()> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    scenarios::wish(&game(&app)?, &wish)
+}
+
+/// Opens a page for Defilade on Nexus Mods. The number may come from a stranger's lobby, so it
+/// can be the wrong mod, but never another website.
+#[tauri::command(async)]
+fn open_need_page(app: AppHandle, page: u32) -> Result<()> {
+    app.opener()
+        .open_url(nexus::page(page), None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 /// Ends the running game at once. Not under the lock, because it can take a few seconds and
@@ -1432,6 +1462,10 @@ fn main() {
             hide_affected,
             developer_names,
             developer_mode,
+            scenario_list,
+            lobby_list,
+            scenario_wish,
+            open_need_page,
             snapshot_list,
             snapshot_ask,
             snapshot_delete,

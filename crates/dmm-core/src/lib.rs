@@ -36,6 +36,7 @@ pub mod rehearse;
 pub mod report;
 pub mod saves;
 pub mod scan;
+pub mod scenarios;
 mod script;
 pub mod session;
 pub mod settings;
