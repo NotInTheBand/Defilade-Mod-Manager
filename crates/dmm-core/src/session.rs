@@ -505,9 +505,12 @@ mod tests {
             let mut guard = std::process::Command::new(&program)
                 .args(["--ignored", "--exact", "session::tests::stays_open"])
                 .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
                 .spawn()
                 .unwrap();
+            // Until it runs, Linux can still show it as this program.
+            let out = guard.stdout.as_mut().unwrap();
+            std::io::Read::read_exact(out, &mut [0]).unwrap();
             fs::write(marker(&g).unwrap(), guard.id().to_string()).unwrap();
             let counted = guarded(&g);
             // What the window does while the game is still starting.
