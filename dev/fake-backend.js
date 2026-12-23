@@ -36,10 +36,10 @@ const lobby = (title, people, seats, needs, more = {}) => ({ title, about: "", m
 let lobbiesAt = Date.now() - 25 * 60000;
 const snapshot = () => ({ on: mods.filter((m) => m.active_folder).map((m) => m.entry), order: mods.map((m) => m.entry) });
 const all = snapshot();
-let presets = [{ name: "Everyday", ...all }, { name: "Realism", on: ["sight", "radio", "winter", "night"], order: all.order }, { name: "With friends", on: ["names", "maps", "gone"], order: [...all.order].reverse() }];
+let presets = [{ name: "Everyday", ...all }, { name: "Realism", on: ["sight", "radio", "winter", "night"], order: all.order }, { name: "With friends", on: ["names", "maps", "gone", "bridges"], order: [...all.order].reverse() }];
 let preset = presets[0];
 // Mods from a pasted list: what it says about them.
-const listed = { gone: { name: "Rebel Radio", version: "1.3.0", mod_id: 57 } };
+const listed = { gone: { name: "Rebel Radio", version: "1.3.0", mod_id: 57 }, bridges: { name: "Better Bridges", version: "2.1", mod_id: null } };
 if (state === "shared") { preset = presets[2]; listed.names = { name: "Squad Names", version: "1.1.0", mod_id: 5 }; for (const m of mods) m.active_folder = preset.on.includes(m.id); mods.reverse(); }
 const notInstalled = () => {
   let after = null;
@@ -210,7 +210,7 @@ const commands = {
       guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : none ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
-      mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), missing: needs.filter((n) => !on.has(n)) })),
+      mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: needs.filter((n) => !on.has(n)) })),
       presets: damaged || ["nogame", "problem"].includes(state) ? null : {
         list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset })),
         edited: !same, gone: notInstalled(),

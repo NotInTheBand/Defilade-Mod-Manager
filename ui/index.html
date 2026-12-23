@@ -65,6 +65,7 @@
     <form id="preset-new">
       <label for="new-name">Save the current mods as a new preset</label>
       <div><input id="new-name" placeholder="Preset name" maxlength="60" autocomplete="off"><button id="new-save" disabled>Save</button></div>
+      <small>Keeps which mods are on and their order. Mod settings are the same in every preset.</small>
     </form>
     <div id="preset-share">
       <button id="copy-list"><svg><use href="#i-copy"/></svg>Copy for Discord</button>
@@ -110,7 +111,7 @@
     <div id="left">
       <div id="scroll">
         <table id="table">
-          <thead><tr><th scope="col" class="c-on"><label><input id="all-on" type="checkbox"><span>On</span></label></th><th scope="col" class="c-order">Order</th><th scope="col">Mod</th><th scope="col" class="c-version">Version</th><th scope="col" class="c-author">Author</th><th scope="col" class="c-status">Status</th></tr></thead>
+          <thead><tr><th scope="col" class="c-on"><label><input id="all-on" type="checkbox"><span>On</span></label></th><th scope="col" class="c-order" title="The order mods load in, 1 first">Order</th><th scope="col">Mod</th><th scope="col" class="c-version">Version</th><th scope="col" class="c-author">Author</th><th scope="col" class="c-status">Status</th></tr></thead>
           <tbody id="mods"></tbody>
         </table>
         <div id="empty" hidden><p id="empty-text"></p><button id="empty-choose">Choose folder</button><button id="empty-find"></button></div>
@@ -308,6 +309,7 @@
       <p id="confirm-text"></p>
       <div class="actions">
         <button value="no">Cancel</button>
+        <button id="confirm-other" value="other" hidden></button>
         <button id="confirm-yes" value="yes" class="primary"></button>
       </div>
     </form>

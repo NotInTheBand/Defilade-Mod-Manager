@@ -116,7 +116,7 @@ With the keyboard, use Ctrl or Shift with the space bar on a mod's name. The box
 
 ### Presets
 
-A preset remembers which mods are on and the order they load in. Your first one, **Default**, is made from the mods you have. When you change mods, **Save** appears next to the preset's name. Switching presets doesn't change any mod's settings. Mods the preset doesn't know are turned off.
+A preset remembers which mods are on and the order they load in. Your first one, **Default**, is made from the mods you have. When you change mods, **Save** appears next to the preset's name, and **Undo changes** in the preset menu goes back to what you saved. If you switch presets before saving, the manager asks whether to save first. Switching presets doesn't change any mod's settings. Mods the preset doesn't know are turned off.
 
 If the file with your presets ever gets damaged, the manager offers **Start over**. That makes a new one and keeps the damaged file beside it.
 
@@ -126,7 +126,7 @@ A preset can hold mods you don't have, for example from a list someone shared. T
 
 Open the preset menu and choose **Copy for Discord**, then **Copy**, and paste it in Discord. The list has the mods that are on, in load order, with their versions and their Nexus Mods pages where the manager knows them. Up to about 20 mods fit in one Discord message with full links. Longer lists use short ones, such as `#12`.
 
-To use a list, copy the whole message, open the preset menu and choose **Paste a list**. You first see which mods you have, which have another version and which you need to download. If that would turn on a mod with a [warning](#what-a-mod-can-do) you haven't accepted, it says so. **Make preset** then turns on the mods you have and turns off the ones that aren't on the list. For the others, open the row and choose **Open mod page**.
+To use a list, copy the whole message, open the preset menu and choose **Paste a list**, or just press Ctrl+V in the manager. You first see which mods you have, which have another version and which you need to download. If that would turn on a mod with a [warning](#what-a-mod-can-do) you haven't accepted, it says so. **Make preset** then turns on the mods you have and turns off the ones that aren't on the list. For the others, open the row and choose **Open mod page**. **Next** takes you to the next mod you still need.
 
 A list holds only names, versions and Nexus page numbers. It can't install anything, and its links only ever open Defilade pages on Nexus Mods. Anyone can write a list though, so look at a mod's page before you download it.
 
@@ -141,7 +141,7 @@ A link to a mod's page comes from the player who opened the lobby, so check that
 
 ### Load order
 
-Mods load from the top of the list down. Drag a mod, or open it and use **Earlier** and **Later**. A mod always loads after the mods it needs. DefiladeSE takes the order from `priority` in each mod's `mod.json`, so that is what the manager changes. It keeps the mod's own value there as `dmm_own_priority`, and an update keeps the place you chose.
+Mods load from the top of the list down. Drag a mod, or open it and use **Earlier** and **Later**, or type its new number. A mod always loads after the mods it needs. DefiladeSE takes the order from `priority` in each mod's `mod.json`, so that is what the manager changes. It keeps the mod's own value there as `dmm_own_priority`, and an update keeps the place you chose.
 
 ### Mod settings
 
@@ -151,7 +151,7 @@ You can also change them while you play, if you started the game with **Play**. 
 
 ### Mod pages
 
-The **Mod pages** tab lists every mod that is on and has settings. You can find a setting of any mod by its name, undo what you changed until you close the manager, and put a mod back to its own defaults.
+The **Mod pages** tab lists every mod that is on and has settings. A link below a mod's settings in the **Mods** tab opens its page, and **Show in Mods** goes back. You can find a setting of any mod by its name, undo what you changed until you close the manager, and put a mod back to its own defaults.
 
 A mod can also have a page of its own there, with numbers, tables and buttons. It comes with the mod's zip, so you add it like any mod. The manager draws the page itself: a mod can't run anything in the manager, and its page can only show data from the mod's own folder. Buttons and live numbers work while Defilade runs, started with **Play**.
 
@@ -159,11 +159,11 @@ Do you make mods? [Give your mod a page](docs/mod-pages.md) explains how, with a
 
 ### Mods that clash
 
-When two mods want the same key or replace the same game script, both are marked **Clash**. Choose the link at the bottom of the window to see why, and to settle it without giving up a whole mod:
+When two mods want the same key or replace the same game script, both are marked **Clash**. Open one of them, or choose the link at the bottom of the window, to see why, and to settle it without giving up a whole mod:
 
 - **Same key:** pick another key for one of them. The manager uses the mod's own setting if it has one. Otherwise it adds a small helper mod, `mods/dmm_keys`, that changes the key while the game runs. The mod's own text can still name the old key. Keys that Defilade, DefiladeSE or Steam use by default, such as F11 for fullscreen, aren't offered. It can't see keys you changed in the game's own options.
 - **Same value,** such as soldier health: turn off the part of a mod that changes it, if the mod has a setting for that. Many of these overlaps are fine as they are.
-- **Same game script:** the manager says so, but can't combine them yet.
+- **Same game script:** the manager says so, but can't combine them yet. It offers to turn off one of the two.
 
 **Undo** in the same place takes back each choice. Your choices stay when a mod is updated, and the mods' own files aren't changed.
 

@@ -38,6 +38,12 @@ Only versions that players could download are listed, newest first. The manager 
 - Starting out is clearer: the empty window has a button for what to get first, and says where to find Defilade's folder. Choosing Steam's folder or a folder inside the game works too.
 - Choosing mod files starts in your Downloads folder, and later in the folder you used last.
 - When Defilade starts or runs without your mods, the manager says so and why.
+- Switch presets without losing changes: the manager offers to save them first. "Undo changes" in the preset menu goes back to what you saved.
+- Got a mod list on Discord? Copy it and press Ctrl+V in the manager. When a preset needs several downloads, Next goes through them one by one.
+- Type a number to move a mod in the load order, instead of dragging it past every other mod.
+- A mod that clashes says with which mod and over what when you open it. If neither mod has a setting for it, you can turn one of them off right there.
+- Go from a mod to its page with settings and back with one click. Ctrl+F goes to the search box.
+- Developer mode remembers whether you closed the log.
 
 ## 0.6.0 (2026-12-22)
 

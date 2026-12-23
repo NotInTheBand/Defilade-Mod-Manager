@@ -56,6 +56,9 @@ header { height: 52px; flex: none; display: flex; align-items: center; gap: 8px;
 #presets { left: 12px; }
 #preset-list { max-height: 260px; overflow-y: auto; }
 #preset-list li { height: 36px; display: flex; align-items: center; gap: 2px; padding: 0 4px 0 8px; border-radius: 4px; }
+#preset-list li.edited { height: 30px; padding: 0 10px 0 32px; font-size: 12px; color: #b3bac5; }
+#preset-list li.edited span { flex: 1; }
+#preset-list li.edited .link { background: none; }
 #preset-list li.current { background: var(--picked); }
 #preset-list li > svg { color: var(--accent); margin-right: 6px; stroke-width: 2.4; visibility: hidden; }
 #preset-list li.current > svg { visibility: visible; }
@@ -68,6 +71,7 @@ header { height: 52px; flex: none; display: flex; align-items: center; gap: 8px;
 #preset-new label { display: block; margin-bottom: 6px; font-size: 12px; color: #b3bac5; }
 #preset-new div { display: flex; gap: 6px; }
 #preset-new input { flex: 1; }
+#preset-new small { display: block; margin-top: 6px; font-size: 12px; color: #b3bac5; }
 #preset-share { display: flex; gap: 6px; margin: 8px 2px 2px; padding: 10px 6px 4px; border-top: 1px solid var(--edge); }
 #preset-share button { flex: 1; }
 #adding { width: 250px; }
@@ -154,6 +158,7 @@ h3 { margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted);
 .order { display: flex; align-items: center; gap: 6px; }
 .order span { flex: 1; }
 .order button { height: 30px; }
+.order .place { width: 54px; height: 26px; padding: 0 6px; }
 .order svg { width: 14px; height: 14px; }
 .setting { min-height: 34px; display: flex; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid #30353d; }
 .setting > span { flex: 1; min-width: 0; }
@@ -191,6 +196,7 @@ dialog p { white-space: pre-line; }
 #paste-problem, #paste-summary { margin-top: 10px; }
 .notes { font-size: 13px; color: var(--muted); }
 .notes li { margin-top: 8px; }
+.notes .link { display: inline; }
 #paste-mods { max-height: 138px; margin: 8px 0 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; }
 #paste-mods li { display: flex; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--line); }
 #paste-mods li:last-child { border: 0; }
@@ -270,13 +276,15 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #dev.closed { height: auto; min-height: 0; }
 #dev.closed #dev-log { display: none; }
 #dev.closed #dev-toggle svg { transform: rotate(-90deg); }
-#dev-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 10px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 12px; }
+#dev-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 8px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 12px; }
 #dev-bar button, #dev-bar select { height: 26px; }
 #dev-bar button svg { width: 14px; height: 14px; }
 #dev-toggle { width: auto; padding: 0 6px 0 0; color: var(--text); font-weight: 600; }
 #dev-bar .tick { white-space: nowrap; }
-#dev-from { flex: none; width: 150px; padding: 0 4px; }
+#dev-from { flex: 1 1 90px; width: 0; max-width: 150px; padding: 0 4px; }
 .gap { flex: 1; }
+#dev-bar .gap + .tick { gap: 5px; }
+#dev-bar .bare:not(#dev-toggle) { width: 24px; }
 #dev-log { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0; font: 12px/1.45 ui-monospace, Consolas, Menlo, monospace; user-select: text; -webkit-user-select: text; }
 #dev-log:focus-visible { outline-offset: -2px; }
 #dev-log > p { padding: 8px 14px; font: 13px/1.4 Inter, "Segoe UI", system-ui, sans-serif; }
@@ -376,6 +384,8 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #page { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 16px 20px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 #page > * { flex: none; width: 100%; max-width: 760px; }
 .page-head h2 { font-size: 20px; line-height: 1.25; }
+.page-head div { display: flex; align-items: baseline; gap: 12px; }
+.page-head div h2 { flex: 1; min-width: 0; }
 .page-head p { margin-top: 2px; font-size: 13px; }
 .page-tabs { display: flex; flex-wrap: wrap; gap: 0 18px; border-bottom: 1px solid var(--line); }
 .page-tabs button { height: 32px; padding: 0; font-weight: 500; color: var(--muted); background: none; border: 0; border-radius: 0; }
