@@ -35,6 +35,9 @@ var _held := ""
 # Whether the mod brings something that only the next start takes in.
 var _stale := false
 var _late := []
+# Remembers how things were before the other mods, to tell what one left behind.
+var _taken
+var _taking := false
 var _next_show := 0
 
 func _mod_init(api) -> void:
@@ -50,11 +53,15 @@ func _mod_init(api) -> void:
 		return
 	_api.save_json(STATE, {"problem": _changed()})
 	_api.save_json(LATE, {"late": _late})
+	var script = _api.load_script("taken.gd")
+	if script:
+		_taken = script.new(_se)
+		_taken.begin()
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	# Battles can run in a process of their own, which reads the mods when it starts.
-	if now < _next or DisplayServer.get_name() == "headless":
+	if now < _next or _taking or DisplayServer.get_name() == "headless":
 		return
 	_next = now + POLL_MS
 	_page()
@@ -66,6 +73,9 @@ func _process(_delta: float) -> void:
 	if number == _last or number == 0:
 		return
 	_last = number
+	if request.get("do") == "unload":
+		_unload(str(request.get("id", "")), number)
+		return
 	_stale = false
 	var problem := _handle(request)
 	_api.save_json(ANSWER, {"number": number, "problem": problem, "later": _stale})
@@ -187,9 +197,7 @@ func _load(id: String, folder: String) -> String:
 		_se.mods.erase(id)
 		_se.mod_order.erase(id)
 	_se.mods_changed.emit()
-	var menu = _se.get("_mod_menu")
-	if is_instance_valid(menu) and menu.has_method("refresh_all"):
-		menu.refresh_all()
+	_refresh_menu()
 	return "" if good else "DefiladeSE couldn't load it: %s" % str(record["error"])
 
 # A battle in a process of its own starts all mods anew. Those that came late in the window have
@@ -217,6 +225,61 @@ func _load_late(late: Array) -> void:
 			_se.mod_order.append(id)
 			record["status"] = "pending"
 			_se._load_single_mod(record)
+
+# Takes a mod out of the running game. It cleans up after itself, DefiladeSE removes what it
+# knows of, and then `taken.gd` looks for what is left. Battles are over by then, and with them
+# most of what mods change.
+func _unload(id: String, number: int) -> void:
+	var problem := _busy()
+	var known = _se.mods.get(id)
+	if problem == "" and (not known is Dictionary or known.get("status") != "loaded"):
+		problem = "It isn't running."
+	for other in _se.mods if problem == "" else []:
+		var needs = _se.mods[other].get("manifest", {}).get("depends")
+		if _se.mods[other].get("status") == "loaded" and needs is Array and id in needs:
+			problem = "%s needs it. Take that out first." % str(_se.mods[other].manifest.get("name", other))
+	if problem != "":
+		_api.save_json(ANSWER, {"number": number, "problem": problem})
+		return
+	_taking = true
+	var texts := []
+	_scripts_of(str(known.dir), texts)
+	var left := []
+	# Godot can't take a pack away again.
+	var packs = known.get("manifest", {}).get("packs")
+	if packs is Array and not packs.is_empty() or texts.any(func(t): return "load_resource_pack" in t or "mount_pack" in t):
+		left.append("files that take the place of the game's")
+	known = null
+	_se.unload_mod(id)
+	_se.mods.erase(id)
+	_se.mod_order.erase(id)
+	# Off until the manager has moved it, in case a match starts in between.
+	_hold(id)
+	_late.erase(id)
+	_api.save_json(LATE, {"late": _late})
+	_se.mods_changed.emit()
+	_refresh_menu()
+	# What was freed is gone at the end of a frame, and mods may finish something in the next.
+	for i in 5:
+		await get_tree().process_frame
+	if _taken:
+		left.append_array(_taken.left(texts))
+	else:
+		left.append("something this couldn't check")
+	_api.save_json(ANSWER, {"number": number, "problem": "", "left": left})
+	_taking = false
+
+func _scripts_of(dir: String, texts: Array) -> void:
+	for file in DirAccess.get_files_at(dir):
+		if file.get_extension() == "gd":
+			texts.append(FileAccess.get_file_as_string(dir.path_join(file)))
+	for folder in DirAccess.get_directories_at(dir):
+		_scripts_of(dir.path_join(folder), texts)
+
+func _refresh_menu() -> void:
+	var menu = _se.get("_mod_menu")
+	if is_instance_valid(menu) and menu.has_method("refresh_all"):
+		menu.refresh_all()
 
 # What the game loaded before the mod's packs came stays as it was, although the battle's own
 # process finds the new files. So those are loaded again, into the same objects, and whatever

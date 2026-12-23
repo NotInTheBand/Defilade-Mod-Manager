@@ -2,6 +2,7 @@ extends Node
 # Starts DefiladeSE as its native part would, then asks the helper to load mods as the manager does.
 
 var se: Node
+var rule = load("res://scripts/rule.gd")
 var game: Node
 var mods: String
 var number := 0
@@ -63,7 +64,6 @@ func _ready() -> void:
 	_pack("looks", "look.tres", '[gd_resource type="Gradient" format=3]\n\n[resource]\noffsets = PackedFloat32Array(0, 0.75)\n')
 	_turn_on("looks")
 	_check("a file the game already uses is loaded again", await _ask("looks") == "" and is_equal_approx(look.offsets[1], 0.75) and _later() == false)
-	var rule = load("res://scripts/rule.gd")
 	rule.kept = "something"
 	_pack("rules", "scripts/rule.gd", "extends RefCounted\nstatic var kept := \"nothing\"\nstatic func says() -> String:\n\treturn \"new\"\n")
 	_turn_on("rules")
@@ -75,6 +75,7 @@ func _ready() -> void:
 	_check("and stays on", not "switched" in _off())
 	_check("nothing outside the mods folder", "can't be read" in await _ask("late2", "../late"))
 	await _pages()
+	await _taking_out(rule)
 	var here := _order()
 	OS.execute(OS.get_executable_path(), ["--headless", "--", "battle"])
 	var there = JSON.parse_string(FileAccess.get_file_as_string("user://battle.json"))
@@ -93,6 +94,33 @@ func _after_an_update() -> void:
 	_check("and refuses", "updated" in await _ask("late") and not _runs("late"))
 	_check("the pages still work", await _tell({"do": "press", "mod": "paged", "key": "add", "row": "x1"}) == "")
 	_done()
+
+func _taking_out(rule) -> void:
+	_check("not one that another needs", "needs it" in await _ask("late", "late", "unload") and _runs("late"))
+	_check("one can be taken out", await _ask("child", "child", "unload") == "" and not se.mods.has("child") and _copies("child") == 0 and _left() == [])
+	_check("and is off until the manager has moved it", "child" in _off() and await _ask("child", "child", "release") == "" and not "child" in _off())
+	_check("and loaded again", await _ask("child") == "" and _runs("child") and _copies("child") == 1)
+	_check("one that brought files says so", await _ask("rules", "rules", "unload") == "" and _left().size() == 1 and "files" in _left()[0])
+	await _ask("rules")
+	_turn_on("messy")
+	var fps := Engine.max_fps
+	await _ask("messy")
+	rule.ticks += 1
+	Lobby_i().lobby = 7
+	Lobby_i().state = "playing"
+	_check("not during a match", "begun" in await _ask("messy", "messy", "unload") and _runs("messy"))
+	Lobby_i().state = "open"
+	_check("in an open lobby too", await _ask("messy", "messy", "unload") == "" and not se.mods.has("messy"))
+	Lobby_i().lobby = 0
+	_check("it finds what is left, and only that", _left() == ["rule.gd: kept", "max_fps", "Stray"])
+	Engine.max_fps = fps
+	game.get_node("Stray").free()
+
+func Lobby_i():
+	return load("res://scripts/core/net_lobby.gd").i
+
+func _left():
+	return JSON.parse_string(FileAccess.get_file_as_string(mods.path_join("dmm_live/answer.json"))).left
 
 # In which the mods started.
 func _order() -> Array:

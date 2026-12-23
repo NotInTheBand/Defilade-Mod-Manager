@@ -265,7 +265,7 @@ impl Mods {
         let ignored = |p: &Place| is_helper(&p.entry) || self.working_on.contains(&p.entry);
         for place in folders.difference(&self.folders).filter(|p| !ignored(p)) {
             let moved = self.only_moved(place, &now);
-            if moved && place.on && loaded.contains(&place.entry) {
+            if moved && loaded.contains(&place.entry) {
                 continue;
             }
             changes.new.push(place.entry.clone());
