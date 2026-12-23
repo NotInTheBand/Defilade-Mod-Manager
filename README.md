@@ -67,7 +67,7 @@ You can also add new mods while it runs, and newer versions of mods that are off
 
 If a mod brings pictures, sounds or models that replace the game's, those change right away. Replaced scripts of the game only count from the next start, and the manager tells you.
 
-A mod loaded this way comes after the others until the next start, whatever its place in the list. A battle that runs in a process of its own then uses the same order.
+A mod loaded this way comes after the others until the next start, whatever its place in the list. Your battles use that order too, but other players' games may not. So if it changes the same thing as another mod, restart Defilade before you play with others.
 
 Mods are scripts that run with the same access to your computer as the game. Only install ones you trust, and see [what the check tells you](#what-a-mod-can-do).
 
