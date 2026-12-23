@@ -352,7 +352,7 @@ pub fn guard(dir: &Path, accepted: Option<&Path>) -> Result<()> {
             changed,
             beside: beside.changes(&game),
             altered: altered.changes(&game),
-            later: later.changes(),
+            later: later.changes(started),
             accepted: accepted.into_inner().map(|a| a.changed).unwrap_or_default(),
         };
         let _ = report::record(&game, seen);

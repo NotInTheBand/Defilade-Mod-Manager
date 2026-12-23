@@ -172,7 +172,7 @@ It tells you as well when program files of your mods changed while you played, o
 
 The manager also watches its own list of the mod warnings you accepted. If something changes that while the game runs, it puts the list back and names the mods that were added to it. So you can only accept a mod's warnings while the game is closed.
 
-The last thing it looks for is what was set to start by itself while you played: with your computer, when you sign in, or as a scheduled task. Other programs do that too, for example when they update themselves, so the manager shows you what is new and changes nothing. It knows the usual places, not every one, and can't see what a program does after the game has closed.
+The last thing it looks for is what was set to start by itself while you played: with your computer, when you sign in, or as a scheduled task. Other programs do that too, for example when they update themselves, so the manager shows you what is new and changes nothing. If it couldn't read one of these places, the report says so. It knows the usual places, not every one, and can't see what a program does after the game has closed.
 
 It also tells you when Steam has updated Defilade since your last game with mods, because an update can break them.
 
