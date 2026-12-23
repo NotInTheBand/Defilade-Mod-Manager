@@ -9,6 +9,7 @@ pub mod check;
 pub mod choices;
 pub mod conflicts;
 pub mod developer;
+pub mod doors;
 mod exits;
 pub mod extender;
 mod files;
