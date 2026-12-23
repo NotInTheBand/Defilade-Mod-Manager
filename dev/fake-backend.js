@@ -133,11 +133,12 @@ const opened = Date.now() - (state === "long" ? 95000 : 0);
 const kept = [];
 const troubles = state === "takendown" ? { sight: "staff", drone: "quarantined", tunnel: "review", winter: "gone", night: "staff" } : {};
 const none = ["nogame", "noextender"].includes(state);
-const finding = (kind, text, asks, ...places) => ({ kind, text, asks, places });
-const online = finding("internet", "Can connect to the internet", true, "main.gd, line 12", "net/client.gd, line 3");
+const finding = (kind, text, asks, ...places) => ({ kind, text, asks, places, details: [] });
+const online = { ...finding("internet", "Can connect to the internet", true, "main.gd, line 12", "net/client.gd, line 3"), details: ["api.example.com"] };
+const sends = { ...finding("sends", "Can send things from your computer to the internet", true, "net/client.gd, line 9"), details: ["files from outside the game to stats.example.net"] };
 const locked = finding("packed", "Contains files this check can't look inside", true, "drone.pck");
 const deletes = finding("deletes", "Can delete or rename files. Many mods do this with their own saves", false, "save.gd, line 88");
-const findings = { names: [deletes], ...(state === "risky" && { drone: [online, locked], night: [online] }) };
+const findings = { names: [deletes], ...(state === "risky" && { drone: [online, locked], night: [online, sends] }) };
 const trusted = new Set();
 let damaged = state === "damaged";
 const commands = {
@@ -216,10 +217,10 @@ const commands = {
         found("Better Smoke (unpacked)", "smoke", "Better Smoke", "1.2", "new", null, true, false),
         found("Drone Controls Plus.7z", "drone", "Drone Controls Plus", "2.0.3", "same", "2.0.3", false, false),
         found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0"),
-        { ...found("sight.zip", "sight", "Longer Sight Ranges", "1.0", "newer", "0.9.1"), findings: [locked], changes: { changed: 3, added: 1, gone: 0, new_kinds: ["packed"], pages: null } },
+        { ...found("sight.zip", "sight", "Longer Sight Ranges", "1.0", "newer", "0.9.1"), findings: [locked, { ...online, details: ["api.example.com", "stats.example.net"] }], changes: { changed: 3, added: 1, gone: 0, new_kinds: ["packed"], new_details: [["internet", "stats.example.net"]], pages: null } },
         found("radio.rar", "radio", "Quiet Radio Chatter", "1.0.0", "older", "1.1.0", false, false),
         found("Squad Names 5 7 2026-12-19T08-10Z aa82Hs.zip", "names", "Squad Names", "1.0.4", "adds_page", "1.0.4"),
-        { ...found("winter.zip", "winter", "Winter Camouflage", "1.2.0", "different", "1.2.0"), changes: { changed: 0, added: 0, gone: 2, new_kinds: [], pages: [6, 131] } },
+        { ...found("winter.zip", "winter", "Winter Camouflage", "1.2.0", "different", "1.2.0"), changes: { changed: 0, added: 0, gone: 2, new_kinds: [], new_details: [], pages: [6, 131] } },
       ],
       failed: [{ file: "Map textures.zip", problem: "No mod.json found in this archive, so it can't be installed automatically. Check the mod's page for its own instructions." }],
       other: ["ModSetup.exe", "readme.txt"],

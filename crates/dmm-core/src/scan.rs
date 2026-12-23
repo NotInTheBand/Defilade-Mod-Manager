@@ -577,11 +577,37 @@ mod tests {
             added: 1,
             gone: 1,
             new_kinds: vec![check::Kind::Internet],
+            new_details: vec![],
             pages: Some((5, 6)),
         };
         assert_eq!(s.mods[0].changes, Some(changes));
         // The installed one itself has nothing to tell.
         assert_eq!((s.mods[1].state, &s.mods[1].changes), (State::Same, &None));
+    }
+
+    #[test]
+    fn tells_where_an_update_reaches_now() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        let zip = |name: &str, version: &str, servers: &str| {
+            let file = t.path().join(name);
+            let code = format!(
+                "func _mod_init(_api):\n\tfor s in [{servers}]:\n\t\tHTTPRequest.new().request(\"https://\" + s)"
+            );
+            make_zip(
+                &file,
+                &[("a/mod.json", &json("a", version)), ("a/main.gd", &code)],
+            );
+            file
+        };
+        let old = zip("1.zip", "1", "'a.example'");
+        let new = zip("2.zip", "2", "'a.example', 'b.' + 'example'");
+        add(&g, &old, None).unwrap();
+        let s = scan(&g, &[new]).unwrap();
+        let changes = s.mods[0].changes.as_ref().unwrap();
+        assert_eq!(changes.new_kinds, []);
+        let what = (check::Kind::Internet, "b.example".to_string());
+        assert_eq!(changes.new_details, [what]);
     }
 
     #[test]

@@ -25,6 +25,7 @@ pub mod nexus;
 pub mod notes;
 pub mod order;
 pub mod presets;
+pub mod rehearse;
 pub mod report;
 pub mod saves;
 pub mod scan;

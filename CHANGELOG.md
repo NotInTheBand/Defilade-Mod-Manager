@@ -16,6 +16,8 @@ Only versions that players could download are listed, newest first. The manager 
 - Developer mode can write notes for an AI assistant into your mod's folder, with what works in DefiladeSE and what to avoid.
 - Those notes come with a guide to how Defilade is built, for AI assistants and for people. You can also copy it from the log's options and paste it into a chat.
 - A picture shows while Defilade starts, and tells you if the game didn't open. You can turn it off in Options.
+- The check of a mod's files goes through its scripts step by step, without running them. It finds more tricks, such as changing other mods or sending your files away, and names the website, program or folder.
+- Get asked again when an update of a mod you trust reaches another website, program or folder.
 - Update the manager with one button. If you got it from GitHub, press Update when a new version is out. It never updates by itself, and if the new version doesn't start, you get your old one back.
 
 ## 0.6.0 (2026-12-22)
