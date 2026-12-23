@@ -11,6 +11,7 @@ use crate::{
     keys, live, names,
     nexus::Source,
     order::{self, Key},
+    snapshots,
     text::{one_line, paragraphs},
     write_json, Result,
 };
@@ -249,6 +250,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             || closing::is_ours(&path)
             || live::is_ours(&path)
             || names::is_ours(&path)
+            || snapshots::is_ours(&path)
         {
             continue;
         }

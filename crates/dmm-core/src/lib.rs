@@ -41,6 +41,7 @@ mod script;
 pub mod session;
 pub mod settings;
 pub mod share;
+pub mod snapshots;
 pub mod starting;
 mod text;
 mod unpack;

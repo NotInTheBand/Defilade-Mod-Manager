@@ -11,7 +11,7 @@ use crate::{
     game::Game,
     install, keys,
     mods::{self, is_plain_name, read_json, Manifest, Mod},
-    names,
+    names, snapshots,
     text::{json_from_godot, without_user_name},
     unpack::{holds, is_safe_name},
     write_json, Result,
@@ -351,6 +351,7 @@ fn free_place(game: &Game, id: &str) -> Result<PathBuf> {
         keys::FOLDER,
         names::FOLDER,
         FOLDER,
+        snapshots::HELPER_FOLDER,
     ];
     if reserved.iter().any(|r| id.eq_ignore_ascii_case(r)) {
         return Err(format!("A mod can't use the id \"{id}\""));

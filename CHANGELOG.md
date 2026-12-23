@@ -22,6 +22,8 @@ Only versions that players could download are listed, newest first. The manager 
 - A new tab, **Mod pages**, shows the settings of all your mods in one place. Find any setting by name, undo what you changed, or go back to a mod's defaults.
 - Mods can bring their own page for that tab, with numbers, tables and buttons. It comes with the mod's zip, and removing the mod removes it. Pages only hold data, so a mod can't run anything in the manager.
 - Change mod settings while Defilade is running, if you started it with **Play**.
+- Save a battle as a snapshot and start Defilade straight into it, to test a mod (developer mode). It can also start a battle of the size you choose and save that.
+- Take and start snapshots from a script or an AI assistant.
 - A picture shows while Defilade starts, and tells you if the game didn't open. You can turn it off in Options.
 - The check of a mod's files goes through its scripts step by step, without running them. It finds more tricks, such as changing other mods or sending your files away, and names the website, program or folder.
 - Get asked again when an update of a mod you trust reaches another website, program or folder.

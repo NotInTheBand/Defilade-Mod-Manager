@@ -256,6 +256,17 @@ Open the options and tick **Show tools for making mods**. It is off unless you t
 - **Log:** press Play in the manager, and everything mods log shows up at the bottom while you play, with the script and line it came from. That includes `print`, `push_error` and mistakes that keep a script from loading. If the game crashes, the last message shows how far your mod got. The log also names the scripts that called the one with the error.
 - **Reload:** when you save a `.gd` file of a mod you're working on, the game reloads its mods. **Reload in game** does it by hand, for example after changing a picture. Both do the same as **Reload Mods** in the F9 menu, so other mods reload too. Neither works during an online game.
 - **Check:** **Check my mods** looks for mistakes without running anything, and pressing Play does so too. It finds things like a misspelled DefiladeSE function or a missing file. Choose your own copy of [Godot 4.7.1](https://godotengine.org/download/archive/4.7.1-stable/) in the log's own options, and it also finds whatever would stop Godot from loading a script.
+- **Snapshots:** save a battle once, right away or as soon as there are as many men as you want, and start Defilade straight into it as often as you need. It takes as long as loading the map. Each start plays out a little differently, so compare several. The manager can also start a battle of up to 1,000 men, without reinforcements, and save that. Snapshots only work offline and are kept apart from your own saved battles. A game started from one doesn't touch your campaign, so start Defilade again before you play on in it. An update of Defilade can make old snapshots useless. If a mod gives soldiers, squads or vehicles its own script, Defilade can leave those out of a snapshot. The manager warns about that, and about anything that didn't come back after loading.
+
+  Scripts and AI assistants can do the same, and get an answer in JSON:
+
+  ```
+  defilade-mod-manager snapshot make "300 men" --men 300 --close
+  defilade-mod-manager snapshot start "300 men" --seconds 60 --close
+  ```
+
+  The second starts that battle, runs it for a minute, closes the game and says how fast it ran, how many men were left and what went wrong in the log. `snapshot` without anything behind it lists the rest. Use the name of the program you downloaded, and in PowerShell add `| Out-Host` to see the answer.
+
 - **Look up names:** search the functions, variables, signals and constants of the game's scripts, with their arguments and types, or see what the last update changed. The list is made on your computer, from your own game. The code of the game can't be seen this way.
 - **Find hidden mistakes:** the released game doesn't report mistakes in a script that is already running. Calling something that doesn't exist, or using an empty variable, is skipped without a word. Tick **Find hidden mistakes while I play** in the log's own options, and the log names them with their file and line. When the mods reload or the game closes, it also lists the functions that never ran, and the names your mod looked for with care but never found.
 - **Notes for an AI assistant:** a button in the details of a mod you're working on puts `AGENTS.md` and `DEFILADE.md` in its folder. Most assistants read that by themselves. It explains how Defilade mods work, lists what your version of DefiladeSE offers, and names what often goes wrong. Files of those names that you wrote yourself are left alone.
@@ -266,7 +277,7 @@ Finding hidden mistakes only covers mods you're working on. The manager's helper
 
 If your mod still holds models when the game closes, the log names the variable they are in. Free them in `_exit_tree()`, because DefiladeSE 1.1.3 calls `_mod_unload()` only for a reload or when the mod is turned off.
 
-While developer mode is on, a small helper mod called `dmm_developer` sits in your mods folder. It writes the log and reloads mods, and turning developer mode off removes it.
+While developer mode is on, a small helper mod called `dmm_developer` sits in your mods folder. It writes the log and reloads mods, and turning developer mode off removes it. The same goes for `dmm_snapshots`, which takes and starts snapshots. The snapshots themselves stay in `battle_snapshots`, beside your mods folder.
 
 ### Linux and Steam Deck
 

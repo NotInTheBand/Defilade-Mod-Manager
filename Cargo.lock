@@ -756,6 +756,7 @@ dependencies = [
 name = "defilade-mod-manager"
 version = "0.6.1-test.1"
 dependencies = [
+ "dirs",
  "dmm-core",
  "serde",
  "serde_json",
