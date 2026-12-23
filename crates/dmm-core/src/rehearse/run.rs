@@ -13,8 +13,12 @@ const MAX_STEPS: u64 = 80_000_000;
 /// What all functions together should stay below in one round. It is shared out among them.
 const ROUND_STEPS: u64 = 12_000_000;
 /// For one function with everything it calls. After its share, loops and calls are cut short,
-/// and after this many times as much it ends.
+/// and after this many times as much it ends, unless there is something left of `EXTRA`.
 const FULL_STOP: u64 = 100;
+/// In a mod with many functions each share is small, and a few of them need more. This is for
+/// all of those together, on top of `MAX_STEPS`, so that they never take anything from the rest.
+/// One function still ends after `ROUND_STEPS`.
+pub const EXTRA: u64 = 40_000_000;
 const MAX_NEST: usize = 6000;
 /// Rounds of a loop that nobody knows the end of.
 const ROUNDS: usize = 10;
@@ -111,10 +115,14 @@ pub struct Stage<'a> {
     line: usize,
     steps: u64,
     entry_steps: u64,
+    /// How much of `EXTRA` was used before this entry.
+    extra: u64,
     share: u64,
     cut_short: bool,
     /// How much memory texts and lists took, all in all.
     used: usize,
+    /// The same for what was done with `EXTRA`.
+    used_extra: usize,
     nest: usize,
     pub inside_built: usize,
 }
@@ -142,9 +150,11 @@ impl Stage<'_> {
             line: 0,
             steps: 0,
             entry_steps: 0,
+            extra: 0,
             share: ROUND_STEPS / 100,
             cut_short: false,
             used: 0,
+            used_extra: 0,
             nest: 0,
             inside_built: 0,
         }
@@ -181,7 +191,22 @@ impl Stage<'_> {
 
     /// Whether to leave this function, or everything.
     pub fn over(&self) -> bool {
-        self.steps > MAX_STEPS || self.steps - self.entry_steps > self.share * FULL_STOP
+        let entry = self.steps - self.entry_steps;
+        let most = self.share * FULL_STOP + (EXTRA - self.extra);
+        self.steps - self.extra - self.beyond() > MAX_STEPS || entry > most.min(ROUND_STEPS)
+    }
+
+    /// How much more than usual this entry has taken. The last step before the end can be big.
+    fn beyond(&self) -> u64 {
+        let entry = self.steps - self.entry_steps;
+        let beyond = entry.saturating_sub(self.share * FULL_STOP);
+        beyond.min(EXTRA - self.extra)
+    }
+
+    /// What comes now has its own share.
+    fn start_entry(&mut self) {
+        self.extra += self.beyond();
+        self.entry_steps = self.steps;
     }
 
     fn hurry(&self) -> bool {
@@ -191,8 +216,12 @@ impl Stage<'_> {
     /// Whether there is room for a text or list of this size. Also counts the work.
     pub fn room(&mut self, size: usize) -> bool {
         self.steps += size as u64 / 64;
-        self.used = self.used.saturating_add(if size > 4096 { size } else { 0 });
-        self.used < 512 * 1024 * 1024
+        let (used, most) = match self.beyond() {
+            0 => (&mut self.used, 512 * 1024 * 1024),
+            _ => (&mut self.used_extra, 256 * 1024 * 1024),
+        };
+        *used = used.saturating_add(if size > 4096 { size } else { 0 });
+        *used < most
     }
 
     /// `entry` is the script that DefiladeSE starts, which can have any name.
@@ -218,7 +247,7 @@ impl Stage<'_> {
                 }
             }
             self.runs.clear();
-            if self.steps > ROUND_STEPS {
+            if self.steps - self.extra > ROUND_STEPS {
                 break;
             }
         }
@@ -348,23 +377,23 @@ impl Stage<'_> {
     }
 
     fn go_through(&mut self, def: &Rc<Def>) {
-        self.entry_steps = self.steps;
+        self.start_entry();
         self.inside_built = def.built;
         let object = self.main_object(def);
         for func in def.class.funcs.clone() {
-            self.entry_steps = self.steps;
+            self.start_entry();
             let args = func.params.iter().map(|_| Val::unknown(0)).collect();
             self.maybe(|s| {
                 s.call(&func, def, Some(object.clone()), args, None);
             });
             self.cut_short |= self.over();
-            self.entry_steps = self.steps;
+            self.start_entry();
             let mut left = 2000;
             while let Some((f, args)) = self.later.pop() {
                 left -= 1;
                 if left > 0 {
                     self.cut_short |= self.over();
-                    self.entry_steps = self.steps;
+                    self.start_entry();
                     self.maybe(|s| _ = s.call_value(&f, args));
                 }
             }

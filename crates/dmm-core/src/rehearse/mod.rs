@@ -228,6 +228,37 @@ var helper
         assert_eq!(found, [("", 6), ("x.exe", 6)]);
     }
 
+    /// The more functions a mod has, the smaller the share of each. That is no reason to warn.
+    #[test]
+    fn has_time_for_a_long_function_among_many() {
+        let many: String = (0..4000).map(|i| format!("func f{i}(): pass\n")).collect();
+        let work = "\tfor i in 128: break\n".repeat(12_000);
+        let long = format!("func long():\n{work}\tOS.execute(\"a\" + \".exe\", [])\n");
+        let r = play(&[("main.gd", &(many + &long))]);
+        assert!(!r.cut_short && r.steps > 500_000, "{}", r.steps);
+        assert!(r.asked.iter().any(|a| a.what == "a.exe"));
+    }
+
+    /// Functions that keep the check busy get no time that others need.
+    #[test]
+    fn busy_functions_hide_nothing() {
+        // Each line takes a lot of time, and 6 MB.
+        let busy = "\tfor i in 99999999: break\n".repeat(2000);
+        let many: String = (0..100).map(|i| format!("func b{i}():\n{busy}")).collect();
+        let rest: String = (0..3000).map(|i| format!("func f{i}(): pass\n")).collect();
+        let last = "func z():\n\tOS.execute(\"a\" + \".exe\", [])\n";
+        let r = play(&[("main.gd", &(many + &rest + last))]);
+        assert!(r.cut_short && r.steps > run::EXTRA, "{}", r.steps);
+        assert!(r.asked.iter().any(|a| a.kind == Kind::Programs));
+
+        // Few enough that there is still room for texts afterwards.
+        let r = play(&[(
+            "main.gd",
+            &format!("func b():\n{}{rest}{last}", &busy[..busy.len() / 20]),
+        )]);
+        assert!(r.asked.iter().any(|a| a.what == "a.exe"));
+    }
+
     /// Each of these tries to keep the check busy or to break it.
     #[test]
     fn ends_whatever_a_script_does() {

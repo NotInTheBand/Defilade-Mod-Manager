@@ -216,6 +216,12 @@ pub fn folder(dir: &Path) -> Vec<Finding> {
     if let (true, Some(place)) = (scripts.builds, scripts.decodes) {
         report.add(Kind::Hidden, place);
     }
+    // The mod can have a function of its own with that name, which does something else.
+    for (method, place) in scripts.looked_for {
+        if scripts.funcs.contains(&method) {
+            report.add(Kind::Outside, place);
+        }
+    }
     let rehearsed = rehearsal(dir);
     for asked in &rehearsed.asked {
         report.add(asked.kind, format!("{}, line {}", asked.file, asked.line));
@@ -343,6 +349,10 @@ fn shown(dir: &Path, path: &Path) -> String {
 struct Scripts {
     builds: bool,
     decodes: Option<String>,
+    /// The names of all functions of the mod.
+    funcs: BTreeSet<String>,
+    /// Which method looks for backslashes, and where.
+    looked_for: Vec<(String, String)>,
 }
 
 fn file(
@@ -622,6 +632,20 @@ fn look_at_text(text: &str, file: &str, report: &mut Report, scripts: &mut Scrip
     }
 }
 
+/// What takes a text to look for, and does nothing else with it.
+const LOOKS_FOR: [&str; 10] = [
+    "contains",
+    "begins_with",
+    "ends_with",
+    "find",
+    "rfind",
+    "count",
+    "replace",
+    "split",
+    "trim_prefix",
+    "trim_suffix",
+];
+
 /// A text in quotes, as the script sees it.
 struct Text {
     text: String,
@@ -647,18 +671,8 @@ impl Text {
             "get_node_or_null",
             "has_node",
             "get_node_and_resource",
-            "contains",
-            "begins_with",
-            "ends_with",
-            "find",
-            "rfind",
-            "count",
-            "replace",
-            "split",
-            "trim_prefix",
-            "trim_suffix",
         ];
-        !word.is_some_and(|w| other.contains(&w))
+        !word.is_some_and(|w| other.contains(&w) || LOOKS_FOR.contains(&w))
     }
 }
 
@@ -977,7 +991,26 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
                 scripts.decodes.get_or_insert_with(place);
                 None
             }
-            w if quote(w) => path_outside(&|n| at(i + 1 + n)).then_some(Kind::Outside),
+            w if quote(w) && path_outside(&|n| at(i + 1 + n)) => {
+                // `text.replace("\\\\", "")` only looks for backslashes. As the start of a path
+                // the same text gets more added to it, or goes to a function of the mod.
+                let method = at(i.max(2) - 2);
+                let only = (1..5).all(|n| at(i + n) == "\\") && at(i + 5) == w;
+                let searched = before == "("
+                    && at(i.max(3) - 3) == "."
+                    && LOOKS_FOR.contains(&method)
+                    && matches!(at(i + 6), "," | ")");
+                if only && searched {
+                    scripts.looked_for.push((method.into(), place()));
+                    None
+                } else {
+                    Some(Kind::Outside)
+                }
+            }
+            "func" => {
+                scripts.funcs.insert(at(i + 1).into());
+                None
+            }
             _ => None,
         };
         if let Some(kind) = kind {
@@ -1261,6 +1294,38 @@ mod tests {
         }
         let split_up = script("s.source_code = \"OS.exe\" + \"cute(x)\"");
         assert_eq!(split_up, [Kind::Programs, Kind::Hidden]);
+    }
+
+    /// Two backslashes can be the start of a computer's name, or just something to look for.
+    #[test]
+    fn tells_a_search_for_backslashes_from_a_path() {
+        for text in [
+            r#"if "\\u0000" in words.replace("\\\\", ""): return"#,
+            r#"words . replace ( '\\\\' , "/" )"#,
+            r#"for p in path.split("\\\\"): print(p)"#,
+            r#"if path.begins_with("\\\\"): return"#,
+        ] {
+            assert_eq!(script(text), [], "{text}");
+        }
+        for text in [
+            r#"var p = "\\\\" + server"#,
+            r#"var p = "\\\\""#,
+            r#"open("\\\\".path_join(server))"#,
+            r#"open("\\\\", server)"#,
+            r#"a.replace("\\\\" + server, "")"#,
+            r#"a.replace("\\\\server\\x", "")"#,
+            r#"open("a".replace("a", "\\\\") + server)"#,
+            r#"replace("\\\\", server)"#,
+            r#"a.path_join("\\\\")"#,
+            "me.find(\"\\\\\\\\\")\nfunc find(a): open(a + server)",
+        ] {
+            assert_eq!(script(text), [Kind::Outside], "{text}");
+        }
+        // The function can be in another file, or in a script that is built.
+        let here = ("main.gd", r#"b.find("\\\\")"#.as_bytes());
+        for other in ["func find(a): pass", "var s = \"func find(a): pass\""] {
+            assert_eq!(check(&[here, ("b.gd", other.as_bytes())]), [Kind::Outside]);
+        }
     }
 
     #[test]
