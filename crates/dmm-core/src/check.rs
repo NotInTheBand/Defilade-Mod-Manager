@@ -1,23 +1,27 @@
 //! Looks through a mod's files, before it is added, for things that reach beyond the game.
 //!
 //! Mods are scripts that run with the same access to the computer as the game, and nothing
-//! here changes that. This only reads the files, so the person can decide with open eyes. It
+//! here changes that. This only reads the files and rehearses the scripts (`rehearse`), so the person can decide with open eyes. It
 //! finds what careless mods and simple malware do. Someone who sets out to hide a call can
 //! still get past it, so finding nothing must never be shown as "safe".
 
-use crate::{mods, Result};
+use crate::rehearse::{rehearse, Files, Rehearsal};
+use crate::{lookalike, mods, Result};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 
 const MAX_TEXT: u64 = 4 * 1024 * 1024;
 /// How much of what is in a zip is looked at.
 const MAX_UNPACKED: u64 = 512 * 1024 * 1024;
 const MAX_FILES: usize = 50_000;
+/// How much text a rehearsal gets to see.
+const MAX_REHEARSED: u64 = 32 * 1024 * 1024;
 /// Places named for one finding.
 const MAX_PLACES: usize = 3;
 
@@ -34,6 +38,14 @@ pub enum Kind {
     Packed,
     Links,
     Deletes,
+    /// These only the rehearsal finds.
+    Sends,
+    Fetches,
+    Drops,
+    Mods,
+    Long,
+    /// Its name, or who it says made it.
+    Imitates,
 }
 
 impl Kind {
@@ -47,7 +59,7 @@ impl Kind {
     pub fn unreadable(self) -> bool {
         matches!(
             self,
-            Kind::Loader | Kind::Native | Kind::Hidden | Kind::Packed
+            Kind::Loader | Kind::Native | Kind::Hidden | Kind::Packed | Kind::Long
         )
     }
 
@@ -62,6 +74,12 @@ impl Kind {
             Kind::Hidden => "Has code that hides what it does",
             Kind::Packed => "Contains files this check can't look inside",
             Kind::Links => "Can open web pages in your browser",
+            Kind::Sends => "Can send things from your computer to the internet",
+            Kind::Fetches => "Can download code and run it, so nobody can check what it does",
+            Kind::Drops => "Can put program files on your computer",
+            Kind::Mods => "Can change other mods",
+            Kind::Long => "Has code that takes too long to check, so parts were left out",
+            Kind::Imitates => "Has a name that is easy to mistake for another one",
             Kind::Deletes => "Can delete or rename files. Many mods do this with their own saves",
         }
     }
@@ -74,25 +92,42 @@ pub struct Finding {
     pub text: &'static str,
     /// Such as "main.gd, line 12". Only the first few.
     pub places: Vec<String>,
+    /// What exactly, if the rehearsal could tell, such as the name of a server.
+    pub details: Vec<String>,
 }
 
 #[derive(Default)]
-struct Report(BTreeMap<Kind, Vec<String>>);
+struct Report(BTreeMap<Kind, Found>);
+
+#[derive(Default)]
+struct Found {
+    places: Vec<String>,
+    details: Vec<String>,
+}
 
 impl Report {
     fn add(&mut self, kind: Kind, place: String) {
-        let places = self.0.entry(kind).or_default();
+        let places = &mut self.0.entry(kind).or_default().places;
         if places.len() < MAX_PLACES && !places.contains(&place) {
             places.push(place);
         }
     }
 
+    fn imitates(&mut self, place: &str, what: String) {
+        self.add(Kind::Imitates, place.into());
+        let details = &mut self.0.entry(Kind::Imitates).or_default().details;
+        if !details.contains(&what) {
+            details.push(what);
+        }
+    }
+
     fn done(self) -> Vec<Finding> {
-        let finding = |(kind, places): (Kind, _)| Finding {
+        let finding = |(kind, found): (Kind, Found)| Finding {
             kind,
             asks: kind.asks(),
             text: kind.text(),
-            places,
+            places: found.places,
+            details: found.details,
         };
         self.0.into_iter().map(finding).collect()
     }
@@ -102,6 +137,43 @@ pub(crate) fn unknown_loader(file: &str) -> Vec<Finding> {
     let mut report = Report::default();
     report.add(Kind::Loader, file.into());
     report.done()
+}
+
+/// What only shows next to the mods that are there already, and in the name of the download.
+/// `others` are their ids and names.
+pub(crate) fn mistakable<'a>(
+    names: [&str; 2],
+    file: &str,
+    others: impl Iterator<Item = [&'a str; 2]>,
+) -> Vec<Finding> {
+    let mut report = Report::default();
+    if let Some(what) = lookalike::of_the_game(file) {
+        report.imitates("name of the file", what);
+    }
+    for other in others {
+        for (name, other) in names.into_iter().zip(other) {
+            if let Some(what) = lookalike::of_another(name, other) {
+                report.imitates("mod.json", what);
+            }
+        }
+    }
+    report.done()
+}
+
+/// Adds `more` to what was found already.
+pub(crate) fn join(found: &mut Vec<Finding>, more: Vec<Finding>) {
+    for new in more {
+        let Some(old) = found.iter_mut().find(|f| f.kind == new.kind) else {
+            found.push(new);
+            continue;
+        };
+        let add = |to: &mut Vec<String>, from: Vec<String>| {
+            let new: Vec<_> = from.into_iter().filter(|x| !to.contains(x)).collect();
+            to.extend(new);
+        };
+        add(&mut old.places, new.places);
+        add(&mut old.details, new.details);
+    }
 }
 
 /// Everything worth telling about the mod in this folder.
@@ -144,7 +216,78 @@ pub fn folder(dir: &Path) -> Vec<Finding> {
     if let (true, Some(place)) = (scripts.builds, scripts.decodes) {
         report.add(Kind::Hidden, place);
     }
+    let rehearsed = rehearsal(dir);
+    for asked in &rehearsed.asked {
+        report.add(asked.kind, format!("{}, line {}", asked.file, asked.line));
+        if !asked.what.is_empty() {
+            let details = &mut report.0.entry(asked.kind).or_default().details;
+            details.push(asked.what.clone());
+        }
+    }
+    if rehearsed.cut_short || rehearsed.failed {
+        report.add(Kind::Long, "scripts".into());
+    }
     report.done()
+}
+
+/// Goes through the scripts of the mod in this folder with nothing behind them.
+pub fn rehearsal(dir: &Path) -> Arc<Rehearsal> {
+    let json = mods::read_json(&dir.join("mod.json")).unwrap_or_default();
+    let folder = dir.file_name().unwrap_or_default().to_string_lossy();
+    let id = json["id"].as_str().unwrap_or(&folder);
+    let entry = json["entry"]
+        .as_str()
+        .unwrap_or("main.gd")
+        .replace('\\', "/");
+    let (mut files, mut dirs) = (Files::new(), vec![dir.to_path_buf()]);
+    let mut left = MAX_REHEARSED;
+    while let Some(at) = dirs.pop() {
+        for e in fs::read_dir(&at).into_iter().flatten().flatten() {
+            let (path, kind) = (e.path(), e.file_type());
+            let name = shown(dir, &path);
+            match kind {
+                _ if files.len() > MAX_FILES => break,
+                Ok(t) if t.is_dir() => dirs.push(path),
+                Ok(t) if t.is_file() => {
+                    let size = e.metadata().map_or(u64::MAX, |m| m.len());
+                    let mut text = None;
+                    if size <= MAX_TEXT.min(left) && !is_media(&path) {
+                        let bytes = fs::read(&path).ok().filter(|b| !b.contains(&0));
+                        text = bytes.map(|b| String::from_utf8_lossy(&b).into_owned());
+                        left -= text.as_ref().map_or(0, |t| t.len() as u64).min(left);
+                    }
+                    files.insert(name, text);
+                }
+                _ => {}
+            }
+        }
+    }
+    // The window asks for the same mods again and again. Kept only in memory, because mods can
+    // change files.
+    static KNOWN: Mutex<BTreeMap<[u8; 32], Arc<Rehearsal>>> = Mutex::new(BTreeMap::new());
+    let mut hash = Sha256::new();
+    for part in [id, &entry] {
+        hash.update((part.len() as u64).to_le_bytes());
+        hash.update(part);
+    }
+    for (name, text) in &files {
+        hash.update((name.len() as u64).to_le_bytes());
+        hash.update(name);
+        hash.update((text.as_ref().map_or(u64::MAX, |t| t.len() as u64)).to_le_bytes());
+        hash.update(text.as_deref().unwrap_or_default());
+    }
+    let key: [u8; 32] = hash.finalize().into();
+    let known = || KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(done) = known().get(&key) {
+        return done.clone();
+    }
+    let done = Arc::new(rehearse(id, &entry, &files));
+    let mut known = known();
+    if known.len() > 500 {
+        known.clear();
+    }
+    known.insert(key, done.clone());
+    done
 }
 
 /// Checks the paths in `mod.json`, which the loader follows even out of the mod's folder.
@@ -158,6 +301,11 @@ fn manifest(dir: &Path, report: &mut Report) -> Option<PathBuf> {
         }
         return None;
     };
+    for name in [&json["name"], &json["id"], &json["author"]] {
+        if let Some(what) = name.as_str().and_then(lookalike::of_the_game) {
+            report.imitates("mod.json", what);
+        }
+    }
     let mut paths: Vec<&str> = [&json["entry"], &json["patches"]]
         .into_iter()
         .filter_map(|v| v.as_str())
@@ -291,7 +439,7 @@ fn holds_code(mut file: &mut dyn Read) -> std::io::Result<bool> {
     })
 }
 
-fn is_program(extension: &str, start: &[u8]) -> bool {
+pub(crate) fn is_program(extension: &str, start: &[u8]) -> bool {
     const NAMES: [&str; 25] = [
         "exe",
         "dll",
@@ -680,7 +828,7 @@ fn tokens(text: &str, first: usize) -> Vec<Token<'_>> {
     out
 }
 
-const INTERNET: [&str; 17] = [
+pub(crate) const INTERNET: [&str; 17] = [
     "HTTPRequest",
     "HTTPClient",
     "StreamPeerTCP",
@@ -731,7 +879,7 @@ const HARMLESS: &str =
     SYSTEM_DIR_DOWNLOADS SYSTEM_DIR_MOVIES SYSTEM_DIR_MUSIC SYSTEM_DIR_PICTURES \
     SYSTEM_DIR_RINGTONES StdHandleType STD_HANDLE_INVALID STD_HANDLE_CONSOLE STD_HANDLE_FILE \
     STD_HANDLE_PIPE STD_HANDLE_UNKNOWN ";
-const NATIVE: [&str; 5] = [
+pub(crate) const NATIVE: [&str; 5] = [
     "GDExtension",
     "GDExtensionManager",
     "JavaClassWrapper",
@@ -1113,6 +1261,24 @@ mod tests {
         }
         let split_up = script("s.source_code = \"OS.exe\" + \"cute(x)\"");
         assert_eq!(split_up, [Kind::Programs, Kind::Hidden]);
+    }
+
+    #[test]
+    fn tells_what_the_rehearsal_found() {
+        let t = tempfile::tempdir().unwrap();
+        let text = "func _mod_init(api):\n\tapi.save_json(\"../b/mod.json\", {})\n\tvar o = Engine\n\to.get_singleton(\"SO\".reverse()).execute(\"calc\" + \".exe\")";
+        fs::write(t.path().join("start.txt"), text).unwrap();
+        fs::write(
+            t.path().join("mod.json"),
+            r#"{"id":"a","entry":"start.txt"}"#,
+        )
+        .unwrap();
+        let found = folder(t.path());
+        let about = |k| found.iter().find(|f| f.kind == k).unwrap();
+        let programs = about(Kind::Programs);
+        assert_eq!(programs.details, ["calc.exe"]);
+        assert_eq!(programs.places, ["start.txt, line 4"]);
+        assert_eq!(about(Kind::Mods).details, ["b"]);
     }
 
     #[test]

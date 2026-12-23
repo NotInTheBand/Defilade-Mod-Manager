@@ -23,6 +23,9 @@ pub struct Changes {
     pub gone: usize,
     /// What the installed copy can't do, as far as the check sees.
     pub new_kinds: Vec<Kind>,
+    /// Where it reaches now and the installed copy doesn't, such as the name of a server. Only
+    /// for what the installed copy could do already, but not there.
+    pub new_details: Vec<(Kind, String)>,
     /// Set if both Nexus Mods pages are known and differ: that of the installed copy, then
     /// that of this one.
     pub pages: Option<(u32, u32)>,
@@ -41,7 +44,17 @@ pub(crate) fn between(
     let had = check::folder(&dir);
     let page = |s: &Option<Source>| s.as_ref().map(|s| s.mod_id);
     let pages = page(&old.source).zip(page(&source));
+    let before_of = |kind: Kind| had.iter().find(|h| h.kind == kind);
+    let new_details = findings.iter().filter(|f| f.asks).flat_map(|f| {
+        let known = before_of(f.kind).map(|h| &h.details);
+        let new = f
+            .details
+            .iter()
+            .filter(move |d| known.is_some_and(|k| !k.contains(d)));
+        new.map(|d| (f.kind, d.clone()))
+    });
     Changes {
+        new_details: new_details.collect(),
         changed: after
             .iter()
             .filter(|(name, path)| before.get(*name).is_some_and(|b| !same(b, path)))

@@ -247,7 +247,7 @@ $("link-mod").onclick = async () => {
   if (!found) return;
   const asks = found.findings.filter((f) => f.asks);
   if (asks.length) {
-    const what = asks.map((f) => `it ${lowerFirst(f.text)} (${f.places.join("; ")})`).join("; ");
+    const what = asks.map((f) => `it ${lowerFirst(canDo(f))} (${f.places.join("; ")})`).join("; ");
     if (!(await ask(`Link ${found.name}? The check found that ${what}. Only link it if you wrote it or trust whoever did.`, "Link"))) return;
   }
   let linked = false;
