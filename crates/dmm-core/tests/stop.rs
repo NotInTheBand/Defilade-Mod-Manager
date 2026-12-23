@@ -30,7 +30,7 @@ fn stops_a_running_game_and_says_so() {
     let guard = std::thread::spawn({
         let dir = dir.clone();
         let accepted = accepted.clone();
-        move || session::guard(&dir, Some(&accepted))
+        move || session::guard(&dir, Some(&accepted), None)
     });
     let begun = Instant::now();
     // As Play does, because the guard has to see how things were before the game.
@@ -71,9 +71,12 @@ fn stops_a_running_game_and_says_so() {
     }
     guard.join().unwrap().unwrap();
     let last = report::last(&game, &mods::list(&game)).unwrap();
-    assert!(last.stopped && last.problems.len() == 2, "{last:?}");
-    assert!(last.problems[0].files[0].ends_with("version.dll"));
-    assert_eq!(last.problems[1].found, ["Accepted without you: odd"]);
+    // This game starts too soon after the guard for Windows' list of tasks, which the report may
+    // say, but not as something serious.
+    let problems: Vec<_> = last.problems.iter().filter(|p| p.serious).collect();
+    assert!(last.stopped && problems.len() == 2, "{last:?}");
+    assert!(problems[0].files[0].ends_with("version.dll"));
+    assert_eq!(problems[1].found, ["Accepted without you: odd"]);
     assert_eq!(fs::read_to_string(&accepted).unwrap(), own);
     report::take_out_files(&game).unwrap();
     assert!(!left.exists());

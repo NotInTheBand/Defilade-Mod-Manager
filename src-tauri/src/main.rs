@@ -14,7 +14,9 @@ use dmm_core::{
     developer::{self, Config, Linkable, Log, Position},
     extender::{self, Status},
     game::{Game, APP_ID},
-    install, keys, manager, mistakes,
+    install, keys,
+    later::Slow,
+    manager, mistakes,
     mods::{self, Mod},
     names::{self, Affected, Hits, Reference, Show},
     nexus::{self, Source, Trouble},
@@ -33,8 +35,9 @@ use dmm_core::{
     Result,
 };
 use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 #[cfg(feature = "github")]
@@ -43,8 +46,14 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-/// `defilade-mod-manager --guard <game folder> [<list of accepted warnings>]` runs `session::guard` instead of the app.
+/// `defilade-mod-manager --guard <game folder> [<list of accepted warnings> [-]]` runs `session::guard` instead of the app.
 const GUARD: &str = "--guard";
+/// Tells the guard that what `Slow` found comes through its standard input. Not as a file, which
+/// a mod could change.
+const FROM_INPUT: &str = "-";
+/// How old that may get, in seconds, before the window looks again.
+const SLOW_AGE: u64 = 600;
+const MAX_INPUT: u64 = 4 * 1024 * 1024;
 const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3";
 const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
 /// As in `tauri.conf.json`. A test compares the two.
@@ -68,6 +77,31 @@ struct Busy(Mutex<()>);
 /// The list of the game's names, once someone has searched it.
 #[derive(Default)]
 struct Names(Mutex<Reference>);
+
+/// What was set to start by itself, from before Play is pressed. Reading it takes too long to
+/// begin only then.
+#[derive(Default)]
+struct Early {
+    last: Mutex<Option<Slow>>,
+    looking: AtomicBool,
+}
+
+/// Looks again now and then while no game runs, without anything waiting for it.
+fn look_early(app: &AppHandle) {
+    let early = app.state::<Early>();
+    let last = early.last.lock().unwrap_or_else(|e| e.into_inner());
+    let recent = last.as_ref().is_some_and(|e| !e.is_older_than(SLOW_AGE));
+    if recent || early.looking.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let early = app.state::<Early>();
+        let found = Slow::look();
+        *early.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(found);
+        early.looking.store(false, Ordering::Relaxed);
+    });
+}
 
 /// How the update went that this start belongs to, until the window has been told.
 #[cfg(feature = "github")]
@@ -210,7 +244,9 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
     let game = find_game(&app);
     let mut problems = Vec::new();
     if let Some(g) = &game {
-        problems.extend(session::tidy(g, || spawn_guard(g, config_dir(&app)?.join(TRUSTED))).err());
+        problems.extend(
+            session::tidy(g, || spawn_guard(&config_dir(&app)?, g, found_early(&app))).err(),
+        );
     }
     let running = game
         .as_ref()
@@ -219,6 +255,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
     if let (Some(g), Ok(dir), false) = (&game, config_dir(&app), running || guarded) {
         // Only extra information, so a failure isn't worth a message.
         let _ = names::collect(g, &dir.join(NAMES));
+        look_early(&app);
     }
     let mods = game.as_ref().map(mods::list).unwrap_or_default();
     let damaged = damaged(&app);
@@ -1074,7 +1111,7 @@ fn open_mods(app: AppHandle) -> Result<()> {
 fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
-    let left_out = start_game(&config_dir(&app)?, &game, None, false)?;
+    let left_out = start_game(&config_dir(&app)?, &game, found_early(&app), None, false)?;
     show_splash(&app, game);
     Ok(left_out)
 }
@@ -1083,6 +1120,7 @@ fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
 fn start_game(
     config_dir: &Path,
     game: &Game,
+    early: Option<Vec<u8>>,
     ask: Option<&Ask>,
     close: bool,
 ) -> Result<saves::LeftOut> {
@@ -1105,7 +1143,7 @@ fn start_game(
     }
     session::play(
         game,
-        || spawn_guard(game, config_dir.join(TRUSTED)),
+        || spawn_guard(config_dir, game, early),
         || {
             let link = format!("steam://rungameid/{APP_ID}");
             tauri_plugin_opener::open_url(link, None::<&str>).map_err(|e| e.to_string())
@@ -1168,7 +1206,13 @@ fn snapshot_ask(app: AppHandle, busy: State<Busy>, ask: Ask) -> Result<()> {
     match session::game_running(game.build) {
         true => snapshots::request(&game, &ask, false).map(|_| ()),
         false if matches!(ask, Ask::Make { .. } | Ask::Load { .. }) => {
-            start_game(&config_dir(&app)?, &game, Some(&ask), false)?;
+            start_game(
+                &config_dir(&app)?,
+                &game,
+                found_early(&app),
+                Some(&ask),
+                false,
+            )?;
             show_splash(&app, game);
             Ok(())
         }
@@ -1185,9 +1229,16 @@ fn snapshot_delete(app: AppHandle, busy: State<Busy>, id: String) -> Result<()> 
 /// How long the guard may take to start. Normally well under a second.
 const GUARD_TIME: Duration = Duration::from_secs(20);
 
+/// What `look_early` found last, for the guard. Nothing if it isn't done yet.
+fn found_early(app: &AppHandle) -> Option<Vec<u8>> {
+    let early = app.state::<Early>();
+    let last = early.last.lock().unwrap_or_else(|e| e.into_inner());
+    last.as_ref().and_then(|e| serde_json::to_vec(e).ok())
+}
+
 /// Runs this program again without a window, to clean up when the game closes. Returns once
 /// that is at work.
-fn spawn_guard(game: &Game, accepted: PathBuf) -> Result<()> {
+fn spawn_guard(config_dir: &Path, game: &Game, early: Option<Vec<u8>>) -> Result<()> {
     // An AppImage's own files disappear when it closes, so start the AppImage itself.
     let exe = match std::env::var_os("APPIMAGE") {
         Some(path) => PathBuf::from(path),
@@ -1200,12 +1251,18 @@ fn spawn_guard(game: &Game, accepted: PathBuf) -> Result<()> {
     let mut guard = command
         .arg(GUARD)
         .arg(&game.dir)
-        .arg(accepted)
-        .stdin(std::process::Stdio::null())
+        .arg(config_dir.join(TRUSTED))
+        .arg(FROM_INPUT)
+        .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("Could not start a modded game: {e}"))?;
+    // On its own, because it can block until the guard reads it. Closes the pipe at the end.
+    let input = guard.stdin.take();
+    std::thread::spawn(move || {
+        input.and_then(|mut input| input.write_all(&early.unwrap_or_default()).ok())
+    });
     let begun = Instant::now();
     while !session::taken_over(game) {
         let ended = guard.try_wait().is_ok_and(|s| s.is_some());
@@ -1268,7 +1325,11 @@ fn main() {
     if first.is_some_and(|a| a == GUARD) {
         let done = args.next().map(|dir| {
             let accepted = args.next().map(PathBuf::from);
-            session::guard(dir.as_ref(), accepted.as_deref())
+            let early = args.next().filter(|a| a == FROM_INPUT).and_then(|_| {
+                let input = std::io::stdin().take(MAX_INPUT);
+                serde_json::from_reader(input).ok()
+            });
+            session::guard(dir.as_ref(), accepted.as_deref(), early)
         });
         std::process::exit(i32::from(!matches!(done, Some(Ok(())))));
     }
@@ -1308,6 +1369,7 @@ fn main() {
         .manage(Busy::default())
         .manage(splash::Splash::default())
         .manage(Names::default())
+        .manage(Early::default())
         .invoke_handler(tauri::generate_handler![
             load,
             check_extender,

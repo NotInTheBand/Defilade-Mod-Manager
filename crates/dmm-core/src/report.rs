@@ -15,6 +15,7 @@ use crate::{
     exits::Exit,
     extender,
     game::Game,
+    later,
     mods::{self, Mod},
     newest::{self, Lineup, Newest},
     text::{one_line, without_user_name},
@@ -239,7 +240,7 @@ pub(crate) struct Seen {
     /// What is different in the mods.
     pub altered: altered::Changes,
     /// What was set to run later.
-    pub later: Vec<String>,
+    pub later: later::Changes,
     /// What was done to the list of accepted warnings.
     pub accepted: accepted::Changed,
 }
@@ -264,9 +265,10 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
     let logs = Logs::read(game, started);
     let mut problems = logs.problems(&mods, length, &exits);
     let mut meddling = tampering(&changed, beside);
-    meddling.extend(meddled_with(&mods, altered, later, &accepted));
+    meddling.extend(meddled_with(&mods, altered, later.lines, &accepted));
     let meddled = !meddling.is_empty();
     problems.splice(0..0, meddling);
+    problems.extend(not_looked_at(later.unread));
     let crashed = logs.crash(&exits).is_some();
     let good = read_record(game).and_then(|r| r.good);
     let mut changes = String::new();
@@ -422,6 +424,21 @@ fn meddled_with(
         add("Something was set to start by itself while you played", format!("It may be another program on your computer, such as one that updated itself. If you don't know it, switch it off, and be careful with mods you added lately. {STARTUP}"), vec![], later);
     }
     found
+}
+
+/// Silence would look as if nothing had been found there.
+fn not_looked_at(places: Vec<String>) -> Option<Problem> {
+    (!places.is_empty()).then(|| Problem {
+        title: "The manager couldn't check everything that starts by itself".into(),
+        advice: "It couldn't read these places, or not in time before the game started. So it can't tell if something was added there while you played.".into(),
+        serious: false,
+        entry: None,
+        files: vec![],
+        altered: vec![],
+        can_put_back: false,
+        line: shorten(&places.join("; ")),
+        found: places,
+    })
 }
 
 /// What DefiladeSE logs once its scripts run.
@@ -1074,12 +1091,17 @@ mod tests {
         let seen = Seen {
             played: with_new,
             altered: before.changes(&g),
-            later: later.clone(),
+            later: later::Changes {
+                lines: later.clone(),
+                unread: vec!["Scheduled task".into()],
+            },
             ..Seen::default()
         };
         record(&g, seen).unwrap();
         let last = report(&g);
-        assert_eq!(last.problems.len(), 2);
+        assert_eq!(last.problems.len(), 3);
+        assert_eq!(last.problems[2].found, ["Scheduled task"]);
+        assert!(!last.problems[2].serious);
         assert_eq!(last.problems[0].found, ["Changed: sight"]);
         assert_eq!(last.problems[1].found, later);
         assert!(last.text.contains("odd") && !last.text.contains("--key"));
@@ -1089,6 +1111,6 @@ mod tests {
 
         assert_eq!(put_mods_back(&g), Ok(0));
         assert_eq!(fs::read_to_string(&script).unwrap(), "one");
-        assert_eq!(report(&g).problems.len(), 1);
+        assert_eq!(report(&g).problems.len(), 2);
     }
 }
