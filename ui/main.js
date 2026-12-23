@@ -20,6 +20,7 @@ let update = { state: "none" };
 let manager = { state: "none" }; // Whether a newer version of this app is out.
 let checkedVersion;
 let checks = { mods: new Map(), asked: "" }; // What the files of the installed mods can do.
+let startNote = { text: "", at: 0 }; // What was said when a game was started, and when.
 let nexus = { state: "none", mods: new Map(), asked: "" }; // What Nexus Mods says about the installed mods.
 
 // Without the characters that turn the text after them back to front. A mod could use one to
@@ -168,7 +169,22 @@ const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
 
 const setEnabled = (mod, enabled) => setAllEnabled([mod], enabled);
 
-async function setAllEnabled(mods, enabled, done) {
+// The same mods, and the installed ones they can't load without.
+function withNeeds(mods) {
+  const all = [...mods];
+  for (const mod of all)
+    for (const id of mod.missing) {
+      const other = view.mods.find((m) => m.id === id && !m.problem);
+      if (other && !all.some((m) => m.id === id)) all.push(other);
+    }
+  return all;
+}
+
+async function setAllEnabled(asked, enabled, done = "") {
+  const mods = enabled ? withNeeds(asked) : asked;
+  const extra = mods.slice(asked.length);
+  if (extra.length)
+    done = `${done || `Turned on ${named(asked.map((m) => m.name))}`}, and also ${named(extra.map((m) => m.name))}, which ${asked.length === 1 ? "it needs" : "they need"}`;
   const risky = enabled ? mods.filter((m) => unasked(checkOf(m)).length) : [];
   const down = enabled ? mods.filter(takenDown) : [];
   const doubtful = mods.filter((m) => risky.includes(m) || down.includes(m));
@@ -196,8 +212,9 @@ const canTurnOn = (mods) => mods.filter((m, i) => !m.enabled
 
 async function setMany(mods, enabled) {
   const change = enabled ? canTurnOn(mods) : mods.filter((m) => m.enabled);
+  const all = enabled ? withNeeds(change) : change;
   if (change.length) await setAllEnabled(change, enabled, `Turned ${enabled ? "on" : "off"} ${count(change.length, "mod")}`);
-  return change;
+  return all;
 }
 
 async function trust(mod) {
@@ -346,6 +363,8 @@ async function addMods(getPaths) {
   }, (names) => [`Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`, picks.length === 1 && changesOf(picks[0])].filter(Boolean).join(". "));
   // New mods start off. Selecting them makes turning them on one click.
   const added = view.mods.filter((m) => !m.problem && !m.enabled && !before.has(placeOf(m)));
+  if (picks.some((p) => p.id === "DefiladeSE") && !$("message").classList.contains("error"))
+    say(`${$("message-text").textContent}. It loads your mods, so it isn't in the list with them. Its version and switches are under Options.`);
   if (!added.length) return;
   if (!$("message").classList.contains("error"))
     say(`${$("message-text").textContent}. ${picks.length === 1 ? "It is" : added.length === 1 ? `${added[0].name} is` : "New mods are"} off until you turn ${added.length === 1 ? "it" : "them"} on.`);
@@ -531,7 +550,7 @@ function status(mod) {
   if (hasClash(mod)) return el("span", "warn", icon("warn"), "Clash");
   if (mod.enabled && otherVersion(mod)) return el("span", "new", icon("info"), "Other version");
   if (onNexus(mod)?.update) return el("span", "new", icon("up"), isOpen() ? "Update" : "Update available");
-  return view.extender === "installed" ? "Ready" : "On";
+  return view.extender === "installed" ? "Ready" : "Needs DefiladeSE";
 }
 
 function cell(tag, className, ...children) {
@@ -681,9 +700,16 @@ function drawTable() {
   drawChosen();
   $("empty").hidden = rows.length > 0;
   $("empty-choose").hidden = Boolean(view.game);
+  const noMods = view.game && !view.mods.length && !gone().length;
+  const first = noMods && view.extender === "missing";
+  $("empty-find").hidden = !noMods;
+  $("empty-find").textContent = first ? "Get DefiladeSE" : "Find mods on Nexus Mods";
+  $("empty-find").onclick = () => (first ? getExtender() : openPage("mods"));
   $("empty-text").textContent = !view.game
-    ? "Defilade wasn't found. Choose the folder it is installed in."
-    : view.mods.length || gone().length ? "No mods match that filter." : "No mods yet. Download one, then choose Add mods and pick the .zip, .7z or .rar file. You can also drag files or a whole folder here.";
+    ? "Defilade wasn't found. Choose the folder it is installed in. To see where that is, right-click Defilade in Steam, then choose Manage and Browse local files."
+    : !noMods ? "No mods match that filter."
+    : first ? "Start with DefiladeSE, which loads the mods. Download it, then choose Add mods and pick the file. After that, add mods the same way."
+    : "No mods yet. Download one, then choose Add mods and pick the .zip, .7z or .rar file. You can also drag files or a whole folder here.";
 }
 
 // ---- Details panel ----
@@ -724,7 +750,8 @@ function showGone(mod) {
   document.querySelector("tr.picked")?.scrollIntoView({ block: "nearest" });
 }
 
-const openGone = (mod) => mod.mod_id != null ? run(() => invoke("open_gone_page", { id: mod.id })) : openPage("mods");
+const openGone = (mod) => mod.mod_id != null ? run(() => invoke("open_gone_page", { id: mod.id })) : findOnNexus(mod.name);
+const findOnNexus = (name) => run(() => invoke("find_on_nexus", { name }));
 
 function drawDetails() {
   const missing = pickedGone();
@@ -882,15 +909,19 @@ function nexusRow(mod) {
     // Only a flagged file still has a page to look at.
     if (known.trouble !== "quarantined") return row;
     return el("div", "", row, el("div", update ? "order new" : "order", el("span", "", update ? `Update available, from ${dateOf(update.published)}` : "No newer file yet"),
-      button("page", "link", () => openModPage(mod), update ? "Get update" : "Open mod page")));
+      button("page", "link", () => (update ? getUpdate(mod) : openModPage(mod)), update ? "Get update" : "Open mod page")));
   }
   // The file's number on Nexus often differs from the version the mod gives itself.
   const text = update ? `Update available, from ${dateOf(update.published)}` : "Up to date";
   return el("div", update ? "order new" : "order", el("span", "", text),
-    button("page", "link", () => openModPage(mod), update ? "Get update" : "Open mod page"));
+    button("page", "link", () => (update ? getUpdate(mod) : openModPage(mod)), update ? "Get update" : "Open mod page"));
 }
 
-const openModPage = (mod) => run(() => invoke("open_mod_page", { key: keyOf(mod) }));
+const openModPage = (mod) => run(() => invoke("open_mod_page", { key: keyOf(mod), files: false }));
+// The rest happens in the browser, so this stays here for when the person comes back.
+const thenAdd = (what) => `On the page that opened, choose Manual download for ${what}. Then add the file here, without unpacking it.`;
+const getUpdate = (mod) => run(() => invoke("open_mod_page", { key: keyOf(mod), files: true }), thenAdd(`the newest file of ${mod.name}`));
+const getExtender = () => run(() => invoke("open_page", { page: "extender" }), thenAdd(view.game.build === "mac" ? "the Mac version" : "the main file"));
 
 async function drawSettings(mod, box) {
   let list;
@@ -977,7 +1008,7 @@ function need(id, start) {
     return { text: `${start} ${other.name}, which is off.`, action: on };
   }
   const wanted = gone().find((g) => g.id === id);
-  const page = button(`need ${id}`, "link", () => (wanted ? openGone(wanted) : openPage("mods")), "Find it");
+  const page = button(`need ${id}`, "link", () => (wanted ? openGone(wanted) : findOnNexus(id)), "Find it");
   return { text: `${start} ${wanted?.name ?? nameOf(id)}, which ${other ? "won't load" : "isn't installed"}.`, action: page };
 }
 
@@ -1101,11 +1132,16 @@ function drawIssues() {
     const li = el("li", warning ? "warning" : "", icon(warning ? "warn" : "info"), el("span", "", text), ...actions.filter(Boolean));
     issues.push(li);
   };
-  if (view.running) add(false, view.live ? "Defilade is running. Close it to change mods. To load one that is off, open it here." : "Defilade is running. Close it to change mods.");
+  if (view.running && !view.guarded && extender === "installed") add(false, "Defilade is running without mods. To play with them, close it and choose Play here.");
+  else if (view.running) add(false, view.live ? "Defilade is running. Close it to change mods. To load one that is off, open it here." : "Defilade is running. Close it to change mods.");
   if (view.problem) add(true, view.problem);
   if (view.damaged?.length)
     add(true, `The file with your ${view.damaged.join(" and the one with your ")} is damaged. Starting over makes a new one and keeps the damaged one beside it.`,
       button("start-over", "link", () => run(() => invoke("start_over"), (names) => `The damaged file is kept as ${names.join(" and ")}`), "Start over"));
+  // Before the rest, because no mod works without it.
+  // With no mods either, the empty list says it.
+  if (game && extender !== "installed" && !(extender === "missing" && !view.mods.length && !gone().length))
+    add(true, game.build === "mac" ? EXTENDER_MAC : EXTENDER[extender], button("extender", "link", getExtender, "Get DefiladeSE"));
   const wrong = serious();
   if (wrong.length && !view.running && !view.report.hidden)
     add(true, wrong.length === 1 ? `Last game with mods: ${wrong[0].title}.` : `${wrong.length} things went wrong in your last game with mods.`,
@@ -1121,8 +1157,6 @@ function drawIssues() {
     add(true, `Defilade was updated, and ${affected.length === 1 ? `${affected[0].name} uses` : `${affected.length} mods use`} something it removed or changed.`,
       button("affected", "link", openAffected, "See what"),
       button("affected-hide", "link", () => run(() => invoke("hide_affected")), "Hide"));
-  if (game && extender !== "installed")
-    add(true, game.build === "mac" ? EXTENDER_MAC : EXTENDER[extender], button("extender", "link", () => openPage("extender"), "Get DefiladeSE"));
   for (const mod of view.mods.filter((m) => m.enabled && takenDown(m)))
     add(true, `${takenDown(mod).said} ${mod.name}.`, showButton(mod), !view.running && button(`off ${placeOf(mod)}`, "link", () => setEnabled(mod, false), "Turn off"));
   for (const mod of view.mods.filter((m) => m.enabled))
@@ -1142,7 +1176,7 @@ function drawIssues() {
   }
   for (const mod of view.mods) {
     const update = onNexus(mod)?.update;
-    if (update) add(false, `${mod.name} has an update from ${dateOf(update.published)}.`, button(`update ${placeOf(mod)}`, "link", () => openModPage(mod), "Get update"));
+    if (update) add(false, `${mod.name} has an update from ${dateOf(update.published)}.`, button(`update ${placeOf(mod)}`, "link", () => getUpdate(mod), "Get update"));
   }
   const loud = loudClashes();
   if (loud.length && !clashes.open)
@@ -1153,7 +1187,7 @@ function drawIssues() {
       button("show gone", "link", () => showGone(presets.gone[0]), presets.gone.length === 1 ? "Show it" : "Show the first"));
   if (game && extender === "installed" && update.state === "outdated") {
     add(false, `A newer DefiladeSE came out on ${dateOf(update.published)}. ${game.build === "mac" ? "Download the .zip of its Mac version, then add it here." : "Download its .zip, then add it here."}`,
-      button("update", "link", () => openPage("extender"), "Get update"));
+      button("update", "link", getExtender, "Get update"));
   }
   if (canUpdate())
     add(false, `Version ${manager.newer[0].version} of this manager is out. Press Update below to get it.`,
@@ -1620,6 +1654,11 @@ async function refresh() {
   const next = await invoke("load");
   if (turn !== loads) return; // A newer refresh has started.
   view = next;
+  // Once the game is there, or closed again, this is old news.
+  if (startNote.text && (view.running || Date.now() - startNote.at > 180000)) {
+    if ($("message-text").textContent === startNote.text) say("");
+    startNote.text = "";
+  }
   draw();
   if (openTab === "scenarios") readScenes();
   if (openTab === "pages") loadPages();
@@ -1686,19 +1725,28 @@ for (const [id, other, enabled] of [["chosen-on", "chosen-off", true], ["chosen-
   };
 $("chosen-clear").onclick = () => choose([]);
 $("message-close").onclick = () => say("");
+// Why a game that was just started has no mods, if someone might expect them.
+function withoutMods() {
+  if (!view.mods.length) return "";
+  if (!view.mods.some((m) => m.enabled)) return ". All your mods are off";
+  return { missing: " without mods, because DefiladeSE isn't installed", needs_reinstall: " without mods, because part of DefiladeSE is missing" }[view.extender] ?? "";
+}
+
 async function start(first = async () => {}) {
   if (!(await checkedToPlay())) return;
   run(async () => {
     await first();
     return invoke("play");
   }, ({ battles, unread }) => {
-    let text = "Starting Defilade";
+    let text = `Starting Defilade${withoutMods()}`;
     if (battles) text += `. Your ${battles === 1 ? "oldest saved battle wasn't" : `${battles} oldest saved battles weren't`} copied, because the copies would take too much space`;
     if (unread.length) {
       const rest = unread.length - 3;
       text += `. Not copied, because the manager couldn't read ${unread.length === 1 ? "it" : "them"}: ${unread.slice(0, 3).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
     }
-    return text + (battles || unread.length ? "." : "");
+    if (battles || unread.length) return `${text}.`;
+    startNote = { text, at: Date.now() };
+    return text;
   });
 }
 $("play").onclick = () => start();

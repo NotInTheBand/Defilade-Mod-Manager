@@ -34,6 +34,11 @@ Only versions that players could download are listed, newest first. The manager 
 - Update the manager with one button. If you got it from GitHub, press Update when a new version is out. It never updates by itself, and if the new version doesn't start, you get your old one back.
 - Some mods could crash Defilade while it closed, because they left models behind. The manager now clears those away first.
 - Developer mode can pack your mod into a zip for Nexus Mods, and tells you what to look at before you upload it.
+- Turning on a mod also turns on the mods it needs, if you have them.
+- **Get update** and **Get DefiladeSE** open the page at its downloads, and the manager says what to do there. **Find it** searches Nexus Mods for a mod that is missing.
+- Starting out is clearer: the empty window has a button for what to get first, and says where to find Defilade's folder. Choosing Steam's folder or a folder inside the game works too.
+- Choosing mod files starts in your Downloads folder, and later in the folder you used last.
+- When Defilade starts or runs without your mods, the manager says so and why.
 - Switch presets without losing changes: the manager offers to save them first. "Undo changes" in the preset menu goes back to what you saved.
 - Got a mod list on Discord? Copy it and press Ctrl+V in the manager. When a preset needs several downloads, Next goes through them one by one.
 - Type a number to move a mod in the load order, instead of dragging it past every other mod.

@@ -178,7 +178,7 @@ fn write(out: &Path, from: &mut dyn Read, left: &mut u64) -> Result<()> {
 
 fn unpack_zip(archive: &Path, to: &Path, want: Want) -> Result<()> {
     let bad = |e: zip::result::ZipError| {
-        format!("Could not read the file as a .zip, .7z or .rar archive: {e}")
+        format!("This isn't a complete .zip, .7z or .rar file. Try downloading it again. ({e})")
     };
     let file = ctx(File::open(archive), "Could not open the file")?;
     let mut zip = zip::ZipArchive::new(file).map_err(bad)?;
@@ -216,7 +216,7 @@ fn unpack_7z(archive: &Path, to: &Path, want: Want) -> Result<()> {
             format!("The .7z file uses a compression method that is not supported ({m}). Unpack it yourself, then zip the mod's folder.")
         }
         Error::MaxMemLimited { .. } => "The archive needs too much memory to unpack".into(),
-        e => format!("Could not read the .7z file: {e}"),
+        e => format!("Could not read the .7z file. Try downloading it again. ({e})"),
     };
     let file = ctx(File::open(archive), "Could not open the file")?;
     let memory = (MAX_MEMORY / 1024) as usize;
@@ -281,7 +281,7 @@ fn unpack_rar(archive: &Path, to: &Path, want: Want) -> Result<()> {
         // Decryption is left out of our build, and it's the only such feature reading needs.
         _ if matches!(e.root_cause(), rars::Error::FeatureDisabled { .. }) => PASSWORD.into(),
         ErrorKind::ResourceLimit => "The archive is too large, or needs too much memory".into(),
-        _ => format!("Could not read the .rar file: {e}"),
+        _ => format!("Could not read the .rar file. Try downloading it again. ({e})"),
     };
     let options = ArchiveReadOptions::new()
         // Allow for the few headers that aren't files.
