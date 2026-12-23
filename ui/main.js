@@ -783,7 +783,11 @@ function checkSection(mod) {
   else if (!found.findings.length) section.append(el("p", "", "Nothing found that reaches beyond the game."));
   else section.append(el("ul", "can", ...found.findings.map((f) =>
     el("li", f.asks && !found.trusted ? "warn" : "", icon(f.asks ? "warn" : "info"), el("span", "", f.text, el("small", "", f.places.join("; ")))))));
-  if (unasked(found).length) section.append(button("trust", "", () => run(() => trust(mod)), icon("tick"), "I trust this mod"));
+  if (unasked(found).length) {
+    const accept = button("trust", "", () => run(() => trust(mod)), icon("tick"), "I trust this mod");
+    accept.disabled = view.running;
+    section.append(accept);
+  }
   section.append(el("p", "note", "This check can miss things. Only use mods from people you trust."));
   return section;
 }

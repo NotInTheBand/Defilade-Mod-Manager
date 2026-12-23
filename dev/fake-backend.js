@@ -96,6 +96,7 @@ let report = {
     : state === "altered" ? [
       { ...wrong("Mods were changed while you played", "A mod can write itself into another one, and then stays when you remove it. If it wasn't you, put them back as they were before you played. What is there now is kept in mods_removed. Be careful with mods you added lately."), found: ["Changed: Squad Names, <b>Longer</b> Sight Ranges", "Added or moved: helper"], can_put_back: true },
       { ...wrong("Something was set to start by itself while you played", "It may be another program on your computer, such as one that updated itself. If you don't know it, switch it off, and be careful with mods you added lately. Windows lists most of it in Settings under Apps, Startup, and scheduled tasks in Task Scheduler."), found: ["Starts with Windows, odd: C:\\Users\\you\\AppData\\Local\\Temp\\a-long-made-up-folder-name\\odd.exe --quiet"] },
+      { ...wrong("Something changed which mod warnings you accepted", "That can keep the manager from asking you about a mod. It was put back as it was before you played. Mods have no good reason to do this, so be careful with those named here and any you added lately."), found: ["Accepted without you: Squad Names"] },
     ]
     : state === "quiet" ? [wrong("Quiet Radio Chatter reported a problem", "no radio found on this map", false)] : [],
 };

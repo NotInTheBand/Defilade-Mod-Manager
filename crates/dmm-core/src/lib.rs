@@ -2,6 +2,7 @@
 //!
 //! Everything here is plain file work, so it can be tested without the game or a window.
 
+mod accepted;
 mod altered;
 mod beside;
 pub mod changelog;

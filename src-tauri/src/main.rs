@@ -39,7 +39,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-/// `defilade-mod-manager --guard <game folder>` runs `session::guard` instead of the app.
+/// `defilade-mod-manager --guard <game folder> [<list of accepted warnings>]` runs `session::guard` instead of the app.
 const GUARD: &str = "--guard";
 const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3";
 const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
@@ -189,7 +189,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
     let game = find_game(&app);
     let mut problems = Vec::new();
     if let Some(g) = &game {
-        problems.extend(session::tidy(g, || spawn_guard(g)).err());
+        problems.extend(session::tidy(g, || spawn_guard(g, config_dir(&app)?.join(TRUSTED))).err());
     }
     let running = game
         .as_ref()
@@ -558,6 +558,8 @@ fn check_files(app: AppHandle) -> Result<Vec<Checked>> {
 fn trust_mod(app: AppHandle, busy: State<Busy>, key: Key) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
+    // The guard takes any change during a game for one that a mod made.
+    refuse_while_running(&game)?;
     let m = find_mod(&game, &key)?;
     let file = config_dir(&app)?.join(TRUSTED);
     let mut trusted = Trusted::read(&file);
@@ -1015,7 +1017,7 @@ fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
     }
     let left_out = session::play(
         &game,
-        || spawn_guard(&game),
+        || spawn_guard(&game, config_dir(&app)?.join(TRUSTED)),
         || {
             app.opener()
                 .open_url(format!("steam://rungameid/{APP_ID}"), None::<&str>)
@@ -1057,7 +1059,7 @@ const GUARD_TIME: Duration = Duration::from_secs(20);
 
 /// Runs this program again without a window, to clean up when the game closes. Returns once
 /// that is at work.
-fn spawn_guard(game: &Game) -> Result<()> {
+fn spawn_guard(game: &Game, accepted: PathBuf) -> Result<()> {
     // An AppImage's own files disappear when it closes, so start the AppImage itself.
     let exe = match std::env::var_os("APPIMAGE") {
         Some(path) => PathBuf::from(path),
@@ -1070,6 +1072,7 @@ fn spawn_guard(game: &Game) -> Result<()> {
     let mut guard = command
         .arg(GUARD)
         .arg(&game.dir)
+        .arg(accepted)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -1130,7 +1133,10 @@ fn stay_here<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 fn main() {
     let mut args = std::env::args_os().skip(1);
     if args.next().is_some_and(|a| a == GUARD) {
-        let done = args.next().map(|dir| session::guard(dir.as_ref()));
+        let done = args.next().map(|dir| {
+            let accepted = args.next().map(PathBuf::from);
+            session::guard(dir.as_ref(), accepted.as_deref())
+        });
         std::process::exit(i32::from(!matches!(done, Some(Ok(())))));
     }
     #[cfg(feature = "github")]

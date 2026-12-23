@@ -9,6 +9,7 @@
 //! didn't load and games that crashed, not a mod that misbehaves in the middle of a battle.
 
 use crate::{
+    accepted,
     altered::{self, Change},
     beside,
     exits::Exit,
@@ -239,6 +240,8 @@ pub(crate) struct Seen {
     pub altered: altered::Changes,
     /// What was set to run later.
     pub later: Vec<String>,
+    /// What was done to the list of accepted warnings.
+    pub accepted: accepted::Changed,
 }
 
 /// Saves what the logs say about a game that has just closed.
@@ -253,6 +256,7 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
         beside,
         altered,
         later,
+        accepted,
     } = seen;
     let ended = now();
     let length = ended.saturating_sub(started);
@@ -260,7 +264,7 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
     let logs = Logs::read(game, started);
     let mut problems = logs.problems(&mods, length, &exits);
     let mut meddling = tampering(&changed, beside);
-    meddling.extend(meddled_with(&mods, altered, later));
+    meddling.extend(meddled_with(&mods, altered, later, &accepted));
     let meddled = !meddling.is_empty();
     problems.splice(0..0, meddling);
     let crashed = logs.crash(&exits).is_some();
@@ -347,8 +351,14 @@ const STARTUP: &str = if cfg!(windows) {
     "Look at those files, or at your desktop's settings for autostart."
 };
 
-/// Changes to mods, and what was set to run later. Both would outlast the mod that did it.
-fn meddled_with(mods: &[Mod], altered: altered::Changes, later: Vec<String>) -> Vec<Problem> {
+/// Changes to mods, to what the person accepted, and what was set to run later. All of it would
+/// outlast the game.
+fn meddled_with(
+    mods: &[Mod],
+    altered: altered::Changes,
+    later: Vec<String>,
+    accepted: &accepted::Changed,
+) -> Vec<Problem> {
     let mut found = vec![];
     let mut add = |title: &str, advice: String, changes: Vec<Change>, lines: Vec<String>| {
         // People post the report, so it leaves out what the programs on this computer are
@@ -391,6 +401,22 @@ fn meddled_with(mods: &[Mod], altered: altered::Changes, later: Vec<String>) -> 
             false => "If it wasn't you, add their downloads again.",
         };
         add("Mods were changed while you played", format!("A mod can write itself into another one, and then stays when you remove it. {undo} Be careful with mods you added lately."), altered.all, lines);
+    }
+    if accepted.changed {
+        let known = |id: &String| {
+            let found = mods.iter().find(|m| m.id == *id);
+            found.map_or_else(|| one_line(id, 100), |m| m.name.clone())
+        };
+        let names: Vec<_> = accepted.mods.iter().take(MAX_FOUND).map(known).collect();
+        let lines = match names.is_empty() {
+            true => vec![],
+            false => vec![format!("Accepted without you: {}", names.join(", "))],
+        };
+        let state = match accepted.left {
+            true => "The manager couldn't put it back, so look at the warnings of your mods again.",
+            false => "It was put back as it was before you played.",
+        };
+        add("Something changed which mod warnings you accepted", format!("That can keep the manager from asking you about a mod. {state} Mods have no good reason to do this, so be careful with those named here and any you added lately."), vec![], lines);
     }
     if !later.is_empty() {
         add("Something was set to start by itself while you played", format!("It may be another program on your computer, such as one that updated itself. If you don't know it, switch it off, and be careful with mods you added lately. {STARTUP}"), vec![], later);
