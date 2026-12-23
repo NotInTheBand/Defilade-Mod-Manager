@@ -588,10 +588,12 @@ function onDrag({ payload }) {
   const { type, paths } = payload;
   if (type === "over") return;
   // Nothing in `paths` means it isn't a file, such as text dragged from a browser.
-  const allowed = !occupied() && paths?.length;
+  // The window with mods to download takes them too.
+  const waiting = $("missing").open && document.querySelectorAll("dialog[open]").length === 1 && !document.body.inert;
+  const allowed = (waiting || !occupied()) && paths?.length;
   $("drop").hidden = type !== "enter" || !allowed;
   $("drop-text").textContent = view.running ? "Close Defilade to add mods" : "Drop to add mods";
-  if (type === "drop" && allowed) addMods(async () => paths);
+  if (type === "drop" && allowed) (waiting ? addToMissing : addMods)(async () => paths);
 }
 
 $("add-files").onclick = () => addMods(() => invoke("choose_mods", { folder: false }));
@@ -1055,6 +1057,11 @@ const thenAdd = (what) => `On the page that opened, choose Manual download for $
 const getUpdate = (mod) => run(() => invoke("open_mod_page", { key: keyOf(mod), files: true }), thenAdd(`the newest file of ${mod.name}`));
 const getExtender = () => run(() => invoke("open_page", { page: "extender" }), thenAdd(view.game.build === "mac" ? "the Mac version" : "the main file"));
 
+// The name of the preset in use, if it has settings of its own.
+const ownSettings = () => view.presets?.list.find((p) => p.current && p.own_settings)?.name;
+// A changed setting is then a change to the preset, which Save offers to keep.
+const settingsChanged = () => { if (ownSettings()) refreshQuietly(); };
+
 async function drawSettings(mod, box) {
   let list;
   try {
@@ -1065,7 +1072,7 @@ async function drawSettings(mod, box) {
   }
   if (!box.isConnected || unsaved(document.activeElement)) return;
   const focus = box.contains(document.activeElement) && document.activeElement.dataset.focus;
-  const note = view.live ? "Changes go straight to the running game. Some only count from the next battle or start." : view.running ? "Close Defilade to change these." : "The same settings as the F9 menu in the game.";
+  const note = view.live ? "Changes go straight to the running game. Some only count from the next battle or start." : view.running ? "Close Defilade to change these." : `The same settings as the F9 menu in the game.${ownSettings() ? ` ${ownSettings()} keeps its own.` : ""}`;
   box.replaceChildren(...list.map((s) => settingRow(mod, s, box)),
     list.length ? el("p", "note", note) : el("p", "muted", "No settings found for this mod. Some only show up here after you change them in the F9 menu."));
   // The tab only has the mods that are on.
@@ -1118,6 +1125,7 @@ function settingRow(mod, setting, box, changed = null) {
       // Not redrawn, so it can't interrupt typing in the next setting.
       if (input.matches("input:not([type=checkbox])")) input.value = input.defaultValue = String(value);
       changed?.(value);
+      settingsChanged();
     } catch (e) {
       say(String(e), true);
       if (input.matches("input:not([type=checkbox])")) input.value = input.defaultValue;
@@ -1316,7 +1324,7 @@ function drawIssues() {
       button("settle", "link", () => toggleClashes(true), loud.length === 1 ? "Show it" : "Show them"));
   if (presets?.gone.length)
     add(true, presets.gone.length === 1 ? `${presets.gone[0].name} is in this preset but isn't installed.` : `${presets.gone.length} mods in this preset aren't installed.`,
-      button("show gone", "link", () => showGone(presets.gone[0]), presets.gone.length === 1 ? "Show it" : "Show the first"));
+      button("show gone", "link", getForPreset, presets.gone.length === 1 ? "Get it" : "Get them"));
   if (game && extender === "installed" && update.state === "outdated") {
     add(false, `A newer DefiladeSE came out on ${dateOf(update.published)}. ${game.build === "mac" ? "Download the .zip of its Mac version, then add it here." : "Download its .zip, then add it here."}`,
       button("update", "link", getExtender, "Get update"));
@@ -1594,7 +1602,8 @@ $("paste-form").onsubmit = async (e) => {
   }
   $("paste").close();
   picked = null;
-  run(async () => {}, () => `Made the preset ${name}`);
+  await run(async () => {}, () => `Made the preset ${name}`);
+  if (gone().length) getForPreset();
 };
 
 // ---- What's new ----
@@ -1653,7 +1662,7 @@ function drawPresets() {
       return li;
     }
     const use = button(`use ${preset.name}`, "row", () => switchPreset(preset.name),
-      el("span", "", preset.name), el("span", "", preset.on === 1 ? "1 mod" : `${preset.on} mods`));
+      el("span", "", preset.name), el("span", "", `${count(preset.on, "mod")}${preset.own_settings ? ", own settings" : ""}`));
     if (preset.current) use.setAttribute("aria-current", "true");
     const bin = iconButton(`delete ${preset.name}`, "bin", `Delete ${preset.name}`, () => deletePreset(preset));
     use.disabled = running;
@@ -1816,8 +1825,9 @@ $("preset-new").onsubmit = (e) => {
   const name = $("new-name").value.trim();
   if (!name) return;
   run(async () => {
-    await invoke("preset_add", { name });
+    await invoke("preset_add", { name, ownSettings: $("new-settings").checked });
     $("new-name").value = "";
+    $("new-settings").checked = false;
     $("new-save").disabled = true;
     closeMenus();
   }, `Saved ${name}`);

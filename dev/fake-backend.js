@@ -36,6 +36,10 @@ const lobby = (title, people, seats, needs, more = {}) => ({ title, about: "", m
 let lobbiesAt = Date.now() - 25 * 60000;
 const snapshot = () => ({ on: mods.filter((m) => m.active_folder).map((m) => m.entry), order: mods.map((m) => m.entry) });
 const all = snapshot();
+// Settings by mod, for presets that keep their own. The others share what is in `sharedSettings`.
+const settingsNow = () => Object.fromEntries(mods.map((m) => [m.entry, Object.fromEntries(m.settings.map((s) => [s.key, s.value]))]));
+const setSettings = (all) => { for (const m of mods) for (const s of m.settings) if (all[m.entry] && s.key in all[m.entry]) s.value = all[m.entry][s.key]; };
+let sharedSettings = null;
 let presets = [{ name: "Everyday", ...all }, { name: "Realism", on: ["sight", "radio", "winter", "night"], order: all.order }, { name: "With friends", on: ["names", "maps", "gone", "bridges"], order: [...all.order].reverse() }];
 let preset = presets[0];
 // Mods from a pasted list: what it says about them.
@@ -219,8 +223,8 @@ const commands = {
       extender_version: none ? null : "1.1.3",
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: needs.filter((n) => !on.has(n)) })),
       presets: damaged || ["nogame", "problem"].includes(state) ? null : {
-        list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset })),
-        edited: !same, gone: notInstalled(),
+        list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset, own_settings: Boolean(p.settings) })),
+        edited: !same || Boolean(preset.settings && JSON.stringify(preset.settings) !== JSON.stringify(settingsNow())), gone: notInstalled(),
         other_versions: mods.filter((m) => listed[m.id] && listed[m.id].version !== m.version).map((m) => ({ id: m.id, wants: listed[m.id].version })),
       },
     };
@@ -269,6 +273,8 @@ const commands = {
   scan_mods: change(({ paths }) => {
     const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "lookalike" ? [lookalike] : id === "smoke" || (id === "input_helper" && state === "risky") ? [online, deletes] : [], changes: null, trusted: false });
     if (paths[0].endsWith(".zip")) return { mods: [found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0")], failed: [], other: [] };
+    // In the window with mods to download, dropped files are what it waits for.
+    if (paths[0].endsWith(".7z")) return { mods: paths.map((p) => p.split("\\").pop()).map((file) => { const id = file.split(".")[0]; return found(file, id, listed[id].name, listed[id].version); }), failed: [], other: [] };
     if (state === "badzip") return { mods: [], failed: [{ file: "broken.zip", problem: "This isn't a complete .zip, .7z or .rar file. Try downloading it again. (invalid Zip archive: Could not find EOCD)" }], other: [] };
     return {
       mods: [
@@ -290,7 +296,7 @@ const commands = {
   install_mods: change(({ items }) => {
     const ids = items.flatMap((i) => i.ids);
     if (ids.includes("DefiladeSE")) { none = false; return ["DefiladeSE"]; }
-    for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, id === "smoke" ? "Better Smoke" : "Input Helper", "1.0.0", "Osprey9", "", [], { active_folder: false }));
+    for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
   new_downloads: () => {
@@ -427,15 +433,21 @@ const commands = {
   hide_game_update: () => { report.game_updated = false; },
   reorder: change(({ keys }) => { mods = [...keys.map((k) => find({ key: k })), ...mods.filter((m) => m.problem)]; }),
   preset_switch: change(({ name }) => {
+    const next = presets.find((p) => p.name === name).settings;
+    if (sharedSettings) setSettings(sharedSettings);
+    sharedSettings = next ? settingsNow() : null;
+    if (next) setSettings(next);
     preset = presets.find((p) => p.name === name);
     const rank = (m) => preset.order.indexOf(m.entry) + 1 || Infinity;
     mods.sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
     for (const m of mods) m.active_folder = preset.on.includes(m.entry);
   }),
-  preset_save: () => { Object.assign(preset, snapshot()); },
-  preset_add: ({ name }) => {
+  preset_save: () => { Object.assign(preset, snapshot(), preset.settings && { settings: settingsNow() }); },
+  preset_add: ({ name, ownSettings }) => {
     if (presets.some((p) => p.name === name)) throw `There is already a preset called ${name}`;
-    presets.push((preset = { name, ...snapshot() }));
+    if (ownSettings) sharedSettings ??= settingsNow();
+    else if (sharedSettings) { setSettings(sharedSettings); sharedSettings = null; }
+    presets.push((preset = { name, ...snapshot(), ...(ownSettings && { settings: settingsNow() }) }));
   },
   share_list: () => {
     const on = mods.filter((m) => m.active_folder);

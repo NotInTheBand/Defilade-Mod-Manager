@@ -9,6 +9,7 @@
   <script src="snapshots.js" defer></script>
   <script src="developer.js" defer></script>
   <script src="clashes.js" defer></script>
+  <script src="missing.js" defer></script>
   <script src="scenarios.js" defer></script>
   <script src="pages.js" defer></script>
 </head>
@@ -65,7 +66,8 @@
     <form id="preset-new">
       <label for="new-name">Save the current mods as a new preset</label>
       <div><input id="new-name" placeholder="Preset name" maxlength="60" autocomplete="off"><button id="new-save" disabled>Save</button></div>
-      <small>Keeps which mods are on and their order. Mod settings are the same in every preset.</small>
+      <label class="tick"><input id="new-settings" type="checkbox">Also keep the mods' settings</label>
+      <small>A preset keeps which mods are on and their order. Without the tick, it shares mod settings with the other presets.</small>
     </form>
     <div id="preset-share">
       <button id="copy-list"><svg><use href="#i-copy"/></svg>Copy for Discord</button>
@@ -214,6 +216,19 @@
   </dialog>
 
   <div id="drop" hidden><p id="drop-text"></p></div>
+
+  <dialog id="missing" class="wide" aria-labelledby="missing-title">
+    <h2 id="missing-title"></h2>
+    <p id="missing-about" class="muted"></p>
+    <ul id="missing-list"></ul>
+    <p id="missing-note" role="status"></p>
+    <div class="actions">
+      <button id="missing-close"></button>
+      <button id="missing-add"><svg><use href="#i-add"/></svg>Choose files…</button>
+      <button id="missing-on"></button>
+      <button id="missing-next" class="primary"></button>
+    </div>
+  </dialog>
 
   <dialog id="review" aria-labelledby="review-title">
     <form method="dialog">

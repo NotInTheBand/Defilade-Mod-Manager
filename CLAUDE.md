@@ -62,6 +62,10 @@ Conflicts (read from 14 mods in December 2026): mods almost never replace files.
 
 Shared lists: a line is `1. name | version | id | page`, inside a code block because Discord eats `_` and `*` elsewhere. A message holds 2,000 characters without Nitro, so long lists shorten the page to `#12`. People will keep old messages, so `share.rs` has to go on reading every format it ever wrote. A pasted list is untrusted: only a Nexus page number is taken from a link, and ids are only compared with installed ones. A preset keeps mods that aren't installed (`gone`) until the person takes them out or removes the mod in the manager.
 
+Presets and settings: all presets share the mods' settings, except those with `settings` in `presets.json`. While one of those is in use, the shared ones are in `shared`, and `use_settings` in `presets.rs` puts them back on leaving it. So whatever switches presets goes through `go_to`. Only settings that a script registers are kept or put back, because mods also note other things among them (`guessed`). `settings_changed` runs at every refresh, so it reads no scripts.
+
+The window with mods to download is `ui/missing.js`, for presets, scenarios and lobbies.
+
 Settings: the config holds only values. Types and labels exist only in `register_setting(...)` calls in the mods' scripts, so `settings.rs` parses those as text and never runs them. Choices built at run time come back as `in_game`.
 
 Logs: DefiladeSE empties `defiladese_runtime.log` at every start and writes it in its own folder, or in the user data folder if it can't. The game's logs are in `<user data>/logs`, one per process. A vanilla run replaces those, so the guard reads them right after a modded game closes and saves the result as `mods/DefiladeSE/dmm-last-game.json`. Only logs changed since the game started count. The released game logs no errors in running scripts, so a report can only explain load failures and crashes. DefiladeSE's reload loads every mod again, so load failures from before the last one are left out. The game's version is `buildid` in Steam's `appmanifest_5246700.acf`.

@@ -124,7 +124,7 @@ With the keyboard, use Ctrl or Shift with the space bar on a mod's name. The box
 
 ### Presets
 
-A preset remembers which mods are on and the order they load in. Your first one, **Default**, is made from the mods you have. When you change mods, **Save** appears next to the preset's name, and **Undo changes** in the preset menu goes back to what you saved. If you switch presets before saving, the manager asks whether to save first. Switching presets doesn't change any mod's settings. Mods the preset doesn't know are turned off.
+A preset remembers which mods are on and the order they load in. Your first one, **Default**, is made from the mods you have. When you change mods, **Save** appears next to the preset's name, and **Undo changes** in the preset menu goes back to what you saved. If you switch presets before saving, the manager asks whether to save first. All presets share the mods' settings, unless you tick **Also keep the mods' settings** when you save a new one. Such a preset has settings of its own: what you change while you use it only counts there, once you choose **Save**, and switching to another preset puts the shared settings back. Mods the preset doesn't know are turned off.
 
 If the file with your presets ever gets damaged, the manager offers **Start over**. That makes a new one and keeps the damaged file beside it.
 
@@ -134,7 +134,7 @@ A preset can hold mods you don't have, for example from a list someone shared. T
 
 Open the preset menu and choose **Copy for Discord**, then **Copy**, and paste it in Discord. The list has the mods that are on, in load order, with their versions and their Nexus Mods pages where the manager knows them. Up to about 20 mods fit in one Discord message with full links. Longer lists use short ones, such as `#12`.
 
-To use a list, copy the whole message, open the preset menu and choose **Paste a list**, or just press Ctrl+V in the manager. You first see which mods you have, which have another version and which you need to download. If that would turn on a mod with a [warning](#what-a-mod-can-do) you haven't accepted, it says so. **Make preset** then turns on the mods you have and turns off the ones that aren't on the list. For the others, open the row and choose **Open mod page**. **Next** takes you to the next mod you still need.
+To use a list, copy the whole message, open the preset menu and choose **Paste a list**, or just press Ctrl+V in the manager. You first see which mods you have, which have another version and which you need to download. If that would turn on a mod with a [warning](#what-a-mod-can-do) you haven't accepted, it says so. **Make preset** then turns on the mods you have and turns off the ones that aren't on the list. For the others, open the row and choose **Open mod page**. **Next** takes you to the next mod you still need. **Get them**, at the bottom of the window, shows all of them in one place: open each page in turn, drop the files on it, and turn the mods on when they are all there. It also opens after **Make preset**, and for scenarios and lobbies.
 
 A list holds only names, versions and Nexus page numbers. It can't install anything, and its links only ever open Defilade pages on Nexus Mods. Anyone can write a list though, so look at a mod's page before you download it.
 

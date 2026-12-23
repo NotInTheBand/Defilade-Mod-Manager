@@ -269,7 +269,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
     let mods = game.as_ref().map(mods::list).unwrap_or_default();
     let damaged = damaged(&app);
     let usable = game.as_ref().filter(|_| !damaged.contains(&"presets"));
-    let presets = match usable.map(|_| view_presets(&app, &mods)) {
+    let presets = match usable.map(|g| view_presets(&app, g, &mods)) {
         Some(Ok(view)) => Some(view),
         Some(Err(e)) => {
             problems.push(e);
@@ -322,13 +322,15 @@ fn start_over(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
 }
 
 /// The first time there are mods, they become the first preset.
-fn view_presets(app: &AppHandle, mods: &[Mod]) -> Result<presets::View> {
+fn view_presets(app: &AppHandle, game: &Game, mods: &[Mod]) -> Result<presets::View> {
     let file = config_dir(app)?.join(PRESETS);
     let presets = Presets::read(&file, mods)?;
     if !file.exists() && mods.iter().any(|m| m.problem.is_none()) {
         presets.write(&file)?;
     }
-    Ok(presets.view(mods))
+    let mut view = presets.view(mods);
+    view.edited |= presets.settings_changed(mods, game);
+    Ok(view)
 }
 
 fn developer_file(app: &AppHandle) -> Result<PathBuf> {
@@ -1147,16 +1149,20 @@ fn preset_delete(app: AppHandle, busy: State<Busy>, name: String) -> Result<()> 
 #[tauri::command(async)]
 fn preset_save(app: AppHandle, busy: State<Busy>) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
-    change_presets(&app, &game(&app)?, |p, mods| {
-        p.save(mods);
-        Ok(())
-    })
+    let game = game(&app)?;
+    change_presets(&app, &game, |p, _| p.save(&game))
 }
 
 #[tauri::command(async)]
-fn preset_add(app: AppHandle, busy: State<Busy>, name: String) -> Result<()> {
+fn preset_add(app: AppHandle, busy: State<Busy>, name: String, own_settings: bool) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
-    change_presets(&app, &game(&app)?, |p, mods| p.add(&name, mods))
+    let game = game(&app)?;
+    change_presets(&app, &game, |p, _| {
+        if p.leaves_own_settings(own_settings) {
+            refuse_while_running(&game)?;
+        }
+        p.add(&name, own_settings, &game)
+    })
 }
 
 #[tauri::command(async)]
@@ -1360,7 +1366,7 @@ fn splash_mods(app: &AppHandle, game: &Game) -> Option<splash::Mods> {
         return None;
     }
     let mods = mods::list(game);
-    let presets = view_presets(app, &mods).ok().filter(|p| !p.edited);
+    let presets = view_presets(app, game, &mods).ok().filter(|p| !p.edited);
     let current = presets.and_then(|p| p.list.into_iter().find(|p| p.current));
     Some(splash::Mods {
         preset: current.map(|p| p.name),

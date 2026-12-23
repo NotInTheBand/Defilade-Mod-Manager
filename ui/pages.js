@@ -106,7 +106,7 @@ function showInMods(mod) {
 function drawPages(problem = "") {
   if (openTab !== "pages" || unsaved(document.activeElement)) return;
   const words = $("pages-find").value.trim().toLowerCase();
-  const now = JSON.stringify([pages.list, pages.at, pages.tab, pages.page, problem, words, view.running, view.live, [...pages.before], view.mods.map((m) => m.name)]);
+  const now = JSON.stringify([pages.list, pages.at, pages.tab, pages.page, problem, words, view.running, view.live, [...pages.before], view.mods.map((m) => m.name), ownSettings(), view.presets?.edited]);
   // Drawn anew only when something changed, so an open list or a text being read stays.
   if (now === pages.drawn) return;
   pages.drawn = now;
@@ -186,7 +186,7 @@ function pageBody(problem) {
     out.push(piece("settings", [entry.settings, before], () => settingsPart(entry, entry.settings)));
   }
   const shows = page ? page.tabs[pages.tab]?.parts.some((p) => p.type === "settings" && p.keys.length) : entry.settings.length;
-  if (shows) out.push(piece("foot", entry.settings, () => pageFoot(entry, mod)));
+  if (shows) out.push(piece("foot", [entry.settings, ownSettings(), view.presets?.edited], () => pageFoot(entry, mod)));
   return out;
 }
 
@@ -322,6 +322,7 @@ async function putBackSetting(entry, setting, undo) {
     if (undo) pages.before.delete(place);
     else pages.before.set(place, setting.value);
     say("");
+    settingsChanged();
   } catch (e) {
     say(String(e), true);
   }
@@ -342,13 +343,16 @@ function pageFoot(entry, mod) {
       await invoke("reset_settings", { key: keyOf(entry), setting: null });
       for (const s of some) if (!pages.before.has(settingName(entry, s.key))) pages.before.set(settingName(entry, s.key), s.value);
       say("");
+      settingsChanged();
     } catch (e) {
       say(String(e), true);
     }
     loadPages();
   }, "Back to the mod's defaults");
   all.disabled = view.running && !view.live;
-  return el("div", "page-foot", el("p", "note", "The same settings as in the game's F9 menu."), some.length > 0 && all);
+  const preset = ownSettings();
+  const save = preset && view.presets.edited && button("save from page", "link", () => run(() => invoke("preset_save"), `Saved ${preset}`), `Save ${preset}`);
+  return el("div", "page-foot", el("p", "note", `The same settings as in the game's F9 menu.${preset ? ` The preset ${preset} keeps its own.` : ""}`), save, some.length > 0 && all);
 }
 
 // Every setting with these words in it, from all mods.

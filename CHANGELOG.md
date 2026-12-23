@@ -47,6 +47,8 @@ Only versions that players could download are listed, newest first. The manager 
 - Developer mode remembers whether you closed the log.
 - **Add mods** lists new mods and updates from your Downloads folder, so you can add them without looking for the files.
 - Put back a mod you removed, or go back to the version you had before an update. Look for **Put back a mod** in Options.
+- Save a preset with its own mod settings, so "Hard" and "With friends" can use the same mods with different options. Your other presets keep sharing theirs.
+- Get all mods a preset, a scenario or a lobby still needs from one window. It opens each page in turn, takes the files you drop on it and ticks the mods off.
 
 ## 0.6.0 (2026-12-22)
 

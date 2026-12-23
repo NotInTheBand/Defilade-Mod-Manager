@@ -71,6 +71,8 @@ header { height: 52px; flex: none; display: flex; align-items: center; gap: 8px;
 #preset-new label { display: block; margin-bottom: 6px; font-size: 12px; color: #b3bac5; }
 #preset-new div { display: flex; gap: 6px; }
 #preset-new input { flex: 1; }
+#preset-new .tick { display: flex; margin: 8px 0 0; font-size: 13px; color: var(--text); }
+#preset-new .tick input { flex: none; }
 #preset-new small { display: block; margin-top: 6px; font-size: 12px; color: #b3bac5; }
 #preset-share { display: flex; gap: 6px; margin: 8px 2px 2px; padding: 10px 6px 4px; border-top: 1px solid var(--edge); }
 #preset-share button { flex: 1; }
@@ -222,6 +224,17 @@ dialog p { white-space: pre-line; }
 .wide h2 { font-size: 16px; margin-bottom: 6px; }
 .wide textarea { width: 100%; margin: 10px 0 0; padding: 8px; display: block; resize: none; font: 12px/1.5 ui-monospace, Consolas, Menlo, monospace; color: var(--text); background: var(--bg); border: 1px solid #5a626e; border-radius: 4px; user-select: text; -webkit-user-select: text; }
 #paste-problem, #paste-summary { margin-top: 10px; }
+#missing-about, #missing-note { font-size: 13px; }
+#missing-note { margin-top: 10px; }
+#missing-note:empty { display: none; }
+#missing-list { max-height: calc(100vh - 260px); margin-top: 12px; padding: 0 12px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font-size: 13px; }
+#missing-list li { min-height: 46px; display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+#missing-list li:last-child { border: 0; }
+#missing-list li > svg { color: var(--warn); }
+#missing-list li.got > svg { color: var(--accent); }
+#missing-list li > svg + span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#missing-list small { display: block; color: var(--muted); }
+#missing-list button { height: 28px; }
 .notes { font-size: 13px; color: var(--muted); }
 .notes li { margin-top: 8px; }
 .notes .link { display: inline; }
@@ -377,6 +390,8 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .scene { margin-top: 10px; padding: 10px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 #scenes-list .scene { background: var(--panel); }
 .scene h3 { margin: 0; font-size: 14px; color: var(--text); }
+.scene .buttons { margin-top: 8px; }
+.scene .buttons button { height: 28px; }
 .scene > button { height: 28px; margin-top: 8px; }
 .scene > .warn { margin-top: 6px; }
 .scene-top { display: flex; align-items: flex-start; gap: 10px; }
