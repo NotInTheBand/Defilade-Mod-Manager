@@ -236,6 +236,13 @@ pub fn list(game: &Game) -> Vec<Mod> {
     order::sort(found)
 }
 
+#[cfg(feature = "lobby-mods")]
+use crate::lobby::is_ours as is_for_lobbies;
+#[cfg(not(feature = "lobby-mods"))]
+fn is_for_lobbies(_: &Path) -> bool {
+    false
+}
+
 fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -253,6 +260,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             || live::is_ours(&path)
             || names::is_ours(&path)
             || snapshots::is_ours(&path)
+            || is_for_lobbies(&path)
         {
             continue;
         }

@@ -332,15 +332,20 @@ fn manifest(dir: &Path, report: &mut Report) -> Option<PathBuf> {
             .map(|(k, _)| k.as_str()),
     );
     for path in paths {
-        let up = path.split(['/', '\\']).any(|p| p.trim_end() == "..");
-        if up || path.contains(':') || path.starts_with(['/', '\\']) {
+        if leaves_the_mod(path) {
             report.add(Kind::Outside, "mod.json".into());
         }
     }
     Some(dir.join(json["entry"].as_str().unwrap_or("main.gd")))
 }
 
-fn shown(dir: &Path, path: &Path) -> String {
+/// Whether a path in `mod.json` leads out of the mod's folder.
+pub(crate) fn leaves_the_mod(path: &str) -> bool {
+    let up = path.split(['/', '\\']).any(|p| p.trim_end() == "..");
+    up || path.contains(':') || path.starts_with(['/', '\\'])
+}
+
+pub(crate) fn shown(dir: &Path, path: &Path) -> String {
     let path = path.strip_prefix(dir).unwrap_or(path);
     path.to_string_lossy().replace('\\', "/")
 }
@@ -363,57 +368,73 @@ fn file(
     scripts: &mut Scripts,
 ) -> std::io::Result<()> {
     let place = shown(dir, path);
+    match contents(path, is_entry)? {
+        Contents::Program => report.add(Kind::Native, place),
+        Contents::Packed | Contents::TooLarge => report.add(Kind::Packed, place),
+        Contents::Script(bytes) => {
+            look_at_text(&String::from_utf8_lossy(&bytes), &place, report, scripts);
+        }
+        Contents::Harmless => {}
+    }
+    Ok(())
+}
+
+/// What a file of a mod is, going by what is in it.
+pub(crate) enum Contents {
+    Program,
+    /// Can hold code that can't be read here.
+    Packed,
+    /// A script, but longer than any real one.
+    TooLarge,
+    /// A script, or text that could be started as one.
+    Script(Vec<u8>),
+    /// Nothing Godot could run.
+    Harmless,
+}
+
+pub(crate) fn contents(path: &Path, is_entry: bool) -> std::io::Result<Contents> {
     let extension = path.extension().unwrap_or_default().to_string_lossy();
     let extension = extension.to_ascii_lowercase();
     let mut file = File::open(path)?;
     let size = file.metadata()?.len();
     let mut start = Vec::new();
     Read::by_ref(&mut file).take(24).read_to_end(&mut start)?;
+    let packed = |code: bool| match code {
+        true => Contents::Packed,
+        false => Contents::Harmless,
+    };
 
     if is_program(&extension, &start) {
-        report.add(Kind::Native, place);
-        return Ok(());
+        return Ok(Contents::Program);
     }
     // Godot mounts a zip by either of these names, even with something else in front of it.
     if start.starts_with(b"PK\x03\x04") || matches!(extension.as_str(), "zip" | "pcz") {
-        if zip_has_code(path) {
-            report.add(Kind::Packed, place);
-        }
-        return Ok(());
+        return Ok(packed(zip_has_code(path)));
     }
     if extension == "pck" || start.starts_with(b"GDPC") || ends_with_pack(&mut file, size)? {
-        if pack_has_code(&mut file, &start)? {
-            report.add(Kind::Packed, place);
-        }
-        return Ok(());
+        return Ok(packed(pack_has_code(&mut file, &start)?));
     }
     // Compiled scripts, and compressed scenes and resources, which can hold scripts.
     if extension == "gdc" || start.starts_with(b"GDSC") || start.starts_with(b"RSCC") {
-        report.add(Kind::Packed, place);
-        return Ok(());
+        return Ok(Contents::Packed);
     }
     file.seek(SeekFrom::Start(0))?;
     if start.starts_with(b"RSRC") {
-        if contains(&mut file, &[b"GDScript"])? {
-            report.add(Kind::Packed, place);
-        }
-        return Ok(());
+        return Ok(packed(contains(&mut file, &[b"GDScript"])?));
     }
 
     let script = is_entry || matches!(extension.as_str(), "gd" | "tscn" | "tres");
     // A script can be started whatever its file is called, and whatever else is in there.
     if !script && !holds_code(&mut file)? {
-        return Ok(());
+        return Ok(Contents::Harmless);
     }
     if size > MAX_TEXT {
-        report.add(Kind::Packed, place);
-        return Ok(());
+        return Ok(Contents::TooLarge);
     }
     file.seek(SeekFrom::Start(0))?;
     let mut bytes = Vec::new();
     file.take(MAX_TEXT).read_to_end(&mut bytes)?;
-    look_at_text(&String::from_utf8_lossy(&bytes), &place, report, scripts);
-    Ok(())
+    Ok(Contents::Script(bytes))
 }
 
 /// Whether there is something in here that Godot could run: a function, a variable, which can

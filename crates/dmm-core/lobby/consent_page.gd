@@ -1,0 +1,477 @@
+extends CanvasLayer
+# dmm-lobby-mods-not-for-release
+#
+# The pop-up that asks, and the small button that opens it again. It decides nothing: `consent`
+# says what there is to show, and `answered` says what the player pressed. Everything that comes
+# from others goes into plain labels, never into a RichTextLabel, whose tags can load files.
+
+signal answered(yes: bool, code: String)
+signal wants_missing
+
+const INK := Color(0.94, 0.95, 0.96)
+const SOFT := Color(0.74, 0.77, 0.8)
+const FAINT := Color(0.56, 0.6, 0.65)
+const GOLD := Color(0.88, 0.74, 0.46)
+const GOOD := Color(0.55, 0.8, 0.6)
+const WARN := Color(0.95, 0.66, 0.36)
+const LINE := Color(1, 1, 1, 0.12)
+
+const WIDE := 680.0
+const MOST_LIST := 360.0
+const HOLD := 0.7                    # seconds in which a press doesn't count, after it opened or changed
+const MOST_ROWS := 60
+
+const KIND := {
+	"visual": ["Visual", "Only changes the picture on the PC that has it."],
+	"host": ["Host only", "Runs on the PC that hosts the match."],
+	"everyone": ["Needed by everyone", "Works only if every player has the same version."],
+	"never": ["Not for online", "Its author keeps it out of online matches."],
+	"": ["Not tested online", "Nobody has said whether it works online."],
+}
+
+var consent                          # consent.gd
+var can_get := false                 # whether "Get missing mods" leads anywhere
+
+var _back: ColorRect
+var _pane: PanelContainer
+var _title: Label
+var _about: Label
+var _list: VBoxContainer
+var _scroll: ScrollContainer
+var _who: VBoxContainer
+var _news: Label
+var _catch_up: Button
+var _yes: Button
+var _no: Button
+var _later: Button
+var _chip: Button
+var _code := ""                      # the question that is on the screen
+var _hold := 0.0
+var _by_key := false                 # a button was chosen with the keyboard, so Enter presses it
+var _by_hand := false                # opened with the small button
+var _put_off := ""                   # "Decide later" for this question
+var _fonts := {}
+
+
+func _init() -> void:
+	layer = 100                      # over the game's menus, under DefiladeSE's
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _ready() -> void:
+	_build()
+	_back.hide()
+	_chip.hide()
+
+
+# --- What asking.gd says -------------------------------------------------------------------------
+
+func is_open() -> bool:
+	return _back.visible
+
+
+## Something changed, or time has passed. `may`: whether a pop-up or the small button may be there.
+func look(may: bool, seconds: float) -> void:
+	_hold = maxf(_hold - seconds, 0.0)
+	if not may:
+		_shut()
+		_chip.hide()
+		return
+	if not is_open() and consent.asks_me() and consent.question != _put_off and not _is_typing():
+		_open(false)
+	elif is_open() and not _by_hand and consent.question == "":
+		_shut()                      # nothing to ask any more
+	_catch_up.visible = can_get and not consent.missing().is_empty()
+	for b in [_yes, _no]:
+		b.disabled = _hold > 0.0 or consent.question == "" or not consent.is_calm()
+
+
+## After `consent.changed`.
+func update() -> void:
+	_update_chip()
+	if not is_open():
+		return
+	if consent.question != _code:
+		if _code != "" and consent.question != "":
+			_news.text = "The players or mods have changed since you opened this."
+			_news.show()
+		_code = consent.question
+		_hold = HOLD
+		_by_key = false
+	_fill()
+
+
+func _open(by_hand: bool) -> void:
+	_by_key = false
+	_by_hand = by_hand
+	_code = consent.question
+	_news.hide()
+	_hold = HOLD
+	_back.show()
+	_chip.hide()
+	_scroll.scroll_vertical = 0
+	_fill()
+
+
+func _shut() -> void:
+	if is_open():
+		_back.hide()
+		_by_hand = false
+		_update_chip()
+
+
+func _is_typing() -> bool:
+	var at := get_viewport().gui_get_focus_owner()
+	return (at is LineEdit or at is TextEdit) and at.text != ""
+
+
+func _press(yes: bool) -> void:
+	if _hold > 0.0 or _code == "":
+		return
+	var code := _code
+	_shut()
+	answered.emit(yes, code)
+
+
+func _decide_later() -> void:
+	_put_off = consent.question
+	_shut()
+
+
+# The game's menu listens to keys, too. While this is open, none of them gets there, so nobody
+# leaves the lobby with Escape or agrees with an Enter that was meant for the chat.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		_by_key = false              # a click leaves the focus on a button, even on one that is off
+	if not is_open() or not event is InputEventKey or event.keycode == KEY_F9:
+		return
+	get_viewport().set_input_as_handled()
+	if not event.pressed:
+		return
+	var all: Array = [_catch_up, _later, _no, _yes].filter(func(b): return b.visible and not b.disabled)
+	var at := all.find(get_viewport().gui_get_focus_owner()) if _by_key else -1
+	match event.keycode:
+		KEY_ESCAPE:
+			_decide_later()
+		KEY_TAB, KEY_RIGHT, KEY_LEFT:
+			if not all.is_empty():
+				var back: bool = event.keycode == KEY_LEFT or event.shift_pressed
+				all[posmod(at + (-1 if back else 1), all.size()) if at >= 0 else 0].grab_focus()
+				_by_key = true
+		KEY_DOWN:
+			_scroll.scroll_vertical += 60
+		KEY_UP:
+			_scroll.scroll_vertical -= 60
+		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+			if at >= 0 and not event.echo:
+				all[at].pressed.emit()
+
+
+# --- What it shows -------------------------------------------------------------------------------
+
+func _update_chip() -> void:
+	var rows: Array = consent.rows()
+	var people: Array = consent.people()
+	if is_open() or rows.is_empty() or people.size() < 2:
+		_chip.hide()
+		return
+	var text := "Mods in this lobby: %d" % rows.size()
+	var colour := SOFT
+	match consent.state():
+		"yes":
+			text = "Mods: everyone agreed"
+			colour = GOOD
+		"no":
+			text = "Mods stay off in this match"
+		"wait":
+			if consent.mine() == null:
+				text = "Mods: your answer is missing"
+				colour = GOLD
+			else:
+				var waiting := people.filter(func(p): return p.said == null).size()
+				text = "Mods: waiting for %s" % ("1 player" if waiting == 1 else "%d players" % waiting)
+	_chip.text = text
+	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_chip.add_theme_color_override(n, colour)
+	_chip.show()
+
+
+func _fill() -> void:
+	var asks: bool = consent.question != ""
+	var said = consent.mine()
+	_title.text = "May these mods be on in this match?" if asks else "Mods in this lobby"
+	if asks:
+		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play."
+	else:
+		_about.text = "There is nothing to decide right now."
+	_clear(_list)
+	var people: Array = consent.people()
+	var names := {}
+	for p in people:
+		names[p.id] = "You" if p.me else p.name
+	var on := []
+	var anyway := []
+	var off := []
+	for row in consent.rows():
+		if row.asks == 0:
+			anyway.append(row)
+		elif consent.depends(row):
+			on.append(row)
+		else:
+			off.append(row)
+	_section("If everyone agrees", "", on, names)
+	_section("On whatever you answer", "These mods don't check whether a match is online, so your answer doesn't change them.", anyway, names)
+	_section("Off in this match", "", off, names)
+	_clear(_who)
+	for p in people:
+		_who.add_child(_person(p))
+	# Only what would change something.
+	_yes.visible = asks and said != true
+	_no.visible = asks and said != false
+	_later.text = "DECIDE LATER" if asks and said == null else "CLOSE"
+	_fit.call_deferred()
+
+
+func _fit() -> void:
+	var room := get_viewport().get_visible_rect().size.y - 430.0 - _who.get_combined_minimum_size().y
+	_scroll.custom_minimum_size.y = clampf(_list.get_combined_minimum_size().y, 0.0, clampf(room, 120.0, MOST_LIST))
+	_pane.reset_size()
+
+
+func _section(name: String, about: String, rows: Array, names: Dictionary) -> void:
+	if rows.is_empty():
+		return
+	var head := _label(name, 12, FAINT, 620)
+	head.uppercase = true
+	_list.add_child(head)
+	if about != "":
+		_list.add_child(_wrapped(about, 13, FAINT))
+	for row in rows.slice(0, MOST_ROWS):
+		_list.add_child(_row(row, names))
+	if rows.size() > MOST_ROWS:
+		_list.add_child(_label("and %d more" % (rows.size() - MOST_ROWS), 14, SOFT))
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 6
+	_list.add_child(gap)
+
+
+func _row(row: Dictionary, names: Dictionary) -> Control:
+	var out := VBoxContainer.new()
+	out.add_theme_constant_override("separation", 2)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	var name := _label(row.name, 16, INK, 600)
+	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(name)
+	var tag := _label(KIND[row.kind][0], 13, WARN if row.kind in ["", "never"] else GOLD, 600)
+	top.add_child(tag)
+	out.add_child(top)
+	var about: String = KIND[row.kind][1]
+	if row.kind == "" and row.hint != "":
+		about += " Our guess from its files: %s." % KIND[row.hint][0].to_lower()
+	if row.asks == 2:
+		about += " It may run online already, that can't be told from its files."
+	out.add_child(_wrapped(about, 13, SOFT))
+	var have := PackedStringArray()
+	for v in row.versions:
+		have.append(_who_has(v.who, names) + (" version " + v.version if v.version != "" else " it"))
+	out.add_child(_wrapped("; ".join(have) + ".", 13, FAINT))
+	if row.versions.size() > 1:
+		out.add_child(_wrapped("The files differ between players." + (" It stays off until they are the same." if row.kind in ["", "everyone"] else ""), 13, WARN))
+	elif not row.here and row.kind in ["", "everyone"] and row.asks > 0:
+		out.add_child(_wrapped("You don't have it, or it is turned off here." + (" Everyone needs it before it can be on." if row.kind == "everyone" else ""), 13, WARN))
+	elif row.kind in ["", "everyone"] and row.asks > 0 and consent.somebody_without():
+		out.add_child(_wrapped("Somebody here plays without the mod manager, so it can't be on.", 13, WARN))
+	return out
+
+
+func _who_has(ids: Array, names: Dictionary) -> String:
+	if ids.size() == names.size():
+		return "Everyone has"
+	var who := PackedStringArray(ids.map(func(id): return names.get(id, "?")))
+	if consent.line.me() in ids:
+		who.remove_at(ids.find(consent.line.me()))
+		who.insert(0, "You")
+	if who.size() == 1:
+		return who[0] + (" have" if who[0] == "You" else " has")
+	return ", ".join(who.slice(0, -1)) + " and " + who[-1] + " have"
+
+
+func _person(p: Dictionary) -> Control:
+	var out := HBoxContainer.new()
+	out.add_theme_constant_override("separation", 10)
+	var name := _label("You" if p.me else p.name, 14, INK)
+	name.custom_minimum_size.x = 200
+	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	out.add_child(name)
+	var text := "hasn't answered yet" if not p.me else "haven't answered yet"
+	var colour := FAINT
+	if p.way == "unreadable":
+		text = "has a list of mods that can't be shown, so nobody can agree to it"
+		colour = WARN
+	elif p.way == "unknown":
+		text = "just came in"
+	elif consent.question == "":
+		text = "plays without the mod manager" if p.way == "chat" else ""
+	elif p.said == true:
+		text = "agreed"
+		colour = GOOD
+	elif p.said == false:
+		# Nobody has to explain themselves here, so it doesn't stand out.
+		text = "would rather play without them"
+	elif p.way == "chat":
+		text = "is asked in chat, because they play without the mod manager"
+	var says := _wrapped(text, 14, colour)
+	out.add_child(says)
+	return out
+
+
+# --- Building it ---------------------------------------------------------------------------------
+
+func _build() -> void:
+	_back = ColorRect.new()
+	_back.color = Color(0, 0, 0, 0.55)
+	_back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_back.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_back)
+	var middle := CenterContainer.new()
+	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_back.add_child(middle)
+	_pane = PanelContainer.new()
+	var sheet := _box(Color(0.035, 0.045, 0.055, 0.97), 30, 26)
+	sheet.border_width_top = 2
+	sheet.border_color = GOLD
+	_pane.add_theme_stylebox_override("panel", sheet)
+	_pane.custom_minimum_size.x = WIDE
+	middle.add_child(_pane)
+	var all := VBoxContainer.new()
+	all.add_theme_constant_override("separation", 12)
+	_pane.add_child(all)
+	_title = _label("", 24, INK, 620)
+	all.add_child(_title)
+	_about = _wrapped("", 15, SOFT)
+	all.add_child(_about)
+	_news = _wrapped("", 14, GOLD)
+	all.add_child(_news)
+	all.add_child(_rule())
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	all.add_child(_scroll)
+	var inset := MarginContainer.new()
+	inset.add_theme_constant_override("margin_right", 14)
+	inset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(inset)
+	_list = VBoxContainer.new()
+	_list.add_theme_constant_override("separation", 10)
+	inset.add_child(_list)
+	all.add_child(_rule())
+	_who = VBoxContainer.new()
+	_who.add_theme_constant_override("separation", 4)
+	all.add_child(_who)
+	var feet := HBoxContainer.new()
+	feet.add_theme_constant_override("separation", 10)
+	all.add_child(feet)
+	_catch_up = _button("GET MISSING MODS", false)
+	_catch_up.pressed.connect(func() -> void: wants_missing.emit())
+	feet.add_child(_catch_up)
+	var push := Control.new()
+	push.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	feet.add_child(push)
+	_later = _button("DECIDE LATER", false)
+	_later.pressed.connect(_decide_later)
+	feet.add_child(_later)
+	_no = _button("KEEP THEM OFF", false)
+	_no.pressed.connect(_press.bind(false))
+	feet.add_child(_no)
+	_yes = _button("AGREE", true)
+	_yes.pressed.connect(_press.bind(true))
+	feet.add_child(_yes)
+	_chip = _button("", false)
+	_chip.add_theme_font_size_override("font_size", 14)
+	_chip.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_chip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_chip.offset_right = -24
+	_chip.offset_left = -24
+	_chip.offset_top = 64
+	_chip.focus_mode = Control.FOCUS_NONE      # the game's menu goes from button to button by itself
+	_chip.pressed.connect(func() -> void: _open(true))
+	add_child(_chip)
+
+
+func _font(weight: int) -> Font:
+	if not _fonts.has(weight):
+		var made := SystemFont.new()
+		made.font_names = ["Inter", "Segoe UI", "Helvetica Neue", "Noto Sans"]
+		made.font_weight = weight
+		_fonts[weight] = made
+	return _fonts[weight]
+
+
+func _label(text: String, size: int, colour: Color, weight := 450) -> Label:
+	var made := Label.new()
+	made.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	made.text = text
+	made.add_theme_font_override("font", _font(weight))
+	made.add_theme_font_size_override("font_size", size)
+	made.add_theme_color_override("font_color", colour)
+	made.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return made
+
+
+func _wrapped(text: String, size: int, colour: Color) -> Label:
+	var made := _label(text, size, colour)
+	made.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	made.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return made
+
+
+func _rule() -> ColorRect:
+	var made := ColorRect.new()
+	made.color = LINE
+	made.custom_minimum_size.y = 1
+	made.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return made
+
+
+func _box(fill: Color, left: float, top: float) -> StyleBoxFlat:
+	var made := StyleBoxFlat.new()
+	made.bg_color = fill
+	made.set_corner_radius_all(2)
+	made.content_margin_left = left
+	made.content_margin_right = left
+	made.content_margin_top = top
+	made.content_margin_bottom = top
+	return made
+
+
+func _button(text: String, main: bool) -> Button:
+	var made := Button.new()
+	made.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	made.text = text
+	made.add_theme_font_override("font", _font(620))
+	made.add_theme_font_size_override("font_size", 15)
+	for n in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		made.add_theme_color_override(n, Color(0.08, 0.075, 0.06) if main else INK)
+	made.add_theme_color_override("font_disabled_color", FAINT)
+	var looks := {"normal": GOLD if main else Color(0.12, 0.13, 0.15, 0.95), "hover": GOLD.lightened(0.18) if main else Color(0.2, 0.21, 0.23, 0.95),
+		"disabled": Color(0.1, 0.11, 0.12, 0.95)}
+	looks["pressed"] = looks["hover"]
+	for n in looks:
+		var box := _box(looks[n], 20, 11)
+		box.set_border_width_all(1)
+		box.border_color = Color(1, 1, 1, 0.14)
+		made.add_theme_stylebox_override(n, box)
+	var ring := _box(Color.TRANSPARENT, 20, 11)
+	ring.set_border_width_all(2)
+	ring.set_expand_margin_all(3)
+	ring.border_color = INK if main else GOLD
+	made.add_theme_stylebox_override("focus", ring)
+	return made
+
+
+func _clear(box: Control) -> void:
+	for c in box.get_children():
+		box.remove_child(c)
+		c.queue_free()
