@@ -80,7 +80,7 @@ Shared lists: a line is `1. name | version | id | page`, inside a code block bec
 
 Presets and settings: all presets share the mods' settings, except those with `settings` in `presets.json`. While one of those is in use, the shared ones are in `shared`, and `use_settings` in `presets.rs` puts them back on leaving it. So whatever switches presets goes through `go_to`. Only settings that a script registers are kept or put back, because mods also note other things among them (`guessed`). `settings_changed` runs at every refresh, so it reads no scripts.
 
-Marks beside mod names (`ui/marks.js`): the window only shows what the `mod_marks` command sends, texts included. That command belongs to the `lobby-mods` feature, which must not ship (the user, December 2026), so never put its texts in `ui`, which goes into every build. See them with `/?state=marks` in the preview.
+Marks beside mod names (`ui/marks.js`): the window only shows what the `mod_marks` command sends, texts included. That command belongs to the `lobby-mods` feature, which must not ship (the user, December 2026), so its texts are in `src-tauri/src/lobby/marks.rs` and never in `ui`, which goes into every build. They only promise what `outlook` in `lobby.rs` says an agreed lobby can do for that mod. See them with `/?state=marks` in the preview.
 
 The window with mods to download is `ui/missing.js`, for presets, scenarios and lobbies.
 

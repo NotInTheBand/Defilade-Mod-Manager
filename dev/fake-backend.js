@@ -203,9 +203,10 @@ const commands = {
   check_files: () => mods.map((m) => ({ root: m.root, entry: m.entry, active_folder: m.active_folder, findings: findings[m.entry] ?? [], trusted: trusted.has(m.entry) || !(findings[m.entry] ?? []).some((f) => f.asks) })),
   mod_marks: () => {
     if (state !== "marks") throw "Command mod_marks not found";
-    const single = { look: "single", label: "Single player", text: "This mod holds back in online matches. In lobbies the mod manager finds appropriate, it will allow hosting it in multiplayer." };
-    const unknown = { look: "unknown", label: "Single player?", text: "The manager can't tell whether this mod is single player, because it can't read all of its files." };
-    const looks = { sight: single, tunnel: single, night: single, drone: single, winter: unknown, maps: unknown };
+    const single = { look: "single", label: "Single player", text: "This mod holds back all or part of itself in online matches. In lobbies the mod manager finds appropriate, it will allow hosting it in multiplayer." };
+    const unknown = { look: "unknown", label: "Single player?", text: "The manager can't tell whether this mod is single player, because the manager can't look inside all of its files: winter.pck is packed." };
+    const direct = { ...single, text: "This mod holds back all or part of itself in online matches. The mod manager can't allow it in multiplayer, because the mod looks at the connection itself." };
+    const looks = { sight: single, tunnel: direct, night: single, drone: single, winter: unknown, maps: unknown };
     return mods.filter((m) => looks[m.id]).map((m) => ({ ...keyFrom(m), ...looks[m.id] }));
   },
   trust_mod: ({ key }) => { trusted.add(key.entry); },
