@@ -38,6 +38,8 @@ var _late := []
 # Remembers how things were before the other mods, to tell what one left behind.
 var _taken
 var _taking := false
+# The nodes that a mod put into the game while it was loaded.
+var _made := {}
 var _next_show := 0
 
 func _mod_init(api) -> void:
@@ -181,7 +183,9 @@ func _load(id: String, folder: String) -> String:
 	_se.mods[id] = record
 	_se.mod_order.erase(id)
 	_se.mod_order.append(id)
+	var there := _nodes()
 	_se._load_single_mod(record)
+	_made[id] = _new_nodes(there)
 	var good: bool = record["status"] == "loaded"
 	if good:
 		_refresh(dir, manifest.get("packs"))
@@ -249,8 +253,18 @@ func _unload(id: String, number: int) -> void:
 	var packs = known.get("manifest", {}).get("packs")
 	if packs is Array and not packs.is_empty() or texts.any(func(t): return "load_resource_pack" in t or "mount_pack" in t):
 		left.append("files that take the place of the game's")
+	var own: Array = known.get("nodes", []).duplicate()
 	known = null
+	var there := _nodes()
 	_se.unload_mod(id)
+	# They are only deleted at the end of the frame, and would work on until then.
+	for node in own:
+		if is_instance_valid(node):
+			node.process_mode = Node.PROCESS_MODE_DISABLED
+	# Some mods build their things anew while they clean up.
+	var made: Array = _made.get(id, [])
+	made.append_array(_new_nodes(there))
+	_made.erase(id)
 	_se.mods.erase(id)
 	_se.mod_order.erase(id)
 	# Off until the manager has moved it, in case a match starts in between.
@@ -262,12 +276,29 @@ func _unload(id: String, number: int) -> void:
 	# What was freed is gone at the end of a frame, and mods may finish something in the next.
 	for i in 5:
 		await get_tree().process_frame
+	# Nobody else can have made these, so they go too.
+	for number_of_node in made:
+		var node = instance_from_id(number_of_node)
+		if is_instance_valid(node) and not node.is_queued_for_deletion():
+			node.queue_free()
+	await get_tree().process_frame
 	if _taken:
 		left.append_array(_taken.left(texts))
 	else:
 		left.append("something this couldn't check")
 	_api.save_json(ANSWER, {"number": number, "problem": "", "left": left})
 	_taking = false
+
+# Everything outside DefiladeSE, which looks after its own.
+func _nodes(from: Node = get_tree().root, into := {}) -> Dictionary:
+	if from != _se:
+		into[from.get_instance_id()] = true
+		for child in from.get_children(true):
+			_nodes(child, into)
+	return into
+
+func _new_nodes(before: Dictionary) -> Array:
+	return _nodes().keys().filter(func(n): return not before.has(n))
 
 func _scripts_of(dir: String, texts: Array) -> void:
 	for file in DirAccess.get_files_at(dir):

@@ -113,6 +113,7 @@ func _taking_out(rule) -> void:
 	_check("in an open lobby too", await _ask("messy", "messy", "unload") == "" and not se.mods.has("messy"))
 	Lobby_i().lobby = 0
 	_check("it finds what is left, and only that", _left() == ["rule.gd: kept", "max_fps", "Stray"])
+	_check("and what it surely made is gone", not game.has_node("Made") and not game.has_node("BuiltWhileLeaving"))
 	Engine.max_fps = fps
 	game.get_node("Stray").free()
 
