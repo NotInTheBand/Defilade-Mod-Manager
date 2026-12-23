@@ -1,0 +1,246 @@
+extends Node
+# Tries the pop-up as it runs in the game: asking.gd with a made-up lobby, mouse and keys. Saves pictures
+# to the folder in PICTURES. Needs a screen, or xvfb-run.
+
+class Api:                           # what DefiladeSE gives a mod, as far as asking.gd uses it
+	var parts := ProjectSettings.globalize_path("res://").path_join("../../crates/dmm-core/lobby")
+	var in_match := false
+	var warned := []
+	func resolve_path(name: String) -> String: return parts.path_join(name)
+	func is_in_match() -> bool: return in_match
+	func log_warn(text: String) -> void: warned.append(text)
+	func load_script(name: String) -> GDScript:
+		var made := GDScript.new()
+		made.source_code = FileAccess.get_file_as_string(resolve_path(name))
+		made.reload()
+		return made
+
+const ME := 11
+const ANA := 5
+const WORF := 30
+const LINK := preload("res://scripts/core/steam_link.gd")
+const LOBBY := preload("res://scripts/core/net_lobby.gd")
+const DOOR := preload("res://scripts/core/lobby_door.gd")
+
+var api := Api.new()
+var link: Node
+var lobby: Node
+var asking: Node
+var page: CanvasLayer
+var below: Button                    # a button of the game under the pop-up
+var chat: LineEdit
+var pressed_below := 0
+var keys_below := 0
+var asked_for := []
+var theirs                           # Ana's consent.gd
+var failed := 0
+
+class Line:                          # Ana's PC, on the same made-up Steam
+	var link: Node
+	var lb: Node
+	var id := 0
+	func lobby() -> int: return lb.lobby
+	func me() -> int: return id
+	func owner() -> int: return lb.owner_id
+	func phase() -> String: return lb.state
+	func people() -> Array: return lb.members.keys().map(func(p): return {"id": p, "name": lb.members[p].name})
+	func mark_of(who: int, key: String) -> String: return link.data.get(who, {}).get(key, "")
+	func set_mark(key: String, value: String) -> void: link.data.get_or_add(id, {})[key] = value
+
+func _ready() -> void:
+	_scenery()
+	link = LINK.new()
+	link.my_id = ME
+	lobby = LOBBY.new()
+	lobby.link = link
+	add_child(link)
+	add_child(lobby)
+	asking = api.load_script("asking.gd").new()
+	asking.setup(api)
+	add_child(asking)
+	page = asking._page
+	theirs = api.load_script("consent.gd").new()
+	theirs.line = Line.new()
+	theirs.line.link = link
+	theirs.line.lb = lobby
+	theirs.line.id = ANA
+	await wait(0.3)
+	ok("nothing without a lobby", not page.is_open() and not page._chip.visible)
+	LOBBY.i = lobby
+	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1), mod("rain", "Heavy Rain", "0.9", "visual", 1), mod("hud", "Clean HUD", "2.0", "", 0)])
+	theirs.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1), mod("winter", "Winter Uniforms", "3.1", "everyone", 1), mod("cheat", "Cheat Menu", "1.24", "never", 1),
+		mod("gore", "Brutal Gore", "5", "", 1)])
+	lobby.members = {ANA: {"name": "Ana"}, ME: {"name": "NotInTheBand"}}
+	lobby.owner_id = ANA
+	DOOR.out = [ME]
+	lobby.lobby = 7
+	await wait(1.6)
+	ok("nothing while still at the password door", not page.is_open() and link.data.get(ME, {}).is_empty())
+	DOOR.out = []
+	chat.text = "hello everyb"
+	chat.grab_focus()
+	await wait(2.0)
+	ok("doesn't interrupt somebody who is writing", not page.is_open() and page._chip.visible)
+	await picture("1-while-writing")
+	chat.text = ""
+	await wait(0.2)
+	ok("then it opens", page.is_open())
+	await click(page._yes)
+	ok("a press in the first moment doesn't count", page.is_open() and asking.consent.mine() == null)
+	await wait(0.9)
+	await picture("2-asks")
+	key(KEY_ENTER)
+	key(KEY_A)
+	await wait(0.1)
+	ok("Enter without a chosen button does nothing, and no key gets through", page.is_open() and keys_below == 0)
+	await click(below)
+	ok("nothing under it can be pressed", pressed_below == 0)
+	ok("no button for missing mods if nobody listens", not page._catch_up.visible)
+	asking.get_missing.connect(func(list: Array) -> void: asked_for = list)
+	theirs.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1), mod("winter", "Winter Uniforms", "3.1", "everyone", 1)])
+	await wait(0.4)
+	ok("it says when something changed under the hand", page._news.visible and page._yes.disabled)
+	await wait(1.4)
+	await picture("3-changed")
+	await click(page._catch_up)
+	ok("missing mods are handed on", asked_for.map(func(m): return m.id) == ["winter"] and page.is_open())
+	await click(page._yes)
+	ok("Agree", asking.consent.mine() == true and not page.is_open())
+	await wait(0.4)
+	ok("the small button waits for Ana", "waiting for 1 player" in page._chip.text)
+	await picture("4-agreed-waiting")
+	theirs.answer(true, theirs.question)
+	await wait(0.6)
+	ok("everybody agreed", asking.consent.state() == "yes" and "everyone agreed" in page._chip.text and theirs.state() == "yes")
+	await click(page._chip)
+	await wait(1.9)
+	ok("the small button opens it again", page.is_open())
+	await picture("5-everyone-agreed")
+	await click(page._no)
+	await wait(0.4)
+	ok("and a yes can be taken back", asking.consent.state() == "no" and theirs.state() == "no" and "stay off" in page._chip.text)
+	await picture("6-somebody-said-no")
+
+	lobby.members[WORF] = {"name": "[img]res://x[/img] Worf"}
+	await wait(9.0)
+	ok("somebody without the manager: asked again", page.is_open() and asking.consent.others().any(func(o): return o.number == WORF and o.mods == null))
+	ok("no button for mods that can't be on with them", not page._catch_up.visible)
+	await picture("7-with-a-chat-player")
+	lobby.hear(ANA, "[Mods] This is a modded lobby.")
+	lobby.hear(WORF, "[Mods] I made this up")
+	lobby.hear(WORF, "Y")
+	await wait(0.1)
+	ok("the chat question isn't shown here, other people's lines are", lobby.lines.size() == 2)
+	key(KEY_ESCAPE)
+	await wait(0.4)
+	ok("Escape decides nothing", not page.is_open() and asking.consent.mine() == null and "your answer is missing" in page._chip.text)
+	await wait(2)
+	ok("and it doesn't come back by itself", not page.is_open())
+	await click(page._chip)
+	await wait(0.9)
+	for n in 3:                      # Decide later, Keep them off, Agree
+		key(KEY_TAB)
+	key(KEY_ENTER)
+	await wait(0.3)
+	ok("with keys alone", asking.consent.mine() == true)
+
+	await click(page._chip)
+	lobby.state = "starting"
+	await wait(0.4)
+	ok("it goes away when the match starts", not page.is_open() and not page._chip.visible)
+	lobby.state = "playing"
+	api.in_match = true
+	await wait(0.6)
+	lobby.state = "open"
+	api.in_match = false
+	theirs.set_mods(range(24).map(func(n): return mod("m%d" % n, "A mod with quite a long name, as some of them have, number %d" % n, "1.%d" % n, ["host", "visual", "", "everyone"][n % 4], 1)))
+	await wait(3)
+	ok("asked again after the match", page.is_open())
+	await picture("8-many-mods")
+	get_window().size = Vector2i(1280, 720)
+	page.update()
+	await wait(0.3)
+	var box: Rect2 = page._pane.get_global_rect()
+	ok("fits a small window", box.position.y >= 0 and box.end.y <= 720)
+	await picture("9-small-window")
+	lobby.lobby = 0
+	await wait(0.4)
+	ok("gone with the lobby", not page.is_open() and not page._chip.visible)
+	link.of_lobby = {"game": "scenario_box"}
+	lobby.lobby = 8
+	await wait(2.5)
+	ok("not in The Scenario Box's lobbies", not page.is_open() and not page._chip.visible)
+	link.of_lobby = {"game": "defilade"}
+	await wait(1)
+	ok("marks are there", link.data[ME].dmm == "1")
+	asking.free()
+	ok("and taken away when the mod is unloaded", link.data[ME].values().all(func(t): return t == ""))
+	print("All good" if failed == 0 else "%d failed" % failed)
+	get_tree().quit(1 if failed > 0 else 0)
+
+func _process(_seconds: float) -> void:
+	if theirs != null:
+		theirs.tick(Time.get_ticks_msec() / 1000.0)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		keys_below += 1
+
+func mod(id: String, name: String, version: String, kind: String, asks: int) -> Dictionary:
+	return {"id": id, "name": name, "version": version, "print": id.sha256_text().left(12), "kind": kind, "asks": asks, "page": 12, "hint": "host" if id == "gore" else ""}
+
+func ok(what: String, good: bool) -> void:
+	if not good:
+		failed += 1
+	print(("ok      " if good else "FAILED  ") + what)
+
+func wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds).timeout
+
+func key(code: Key) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.pressed = down
+		Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+func click(on: Control) -> void:
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.position = on.get_global_rect().get_center()
+		e.global_position = e.position
+		e.pressed = down
+		Input.parse_input_event(e)
+		await get_tree().process_frame
+	await get_tree().process_frame
+
+func picture(name: String) -> void:
+	var to := OS.get_environment("PICTURES")
+	if to != "":
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(to.path_join(name + ".png"))
+
+# Something that looks a little like a lobby, made up.
+func _scenery() -> void:
+	var ground := ColorRect.new()
+	ground.color = Color(0.16, 0.18, 0.17)
+	ground.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(ground)
+	var column := VBoxContainer.new()
+	column.position = Vector2(80, 120)
+	column.custom_minimum_size.x = 420
+	column.add_theme_constant_override("separation", 14)
+	add_child(column)
+	for text in ["LOBBY (made up for this picture)", "West: Ana", "East: NotInTheBand"]:
+		var l := Label.new()
+		l.text = text
+		column.add_child(l)
+	below = Button.new()
+	below.text = "Start"
+	below.pressed.connect(func() -> void: pressed_below += 1)
+	column.add_child(below)
+	chat = LineEdit.new()
+	chat.placeholder_text = "say something to the others"
+	column.add_child(chat)
