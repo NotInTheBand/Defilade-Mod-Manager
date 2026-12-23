@@ -482,7 +482,7 @@ const agoOf = (seconds) => {
 let searches = 0;
 async function drawDownloads() {
   const mine = ++searches;
-  $("downloads").hidden = !view.game || view.running;
+  $("downloads").hidden = !view.game || (view.running && !view.adding);
   if ($("downloads").hidden) return;
   $("downloads-title").textContent = "Looking for new mods in your Downloads folder…";
   $("download-list").replaceChildren();

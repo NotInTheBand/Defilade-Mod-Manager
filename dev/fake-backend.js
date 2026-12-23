@@ -316,6 +316,7 @@ const commands = {
   },
   new_downloads: () => {
     if (state === "nogame") return [];
+    if (running) return [wait("smoke", "Better Smoke", "1.3", "new", null, 1)];
     if (state === "first") return !none ? [] : [{ ...wait("DefiladeSE", "DefiladeSE", "1.2.1", "new", null, 1) }];
     return [
       ...(mods.find((m) => m.id === "radio")?.version === "1.1.0" ? [wait("radio", "Quiet Radio Chatter", "1.2.0", "newer", "1.1.0", 2)] : []),

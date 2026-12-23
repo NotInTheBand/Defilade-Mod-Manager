@@ -609,12 +609,14 @@ fn is_trusted(m: &Candidate, trusted: &Trusted) -> bool {
 /// Mods that wait in the downloads folder. Installs nothing.
 #[tauri::command(async)]
 fn new_downloads(app: AppHandle, busy: State<Busy>) -> Result<Vec<Download>> {
-    let trusted = Trusted::read(&config_dir(&app)?.join(TRUSTED));
+    let trusted = read_trusted(&app)?;
     let Some(dir) = dirs::download_dir() else {
         return Ok(vec![]);
     };
-    change(&app, &busy, |game| {
+    change_or_add(&app, &busy, |game, running| {
         let mut found = scan::downloads(game, &dir);
+        // The game may be using the installed copy of any other.
+        found.retain(|d| !running || d.found.state == scan::State::New);
         for d in &mut found {
             d.found.trusted = is_trusted(&d.found, &trusted);
         }
