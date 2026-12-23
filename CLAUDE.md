@@ -16,6 +16,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 - `dev/keys/run.sh`: tries that helper in a real Godot with DefiladeSE.
 - `dev/live/run.sh`: tries the helper in `crates/dmm-core/live` the same way: Load now, and what pages send and get.
 - `dev/names/run.sh`: tries the helper in `crates/dmm-core/names` in a stand-in game, run by a release build of Godot with DefiladeSE.
+- `dev/lobby/chat_consent.gd`: tries `crates/dmm-core/lobby/chat_consent.gd`, which asks players without the manager in the lobby's chat whether they consent to the mods. `godot --headless --script dev/lobby/chat_consent.gd`, with `-- show` for the chat as players see it. **In development, never in a release**, and not yet tried in the game. A yes counts only if it is surely meant for the question, a no always does, and an answer belongs to a Steam number, never to a name. What it says must fit in 120 letters, in few lines.
 - `dev/layers`: a prototype helper mod that stacks the scripts of two mods that replace the same game script. `dev/layers/test/run.sh` tries it in a real Godot with DefiladeSE. Not shipped or written by the app yet.
 - `dev/icon/make.py`: makes the app's icons from the Nexus Mods main picture without its background. Don't use `tauri icon`: sizes under 64 pixels are a simpler drawing.
 - `src-tauri`: thin Tauri commands over the core.
