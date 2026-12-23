@@ -233,6 +233,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #report-list li.warning > svg { color: var(--warn); }
 #report-list b { font-weight: 600; }
 #report-list small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
+#report-list .found { color: var(--text); font-size: 12px; }
 #report-note { font-size: 12px; }
 #report-copied { min-height: 18px; margin-top: 8px; color: var(--accent); }
 #report .actions { margin-top: 6px; }

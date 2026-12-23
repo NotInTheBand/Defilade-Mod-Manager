@@ -188,6 +188,21 @@ pub fn request(game: &Game, config: &Config, now: bool) -> Result<()> {
     write_json(&file, &request, "Could not reach the developer helper")
 }
 
+/// The folder names of the mods being worked on, as the helper in the game was told. Their
+/// files change while the game runs.
+pub(crate) fn working_on(game: &Game) -> Vec<String> {
+    let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
+        return vec![];
+    };
+    let request = read_json(&dir.join(REQUEST)).unwrap_or_default();
+    let ids = request["watch"].as_array();
+    let ids: Vec<_> = ids.into_iter().flatten().flat_map(|v| v.as_str()).collect();
+    let mods = mods::list(game).into_iter();
+    mods.filter(|m| ids.contains(&m.id.as_str()))
+        .map(|m| m.entry)
+        .collect()
+}
+
 // ---- The log ----
 
 /// A script and line. `file` is within the mod, or starts with `res://` for the game.
