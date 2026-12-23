@@ -39,6 +39,7 @@ pub mod pack;
 pub mod pages;
 pub mod presets;
 pub mod rehearse;
+pub mod removed;
 pub mod report;
 pub mod saves;
 pub mod scan;

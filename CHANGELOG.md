@@ -38,7 +38,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Developer mode can pack your mod into a zip for Nexus Mods, and tells you what to look at before you upload it.
 - Turning on a mod also turns on the mods it needs, if you have them.
 - **Get update** and **Get DefiladeSE** open the page at its downloads, and the manager says what to do there. **Find it** searches Nexus Mods for a mod that is missing.
-- Starting out is clearer: the empty window has a button for what to get first, and says where to find Defilade's folder. Choosing Steam's folder or a folder inside the game works too.
+- Starting out is clearer: until you have a mod, the window shows the four steps to playing with mods and ticks them off. It also says where to find Defilade's folder. Choosing Steam's folder or a folder inside the game works too.
 - Choosing mod files starts in your Downloads folder, and later in the folder you used last.
 - When Defilade starts or runs without your mods, the manager says so and why.
 - Switch presets without losing changes: the manager offers to save them first. "Undo changes" in the preset menu goes back to what you saved.
@@ -47,6 +47,8 @@ Only versions that players could download are listed, newest first. The manager 
 - A mod that clashes says with which mod and over what when you open it. If neither mod has a setting for it, you can turn one of them off right there.
 - Go from a mod to its page with settings and back with one click. Ctrl+F goes to the search box.
 - Developer mode remembers whether you closed the log.
+- **Add mods** lists new mods and updates from your Downloads folder, so you can add them without looking for the files.
+- Put back a mod you removed, or go back to the version you had before an update. Look for **Put back a mod** in Options.
 - Save a preset with its own mod settings, so "Hard" and "With friends" can use the same mods with different options. Your other presets keep sharing theirs.
 - Get all mods a preset, a scenario or a lobby still needs from one window. It opens each page in turn, takes the files you drop on it and ticks the mods off.
 
