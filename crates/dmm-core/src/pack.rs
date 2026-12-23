@@ -9,7 +9,7 @@ use crate::{
     install,
     mistakes::{self, Mistake},
     mods::{self, is_plain_name, read_json, Manifest, Mod},
-    order,
+    notes, order,
     unpack::{is_safe_name, safe_path, MAX_FILES},
     Result,
 };
@@ -64,7 +64,9 @@ impl Files {
                 let name = format!("{before}{part}");
                 let kind = ctx(e.file_type(), read)?;
                 // A link could lead anywhere, such as to the person's own documents.
-                if is_leftover(&part) || !(kind.is_dir() || kind.is_file()) {
+                let is_note =
+                    before.is_empty() && kind.is_file() && notes::is_ours(&part, &e.path());
+                if is_leftover(&part) || is_note || !(kind.is_dir() || kind.is_file()) {
                     files.leave.push(name);
                 } else if !is_safe_name(&part) {
                     return Err(format!(
@@ -282,6 +284,10 @@ mod tests {
             ("icons/a.svg", "<svg/>"),
             ("old.gd.bak", ""),
             ("dmm-source.json", "{}"),
+            // Our notes for an assistant stay out. Ones the author wrote don't.
+            ("DEFILADE.md", notes::GUIDE),
+            ("CLAUDE.md", "@AGENTS.md\n"),
+            ("AGENTS.md", "How I work on this mod"),
         ] {
             fs::write(dir.join(file), text).unwrap();
         }
@@ -294,8 +300,15 @@ mod tests {
         let out = tempfile::tempdir().unwrap();
         let to = out.path().join(file_name(of("mine")));
         let packed = pack(&g, of("mine"), &Config::default(), &to).unwrap();
-        assert_eq!(packed.files, 4);
-        let left = [".godot", "dmm-source.json", "icons/.git", "old.gd.bak"];
+        assert_eq!(packed.files, 5);
+        let left = [
+            ".godot",
+            "CLAUDE.md",
+            "DEFILADE.md",
+            "dmm-source.json",
+            "icons/.git",
+            "old.gd.bak",
+        ];
         assert_eq!(packed.left_out, left);
         let said = texts(&packed);
         assert!(said.contains("own.json The mod writes this") && said.contains("\"you\""));

@@ -8,7 +8,7 @@ use crate::{
     closing, ctx, developer,
     extender::EXTENDER_FOLDER,
     game::Game,
-    keys,
+    keys, names,
     nexus::Source,
     order::{self, Key},
     text::{one_line, paragraphs},
@@ -247,6 +247,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             || keys::is_ours(&path)
             || developer::is_ours(&path)
             || closing::is_ours(&path)
+            || names::is_ours(&path)
         {
             continue;
         }

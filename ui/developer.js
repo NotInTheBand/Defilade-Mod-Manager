@@ -175,6 +175,51 @@ async function checkedToPlay() {
   return !found || ask(`The check found ${count(found, "mistake")} in your mods. See the log at the bottom. Start Defilade anyway?`, "Start anyway");
 }
 
+// ---- Looking up names in the game ----
+
+let lookups = 0;
+
+async function lookUp() {
+  const turn = ++lookups;
+  const show = $("names-show").value;
+  let found;
+  try {
+    found = await invoke("developer_names", { query: $("names-query").value, show });
+  } catch (e) {
+    $("names-count").textContent = String(e);
+    return;
+  }
+  if (turn !== lookups) return; // Replaced by a newer search.
+  const { made, updated, total, hits } = found;
+  $("names-about").textContent = made
+    ? `What mods can use in Defilade, as of ${dateOf(made)}. The code itself can't be seen. The manager makes a new list when you play with mods after an update.`
+    : "Play one game with mods from here. At the main menu, the manager then writes down what mods can use in Defilade.";
+  $("names-ask").hidden = $("names-list").hidden = !made;
+  const nodes = [];
+  let script;
+  for (const h of hits) {
+    if (h.script !== script) nodes.push(el("h3", "", shortScript(h.script)));
+    script = h.script;
+    const what = h.what && el("small", h.what === "gone" ? "warn" : "", { gone: "Gone", changed: "Changed", new: "New" }[h.what]);
+    const text = h.text || "The whole script";
+    nodes.push(el("p", "", what, el("code", "", h.class ? `${h.class}: ${text}` : text), h.before && el("code", "muted", `Was ${h.before}`)));
+  }
+  $("names-list").replaceChildren(...nodes);
+  $("names-list").scrollTop = 0;
+  $("names-count").textContent = !made ? ""
+    : show === "update" && !updated ? "Nothing to compare yet. This fills after the next update of Defilade."
+    : total > hits.length ? `Showing ${hits.length} of ${total}. Type more to narrow it down.`
+    : `${total} found`;
+}
+
+$("dev-names").onclick = () => {
+  $("names").showModal();
+  $("names-query").select();
+  lookUp();
+};
+$("names-query").oninput = $("names-show").onchange = lookUp;
+$("names-close").onclick = () => $("names").close();
+
 // ---- Starting and linking a mod ----
 
 function showNew(id) {
@@ -200,7 +245,7 @@ $("new-mod-form").onsubmit = async (e) => {
   const name = $("new-mod-name").value.trim();
   let id;
   try {
-    id = await invoke("developer_new_mod", { name, author: $("new-mod-author").value });
+    id = await invoke("developer_new_mod", { name, author: $("new-mod-author").value, notes: $("new-mod-notes").checked });
   } catch (error) {
     $("new-mod-problem").textContent = String(error);
     $("new-mod-problem").hidden = false;
@@ -239,16 +284,32 @@ function developerSection(mod) {
   box.onchange = () => run(() => invoke("developer_work_on", { key: keyOf(mod), on: box.checked }));
   const about = el("span", "", "I'm working on this mod", el("small", "", "Checks its scripts, and reloads it when you save one"));
   const folder = linkOf(mod);
+  const notes = el("button", "", "Add notes for an AI assistant");
+  notes.dataset.focus = "notes";
+  notes.className = "after";
+  notes.title = "Puts AGENTS.md and DEFILADE.md in the mod's folder, with how Defilade and its mods work and what often goes wrong";
+  notes.onclick = () => run(() => invoke("developer_notes", { key: keyOf(mod) }), "Added AGENTS.md and DEFILADE.md to the mod's folder");
   const zip = box.checked && button("pack", "", () => pack(mod), "Pack for Nexus Mods");
   if (zip) zip.title = "Makes a zip to upload yourself, and checks it first";
-  return el("section", "", el("h3", "", "Developer"), el("label", "setting", about, box), folder && el("p", "note", `Loaded from ${folder}`), zip);
+  return el("section", "", el("h3", "", "Developer"), el("label", "setting", about, box), box.checked && notes, zip, folder && el("p", "note", `Loaded from ${folder}`));
 }
 
 // ---- Options ----
 
 $("dev-on").onchange = () => run(() => invoke("developer_mode", { on: $("dev-on").checked }));
 $("dev-reload-on-save").onchange = () => run(() => invoke("developer_reload_on_save", { on: $("dev-reload-on-save").checked }));
+$("dev-find-mistakes").onchange = () => run(() => invoke("developer_find_mistakes", { on: $("dev-find-mistakes").checked }), view.running ? "Choose Reload in game to start with this" : undefined);
 $("dev-choose-godot").onclick = () => run(() => invoke("developer_choose_godot"));
+// Fetched before it's needed, because a Mac only lets a page copy right at the click.
+let guide = "";
+$("dev-guide").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(guide);
+    say("Copied the guide. Paste it into your chat with the AI.");
+  } catch {
+    say("Couldn't copy the guide. Add the notes for an AI assistant to a mod instead, and take DEFILADE.md from its folder.", true);
+  }
+};
 $("dev-get-godot").onclick = () => openPage("godot");
 
 function drawDeveloper() {
@@ -260,9 +321,11 @@ function drawDeveloper() {
   $("dev").hidden = !on;
   if (!on) return;
   $("dev-reload-on-save").checked = developer.reload;
+  $("dev-find-mistakes").checked = developer.find_mistakes;
   $("dev-godot").textContent = developer.godot
     ? `Scripts are checked with ${developer.godot.split(/[\\/]/).pop()}.`
     : "With Godot itself, the check finds many more mistakes in scripts. It never runs them.";
+  if (!guide) invoke("developer_guide").then((text) => { guide = text; });
   $("dev-get-godot").hidden = Boolean(developer.godot);
   $("dev-check").disabled = !working().length;
   $("dev-check").title = working().length ? "" : "Open a mod and tick \"I'm working on this mod\" first";

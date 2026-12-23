@@ -1,8 +1,10 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
 // Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
-// githubonly, apart, badzip, twice, shared, risky, clash,
-// clashrunning, clashused, takendown, crash, quiet, updated, developer, devgame (running, with a log) or
-// problem, damaged to the address for other situations.
+// badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
+// clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
+// broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
+// address for other situations.
+// /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -48,7 +50,7 @@ const find = ({ key }) => {
   if (!m) throw `"${key.entry}" is no longer there`;
   return m;
 };
-const running = ["running", "clashrunning", "devgame"].includes(state);
+let running = ["running", "clashrunning", "devgame"].includes(state);
 // Clashes, worked out from the settings and keys below.
 const made = { settings: [], keys: [], used: { F11: "Defilade uses for fullscreen" } };
 const clashing = ["clash", "clashrunning"].includes(state);
@@ -90,11 +92,34 @@ let report = {
     wrong("Squad Names didn't load, because Longer Sight Ranges didn't", "It needs that mod."),
     wrong("Quiet Radio Chatter reported a problem", "no <b>radio</b> found on this map", false),
     wrong("The graphics card stopped answering", "This can also happen without mods. Update the graphics driver, and try once with your mods off."),
-  ] : state === "quiet" ? [wrong("Quiet Radio Chatter reported a problem", "no radio found on this map", false)] : [],
+  ] : state === "leftover" ? [{ ...wrong("New program files turned up in Defilade's folder while you played", "They can run every time Defilade starts, also without mods. If you didn't add them yourself, move them out and be careful with mods you added lately."), files: ["version.dll", "winmm.dll"] }]
+    : state === "altered" ? [
+      { ...wrong("Mods were changed while you played", "A mod can write itself into another one, and then stays when you remove it. If it wasn't you, put them back as they were before you played. What is there now is kept in mods_removed. Be careful with mods you added lately."), found: ["Changed: Squad Names, <b>Longer</b> Sight Ranges", "Added or moved: helper"], can_put_back: true },
+      { ...wrong("Something was set to start by itself while you played", "It may be another program on your computer, such as one that updated itself. If you don't know it, switch it off, and be careful with mods you added lately. Windows lists most of it in Settings under Apps, Startup, and scheduled tasks in Task Scheduler."), found: ["Starts with Windows, odd: C:\\Users\\you\\AppData\\Local\\Temp\\a-long-made-up-folder-name\\odd.exe --quiet"] },
+      { ...wrong("Something changed which mod warnings you accepted", "That can keep the manager from asking you about a mod. It was put back as it was before you played. Mods have no good reason to do this, so be careful with those named here and any you added lately."), found: ["Accepted without you: Squad Names"] },
+    ]
+    : state === "quiet" ? [wrong("Quiet Radio Chatter reported a problem", "no radio found on this map", false)] : [],
 };
+// Made-up names, not the game's.
+const rowed = { what: "changed", script: "res://scripts/units/boat.gd", name: "row_to", before: "func row_to(place: Vector2)", after: "func row_to(place: Vector2, speed: float)" };
+let broken = state !== "broken" ? [] : [
+  { root: 0, entry: "drone", active_folder: true, name: "Drone Controls Plus", uses: [{ what: "gone", script: "res://scripts/units/kite.gd", name: "string_length", before: "var string_length: float", after: "", file: "path.gd", line: 88 }, { ...rowed, file: "main.gd", line: 140 }] },
+  { root: 0, entry: "names", active_folder: true, name: "Squad Names", uses: [{ what: "gone", script: "res://scripts/ui/<b>old</b>_list.gd", name: "", before: "", after: "", file: "list.gd", line: 12 }] },
+];
+const names = [
+  { script: "res://scripts/units/boat.gd", class: "", text: "func row_to(place: Vector2, speed: float)", what: "changed", before: rowed.before },
+  { script: "res://scripts/units/boat.gd", class: "", text: "var oars: int", what: null, before: "" },
+  { script: "res://scripts/units/boat.gd", class: "Crew", text: "func count(asleep: bool = false) -> int", what: "new", before: "" },
+  { script: "res://scripts/units/kite.gd", class: "", text: "var string_length: float", what: "gone", before: "" },
+  { script: "res://scripts/units/kite.gd", class: "", text: `const COLOURS = ${JSON.stringify(Array(12).fill("<b>red</b>"))}`, what: null, before: "" },
+  { script: "res://scripts/units/kite.gd", class: "", text: "signal string_cut(by: Node)", what: null, before: "" },
+];
+report.stopped = state === "stopped";
+report.newest = ["crash", "altered"].includes(state) ? [{ root: 0, entry: "radio", active_folder: true, name: "Quiet Radio Chatter", needs_new: false }]
+  : state === "stopped" ? ["tunnel", "winter", "drone"].map((entry) => ({ root: 0, entry, active_folder: true, name: mods.find((m) => m.entry === entry).name, needs_new: entry === "drone" })) : [];
 let switches = ["single_process_sp", "show_corner_badge"];
 const link = { root: 0, entry: "drone", active_folder: true, folder: "D:\\Projects\\drone-controls" };
-const developer = { on: ["developer", "devgame"].includes(state), reload: true, mods: ["names", "drone"], godot: state === "devgame" ? "C:\\Tools\\Godot_v4.7.1-stable_win64.exe" : null, links: [link] };
+const developer = { on: ["developer", "devgame"].includes(state), reload: true, find_mistakes: state === "devgame", mods: ["names", "drone"], godot: state === "devgame" ? "C:\\Tools\\Godot_v4.7.1-stable_win64.exe" : null, links: [link] };
 const said = (time, level, mod, text, file = "", line = 0, more = {}) => ({ time, level, mod, text, file, line, trace: [], skipped: 0, battle: false, ...more });
 const gameLog = state !== "devgame" ? [] : [
   said("21:14:02", "info", "DefiladeSE", "Loaded mod: Longer Sight Ranges v0.9.1 by Marl"),
@@ -108,6 +133,8 @@ const gameLog = state !== "devgame" ? [] : [
   said("21:16:30", "error", "drone", "Can't draw a path with <b>1</b> point", "path.gd", 92, { trace: [{ mod: "drone", file: "path.gd", line: 92, function: "draw_path" }, { mod: "drone", file: "main.gd", line: 140, function: "_on_drone_moved" }, { mod: "", file: "res://scripts/units/drone.gd", line: 510, function: "_process" }, { mod: "DefiladeSE", file: "core/DefiladeSE.gd", line: 1, function: "x" }] }),
 ];
 let checkUpdates = state !== "checksoff";
+let showSplash = true;
+const opened = Date.now() - (state === "long" ? 95000 : 0);
 const kept = [];
 const troubles = state === "takendown" ? { sight: "staff", drone: "quarantined", tunnel: "review", winter: "gone", night: "staff" } : {};
 const none = ["nogame", "noextender"].includes(state);
@@ -129,7 +156,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, kept, running, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
       guarded: running, report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
@@ -150,11 +177,22 @@ const commands = {
     if (state === "offline") return { newer: [], failed: ["nexus", "github"] };
     if (state === "many") return { newer: [], failed: [] };
     const nexus = { site: "nexus", version: "0.6.0" };
-    if (state === "apart") return { newer: [{ site: "github", version: "0.10.0" }, nexus], failed: [] };
-    if (state === "githubonly") return { newer: [{ site: "github", version: "0.6.0" }], failed: ["nexus"] };
-    return { newer: [nexus, { site: "github", version: "0.6.0" }], failed: [] };
+    if (state === "apart") return { newer: [{ site: "github", version: "0.10.0", can_install: true }, nexus], failed: [] };
+    if (state === "githubonly") return { newer: [{ site: "github", version: "0.6.0", can_install: state !== "mac" }], failed: ["nexus"] };
+    return { newer: [nexus, { site: "github", version: "0.6.0", can_install: state !== "mac" }], failed: [] };
   },
+  update_manager: () => {
+    if (state === "badupdate") throw "The download arrived damaged, so nothing was changed. Try again.";
+    [7, 48, 100].forEach((payload, i) => setTimeout(() => progress({ payload }), 600 * i));
+  },
+  update_outcome: () => ({ justupdated: { problem: null }, wentback: { problem: "The update didn't work, so you still have the version from before. The new version closed while it was starting (exit code: 1)" } })[state] ?? null,
   set_check_updates: ({ on }) => { checkUpdates = on; },
+  set_splash: ({ on }) => { showSplash = on; },
+  splash_state: () => ({
+    seconds: Math.floor((Date.now() - opened) / 1000), mods: state === "nomods" ? null : { preset: "Everyday", on: 6 },
+    failed: ["failed", "never"].includes(state), lasted: state === "failed" ? 38 : null, report: state === "failed",
+  }),
+  splash_close: () => {}, splash_report: () => {},
   changelog: () => [
     { version: "0.6.0", date: null, changes: ["Add a whole folder of mods at once, or drag files and folders onto the window.", "See duplicates, older versions and files that can't be installed before anything is added.", "Copy a preset as text for Discord, and make a preset from a list someone posted.", "Get told when a newer version of this manager is out, and where to download it."] },
     { version: "0.5.0", date: "2026-12-21", changes: ["The first public version.", "Install mods from .zip, .7z and .rar files, turn them on and off, and remove them.", "Save presets to switch between mod lists."] },
@@ -169,7 +207,7 @@ const commands = {
   },
   keep_mod: ({ key, trouble }) => { const { source } = find({ key }); kept.push(`${source.mod_id}/${source.size}/${trouble}`); },
   open_mod_page: () => {},
-  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => ({ battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] }),
+  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => ({ battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] }), stop_game: () => { running = false; report.stopped = true; },
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: change(({ paths }) => {
@@ -203,6 +241,7 @@ const commands = {
   change_setting: change((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),
   developer_mode: change(({ on }) => { developer.on = on; }),
   developer_reload_on_save: ({ on }) => { developer.reload = on; },
+  developer_find_mistakes: ({ on }) => { developer.find_mistakes = on; },
   developer_work_on: ({ key, on }) => { const { id } = find({ key }); developer.mods = developer.mods.filter((m) => m !== id).concat(on ? id : []); },
   developer_new_mod: change(({ name, author }) => {
     const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
@@ -211,6 +250,8 @@ const commands = {
     developer.mods.push(id);
     return id;
   }),
+  developer_notes: () => {},
+  developer_guide: () => "# How Defilade is put together",
   developer_look: change(() => ({ path: "D:\\Projects\\my-radio", id: "my_radio", name: "My Radio", findings: [online] })),
   developer_link: change(({ path }) => {
     mods.push(mod("my_radio", "My Radio", "0.2.0", "Osprey9", "", [], { source: null }));
@@ -255,7 +296,17 @@ const commands = {
     keyFor[modId] = made.keys.splice(i, 1)[0].from;
   }),
   set_switch: change((a) => { switches = switches.filter((s) => s !== a.switch).concat(a.on ? a.switch : []); }),
+  take_out_files: () => { report.problems = []; },
+  put_mods_back: () => { report.problems = report.problems.slice(1); return 0; },
   hide_problems: () => { report.hidden = true; },
+  affected_mods: () => broken,
+  hide_affected: () => { broken = []; },
+  developer_names: ({ query, show }) => {
+    if (state === "developer") return { made: null, updated: null, total: 0, hits: [] };
+    const found = names.filter((n) => (show === "all" || (show === "update" ? n.what : n.text.includes({ functions: "func ", variables: "var ", signals: "signal ", constants: "const " }[show])))
+      && query.toLowerCase().split(/\s+/).every((w) => `${n.script} ${n.text}`.toLowerCase().includes(w)));
+    return { made: today - 86400, updated: today - 90000, total: found.length === names.length ? 4210 : found.length, hits: found.map((n) => ({ ...n, what: show === "update" ? n.what : null, before: show === "update" ? n.before : "" })) };
+  },
   hide_game_update: () => { report.game_updated = false; },
   reorder: change(({ keys }) => { mods = [...keys.map((k) => find({ key: k })), ...mods.filter((m) => m.problem)]; }),
   preset_switch: change(({ name }) => {
@@ -312,7 +363,9 @@ commands.restore_saves = change(({ id, parts }) => {
 window.calls = [];
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
-window.__TAURI__ = { webview, core: { invoke: async (name, args = {}) => {
+let progress;
+const event = { listen: async (name, f) => { if (name === "update-progress") progress = f; } };
+window.__TAURI__ = { webview, event, core: { invoke: async (name, args = {}) => {
   await new Promise((r) => setTimeout(r, 15));
   window.calls.push([name, args]);
   if (!commands[name]) throw `Unknown command ${name}`;

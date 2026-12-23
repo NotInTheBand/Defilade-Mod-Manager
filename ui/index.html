@@ -18,6 +18,7 @@
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2 6M20 5v6h-6"/></symbol>
     <symbol id="i-options" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path d="M5 5h14v14H5z" fill="currentColor"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></symbol>
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4M12 17v.1"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/></symbol>
@@ -45,6 +46,7 @@
     <button id="options-button" data-menu="options" aria-expanded="false" aria-label="Options" title="Options"><svg><use href="#i-options"/></svg></button>
     <label id="search"><svg><use href="#i-search"/></svg><input id="filter" type="search" aria-label="Filter mods" placeholder="Filter"></label>
     <button id="play" class="primary"><svg><use href="#i-play"/></svg><span id="play-text">Play</span></button>
+    <button id="stop" class="primary" hidden><svg><use href="#i-stop"/></svg>Stop game</button>
   </header>
 
   <div id="presets" class="menu" hidden>
@@ -72,6 +74,7 @@
     <p id="manager-text"></p>
     <div class="buttons"><button id="check-all">Check everything</button><button id="whats-new">What's new</button></div>
     <label class="switch"><input id="check-updates" type="checkbox"><span>Look for updates by itself<small>For the manager, DefiladeSE and your mods.</small></span></label>
+    <label class="switch"><input id="splash" type="checkbox"><span>Show a picture while Defilade starts<small>It closes by itself when the game opens.</small></span></label>
     <h2>Game folder</h2>
     <p id="path"></p>
     <button id="choose">Change folder</button>
@@ -116,13 +119,18 @@
   <section id="dev" aria-label="Developer log" hidden>
     <div id="dev-options" class="menu" hidden>
       <label class="tick"><input id="dev-reload-on-save" type="checkbox">Reload my mods in the game when I save a script</label>
+      <label class="tick"><input id="dev-find-mistakes" type="checkbox">Find hidden mistakes while I play</label>
+      <p>The game says nothing when a script uses something that isn't there. This shows it in the log, for the mods you're working on. They run slower meanwhile. It pauses in online games.</p>
       <p id="dev-godot"></p>
       <div class="pair"><button id="dev-choose-godot">Choose Godot</button><button id="dev-get-godot" class="link">Get Godot 4.7.1</button></div>
+      <p class="after">Making a mod with an AI in a chat? Paste this guide first, so it knows how the game is built.</p>
+      <button id="dev-guide"><svg><use href="#i-copy"/></svg>Copy the guide to Defilade</button>
     </div>
     <div id="dev-bar">
       <button id="dev-toggle" class="bare" aria-expanded="true" aria-controls="dev-log"><svg><use href="#i-down"/></svg>Log</button>
       <button id="dev-check"><svg><use href="#i-tick"/></svg>Check my mods</button>
       <button id="dev-reload"><svg><use href="#i-refresh"/></svg>Reload in game</button>
+      <button id="dev-names"><svg><use href="#i-search"/></svg>Look up names</button>
       <span class="gap"></span>
       <label class="tick"><input id="dev-problems" type="checkbox">Problems only</label>
       <select id="dev-from" aria-label="Show messages from"></select>
@@ -133,7 +141,7 @@
     <div id="dev-log" role="log" tabindex="0" aria-label="Messages"></div>
   </section>
 
-  <footer><span id="count"></span><button id="clash-link" class="link" hidden></button><span><span id="steam-note"></span><span id="version"></span></span></footer>
+  <footer><span id="count"></span><button id="clash-link" class="link" hidden></button><span><span id="steam-note"></span><span id="version"></span><button id="manager-update" class="primary" hidden></button></span></footer>
 
   <dialog id="share" class="wide" aria-labelledby="share-title">
     <h2 id="share-title"></h2>
@@ -197,6 +205,31 @@
     </form>
   </dialog>
 
+  <dialog id="affected" class="wide" aria-labelledby="affected-title">
+    <h2 id="affected-title">Mods the update may have broken</h2>
+    <p class="muted">Defilade no longer has these, or they work differently. This compares names in the mods' scripts, so a mod listed here can still be fine, and one that isn't can still have trouble.</p>
+    <div id="affected-list" class="listing" tabindex="0" role="region" aria-labelledby="affected-title"></div>
+    <p id="affected-copied" role="status"></p>
+    <div class="actions">
+      <button id="affected-copy"><svg><use href="#i-copy"/></svg>Copy for the authors</button>
+      <button id="affected-close" class="primary">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="names" class="wide" aria-labelledby="names-title">
+    <h2 id="names-title">Names in the game</h2>
+    <p id="names-about" class="muted"></p>
+    <div id="names-ask">
+      <input id="names-query" type="search" aria-label="Search names and scripts" placeholder="Part of a name or script" autocomplete="off" spellcheck="false">
+      <select id="names-show" aria-label="What to show">
+        <option value="all">Everything</option><option value="functions">Functions</option><option value="variables">Variables</option><option value="signals">Signals</option><option value="constants">Constants</option><option value="update">Last update</option>
+      </select>
+    </div>
+    <div id="names-list" class="listing" tabindex="0" role="region" aria-labelledby="names-title"></div>
+    <p id="names-count" class="muted" role="status"></p>
+    <div class="actions"><button id="names-close" class="primary">Close</button></div>
+  </dialog>
+
   <dialog id="new-mod-dialog" aria-labelledby="new-mod-title">
     <form id="new-mod-form">
       <h2 id="new-mod-title">Make a new mod</h2>
@@ -205,6 +238,7 @@
       <input id="new-mod-name" maxlength="60" autocomplete="off" required>
       <label for="new-mod-author">Author</label>
       <input id="new-mod-author" maxlength="60" autocomplete="off">
+      <label class="tick"><input id="new-mod-notes" type="checkbox" checked>Add notes for an AI assistant</label>
       <p id="new-mod-problem" class="warn" role="status" hidden></p>
       <div class="actions">
         <button id="new-mod-close" type="button">Cancel</button>

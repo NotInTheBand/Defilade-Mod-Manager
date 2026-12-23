@@ -48,8 +48,8 @@ header { height: 52px; flex: none; display: flex; align-items: center; gap: 8px;
 #search:focus-within { border-color: var(--accent); }
 #search svg { width: 14px; height: 14px; }
 #filter { flex: 1; height: 100%; padding: 0; background: none; border: 0; outline: 0; }
-#play { height: 34px; font-size: 14px; }
-#play svg { width: 13px; height: 13px; }
+#play, #stop { height: 34px; font-size: 14px; }
+#play svg, #stop svg { width: 13px; height: 13px; }
 
 .menu { position: absolute; top: 46px; z-index: 2; width: 320px; padding: 6px; background: var(--raised); border: 1px solid #4d545f; border-radius: 6px; box-shadow: 0 10px 28px rgb(0 0 0 / .45); }
 .menu button:not(.bare, .row) { background: var(--panel); }
@@ -179,6 +179,8 @@ h3 { margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted);
 footer .link { font-size: 12px; }
 footer { height: 28px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: var(--deep); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 #version { margin-left: 16px; }
+footer .primary { display: inline-flex; height: 22px; margin-left: 10px; padding: 0 10px; font-size: 12px; }
+footer .primary[hidden] { display: none; }
 
 dialog { max-width: 400px; padding: 18px; background: var(--raised); color: var(--text); border: 1px solid #4d545f; border-radius: 6px; font-size: 14px; }
 dialog p { white-space: pre-line; }
@@ -231,6 +233,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #report-list li.warning > svg { color: var(--warn); }
 #report-list b { font-weight: 600; }
 #report-list small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
+#report-list .found { color: var(--text); font-size: 12px; }
 #report-note { font-size: 12px; }
 #report-copied { min-height: 18px; margin-top: 8px; color: var(--accent); }
 #report .actions { margin-top: 6px; }
@@ -252,7 +255,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
   header { gap: 6px; }
   #preset { width: 145px; }
   #search { min-width: 56px; }
-  #play { padding: 0 10px; }
+  #play, #stop { padding: 0 10px; }
   aside { width: 350px; }
 }
 
@@ -293,3 +296,24 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 #new-mod-dialog label { display: block; margin: 12px 0 4px; }
 #new-mod-dialog input { width: 100%; }
 #new-mod-problem { margin-top: 10px; }
+.listing { max-height: calc(100vh - 300px); overflow-y: auto; margin-top: 10px; padding: 2px 14px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); font-size: 13px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.listing h3 { margin: 12px 0 4px; font-size: 13px; color: var(--text); }
+.listing li { margin: 6px 0 0 18px; list-style: disc; }
+.listing p { margin: 5px 0; }
+.listing code { font: 12px/1.45 ui-monospace, Consolas, Menlo, monospace; }
+.listing li code, .listing code + code { display: block; }
+.listing small { font-size: 12px; color: var(--muted); }
+.listing p small { margin-right: 8px; }
+.listing small.warn { color: var(--warn); }
+:is(#affected, #names) p.muted { font-size: 13px; }
+#affected-copied { min-height: 18px; margin-top: 8px; font-size: 13px; color: var(--accent); }
+#names { width: 720px; }
+#names-ask { display: flex; gap: 8px; margin-top: 12px; font-size: 13px; }
+#names-query { flex: 1; }
+#names-list { height: calc(100vh - 330px); }
+#names-count { margin-top: 8px; }
+.listing li small { display: block; }
+
+/* A button below a setting. */
+.after { margin-top: 10px; }
+#dev-guide { margin-top: 8px; }

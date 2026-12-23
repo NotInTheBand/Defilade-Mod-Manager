@@ -19,10 +19,11 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Shows when a mod needs another mod that is missing or off.
 - Points out mods that clash, and lets you change a key or turn off just the part that clashes.
 - Tells you which mods didn't load in your last game and why, and when Defilade was updated since.
+- Points out mods that use something an update of Defilade removed or changed.
 - Starts the game with mods, while starting it from Steam stays vanilla.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
-- Tells you when a newer version of the manager is out, and shows what changed in each version.
-- Has a developer mode for people who make mods, with a live log and a check for mistakes in scripts.
+- Tells you when a newer version of the manager is out, installs it when you press **Update**, and shows what changed in each version.
+- Has a developer mode for people who make mods, with a live log, a check for mistakes in scripts, and a search through what mods can use in the game.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
 
@@ -43,7 +44,7 @@ The builds aren't signed with a paid certificate, so your system may warn you th
 - **Mac:** drag the app to Applications and try to open it. Then go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**.
 - **Linux AppImage:** allow the file to run as a program in its properties, or use `chmod +x`.
 
-To update, close the game and the manager, then install the newer version the same way. Your mods and settings stay.
+When a newer version is out, press **Update** at the bottom of the window. The `.deb` and the download from Nexus Mods have no such button: close the game and the manager, then install the newer version the same way. Your mods and settings stay either way.
 
 For a test build of the newest code, open the latest successful run on the [Actions page](https://github.com/NotInTheBand/Defilade-Mod-Manager/actions) while signed in to GitHub, and look under Artifacts.
 
@@ -151,6 +152,8 @@ The game only starts with mods once that background process is running. If a vir
 
 This also applies if you installed DefiladeSE by hand or with Vortex: once you open this manager, starting from Steam runs the game without mods.
 
+Until the game opens, a picture shows your preset and how long it has been starting. It closes by itself once Defilade's window is there, never takes the focus, and stays behind any window you put over it. **Hide** closes it for this start. If the game closes again before it opened, the picture says so and takes you to the report. On Mac and Linux it goes away a few seconds after Defilade starts running, which can be just before you see the game. To turn it off, open **Options** and untick **Show a picture while Defilade starts**.
+
 ### When something goes wrong
 
 After a game with mods, the manager reads DefiladeSE's and the game's logs. If a mod didn't load or the game crashed, it says so at the bottom of the window. **See report** explains each problem and what to try. **Copy report** gives you a text to send to the mod's author, with your mods, the problems and DefiladeSE's log. It leaves your user name out of folder names, but mods can write anything in that log, so look it over before you post it. Nothing is sent anywhere by itself.
@@ -160,6 +163,18 @@ Defilade doesn't record mistakes that mods make during a battle, so the report c
 Some mods leave models behind when the game closes, and that can crash it. While you play with mods, a small helper mod called `dmm_closing` sits in your mods folder and clears those away once all mods are gone. It does nothing before that, and it is removed after the game. It misses models it can't tell from the game's own.
 
 Some crashes leave nothing in the logs, such as one while the game is closing. The manager notices those by the exit code the game ends with. That shows that Defilade crashed, not why or which mod did it. On Linux this needs kernel 6.15 or newer. On an older one, the copied report says `Exit codes: unknown`, and only crashes that the logs mention are found.
+
+If a game with mods freezes, switch to the manager and choose **Stop game**, where **Play** was. That ends Defilade at once, so you lose everything since your last save. If you were in an online match, you leave it.
+
+After a crash or a stop, or when one of the changes below was found, the manager names the mods that are new or changed since your last good game, and can start Defilade again without them. A good game is one of at least 10 minutes with no serious problem in it. Mods that need one of the new ones are turned off along with them. This is only a hint about what to try first: all mods run inside one program, so the manager can't tell which one caused it. Turn them back on in the list whenever you like.
+
+The report also says when new program files, such as a `.dll`, turned up next to Defilade while you played, or when existing ones changed. Windows can load such a file each time Defilade starts, even without mods. **Move them out** puts the new ones in `mods_removed` in Defilade's folder. For changed ones, let Steam verify the game's files. The manager says nothing about this if Steam updated the game in the meantime.
+
+It tells you as well when program files of your mods changed while you played, or a mod was added. A mod can write itself into another one, and would then stay after you remove it. **Put them back** restores your mods as they were before that game, and keeps what was there in `mods_removed`. Files over 1 MB can't be put back, so add that mod's download again. Mods you're working on in developer mode are left out.
+
+The manager also watches its own list of the mod warnings you accepted. If something changes that while the game runs, it puts the list back and names the mods that were added to it. So you can only accept a mod's warnings while the game is closed.
+
+The last thing it looks for is what was set to start by itself while you played: with your computer, when you sign in, or as a scheduled task. Other programs do that too, for example when they update themselves, so the manager shows you what is new and changes nothing. It knows the usual places, not every one, and can't see what a program does after the game has closed.
 
 It also tells you when Steam has updated Defilade since your last game with mods, because an update can break them.
 
@@ -198,11 +213,21 @@ The manager learns which page a mod is from by the name of the file you add, so 
 
 DefiladeSE works the same way, and keeps your settings.
 
-The manager also looks for a newer version of itself and links to it. It never downloads or installs anything by itself. The download from GitHub asks both Nexus Mods and GitHub, and says which one has the newer version. The download from Nexus Mods only asks Nexus Mods.
+The manager also looks for a newer version of itself. It never downloads or installs anything by itself.
+
+If you got it from GitHub with the Windows installer, the Mac disk image or the AppImage, an **Update** button shows up at the bottom of the window. Press it, and the manager downloads the same kind of file from the [Releases page](https://github.com/NotInTheBand/Defilade-Mod-Manager/releases), compares it with the checksum GitHub gives for it, installs it and opens again. Close Defilade first. The old version is kept until the new one has opened, and comes back if that fails. The checksum shows that you got the file from our page undamaged. The builds aren't signed yet, so it can't show more than that.
+
+Everyone else gets a link to the page with the new version. The download from GitHub asks both Nexus Mods and GitHub, and says which one has the newer version. The download from Nexus Mods only asks Nexus Mods.
 
 To stop all of this, open **Options** and untick **Look for updates by itself**. **Check everything**, next to it, still looks when you ask. If a check fails, everything else keeps working.
 
 **Options**, then **What's new**, lists what changed in each version. The same list is in [CHANGELOG.md](CHANGELOG.md).
+
+### After an update of Defilade
+
+The first time you play with mods after an update, a small helper mod called `dmm_names` writes down at the main menu which names mods can use in the game. The manager keeps that list on your computer, compares it with the one from before the update, and removes the helper. If a mod that is on uses something that is gone or works differently, the manager says so and shows what. **Copy for the authors** makes a text to send along when you report it.
+
+This compares names, so it is a hint. A mod it lists can still work, and one it doesn't list can still have trouble. The first list has nothing to be compared with, so this starts with the second version of Defilade you play. The helper does nothing in an online game.
 
 ### Make your own mods
 
@@ -212,9 +237,13 @@ Open the options and tick **Show tools for making mods**. It is off unless you t
 - **Log:** press Play in the manager, and everything mods log shows up at the bottom while you play, with the script and line it came from. That includes `print`, `push_error` and mistakes that keep a script from loading. If the game crashes, the last message shows how far your mod got. The log also names the scripts that called the one with the error.
 - **Reload:** when you save a `.gd` file of a mod you're working on, the game reloads its mods. **Reload in game** does it by hand, for example after changing a picture. Both do the same as **Reload Mods** in the F9 menu, so other mods reload too. Neither works during an online game.
 - **Check:** **Check my mods** looks for mistakes without running anything, and pressing Play does so too. It finds things like a misspelled DefiladeSE function or a missing file. Choose your own copy of [Godot 4.7.1](https://godotengine.org/download/archive/4.7.1-stable/) in the log's own options, and it also finds whatever would stop Godot from loading a script.
-- **Pack for Nexus Mods:** tick **I'm working on this mod** in the mod's details, then choose this button to save a zip that you can upload yourself. It leaves out hidden files, backups and logs, and test-installs the zip before it saves it. The log lists what to look at first, such as a missing author, a file that may hold your own settings, or what players will be warned about. Nothing is uploaded for you.
+- **Look up names:** search the functions, variables, signals and constants of the game's scripts, with their arguments and types, or see what the last update changed. The list is made on your computer, from your own game. The code of the game can't be seen this way.
+- **Find hidden mistakes:** the released game doesn't report mistakes in a script that is already running. Calling something that doesn't exist, or using an empty variable, is skipped without a word. Tick **Find hidden mistakes while I play** in the log's own options, and the log names them with their file and line. When the mods reload or the game closes, it also lists the functions that never ran, and the names your mod looked for with care but never found.
+- **Notes for an AI assistant:** a button in the details of a mod you're working on puts `AGENTS.md` and `DEFILADE.md` in its folder. Most assistants read that by themselves. It explains how Defilade mods work, lists what your version of DefiladeSE offers, and names what often goes wrong. Files of those names that you wrote yourself are left alone.
+- **Guide to Defilade:** [`DEFILADE.md`](crates/dmm-core/developer/game.md) explains how the game is built: its main systems, soldiers and their minds, squads, money, threads, online games, and safe ways to change things. It says how sure each part is. For an AI in a chat, which can't read your files, **Copy the guide to Defilade** in the log's own options puts it on the clipboard.
+- **Pack for Nexus Mods:** tick **I'm working on this mod** in the mod's details, then choose this button to save a zip that you can upload yourself. It leaves out hidden files, backups, logs and the notes for an AI assistant that this app made, and test-installs the zip before it saves it. The log lists what to look at first, such as a missing author, a file that may hold your own settings, or what players will be warned about. Nothing is uploaded for you.
 
-The released game doesn't report mistakes in a script that is already running, and nothing can switch that on from outside. Calling something that doesn't exist, or using an empty variable, is skipped without a word. Using something that was already removed, such as a dead soldier, can crash the game. So check your scripts, use `is_instance_valid` for things you keep, and log what matters.
+Finding hidden mistakes only covers mods you're working on. The manager's helper adds checks to their scripts in memory, and no file changes. Those mods run slower meanwhile, so turn it off to judge how smoothly they run. It pauses in online games. It doesn't see everything, so an empty log doesn't prove that a mod works. Using something that was already removed, such as a dead soldier, can crash the game, so use `is_instance_valid` for things you keep, and log what matters.
 
 If your mod still holds models when the game closes, the log names the variable they are in. Free them in `_exit_tree()`, because DefiladeSE 1.1.3 calls `_mod_unload()` only for a reload or when the mod is turned off.
 
@@ -272,7 +301,7 @@ npm run build   # make an installer for your system
 1. Set `version` in `Cargo.toml` to the plain number players will see, such as `0.6.0`. A version with a test label, such as `0.6.0-test.1`, is refused. Run `cargo check` so `Cargo.lock` follows, add the date to that version in `CHANGELOG.md`, and update `.github/release-notes.md`. Push it all to `main`.
 2. On the Actions page, open **Build**, choose **Run workflow**, tick **Make a draft release** and run it.
 3. When it finishes, check the draft on the Releases page and publish it. Nobody else can see it until then.
-4. Set `version` to the next one with a test label, such as `0.7.0-test.1`.
+4. Set `version` to the next one with a test label, such as `0.6.1-test.1`.
 
 ## Licence
 

@@ -7,6 +7,7 @@ use crate::{
     game::{Build, Game},
     keys,
     mods::{self, is_plain_name, Manifest},
+    names,
     nexus::{self, Source},
     order,
     unpack::{copy_in, is_safe_name, unpack, unpack_some},
@@ -90,6 +91,7 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
             keys::FOLDER,
             developer::FOLDER,
             closing::FOLDER,
+            names::FOLDER,
         ];
         if !is_plain_name(&m.id)
             || !is_safe_name(&m.id)

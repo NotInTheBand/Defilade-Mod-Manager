@@ -6,10 +6,14 @@
 //! it the next time the app opens.
 
 use crate::{
+    accepted::Accepted,
+    altered,
+    beside::Beside,
     closing, ctx, exits,
     extender::{self, Before, Status},
     game::{Build, Game},
-    report,
+    later::Later,
+    mods, names, newest, report,
     saves::{self, LeftOut},
     Result,
 };
@@ -22,6 +26,10 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System,
 
 /// Holds the id of the process that will put things back.
 const MARKER: &str = "dmm-session";
+/// Tells the guard that the person ended the game with the Stop button.
+const STOPPED: &str = "dmm-stopped";
+/// How long the system gets to end the game.
+const STOP_LIMIT: Duration = Duration::from_secs(10);
 
 fn marker(game: &Game) -> Option<PathBuf> {
     extender::folder(game).map(|d| d.join(MARKER))
@@ -63,6 +71,18 @@ struct Process {
 
 /// Everything that means the game is running.
 fn processes(build: Build) -> Vec<Process> {
+    each_process(build, |p| Process {
+        pid: p.pid().as_u32(),
+        started: p.start_time(),
+        itself: is_itself(p, build),
+    })
+}
+
+fn is_itself(p: &sysinfo::Process, build: Build) -> bool {
+    build == Build::Mac || is_game(p.name(), build)
+}
+
+fn each_process<T>(build: Build, look: impl FnMut(&sysinfo::Process) -> T) -> Vec<T> {
     let Ok(mut system) = System::new() else {
         return Vec::new();
     };
@@ -83,12 +103,56 @@ fn processes(build: Build) -> Vec<Process> {
             || p.exe().is_some_and(|e| is_game(e.as_os_str(), build))
             || p.cmd().iter().take(args).any(|a| is_game(a, build))
     });
-    game.map(|p| Process {
-        pid: p.pid().as_u32(),
-        started: p.start_time(),
-        itself: build == Build::Mac || is_game(p.name(), build),
-    })
-    .collect()
+    game.map(look).collect()
+}
+
+/// Ends a game with mods at once, such as one that is frozen. What wasn't saved is lost, so
+/// only the person may ask for this. The guard then cleans up as after any game.
+pub fn stop(game: &Game) -> Result<()> {
+    let folder = extender::folder(game).filter(|_| guarded(game));
+    let folder = folder.ok_or("No game with mods is running")?;
+    if !game_running(game.build) {
+        return Err("Defilade isn't running".into());
+    }
+    // First, because the guard may notice the end before this gets any further.
+    ctx(
+        fs::write(folder.join(STOPPED), ""),
+        "Could not stop Defilade",
+    )?;
+    if end_all(game.build, STOP_LIMIT) {
+        return Ok(());
+    }
+    let _ = take_stopped(game);
+    Err("Defilade didn't stop. Try Stop in Steam, or restart your computer.".into())
+}
+
+/// The game runs battles in processes of its own, so all of them have to go. Steam's wrappers
+/// around it close by themselves. False if something is still there in the end.
+fn end_all(build: Build, limit: Duration) -> bool {
+    let begun = Instant::now();
+    // Windows goes on listing a process that has ended while the guard holds a handle to it.
+    let mut watcher = exits::Watcher::default();
+    loop {
+        let left = each_process(build, |p| {
+            let runs = is_itself(p, build) && watcher.see(p.pid().as_u32(), p.start_time());
+            runs && {
+                p.kill();
+                true
+            }
+        });
+        if !left.contains(&true) {
+            return true;
+        }
+        if begun.elapsed() > limit {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// Whether the person stopped the game. Forgets it again.
+fn take_stopped(game: &Game) -> bool {
+    extender::folder(game).is_some_and(|d| fs::remove_file(d.join(STOPPED)).is_ok())
 }
 
 /// True while a guard, or an app about to start one, is looking after a modded game.
@@ -199,6 +263,7 @@ pub fn play(
     let left_out = saves::keep(game)?;
     // Takes in a loader installed by hand. If the original is missing, mods still work.
     let _ = extender::disarm(game, true);
+    let _ = take_stopped(game);
     mark(game)?;
     // Mods also run without it.
     let _ = closing::prepare(game);
@@ -211,11 +276,18 @@ pub fn play(
     started.map(|()| left_out)
 }
 
-/// Waits for the game to start and close again, then makes it vanilla.
-pub fn guard(dir: &Path) -> Result<()> {
+/// Waits for the game to start and close again, then makes it vanilla. `accepted` is the file
+/// with what the person accepted for each mod, which mods mustn't change.
+pub fn guard(dir: &Path, accepted: Option<&Path>) -> Result<()> {
     let game = Game::at(dir).ok_or("Defilade isn't in that folder")?;
     // Before `play` hears from us and starts the game, so before any mod runs.
     let before = Before::take(&game);
+    let beside = Beside::take(&game);
+    let altered = altered::Mods::take(&game);
+    let later = Later::take();
+    let accepted = accepted.map(|file| Accepted::new(file, game_running(game.build)));
+    let accepted = RefCell::new(accepted);
+    let played = newest::lineup(&game, &mods::list(&game));
     mark(&game)?;
     // When the game started, and which version of it. Steam may update it before that.
     let first = OnceCell::new();
@@ -229,6 +301,9 @@ pub fn guard(dir: &Path) -> Result<()> {
             let since = if since > 0 { since } else { report::now() };
             first.get_or_init(|| (since, game.steam_build()));
         }
+        if let Some(accepted) = accepted.borrow_mut().as_mut() {
+            accepted.look(since.is_some());
+        }
         since.is_some()
     };
     let wanted = || {
@@ -236,9 +311,11 @@ pub fn guard(dir: &Path) -> Result<()> {
         // Not being able to read it for a moment means nothing.
         there && holder(&game).is_none_or(|pid| pid == std::process::id())
     };
+    let stopped = || extender::folder(&game).is_some_and(|d| d.join(STOPPED).is_file());
     wait_for_end(
         running,
         wanted,
+        stopped,
         Duration::from_secs(300),
         Duration::from_secs(2),
     );
@@ -266,23 +343,38 @@ pub fn guard(dir: &Path) -> Result<()> {
     }
     // Only now, because this reads what mods wrote and nothing in there may get in the way of
     // the above. The window goes on watching until the marker is gone.
-    if let Some((since, build)) = first.into_inner() {
-        let exits = watcher.into_inner().exits(game.build);
-        let _ = report::record(&game, since, build, &exits, &changed);
+    let stopped = take_stopped(&game);
+    if let Some((started, build)) = first.into_inner() {
+        let _ = names::played(&game, build.as_deref());
+        let seen = report::Seen {
+            started,
+            build,
+            exits: watcher.into_inner().exits(game.build),
+            played,
+            stopped,
+            changed,
+            beside: beside.changes(&game),
+            altered: altered.changes(&game),
+            later: later.changes(),
+            accepted: accepted.into_inner().map(|a| a.changed).unwrap_or_default(),
+        };
+        let _ = report::record(&game, seen);
     }
     result.and_then(|()| restore(&game))
 }
 
 /// `start_limit` is how long Steam may take to start the game before giving up. Until then it
-/// also stops once this isn't `wanted` any more.
+/// also stops once this isn't `wanted` any more. A game that the person `stopped` did start,
+/// even if it was gone again before anyone here saw it.
 fn wait_for_end(
     running: impl Fn() -> bool,
     wanted: impl Fn() -> bool,
+    stopped: impl Fn() -> bool,
     start_limit: Duration,
     step: Duration,
 ) {
     let begun = Instant::now();
-    while !running() {
+    while !running() && !stopped() {
         if begun.elapsed() > start_limit || !wanted() {
             return;
         }
@@ -552,10 +644,55 @@ mod tests {
             step.set(step.get() + 1);
             matches!(step.get(), 3..=5 | 7..=9)
         };
-        wait_for_end(running, || true, ms(5000), ms(1));
+        let never = || false;
+        wait_for_end(running, || true, never, ms(5000), ms(1));
         assert_eq!(step.get(), 12);
-        wait_for_end(|| false, || true, ms(5), ms(1));
-        wait_for_end(|| false, || false, ms(60_000), ms(1));
+        wait_for_end(never, || true, never, ms(5), ms(1));
+        wait_for_end(never, never, never, ms(60_000), ms(1));
+    }
+
+    #[test]
+    fn a_stop_right_after_the_start_ends_the_wait() {
+        let ms = Duration::from_millis;
+        let begun = Instant::now();
+        wait_for_end(|| false, || true, || true, ms(60_000), ms(1));
+        assert!(begun.elapsed() < ms(30_000));
+        // Should the game come back all the same, this still waits for its end.
+        let step = Cell::new(0);
+        let running = || {
+            step.set(step.get() + 1);
+            matches!(step.get(), 3..=5)
+        };
+        wait_for_end(running, || true, || true, ms(60_000), ms(1));
+        assert_eq!(step.get(), 8);
+    }
+
+    #[test]
+    fn a_stop_the_guard_only_heard_of_still_cleans_up() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        for name in ["Defilade.exe", "Defilade.pck"] {
+            fs::write(g.dir.join(name), "").unwrap();
+        }
+        let begun = Instant::now();
+        play(
+            &g,
+            || {
+                let dir = g.dir.clone();
+                std::thread::spawn(move || guard(&dir, None));
+                Ok(())
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        // The game came and went between two looks of the guard.
+        fs::write(extender::folder(&g).unwrap().join(STOPPED), "").unwrap();
+        while guarded(&g) {
+            assert!(begun.elapsed() < Duration::from_secs(60));
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(live(&g), "game");
+        assert!(!take_stopped(&g));
     }
 
     #[test]
@@ -578,5 +715,21 @@ mod tests {
         assert!(is_game(OsStr::new(&yes), Build::Mac));
         // The guard is started with the game's folder.
         assert!(!is_game(OsStr::new(mac), Build::Mac));
+    }
+
+    #[test]
+    fn stops_only_a_game_it_looks_after() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        assert!(stop(&g).is_err());
+        play(&g, || Ok(()), || Ok(())).unwrap();
+        // Marked by this test, but there is no game to end.
+        assert!(stop(&g).is_err() && !take_stopped(&g));
+
+        // A stop that the guard never got to see mustn't count for the next game.
+        restore(&g).unwrap();
+        fs::write(extender::folder(&g).unwrap().join(STOPPED), "").unwrap();
+        play(&g, || Ok(()), || Ok(())).unwrap();
+        assert!(!take_stopped(&g));
     }
 }

@@ -63,6 +63,13 @@ impl Game {
         vdf_values(&acf, "buildid").into_iter().next()
     }
 
+    /// When Steam last updated the game, in seconds since 1970.
+    pub fn steam_updated(&self) -> Option<u64> {
+        let apps = self.dir.parent()?.parent()?;
+        let acf = std::fs::read_to_string(manifest(apps)).ok()?;
+        vdf_values(&acf, "LastUpdated").first()?.parse().ok()
+    }
+
     /// False while Steam is updating or checking the game.
     pub(crate) fn steam_is_done(&self) -> bool {
         let apps = self.dir.parent().and_then(Path::parent);
