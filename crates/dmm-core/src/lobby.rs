@@ -1,0 +1,265 @@
+//! dmm-lobby-mods-not-for-release
+//!
+//! Lets mods that hold themselves back online run in a match where everybody agreed. Only in
+//! development builds: the feature `lobby-mods` is off by default, and the build stops if a
+//! program for players contains it.
+//!
+//! Play puts a small helper mod in place. It answers each mod's own question whether the match
+//! is online (see `lobby/main.gd`). No file of a mod changes, and the guard takes the helper out
+//! again. As long as players can't be asked, it only works between two copies on one PC.
+
+use crate::{
+    ctx,
+    game::Game,
+    mods::{self, read_json, Mod},
+    online::{self, Answer, Form, Record},
+    write_json, Result,
+};
+use serde_json::{json, Map, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Also its id. `install` refuses a mod that calls itself this.
+pub(crate) const FOLDER: &str = "dmm_lobby";
+/// Its scripts. `main.gd` loads the others.
+const PARTS: [(&str, &str); 1] = [("main.gd", include_str!("../lobby/main.gd"))];
+/// The mods it may answer, for this one game.
+const LIST: &str = "lobby.json";
+/// Other files that change during a game.
+const DATA: [&str; 3] = ["here.json", "leave.json", "left.json"];
+/// What it decided, one file for each copy of the game.
+const STATE: &str = "state-";
+const FORMAT: u32 = 1;
+/// Of a fingerprint. A lobby has little room, and this only has to tell honest versions apart.
+const PRINT: usize = 12;
+/// In a mod's `mod.json`: `visual`, `host`, `everyone` or `never`.
+const LABEL: &str = "lobby_mods";
+/// Mods we leave alone whatever they say. The Undead's licence doesn't allow changing it.
+const NEVER: [&str; 1] = ["zombie_defilade"];
+
+fn folder(game: &Game) -> Option<PathBuf> {
+    Some(game.mod_roots.first()?.join(FOLDER))
+}
+
+fn manifest() -> Value {
+    json!({
+        "id": FOLDER,
+        "name": "Mods in agreed lobbies (development)",
+        "version": "1",
+        "author": "Defilade Mod Management",
+        "description": "Lets mods run in a match where every player agreed. Only here while you play.",
+        // Before every mod it answers. Only the helper that has to go last is earlier.
+        "priority": -1_900_000,
+        "entry": "main.gd",
+    })
+}
+
+/// True only for exactly what we wrote. Anything else with this name has to stay visible.
+pub(crate) fn is_ours(dir: &Path) -> bool {
+    let known = |e: fs::DirEntry| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let name = name.strip_suffix(".tmp").unwrap_or(&name);
+        name == "mod.json"
+            || name == LIST
+            || DATA.contains(&name)
+            || (name.starts_with(STATE) && name.ends_with(".json"))
+            || PARTS.iter().any(|(part, _)| *part == name)
+    };
+    dir.file_name().is_some_and(|n| n == FOLDER)
+        && fs::read_dir(dir).is_ok_and(|mut d| d.all(|e| e.is_ok_and(known)))
+        && PARTS
+            .iter()
+            .all(|(name, text)| fs::read_to_string(dir.join(name)).is_ok_and(|s| s == *text))
+        && read_json(&dir.join("mod.json")).is_ok_and(|m| m == manifest())
+}
+
+/// Only for the game that starts right after this. The guard, or a failed start, takes it out.
+pub fn prepare(game: &Game) -> Result<()> {
+    let what = "Could not set up mods in agreed lobbies";
+    clean(game);
+    let dir = folder(game).ok_or("No mod folder found")?;
+    if dir.exists() {
+        // From another version of the app, or not ours at all. Either way it is kept.
+        mods::retire(&game.mod_roots[0], &dir)?;
+    }
+    ctx(fs::create_dir_all(&dir), what)?;
+    let all = mods::list(game);
+    let known = all.iter().filter(|m| m.enabled);
+    let known: Map<String, Value> = known.filter_map(|m| entry(game, m)).collect();
+    write_list(&dir, known)?;
+    // Without a mod.json the folder does nothing yet.
+    for (name, text) in PARTS {
+        ctx(fs::write(dir.join(name), text), what)?;
+    }
+    write_json(&dir.join("mod.json"), &manifest(), what)?;
+    // It can be switched off in the F9 menu like any mod.
+    mods::switch_on_in_game(game, FOLDER)
+}
+
+/// Adds a mod that was loaded into the running game. Everybody has to agree again then. Does
+/// nothing if the game was started without the helper.
+pub fn add(game: &Game, m: &Mod) -> Result<()> {
+    let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
+        return Ok(());
+    };
+    let list = read_json(&dir.join(LIST))?;
+    let mut known = list["mods"].as_object().cloned().unwrap_or_default();
+    known.remove(&m.id);
+    known.extend(entry(game, m));
+    write_list(&dir, known)
+}
+
+fn write_list(dir: &Path, mods: Map<String, Value>) -> Result<()> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let made = now.map_or(0, |t| t.as_secs());
+    // Whoever turned the switch on agreed for this PC, as long as nobody can be asked in the game.
+    let list = json!({"format": FORMAT, "made": made, "agree": true, "mods": mods});
+    let what = "Could not write the list of mods for agreed lobbies";
+    write_json(&dir.join(LIST), &list, what)
+}
+
+/// What the helper needs to know about a mod. Those that never ask are in the list too, because
+/// players should see everything that runs in a match, and not only what waits for their answer.
+fn entry(game: &Game, m: &Mod) -> Option<(String, Value)> {
+    let dir = mods::path_of(game, m);
+    let manifest = read_json(&dir.join("mod.json")).ok()?;
+    let left_alone = NEVER.iter().any(|n| m.id.eq_ignore_ascii_case(n));
+    let kind = match manifest[LABEL].as_str() {
+        _ if left_alone => "never",
+        Some(kind @ ("visual" | "host" | "everyone")) => kind,
+        // Nobody said, so it counts as needed on every PC.
+        None if manifest[LABEL].is_null() => "",
+        // Also for a word we don't know: it may mean no.
+        _ => "never",
+    };
+    let record = online::look(&dir);
+    let about = json!({
+        "name": m.name,
+        "version": m.version,
+        "print": record.print.get(..PRINT)?,
+        "kind": kind,
+        "asks": asks(&record),
+        "reached": reached(&record),
+        "page": m.source.as_ref().map_or(0, |s| s.mod_id),
+    });
+    Some((m.id.clone(), about))
+}
+
+/// 1 if the mod asks whether it is online, 0 if not, 2 if that can't be told.
+fn asks(record: &Record) -> u8 {
+    match record.answer {
+        Answer::Asks => 1,
+        Answer::NotFound => 0,
+        Answer::CantTell => 2,
+    }
+}
+
+/// Whether our answer gets to the mod. One that only looks at the network state itself doesn't
+/// hear it, so nobody should be told that it runs.
+fn reached(record: &Record) -> bool {
+    let asks_us = |form| matches!(form, Form::Call | Form::ByName | Form::Unclear);
+    record.answer != Answer::Asks || record.uses.iter().any(|u| asks_us(u.form))
+}
+
+/// It does nothing without a game started just before, so a failure doesn't matter.
+pub fn clean(game: &Game) {
+    if let Some(dir) = folder(game).filter(|d| is_ours(d)) {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mods::tests::{add as put, game};
+
+    const ASKS: &str = "extends Node\nvar _api\nfunc _mod_init(api):\n\t_api = api\nfunc _process(_d):\n\tif _api.is_online_mp():\n\t\treturn\n";
+
+    fn asking(root: &Path, id: &str, label: &str) {
+        put(root, id, "");
+        fs::write(root.join(id).join("main.gd"), ASKS).unwrap();
+        let mut manifest = read_json(&root.join(id).join("mod.json")).unwrap();
+        if !label.is_empty() {
+            manifest[LABEL] = json!(label);
+        }
+        write_json(&root.join(id).join("mod.json"), &manifest, "x").unwrap();
+    }
+
+    fn listed(g: &Game) -> Value {
+        read_json(&folder(g).unwrap().join(LIST)).unwrap()["mods"].clone()
+    }
+
+    #[test]
+    fn lists_the_mods_that_ask_and_respects_a_no() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let root = &g.mod_roots[0];
+        let before = |id: &str| fs::read(root.join(id).join("main.gd")).unwrap();
+        for (id, label) in [
+            ("older", ""),
+            ("looks", "visual"),
+            ("hosted", "host"),
+            ("refuses", "never"),
+            ("odd", "sometimes"),
+            ("zombie_defilade", ""),
+        ] {
+            asking(root, id, label);
+        }
+        put(root, "silent", "");
+        put(root, "direct", "");
+        let direct = "extends Node\nfunc _process(_d):\n\tif Net.is_client():\n\t\treturn\n";
+        fs::write(root.join("direct/main.gd"), direct).unwrap();
+        fs::write(root.join("silent/main.gd"), "extends Node\n").unwrap();
+        asking(&t.path().join("mods_disabled"), "off", "");
+        prepare(&g).unwrap();
+        let all = listed(&g);
+        assert_eq!(all.as_object().unwrap().len(), 8);
+        let is = |id: &str| (all[id]["kind"].as_str().unwrap(), all[id]["asks"] != 0);
+        assert_eq!([is("older"), is("looks")], [("", true), ("visual", true)]);
+        assert_eq!([is("hosted"), is("silent")], [("host", true), ("", false)]);
+        for id in ["refuses", "odd", "zombie_defilade"] {
+            assert_eq!(is(id).0, "never");
+        }
+        assert_eq!(all["hosted"]["print"].as_str().unwrap().len(), PRINT);
+        assert_eq!(all["direct"]["reached"], false);
+        assert_eq!(all["older"]["reached"], true);
+        assert_eq!(before("older"), ASKS.as_bytes(), "no mod's file changes");
+
+        // The helper itself never shows, and goes again without a trace.
+        assert!(mods::list(&g).iter().all(|m| m.id != FOLDER));
+        fs::write(folder(&g).unwrap().join("state-12.json"), "{}").unwrap();
+        clean(&g);
+        assert!(!folder(&g).unwrap().exists());
+    }
+
+    #[test]
+    fn a_mod_loaded_later_is_added() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        asking(&g.mod_roots[0], "late", "");
+        let m = mods::list(&g).remove(0);
+        // A game without the helper.
+        add(&g, &m).unwrap();
+        assert!(!folder(&g).unwrap().exists());
+        mods::set_enabled(&g, 0, "late", true, false).unwrap();
+        prepare(&g).unwrap();
+        assert_eq!(listed(&g), json!({}));
+        mods::set_enabled(&g, 0, "late", false, true).unwrap();
+        add(&g, &m).unwrap();
+        assert_eq!(listed(&g)["late"]["name"], "late");
+    }
+
+    #[test]
+    fn someone_elses_folder_with_this_name_is_kept() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        prepare(&g).unwrap();
+        fs::write(folder(&g).unwrap().join("more.gd"), "extends Node").unwrap();
+        clean(&g);
+        assert!(folder(&g).unwrap().is_dir());
+        assert_eq!(mods::list(&g).len(), 1);
+        prepare(&g).unwrap();
+        assert!(t.path().join("mods_removed").is_dir() && mods::list(&g).is_empty());
+    }
+}

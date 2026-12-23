@@ -2,6 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod command;
+#[cfg(feature = "lobby-mods")]
+mod lobby;
 mod splash;
 
 #[cfg(feature = "github")]
@@ -123,6 +125,9 @@ struct Settings {
     add_from: Option<PathBuf>,
     /// Mods the person keeps although Nexus Mods took them down, as `kept_name` writes them.
     kept: Vec<String>,
+    /// "Allow Multiplayer Mods", only in development builds.
+    #[cfg(feature = "lobby-mods")]
+    multiplayer_mods: bool,
 }
 
 impl Default for Settings {
@@ -133,6 +138,8 @@ impl Default for Settings {
             splash: true,
             add_from: None,
             kept: vec![],
+            #[cfg(feature = "lobby-mods")]
+            multiplayer_mods: false,
         }
     }
 }
@@ -1291,6 +1298,11 @@ fn start_game(
         game,
         || spawn_guard(config_dir, game, early),
         || {
+            // As late as this, so that only this one game finds it. A failed start takes it out.
+            #[cfg(feature = "lobby-mods")]
+            if read_settings_in(config_dir).multiplayer_mods {
+                dmm_core::lobby::prepare(game)?;
+            }
             let link = format!("steam://rungameid/{APP_ID}");
             tauri_plugin_opener::open_url(link, None::<&str>).map_err(|e| e.to_string())
         },
@@ -1536,6 +1548,8 @@ fn main() {
     let builder = tauri::Builder::default();
     #[cfg(feature = "github")]
     let builder = builder.manage(arrived);
+    #[cfg(feature = "lobby-mods")]
+    let builder = builder.plugin(lobby::toggle());
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -1558,6 +1572,10 @@ fn main() {
             update_outcome,
             set_check_updates,
             set_splash,
+            #[cfg(feature = "lobby-mods")]
+            lobby::multiplayer_mods,
+            #[cfg(feature = "lobby-mods")]
+            lobby::set_multiplayer_mods,
             changelog,
             open_mod_page,
             find_on_nexus,

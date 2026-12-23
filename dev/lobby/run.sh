@@ -1,0 +1,46 @@
+#!/bin/sh
+# Tries mods in agreed lobbies (crates/dmm-core/lobby, only in development builds) with three
+# copies of a made-up game on this PC, in a release build of Godot like the game's own, with DefiladeSE:
+#   dev/lobby/run.sh <Godot 4.7.1 editor> <release template> <unpacked DefiladeSE folder>
+# DefiladeSE isn't in this repository. Everything happens in a temporary folder.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+mkdir -p "$dir/sync" "$dir/tmp"
+cargo build -q --manifest-path "$here/../../Cargo.toml" -p dmm-core --features lobby-mods --example lobby_mods
+put=${CARGO_TARGET_DIR:-$here/../../target}/debug/examples/lobby_mods
+cp -r "$here/project" "$dir/project"
+HOME="$dir/home" "$1" --headless --path "$dir/project" --export-pack Linux "$dir/game.pck" >"$dir/export.log" 2>&1 || cat "$dir/export.log"
+for who in host friend stranger; do
+  mkdir -p "$dir/$who/home"
+  cp "$2" "$dir/$who/game"
+  chmod +x "$dir/$who/game"
+  cp "$dir/game.pck" "$dir/$who/game.pck"
+  cp -r "$here/mods" "$dir/$who/mods"
+  cp -r "$3" "$dir/$who/mods/DefiladeSE"
+  # What tells the manager that this is the game's folder.
+  touch "$dir/$who/Defilade.exe" "$dir/$who/Defilade.pck"
+done
+echo '# newer' >> "$dir/friend/mods/differs/main.gd"
+for who in host friend; do
+  APPDATA="$dir/$who/appdata" "$put" "$dir/$who"
+  # So that nobody waits long for the one who never answers.
+  sed -i 's/^const PATIENCE_MS := .*/const PATIENCE_MS := 3000/' "$dir/$who/mods/dmm_lobby/main.gd"
+done
+unset XDG_DATA_HOME
+for who in host friend stranger; do
+  (
+    code=0
+    HOME="$dir/$who/home" TMPDIR="$dir/tmp" timeout 100 "$dir/$who/game" --headless -- --who=$who --sync="$dir/sync" >"$dir/$who.log" 2>&1 || code=$?
+    echo $code >"$dir/$who.code"
+  ) &
+done
+wait
+bad=0
+for who in host friend stranger; do
+  grep -E "^(ok|FAILED|$who:)|SCRIPT ERROR|Parse Error" "$dir/$who.log" || true
+  [ "$(cat "$dir/$who.code")" = 0 ] || { bad=1; echo "$who ended with $(cat "$dir/$who.code")"; tail -20 "$dir/$who.log"; }
+done
+[ -z "$(ls "$dir/tmp/dmm-lobby" 2>/dev/null)" ] || { bad=1; echo "FAILED  cards were left behind"; }
+exit $bad
