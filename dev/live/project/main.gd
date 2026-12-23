@@ -56,6 +56,15 @@ func _ready() -> void:
 	_check("when the manager gives up", await _ask("given_up", "given_up", "hold") == "" and "given_up" in _off() and await _ask("given_up", "given_up", "release") == "" and not "given_up" in _off())
 	_check("the player's own choice stays", await _ask("switched", "switched", "hold") == "" and await _ask("switched", "switched", "release") == "" and "switched" in _off())
 	Lobby.i.lobby = 0
+	var look: Gradient = load("res://look.tres")
+	_pack("looks", "look.tres", '[gd_resource type="Gradient" format=3]\n\n[resource]\noffsets = PackedFloat32Array(0, 0.75)\n')
+	_turn_on("looks")
+	_check("a file the game already uses is loaded again", await _ask("looks") == "" and is_equal_approx(look.offsets[1], 0.75) and _later() == false)
+	var rule = load("res://scripts/rule.gd")
+	rule.kept = "something"
+	_pack("rules", "scripts/rule.gd", "extends RefCounted\nstatic var kept := \"nothing\"\nstatic func says() -> String:\n\treturn \"new\"\n")
+	_turn_on("rules")
+	_check("a script isn't, and the manager is told", await _ask("rules") == "" and rule.kept == "something" and rule.says() == "old" and _later() == true)
 	_turn_on("broken")
 	var said := await _ask("broken")
 	_check("a mistake is told and leaves nothing behind", "main.gd" in said and not se.mods.has("broken") and not "broken" in se.mod_order)
@@ -76,6 +85,19 @@ func _after_an_update() -> void:
 	_check("and refuses", "updated" in await _ask("late") and not _runs("late"))
 	_check("the pages still work", await _tell({"do": "press", "mod": "paged", "key": "add", "row": "x1"}) == "")
 	_done()
+
+func _later():
+	return JSON.parse_string(FileAccess.get_file_as_string(mods.path_join("dmm_live/answer.json"))).later
+
+# The second file keeps Godot from going to the exported version of the first.
+func _pack(id: String, file: String, text: String) -> void:
+	var zip := ZIPPacker.new()
+	zip.open(mods.path_join("../mods_disabled").path_join(id).path_join("files.zip"))
+	for part in [[file, text], [file + ".remap", '[remap]\n\npath="res://%s"\n' % file]]:
+		zip.start_file(part[0])
+		zip.write_file(part[1].to_utf8_buffer())
+		zip.close_file()
+	zip.close()
 
 func _state() -> String:
 	return JSON.parse_string(FileAccess.get_file_as_string(mods.path_join("dmm_live/state.json"))).problem

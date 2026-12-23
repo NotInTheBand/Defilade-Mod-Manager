@@ -65,6 +65,8 @@ There is one exception: a mod that is off can be loaded while Defilade runs. Go 
 
 You can also add new mods while it runs, and newer versions of mods that are off. They are checked as always, and you're asked about anything that reaches beyond the game. For that, the manager's window has to stay open from **Play** on. Turning mods off and updating ones that are on still needs the game closed. If an update of Defilade or DefiladeSE takes away something that loading needs, the manager says so and you restart the game instead.
 
+If a mod brings pictures, sounds or models that replace the game's, those change right away. Replaced scripts of the game only count from the next start, and the manager tells you.
+
 A mod loaded this way comes after the others until the next start, whatever its place in the list. If it changes the same thing as another mod, restart Defilade before you play with it.
 
 Mods are scripts that run with the same access to your computer as the game. Only install ones you trust, and see [what the check tells you](#what-a-mod-can-do).
