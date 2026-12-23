@@ -7,6 +7,7 @@ extends RefCounted
 
 const LOBBY := "res://scripts/core/net_lobby.gd"
 const DOOR := "res://scripts/core/lobby_door.gd"
+const QUICK := "res://scripts/core/quick_match.gd"
 const NEEDS := ["link", "lobby", "owner_id", "members", "state", "lines"]
 const LINK_NEEDS := ["my_id"]
 const LINK_CALLS := ["member_data", "set_member_data", "lobby_data"]
@@ -19,6 +20,7 @@ var problem := ""                    # what an update of the game took away. The
 var _lb: Node
 var _link: Node
 var _door: Script
+var _quick: Script
 var _hiding := false
 
 
@@ -34,6 +36,7 @@ func find() -> bool:
 	if not is_instance_valid(lb) or not is_instance_valid(lb.get("link")):
 		return false                 # not there yet, or no Steam
 	_door = load(DOOR) if ResourceLoader.exists(DOOR) else null
+	_quick = load(QUICK) if ResourceLoader.exists(QUICK) else null
 	for name in NEEDS:
 		if not name in lb:
 			problem = "net_lobby.gd: " + name
@@ -47,6 +50,8 @@ func find() -> bool:
 		problem = "net_lobby.gd: name_of, say, changed or lobby_message"
 	if _door == null or not _door.get_script_method_list().any(func(m): return m.name == "lets_sit"):
 		problem = "lobby_door.gd: lets_sit"
+	if _quick != null and not _quick.get_script_method_list().any(func(m): return m.name == "is_room"):
+		problem = "quick_match.gd: is_room"
 	if problem != "":
 		return false
 	_lb = lb
@@ -65,10 +70,10 @@ func let_go() -> void:
 	_link = null
 
 
-## 0 outside of a normal lobby. The Scenario Box compares mods in its own lobbies, and whoever is
-## still at the password door isn't in.
+## 0 outside of a normal lobby. The Scenario Box compares mods in its own lobbies, a quick match
+## brings strangers together who should just play, and whoever is still at the password door isn't in.
 func lobby() -> int:
-	if not find() or int(_lb.lobby) == 0 or _link.lobby_data(_lb.lobby, "game") != "defilade" or not _is_in(me()):
+	if not find() or int(_lb.lobby) == 0 or _link.lobby_data(_lb.lobby, "game") != "defilade" or _is_quick() or not _is_in(me()):
 		return 0
 	return int(_lb.lobby)
 
@@ -123,6 +128,10 @@ func hide_lines(asker: int) -> void:
 	_hiding = true
 	_lb.changed.emit()
 	_hiding = false
+
+
+func _is_quick() -> bool:
+	return _quick != null and _quick.is_room(_lb) == true
 
 
 func _is_in(id: int) -> bool:

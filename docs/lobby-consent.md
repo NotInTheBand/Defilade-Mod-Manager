@@ -29,7 +29,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
 
 Our companion writes short texts beside its player in the lobby (Steam's member data; it never writes the lobby's own
 data, which belongs to the game). Strangers write them too, so everything is checked and cut by `consent.gd`. It keeps out
-of The Scenario Box's lobbies, which compare mods themselves.
+of The Scenario Box's lobbies, which compare mods themselves, and of quick matches: nobody is asked there, and single
+player mods stay off.
 
 | Key | Value |
 | --- | --- |
@@ -115,4 +116,4 @@ PICTURES=<folder> godot --path dev/consent window.tscn
 ## Not tried yet
 
 The real game and Steam. To look at first: whether the small button lies over something of the game's lobby page, whether a
-quick match counts as a normal lobby (it shouldn't ask strangers there), and how fast Steam passes the marks on.
+quick match really stays without a question, and how fast Steam passes the marks on.
