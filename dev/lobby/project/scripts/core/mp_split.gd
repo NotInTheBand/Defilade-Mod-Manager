@@ -6,3 +6,4 @@ static var child := false
 static var owner_joining := false
 var active := false
 var child_pid := 0
+var nonce := ""

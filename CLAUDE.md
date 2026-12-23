@@ -46,9 +46,9 @@ Asked for by the user in December 2026: mods that hold back online should run in
 - A test build with it: `npx tauri build --no-bundle -- --features lobby-mods`. Don't give it to players.
 - How it works: DefiladeSE gives each mod an object of its own to ask things (`_api_script`). The helper `mods/dmm_lobby` puts a version of that in place whose `is_online_mp()` asks it first, by mod id. No script of a mod is changed, in memory or on disk, and however a mod wraps the question, it ends up there. A mod that reads the game's network state itself isn't reached. DefiladeSE's own `is_online_mp()` keeps telling the truth. Never change that, the game's checks or anything of Steam.
 - `judge` in `main.gd` is the only place that decides. One missing or withdrawn yes is enough for the truth. It looks at who is in the match in every frame in which a mod asks, so somebody who comes in ends it at once.
-- For now a yes can only come from a second copy on the same PC, through cards in the folder for temporary files, bound to the connection's number. The host's battle in a process of its own always hears the truth.
+- In a normal lobby `asking.gd` asks everybody. The host's window decides, the others follow what it leaves beside its player, and the battle's own process gets it in a file (`docs/lobby-consent.md`, "In the match"). That process has no lobby, so without a fresh file it hears the truth. Without a lobby, a yes can only come from a second copy on the same PC, through cards in the folder for temporary files, bound to the connection's number.
 - `lobby_mods` in a mod's `mod.json`: `visual`, `host`, `everyone` or `never`. Nothing means `everyone`. The Undead counts as `never`.
-- `dev/lobby/run.sh` tries it with three copies of a made-up game. Not tried in the real game (December 2026).
+- `dev/lobby/run.sh` tries it with copies of a made-up game, by address and from a lobby with the battle in a process of its own. Not tried in the real game (December 2026).
 
 ## How Defilade modding works
 

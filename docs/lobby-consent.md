@@ -37,6 +37,7 @@ of The Scenario Box's lobbies, which compare mods themselves.
 | `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if there are too many: then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_round` | On the asker: 8 letters, new after every match |
+| `dmm_match` | On the host during a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided there |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
 
 - **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up
@@ -65,8 +66,8 @@ question covers what is there now: same round, no other people, no other mods.
 | `lobby_line.gd` | The only file that touches the game's lobby. No searching, no lobby data, no connection |
 | `consent_page.gd` | The pop-up and the small button that opens it again |
 | `asking.gd` | A node that puts these and the chat together. `main.gd` adds it |
-| `chat_consent.gd` | Question, answers and confirmation in chat. Plain data in and out. Not in this folder yet |
-| `main.gd` | Whether the lobby is good or bad for mods, and what mods hear. Not in this folder yet |
+| `chat_consent.gd` | Question, answers and confirmation in chat. Plain data in and out |
+| `main.gd` | Whether the lobby is good or bad for mods, and what mods hear. See "In the match" |
 
 ### For `main.gd`
 
@@ -102,9 +103,22 @@ The pop-up shows a button "Get missing mods" when `missing()` isn't empty and so
 `asking.get_missing` (signal, with that list). Afterwards `main.gd` calls `set_mods` again. The pop-up steps aside while
 another window of ours is open: `asking.aside(true)`, and `false` to come back.
 
+## In the match
+
+`main.gd` decides once a match from the lobby runs.
+
+- The host's window decides, and the others follow `dmm_match`. A joined player's own answers have to be complete as well.
+  If the host has no companion, single player mods stay off for everybody.
+- The host's battle mostly runs in a process of its own, without a lobby. The window hands it the outcome in
+  `<folder for temporary files>/dmm-lobby/<nonce>.battle`, named after the match, again every second. The battle hears the
+  truth without that file, when it is older than 60 seconds, and when more players are connected than were in the lobby.
+- Where a mod runs: `host` only where the battle runs, `visual` and the others in every window that has them and in the battle.
+- If somebody comes in, mods go off. If they haven't gone again after 20 seconds, that holds for the rest of the match.
+
 ## Trying it
 
-Both need nothing from the game. `rules.gd` puts several made-up PCs in one lobby, and `window.tscn` runs the pop-up with a
+`dev/lobby/run.sh` plays whole matches with DefiladeSE and made-up copies of the game, also one from a lobby. The others need nothing
+from the game. `rules.gd` puts several made-up PCs in one lobby, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures.
 
 ```
