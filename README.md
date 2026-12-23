@@ -59,6 +59,8 @@ For a test build of the newest code, open the latest successful run on the [Acti
 
 Close the game before you change mods. The game reads them when it starts, and DefiladeSE can overwrite changes made while it is running.
 
+There is one exception: a mod that is off can be loaded while you play. Go to Defilade's main menu, leave any lobby, open the mod in the manager and press **Load now**. Your other mods keep running, and this one stays on for the next time too. Most mods then count from your next battle. The game has to be started with **Play**. Nobody has tried this with the real game yet. Turning mods off, updating them and adding new ones still needs the game closed.
+
 Mods are scripts that run with the same access to your computer as the game. Only install ones you trust, and see [what the check tells you](#what-a-mod-can-do).
 
 ### What a mod can do

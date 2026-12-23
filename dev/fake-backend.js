@@ -159,7 +159,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
       guarded: running, report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
@@ -239,6 +239,12 @@ const commands = {
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, id === "smoke" ? "Better Smoke" : "Input Helper", "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
+  load_now: ({ key }) => {
+    const mod = find({ key });
+    if (mod.id === "maps") throw `${mod.name} wasn't loaded. Go to Defilade's main menu first. In a battle, only some units would get the change.`;
+    mod.active_folder = mod.enabled = true;
+    return false;
+  },
   set_all_enabled: change((a) => { for (const m of a.keys.map((key) => find({ key }))) m.active_folder = a.enabled; }),
   remove: change((a) => { const m = find(a); mods = mods.filter((x) => x !== m); }),
   mod_settings: (a) => find(a).settings,

@@ -19,6 +19,7 @@ pub mod game;
 pub mod install;
 pub mod keys;
 pub mod later;
+pub mod live;
 mod lookalike;
 mod mac;
 pub mod manager;

@@ -15,7 +15,7 @@ use dmm_core::{
     game::{Game, APP_ID},
     install, keys,
     later::Slow,
-    manager, mistakes,
+    live, manager, mistakes,
     mods::{self, Mod},
     names::{self, Affected, Hits, Reference, Show},
     nexus::{self, Source, Trouble},
@@ -143,6 +143,8 @@ struct View {
     damaged: Vec<&'static str>,
     /// The game is open, so mods can't be changed now.
     running: bool,
+    /// Mods can be loaded into the game that is running.
+    live: bool,
     /// A game with mods is starting, running or being cleaned up after.
     guarded: bool,
     /// The last game with mods.
@@ -257,6 +259,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
         running,
+        live: running && guarded && game.as_ref().is_some_and(live::is_there),
         guarded,
         report: game.as_ref().and_then(|g| report::last(g, &mods)),
         switches: game.as_ref().map(settings::switches).unwrap_or_default(),
@@ -545,6 +548,25 @@ fn refuse_while_running(game: &Game) -> Result<()> {
         return Err("Close Defilade first. It reads mods when it starts, and can overwrite changes made while it runs.".into());
     }
     Ok(())
+}
+
+/// Loads a mod into the running game. True if a part of it only starts with the next one.
+#[tauri::command(async)]
+fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<bool> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    if !session::game_running(game.build) || !session::guarded(&game) {
+        return Err("Start Defilade with Play here first".into());
+    }
+    let m = find_mod(&game, &key)?;
+    let findings = check::folder(&mods::path_of(&game, &m));
+    let trusted = Trusted::read(&config_dir(&app)?.join(TRUSTED));
+    if !trusted.covers(&m.id, &findings) {
+        // The list of what was accepted can't change during a game, because mods could do it then.
+        return Err(format!("{} can do things outside the game that you haven't accepted yet. Close Defilade, turn it on here, and you are asked.", m.name));
+    }
+    let m = live::load(&game, &key)?;
+    Ok(live::needs_restart(&game, &m))
 }
 
 #[tauri::command(async)]
@@ -1291,6 +1313,7 @@ fn main() {
             scan_mods,
             install_mods,
             set_all_enabled,
+            load_now,
             remove,
             reorder,
             mod_settings,

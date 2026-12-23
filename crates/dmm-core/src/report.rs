@@ -239,6 +239,8 @@ pub(crate) struct Seen {
     pub beside: beside::Changes,
     /// What is different in the mods.
     pub altered: altered::Changes,
+    /// Folder names of mods that the player loaded meanwhile. Mods can write to that list.
+    pub loaded: Vec<String>,
     /// What was set to run later.
     pub later: later::Changes,
     /// What was done to the list of accepted warnings.
@@ -256,6 +258,7 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
         changed,
         beside,
         altered,
+        loaded,
         later,
         accepted,
     } = seen;
@@ -285,6 +288,14 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
     let mut notes = String::new();
     if stopped {
         notes.push_str("Ended with the manager's Stop button.\n");
+    }
+    let loaded = mods.iter().filter(|m| loaded.contains(&m.entry));
+    let loaded: Vec<_> = loaded.map(|m| m.name.as_str()).collect();
+    if !loaded.is_empty() {
+        notes.push_str(&format!(
+            "Loaded while you played: {}.\n",
+            loaded.join(", ")
+        ));
     }
     notes.push_str(&changes);
     let text = write_up(
@@ -1090,7 +1101,8 @@ mod tests {
         let later = vec![r"Starts with Windows, odd: C:\odd.exe --key 123".to_string()];
         let seen = Seen {
             played: with_new,
-            altered: before.changes(&g),
+            altered: before.changes(&g, &[]),
+            loaded: vec![],
             later: later::Changes {
                 lines: later.clone(),
                 unread: vec!["Scheduled task".into()],

@@ -13,7 +13,7 @@ use crate::{
     extender::{self, Before, Status},
     game::{Build, Game},
     later::{Later, Slow},
-    mods, names, newest, report,
+    live, mods, names, newest, report,
     saves::{self, LeftOut},
     Result,
 };
@@ -239,6 +239,7 @@ fn restore(game: &Game) -> Result<()> {
     let ours = marker.as_ref().is_some_and(|m| m.is_file());
     extender::disarm(game, !ours)?;
     closing::clean(game);
+    live::clean(game);
     if let Some(m) = marker {
         let _ = fs::remove_file(m);
     }
@@ -267,6 +268,7 @@ pub fn play(
     mark(game)?;
     // Mods also run without it.
     let _ = closing::prepare(game);
+    let _ = live::prepare(game);
     let started = extender::arm(game)
         .and_then(|()| spawn_guard())
         .and_then(|()| launch());
@@ -346,6 +348,7 @@ pub fn guard(dir: &Path, accepted: Option<&Path>, early: Option<Slow>) -> Result
     // the above. The window goes on watching until the marker is gone.
     let stopped = take_stopped(&game);
     if let Some((started, build)) = first.into_inner() {
+        let loaded = live::loaded(&game);
         let _ = names::played(&game, build.as_deref());
         let seen = report::Seen {
             started,
@@ -355,7 +358,8 @@ pub fn guard(dir: &Path, accepted: Option<&Path>, early: Option<Slow>) -> Result
             stopped,
             changed,
             beside: beside.changes(&game),
-            altered: altered.changes(&game),
+            altered: altered.changes(&game, &loaded),
+            loaded,
             later: later.changes(started),
             accepted: accepted.into_inner().map(|a| a.changed).unwrap_or_default(),
         };
