@@ -153,6 +153,12 @@ function keepFocus(redraw) {
 }
 
 // What a mod can do beyond the game that the person hasn't accepted yet.
+// What a mod can do, and with what, such as the name of a server. `fresh` is what an update adds.
+function canDo(finding, fresh = []) {
+  const all = [...fresh, ...finding.details.filter((d) => !fresh.includes(d))];
+  const more = all.length > 3 ? ` and ${all.length - 3} more` : "";
+  return `${finding.text}${all.length ? `: ${all.slice(0, 3).join(", ")}${more}` : ""}`;
+}
 const unasked = (found) => (found && !found.trusted ? found.findings.filter((f) => f.asks) : []);
 const checkOf = (mod) => checks.mods.get(placeOf(mod));
 const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
@@ -164,7 +170,7 @@ async function setAllEnabled(mods, enabled, done) {
   const down = enabled ? mods.filter(takenDown) : [];
   const doubtful = mods.filter((m) => risky.includes(m) || down.includes(m));
   if (doubtful.length) {
-    const what = (mod) => unasked(checkOf(mod)).map((f) => `it ${lowerFirst(f.text)}`).join("; ");
+    const what = (mod) => unasked(checkOf(mod)).map((f) => `it ${lowerFirst(canDo(f))}`).join("; ");
     const why = (mod) => {
       const { said, more } = takenDown(mod) ?? {};
       const nexus = said && (mods.length === 1 ? `${said} this mod. ${more}` : `${said} it.`);
@@ -400,7 +406,11 @@ function review({ mods, failed, other }) {
         el("span", "what", el("b", "", mod.name, mod.version && el("span", "muted", ` ${mod.version}`)), el("small", "", mod.file),
           mod.changes && el("small", "", changesOf(mod)),
           pages && el("small", "warn", icon("warn"), el("span", "", `Your copy is from Nexus Mods page ${pages[0]}, and this one is from page ${pages[1]}. Check that it is the mod you want.`)),
-          ...found.map((f) => el("small", "warn", icon("warn"), el("span", "", `${mod.changes?.new_kinds.includes(f.kind) ? "New in this version: " : ""}${f.text} (${f.places.join("; ")})`)))),
+          ...found.map((f) => {
+            const fresh = (mod.changes?.new_details ?? []).filter(([kind]) => kind === f.kind).map(([, what]) => what);
+            const isNew = fresh.length || mod.changes?.new_kinds.includes(f.kind);
+            return el("small", "warn", icon("warn"), el("span", "", `${isNew ? "New in this version: " : ""}${canDo(f, fresh)} (${f.places.join("; ")})`));
+          })),
         el("span", "flags", repeat, known, !repeat && !known && el("span", "muted", "New"))));
     li.title = mod.path;
     return li;
@@ -782,7 +792,7 @@ function checkSection(mod) {
   if (!found) section.append(el("p", "muted", "Checking its files…"));
   else if (!found.findings.length) section.append(el("p", "", "Nothing found that reaches beyond the game."));
   else section.append(el("ul", "can", ...found.findings.map((f) =>
-    el("li", f.asks && !found.trusted ? "warn" : "", icon(f.asks ? "warn" : "info"), el("span", "", f.text, el("small", "", f.places.join("; ")))))));
+    el("li", f.asks && !found.trusted ? "warn" : "", icon(f.asks ? "warn" : "info"), el("span", "", canDo(f), el("small", "", f.places.join("; ")))))));
   if (unasked(found).length) {
     const accept = button("trust", "", () => run(() => trust(mod)), icon("tick"), "I trust this mod");
     accept.disabled = view.running;
