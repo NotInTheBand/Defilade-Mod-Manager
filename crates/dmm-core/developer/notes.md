@@ -38,6 +38,12 @@ that says where to look for what. It also says how sure each part is, and how to
 
 Events for `api.on`: {events}. Any other name is accepted without a word, and never fires unless a mod emits it.
 
+## A page in the mod manager
+
+The mod can have its own page in Defilade Mod Management, with values, tables, buttons and its settings, from one data
+file, `manager_page.json`. Only add one if the person wants it. The guide, with every name that is allowed:
+https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/main/docs/mod-pages.md. If you can't open it, ask the person for it.
+
 ## What goes wrong most
 
 - An event passes one value. `setting_changed` passes one Dictionary with `mod_id`, `key` and `value`. A function

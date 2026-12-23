@@ -9,6 +9,7 @@ const FILES = {
   "/main.js": ["../ui/main.js", "text/javascript"],
   "/developer.js": ["../ui/developer.js", "text/javascript"],
   "/clashes.js": ["../ui/clashes.js", "text/javascript"],
+  "/pages.js": ["../ui/pages.js", "text/javascript"],
   "/splash.html": ["../ui/splash.html", "text/html"],
   "/splash.css": ["../ui/splash.css", "text/css"],
   "/splash.js": ["../ui/splash.js", "text/javascript"],

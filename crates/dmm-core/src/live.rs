@@ -9,7 +9,8 @@ use crate::{
     game::Game,
     mods::{self, read_json, Mod},
     order::Key,
-    text::one_line,
+    settings::{self, Kind},
+    text::{json_from_godot, one_line},
     write_json, Result,
 };
 use serde_json::{json, Value};
@@ -22,6 +23,12 @@ pub(crate) const FOLDER: &str = "dmm_live";
 const SCRIPT: &str = include_str!("../live/main.gd");
 const REQUEST: &str = "request.json";
 const ANSWER: &str = "answer.json";
+/// For pages: what the manager asks, the answer, and what mods want to show.
+const PAGE_REQUEST: &str = "page.json";
+const PAGE_ANSWER: &str = "page_answer.json";
+const SHOWN: &str = "shown.json";
+/// The helper looks every 0.4 seconds, but not while the game loads a battle.
+const PAGE_PATIENCE: Duration = Duration::from_secs(6);
 /// A large mod can hold the game up for a while.
 const PATIENCE: Duration = Duration::from_secs(20);
 /// Far more than anyone loads in one game.
@@ -46,9 +53,10 @@ fn manifest() -> Value {
 /// True only for exactly what we wrote. Anything else with this name has to stay visible.
 pub(crate) fn is_ours(dir: &Path) -> bool {
     let known = |e: fs::DirEntry| {
-        ["mod.json", "main.gd", REQUEST, "request.json.tmp", ANSWER]
-            .iter()
-            .any(|n| e.file_name() == *n)
+        let ours = [REQUEST, ANSWER, PAGE_REQUEST, PAGE_ANSWER, SHOWN];
+        let name = e.file_name().to_string_lossy().into_owned();
+        let name = name.strip_suffix(".tmp").unwrap_or(&name);
+        ["mod.json", "main.gd"].contains(&name) || ours.contains(&name)
     };
     dir.file_name().is_some_and(|n| n == FOLDER)
         && fs::read_dir(dir).is_ok_and(|mut d| d.all(|e| e.is_ok_and(known)))
@@ -154,18 +162,7 @@ fn ask(dir: &Path, m: &Mod, patience: Duration) -> Result<()> {
     let mut loaded = names(&last);
     let mut asked = json!({"number": number, "id": m.id, "folder": m.entry, "loaded": loaded});
     write_json(&request, &asked, what)?;
-    let begun = Instant::now();
-    let said = || {
-        let said = read_json(&answer).ok()?;
-        (said["number"].as_u64() == Some(number))
-            .then(|| said["problem"].as_str().map(String::from))
-    };
-    let mut found = said();
-    while found.is_none() && begun.elapsed() < patience {
-        std::thread::sleep(Duration::from_millis(100));
-        found = said();
-    }
-    match found.flatten().as_deref() {
+    match wait(&answer, number, patience).as_deref() {
         Some("") => {
             loaded.push(m.entry.clone());
             asked["loaded"] = json!(loaded);
@@ -184,6 +181,100 @@ fn ask(dir: &Path, m: &Mod, patience: Duration) -> Result<()> {
             let _ = write_json(&request, &asked, what);
             Err(format!("Defilade didn't answer, so {} wasn't loaded. Wait until you see the main menu, and try again.", m.name))
         }
+    }
+}
+
+/// What a mod in the running game wants to show on its page. Mods can write to this, so it is
+/// only good for showing.
+pub(crate) fn shown(game: &Game, id: &str) -> serde_json::Map<String, Value> {
+    let read = || {
+        let file = folder(game).filter(|d| is_ours(d))?.join(SHOWN);
+        if fs::metadata(&file).ok()?.len() > 4 * 1024 * 1024 {
+            return None;
+        }
+        let text = json_from_godot(&fs::read(file).ok()?);
+        let mut all: Value = serde_json::from_str(&text).ok()?;
+        match all.get_mut(id)?.take() {
+            Value::Object(of_mod) => Some(of_mod),
+            _ => None,
+        }
+    };
+    read().unwrap_or_default()
+}
+
+/// Changes a setting in the running game, the way its F9 menu does. The game saves it.
+pub fn set(game: &Game, key: &Key, setting: &str, value: Value) -> Result<()> {
+    let (id, known) = settings::one(game, key, setting)?;
+    let value = known.accept(value)?;
+    let kind = known.kind;
+    tell(
+        game,
+        json!({"do": "set", "mod": id, "key": setting, "value": value, "kind": kind}),
+    )
+}
+
+/// Back to the defaults that are known. The game keeps a value for every setting, so one with
+/// another default can only be reset while it is closed.
+pub fn reset(game: &Game, key: &Key, setting: Option<&str>) -> Result<()> {
+    let known = settings::list(game, key)?.into_iter();
+    let known = known.filter(|s| s.changed && setting.is_none_or(|k| k == s.key));
+    for s in known {
+        set(game, key, &s.key, s.default.unwrap_or_default())?;
+    }
+    Ok(())
+}
+
+/// Presses a button that the mod has in the F9 menu.
+pub fn action(game: &Game, key: &Key, setting: &str) -> Result<()> {
+    let (id, known) = settings::one(game, key, setting)?;
+    if known.kind != Kind::Action {
+        return Err("That isn't a button".into());
+    }
+    tell(game, json!({"do": "action", "mod": id, "key": setting}))
+}
+
+pub(crate) fn press(game: &Game, id: &str, button: &str, row: Option<&str>) -> Result<()> {
+    let row = row.unwrap_or_default();
+    tell(
+        game,
+        json!({"do": "press", "mod": id, "key": button, "row": row}),
+    )
+}
+
+fn tell(game: &Game, mut asked: Value) -> Result<()> {
+    let dir = folder(game).filter(|d| is_ours(d));
+    let dir =
+        dir.ok_or("The game that is running can't hear the manager. Start it with Play here.")?;
+    let request = dir.join(PAGE_REQUEST);
+    let last = read_json(&request).unwrap_or_default();
+    let number = last["number"].as_u64().unwrap_or(0) + 1;
+    asked["number"] = json!(number);
+    write_json(&request, &asked, "Could not reach Defilade")?;
+    match wait(&dir.join(PAGE_ANSWER), number, PAGE_PATIENCE).as_deref() {
+        Some("") => Ok(()),
+        Some(problem) => Err(one_line(problem, 300)),
+        None => {
+            // Nothing may happen later, when nobody expects it any more.
+            let _ = write_json(&request, &json!({"number": number, "do": ""}), "");
+            Err("Defilade didn't answer. It may be loading, so try again in a moment.".into())
+        }
+    }
+}
+
+/// What the helper says about a request, or nothing if it stays silent.
+fn wait(answer: &Path, number: u64, patience: Duration) -> Option<String> {
+    let begun = Instant::now();
+    loop {
+        let said = read_json(answer).unwrap_or_default();
+        if said["number"].as_f64() == Some(number as f64) {
+            if let Some(problem) = said["problem"].as_str() {
+                return Some(problem.into());
+            }
+        }
+        if begun.elapsed() >= patience {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -273,5 +364,53 @@ mod tests {
         assert!(dir.is_dir());
         prepare(&g).unwrap();
         assert!(mods::list(&g).is_empty() && t.path().join("mods_removed").is_dir());
+    }
+
+    #[test]
+    fn settings_and_buttons_reach_the_running_game() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "cam", "");
+        let script = "a.register_setting(\"n\", {\"type\": \"int\", \"default\": 3, \"max\": 9})\na.register_setting(\"go\", {\"type\": \"action\"})";
+        fs::write(g.mod_roots[0].join("cam/main.gd"), script).unwrap();
+        let cam = Key::of(&mods::list(&g)[0]);
+        assert!(set(&g, &cam, "n", json!(4)).unwrap_err().contains("Play"));
+        prepare(&g).unwrap();
+        assert!(shown(&g, "cam").is_empty());
+
+        let dir = folder(&g).unwrap();
+        let next = |problem: &'static str| {
+            let dir = dir.clone();
+            let last = read_json(&dir.join(PAGE_REQUEST)).unwrap_or_default()["number"].clone();
+            std::thread::spawn(move || loop {
+                let asked = read_json(&dir.join(PAGE_REQUEST)).unwrap_or_default();
+                if !asked["number"].is_null() && asked["number"] != last {
+                    // Godot writes some numbers with a decimal point.
+                    let number = asked["number"].as_f64();
+                    let said = json!({"number": number, "problem": problem});
+                    write_json(&dir.join(PAGE_ANSWER), &said, "x").unwrap();
+                    return asked;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            })
+        };
+        let game_said = next("");
+        set(&g, &cam, "n", json!(4.0)).unwrap();
+        let asked = game_said.join().unwrap();
+        assert_eq!(
+            asked,
+            json!({"do": "set", "mod": "cam", "key": "n", "value": 4, "kind": "int", "number": 1})
+        );
+        // Refused before the game hears of it.
+        assert!(set(&g, &cam, "n", json!(10)).is_err() && action(&g, &cam, "n").is_err());
+        let game_said = next("Not now.\u{202e}");
+        assert_eq!(action(&g, &cam, "go").unwrap_err(), "Not now.");
+        assert_eq!(game_said.join().unwrap()["do"], "action");
+
+        fs::write(dir.join(SHOWN), "{\"cam\": {\"men\": 3}, \"x\": 5}").unwrap();
+        assert_eq!(shown(&g, "cam")["men"], 3);
+        assert!(shown(&g, "x").is_empty() && shown(&g, "y").is_empty());
+        clean(&g);
+        assert!(!dir.exists(), "it takes all of its files with it");
     }
 }

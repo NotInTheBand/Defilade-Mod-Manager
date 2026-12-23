@@ -31,6 +31,7 @@ pub mod nexus;
 pub mod notes;
 pub mod order;
 pub mod pack;
+pub mod pages;
 pub mod presets;
 pub mod rehearse;
 pub mod report;

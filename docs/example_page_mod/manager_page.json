@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "title": "Example with a page",
+  "text": "Copy this mod to start your own.",
+  "tabs": [
+    {
+      "title": "Overview",
+      "parts": [
+        {
+          "type": "values",
+          "items": [
+            { "label": "Seconds since the start", "value": { "live": "seconds", "else": "Not running" } },
+            { "label": "In a battle", "value": { "live": "in_battle" } },
+            { "label": "Best time", "value": { "file": "times.json", "at": "best", "else": "None yet" } }
+          ]
+        },
+        { "type": "progress", "label": "To the next note", "value": { "live": "part" }, "max": 60 },
+        {
+          "type": "buttons",
+          "items": [
+            { "label": "Start counting again", "press": "restart" },
+            { "label": "Forget all times", "press": "forget", "confirm": "Forget all saved times? This can't be undone." }
+          ]
+        },
+        { "type": "heading", "text": "Saved times" },
+        {
+          "type": "table",
+          "columns": [
+            { "title": "Time", "from": "seconds" },
+            { "title": "Saved on", "from": "date" }
+          ],
+          "rows": { "file": "times.json", "at": "all" },
+          "button": { "label": "Remove", "press": "remove" },
+          "empty": "Press Start counting again to save the first one."
+        }
+      ]
+    },
+    {
+      "title": "Settings",
+      "parts": [
+        { "type": "settings", "keys": ["announce", "every"] },
+        { "type": "heading", "text": "Everything else" },
+        { "type": "settings" },
+        { "type": "text", "look": "note", "text": "These are the same settings as in the game's F9 menu." }
+      ]
+    }
+  ]
+}
