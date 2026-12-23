@@ -12,7 +12,7 @@ use crate::{
     closing, ctx, exits,
     extender::{self, Before, Status},
     game::{Build, Game},
-    later::Later,
+    later::{Later, Slow},
     mods, names, newest, report,
     saves::{self, LeftOut},
     Result,
@@ -277,14 +277,15 @@ pub fn play(
 }
 
 /// Waits for the game to start and close again, then makes it vanilla. `accepted` is the file
-/// with what the person accepted for each mod, which mods mustn't change.
-pub fn guard(dir: &Path, accepted: Option<&Path>) -> Result<()> {
+/// with what the person accepted for each mod, which mods mustn't change. `early` is from before
+/// Play was pressed.
+pub fn guard(dir: &Path, accepted: Option<&Path>, early: Option<Slow>) -> Result<()> {
     let game = Game::at(dir).ok_or("Defilade isn't in that folder")?;
     // Before `play` hears from us and starts the game, so before any mod runs.
     let before = Before::take(&game);
     let beside = Beside::take(&game);
     let altered = altered::Mods::take(&game);
-    let later = Later::take();
+    let later = Later::take(early);
     let accepted = accepted.map(|file| Accepted::new(file, game_running(game.build)));
     let accepted = RefCell::new(accepted);
     let played = newest::lineup(&game, &mods::list(&game));
@@ -355,7 +356,7 @@ pub fn guard(dir: &Path, accepted: Option<&Path>) -> Result<()> {
             changed,
             beside: beside.changes(&game),
             altered: altered.changes(&game),
-            later: later.changes(),
+            later: later.changes(started),
             accepted: accepted.into_inner().map(|a| a.changed).unwrap_or_default(),
         };
         let _ = report::record(&game, seen);
@@ -682,7 +683,7 @@ mod tests {
             &g,
             || {
                 let dir = g.dir.clone();
-                std::thread::spawn(move || guard(&dir, None));
+                std::thread::spawn(move || guard(&dir, None, None));
                 Ok(())
             },
             || Ok(()),
