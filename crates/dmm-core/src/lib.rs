@@ -20,6 +20,8 @@ pub mod install;
 pub mod keys;
 pub mod later;
 pub mod live;
+#[cfg(feature = "lobby-mods")]
+pub mod lobby;
 mod lookalike;
 mod mac;
 pub mod manager;

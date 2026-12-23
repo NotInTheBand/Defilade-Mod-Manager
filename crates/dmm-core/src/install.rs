@@ -94,6 +94,8 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
             live::FOLDER,
             names::FOLDER,
             snapshots::HELPER_FOLDER,
+            #[cfg(feature = "lobby-mods")]
+            crate::lobby::FOLDER,
         ];
         if !is_plain_name(&m.id)
             || !is_safe_name(&m.id)

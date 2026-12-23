@@ -22,10 +22,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: windows, os: windows-latest, args: "" }
-          - { name: mac, os: macos-latest, args: "--target universal-apple-darwin" }
+          - { name: windows, os: windows-latest, args: "", program: target/release/defilade-mod-manager.exe }
+          - { name: mac, os: macos-latest, args: "--target universal-apple-darwin", program: target/universal-apple-darwin/release/defilade-mod-manager }
           # The oldest supported Ubuntu, so the build also runs on older systems.
-          - { name: linux, os: ubuntu-22.04, args: "" }
+          - { name: linux, os: ubuntu-22.04, args: "", program: target/release/defilade-mod-manager }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
@@ -68,7 +68,18 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked -p dmm-core
       - run: cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
+      # Mods in agreed lobbies, which only development builds have.
+      - run: cargo clippy --locked --workspace --all-targets --features lobby-mods -- -D warnings
+      - run: cargo test --locked -p dmm-core --features lobby-mods lobby
       - run: npx tauri build ${{ matrix.args }} -- --locked
+      # First shows on a program that has it that the search finds it.
+      - name: Check that mods in agreed lobbies are left out
+        shell: bash
+        run: |
+          python=$(command -v python3 || command -v python)
+          cargo build --locked -p dmm-core --features lobby-mods --example lobby_mods
+          $python .github/no-lobby-mods.py --there target/debug/examples/lobby_mods${{ matrix.name == 'windows' && '.exe' || '' }}
+          $python .github/no-lobby-mods.py ${{ matrix.program }}
       # Debian would see 0.6.0-test.3 as newer than 0.6.0, but not 0.6.0~test.3.
       - name: Mark a test version in the .deb
         if: matrix.name == 'linux'
@@ -198,7 +209,9 @@ jobs:
             mac) npx tauri build ${{ matrix.args }} --bundles dmg -- --locked --no-default-features; file=target/universal-apple-darwin/release/bundle/dmg/*.dmg ;;
             linux) npx tauri build --bundles appimage -- --locked --no-default-features; file=target/release/bundle/appimage/*.AppImage ;;
           esac
-          $(command -v python3 || command -v python) .github/nexus-zip.py ${{ matrix.name }} $file nexus
+          python=$(command -v python3 || command -v python)
+          $python .github/no-lobby-mods.py ${{ matrix.program }}
+          $python .github/nexus-zip.py ${{ matrix.name }} $file nexus
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nexus-${{ matrix.name }}

@@ -9,6 +9,9 @@ license.workspace = true
 default = ["github"]
 # Off in the files for Nexus Mods, so they contact nothing but Nexus Mods.
 github = ["dmm-core/github"]
+# Development only, never in a release: mods that hold back online run where everybody agreed.
+# .github/no-lobby-mods.py stops a build for players that has it.
+lobby-mods = ["dmm-core/lobby-mods"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

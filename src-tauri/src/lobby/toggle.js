@@ -1,0 +1,30 @@
+// dmm-lobby-mods-not-for-release
+//
+// The switch "Allow Multiplayer Mods" under Options. Not in `ui`, because everything there goes
+// into the programs for players. A development build adds this to the page itself.
+addEventListener("DOMContentLoaded", async () => {
+  const before = document.getElementById("choose")?.previousElementSibling?.previousElementSibling;
+  if (!before) return; // The picture shown while the game starts.
+  const { invoke } = window.__TAURI__.core;
+  const make = (tag, props, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  };
+  const box = make("input", { type: "checkbox", id: "lobby-mods" });
+  const note = make("small", { textContent: "In a match where everyone agreed, mods that hold back online run as in single player. For now that only works between two copies on this PC. Counts from the next Play." });
+  before.before(
+    make("h2", { textContent: "Development build" }),
+    make("p", { textContent: "Not for players. Don't share this version." }),
+    make("label", { className: "switch" }, box, make("span", {}, "Allow Multiplayer Mods", note)),
+  );
+  box.onchange = async () => {
+    try {
+      await invoke("set_multiplayer_mods", { on: box.checked });
+    } catch (e) {
+      box.checked = !box.checked;
+      note.textContent = String(e);
+    }
+  };
+  box.checked = await invoke("multiplayer_mods");
+});
