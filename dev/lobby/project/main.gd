@@ -249,6 +249,7 @@ func _window() -> void:
 	await _heard("battle-off")
 	await _heard("pal-off")
 	_check("the lobby is bad when they don't answer", await _until(func(): return _state() == "bad"))
+	_check("and says why", _helper()._why == "Somebody came in who wasn't asked.")
 	_lobby().take_out(LATE)
 	await _until(func(): return false, 1.0)
 	_check("for the rest of the match", _state() == "bad" and _all(true))
