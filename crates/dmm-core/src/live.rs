@@ -127,7 +127,11 @@ fn names(request: &Value) -> Vec<String> {
 /// doesn't answer, everything is as before. The caller has made sure that the person accepted
 /// what the mod can do.
 pub fn load(game: &Game, key: &Key) -> Result<Mod> {
-    load_within(game, key, PATIENCE)
+    let m = load_within(game, key, PATIENCE)?;
+    // So that everybody in the lobby is told and asked again. The mod runs either way.
+    #[cfg(feature = "lobby-mods")]
+    let _ = crate::lobby::add(game, &m);
+    Ok(m)
 }
 
 fn load_within(game: &Game, key: &Key, patience: Duration) -> Result<Mod> {
