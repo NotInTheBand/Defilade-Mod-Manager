@@ -301,6 +301,11 @@ const commands = {
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
+  take_out: ({ key }) => {
+    const mod = find({ key });
+    mod.active_folder = mod.enabled = false;
+    return mod.id === "winter" ? ["vehicle.gd: snow", "files that take the place of the game's"] : [];
+  },
   load_now: ({ key }) => {
     const mod = find({ key });
     if (mod.id === "maps") throw `${mod.name} wasn't loaded. Go to Defilade's main menu first. In a battle, only some units would get the change.`;

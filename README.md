@@ -63,11 +63,11 @@ Close the game before you change mods. The game reads them when it starts, and D
 
 There is one exception: a mod that is off can be loaded while Defilade runs. Go to its main menu, or stay in a lobby whose match hasn't started, open the mod in the manager and press **Load now**. Your other mods keep running, and this one stays on for the next time too. Most mods then count from your next battle. The game has to be started with **Play**. Nobody has tried this with the real game yet.
 
-You can also add new mods while it runs, and newer versions of mods that are off. They are checked as always, and you're asked about anything that reaches beyond the game. For that, the manager's window has to stay open from **Play** on. Turning mods off and updating ones that are on still needs the game closed. If an update of Defilade or DefiladeSE takes away something that loading needs, the manager says so and you restart the game instead.
+You can also add new mods while it runs, and newer versions of mods that are off. They are checked as always, and you're asked about anything that reaches beyond the game. For that, the manager's window has to stay open from **Play** on. To take a mod out of the running game, open it and press **Take out**, also at the main menu or in a lobby before the match starts. Most of what mods change belongs to a battle and is gone by then. The manager looks for the rest and names what it finds, but it can't see everything. If it finds something, restart Defilade before you play with others. To update a mod that is on, take it out first. If an update of Defilade or DefiladeSE takes away something that loading needs, the manager says so and you restart the game instead.
 
 If a mod brings pictures, sounds or models that replace the game's, those change right away. Replaced scripts of the game only count from the next start, and the manager tells you.
 
-A mod loaded this way comes after the others until the next start, whatever its place in the list. If it changes the same thing as another mod, restart Defilade before you play with it.
+A mod loaded this way comes after the others until the next start, whatever its place in the list. A battle that runs in a process of its own then uses the same order.
 
 Mods are scripts that run with the same access to your computer as the game. Only install ones you trust, and see [what the check tells you](#what-a-mod-can-do).
 

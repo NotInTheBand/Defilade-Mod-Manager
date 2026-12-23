@@ -233,6 +233,14 @@ async function loadNow(mod) {
   });
 }
 
+// Out of the game that is running.
+const takeOutNow = (mod) => run(() => invoke("take_out", { key: keyOf(mod) }), (left) => {
+  picked = { ...keyOf(mod), active_folder: false };
+  return left.length
+    ? `${mod.name} is out and off, but it left something behind: ${left.join(", ")}. Restart Defilade before you play with others.`
+    : `${mod.name} is out of the running game and off. The check found nothing left of it, but it can't see everything. If something looks odd, restart Defilade.`;
+});
+
 async function trust(mod) {
   await invoke("trust_mod", { key: keyOf(mod) });
   checks.asked = "";
@@ -832,6 +840,9 @@ function drawDetails() {
       ? `Defilade is running, but can't load mods now. ${view.live_problem}`
       : "Defilade is running. At its main menu, or in a lobby before the match starts, this mod can start without a restart. Most mods then count from your next battle."),
       !view.live_problem && button("load-now", "link", () => loadNow(mod), "Load now")));
+  if (view.live && !view.live_problem && mod.enabled && !mod.problem)
+    body.append(el("div", "alert info", icon("info"), el("span", "", "Defilade is running. At its main menu, or in a lobby before the match starts, this mod can be taken out without a restart."),
+      button("take-out", "link", () => takeOutNow(mod), "Take out")));
   const wants = mod.enabled && otherVersion(mod);
   if (wants) body.append(el("div", "alert info", icon("info"), el("span", "", `The list this preset came from has version ${wants}. You have ${mod.version}.`)));
   for (const id of mod.enabled ? mod.missing : []) {
@@ -1166,7 +1177,7 @@ function drawIssues() {
     issues.push(li);
   };
   if (view.running && !view.guarded && extender === "installed") add(false, "Defilade is running without mods. To play with them, close it and choose Play here.");
-  else if (view.running) add(false, view.live_problem ? `Defilade is running, but can't load mods now. ${view.live_problem}` : view.live ? "Defilade is running. Close it to change mods. To load one that is off, open it here." : "Defilade is running. Close it to change mods.");
+  else if (view.running) add(false, view.live_problem ? `Defilade is running, but can't load mods now. ${view.live_problem}` : view.live ? "Defilade is running. To load a mod or take one out now, open it here. Close the game for other changes." : "Defilade is running. Close it to change mods.");
   if (view.problem) add(true, view.problem);
   if (view.damaged?.length)
     add(true, `The file with your ${view.damaged.join(" and the one with your ")} is damaged. Starting over makes a new one and keeps the damaged one beside it.`,

@@ -165,6 +165,8 @@ pub fn unload(game: &Game, key: &Key) -> Result<Vec<String>> {
         return Err(format!("{} is already off", m.name));
     }
     let left = ask(&dir, "unload", &m, PATIENCE)?;
+    #[cfg(feature = "lobby-mods")]
+    let _ = crate::lobby::remove(game, &m.id);
     // If a file can't be moved, it stays switched off in the settings, so it is off either way.
     if mods::move_to(game, &m, false).is_ok() {
         release(&dir, &m);
@@ -348,10 +350,8 @@ fn wait(answer: &Path, number: u64, patience: Duration) -> Option<Value> {
     let begun = Instant::now();
     loop {
         let said = read_json(answer).unwrap_or_default();
-        if said["number"].as_f64() == Some(number as f64) {
-            if said["problem"].is_string() {
-                return Some(said);
-            }
+        if said["number"].as_f64() == Some(number as f64) && said["problem"].is_string() {
+            return Some(said);
         }
         if begun.elapsed() >= patience {
             return None;
@@ -380,6 +380,47 @@ mod tests {
     }
 
     use crate::mods::tests::{add, game};
+
+    #[test]
+    fn takes_a_mod_out_and_tells_what_is_left() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "maps", "");
+        prepare(&g).unwrap();
+        let dir = folder(&g).unwrap();
+        let key = Key::of(mods::list(&g).iter().find(|m| m.id == "maps").unwrap());
+        let game_side = |problem: &'static str| {
+            let dir = dir.clone();
+            let last = read_json(&dir.join(REQUEST)).unwrap_or_default()["number"].clone();
+            std::thread::spawn(move || loop {
+                let asked = read_json(&dir.join(REQUEST)).unwrap_or_default();
+                if !asked["number"].is_null() && asked["number"] != last {
+                    assert_eq!(asked["do"], "unload");
+                    let said = json!({"number": asked["number"], "problem": problem, "left": ["a", 3, "b"]});
+                    return write_json(&dir.join(ANSWER), &said, "x").unwrap();
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            })
+        };
+        let helper = game_side("Another needs it.");
+        assert!(unload(&g, &key).unwrap_err().contains("wasn't taken out"));
+        helper.join().unwrap();
+        let on = |g: &Game| {
+            mods::list(g)
+                .iter()
+                .find(|m| m.id == "maps")
+                .unwrap()
+                .enabled
+        };
+        assert!(on(&g) && loaded(&g).is_empty());
+        let helper = game_side("");
+        assert_eq!(unload(&g, &key).unwrap(), ["a", "b"]);
+        helper.join().unwrap();
+        // The report on the game doesn't take the move for something a mod did.
+        assert!(!on(&g) && loaded(&g) == ["maps"]);
+        assert_eq!(read_json(&dir.join(REQUEST)).unwrap()["do"], "release");
+        assert!(unload(&g, &key).unwrap_err().contains("no longer there"));
+    }
 
     /// Answers like the helper in the game: yes to a hold, and `problem` to loading.
     fn answer(g: &Game, problem: &'static str) -> std::thread::JoinHandle<Value> {

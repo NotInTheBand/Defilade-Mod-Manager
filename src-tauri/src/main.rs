@@ -727,6 +727,17 @@ fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<bool> {
     Ok(live::needs_restart(&game, &m))
 }
 
+/// Takes a mod out of the running game and turns it off. Returns what it may have left behind.
+#[tauri::command(async)]
+fn take_out(app: AppHandle, busy: State<Busy>, key: Key) -> Result<Vec<String>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    if !session::game_running(game.build) || !session::guarded(&game) {
+        return Err("Start Defilade with Play here first".into());
+    }
+    live::unload(&game, &key)
+}
+
 #[tauri::command(async)]
 fn set_all_enabled(app: AppHandle, busy: State<Busy>, keys: Vec<Key>, enabled: bool) -> Result<()> {
     change(&app, &busy, |game| {
@@ -1729,6 +1740,7 @@ fn main() {
             install_mods,
             set_all_enabled,
             load_now,
+            take_out,
             remove,
             reorder,
             mod_settings,
