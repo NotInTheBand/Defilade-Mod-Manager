@@ -1,0 +1,14 @@
+config_version=5
+
+[application]
+
+config/name="Consent test"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"

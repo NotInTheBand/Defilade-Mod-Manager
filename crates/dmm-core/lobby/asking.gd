@@ -1,0 +1,90 @@
+extends Node
+# dmm-lobby-mods-not-for-release
+#
+# Puts the parts together that ask everybody in a lobby whether mods may be on: the rules
+# (consent.gd), the game's lobby (lobby_line.gd), the pop-up (consent_page.gd) and the chat
+# (chat_consent.gd). `main.gd` adds it, gives it this PC's mods and reads the answers.
+
+signal changed
+signal get_missing(list: Array)
+
+var consent
+var line
+
+var _api
+var _page
+var _chat
+var _aside := false
+var _told := ""
+
+
+## Before this is added to the tree.
+func setup(api) -> void:
+	_api = api
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	consent = api.load_script("consent.gd").new()
+	line = api.load_script("lobby_line.gd").new()
+	consent.line = line
+	consent.changed.connect(_on_changed)
+	consent.asks_in_chat.connect(_on_asks_in_chat)
+	line.heard.connect(func(id: int, text: String) -> void:
+		if _chat != null and consent.i_am_asker():
+			_chat.heard(id, text))
+	# Written by its own thread. Without it, people without the manager simply never answer.
+	if FileAccess.file_exists(api.resolve_path("chat_consent.gd")):
+		_chat = api.load_script("chat_consent.gd").new()
+		_chat.still = func(code: String) -> bool: return consent.still(code)
+		_chat.say.connect(func(text: String) -> void: line.say(text))
+		_chat.answered.connect(func(id: int, said: String, code: String) -> void: consent.heard_in_chat(id, said, code))
+	# Online battles of a host can run in a process without a window. There is nobody to ask.
+	if DisplayServer.get_name() != "headless":
+		_page = api.load_script("consent_page.gd").new()
+		_page.consent = consent
+		_page.answered.connect(func(yes: bool, code: String) -> void: consent.answer(yes, code))
+		_page.wants_missing.connect(func() -> void: get_missing.emit(consent.missing()))
+		add_child(_page)
+
+
+## [{id, name, version, print, kind, asks, page}] of the mods that are on, whenever that changes.
+func set_mods(list: Array) -> void:
+	consent.set_mods(list)
+
+
+## Keeps the pop-up away while another window of ours is open.
+func aside(on: bool) -> void:
+	_aside = on
+
+
+func _process(seconds: float) -> void:
+	if not line.find():
+		if line.problem != "" and _told == "":
+			_told = line.problem
+			_api.log_warn("Can't ask about mods in lobbies: this version of the game has no " + _told)
+		if _page != null:
+			_page.look(false, seconds)
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	consent.tick(now)
+	if _chat != null and consent.i_am_asker():
+		_chat.people(consent.chat_people())
+		_chat.tick(now)
+	if _page != null:
+		_page.can_get = not get_missing.get_connections().is_empty()
+		_page.look(not _aside and line.lobby() != 0 and line.phase() == "open" and not _api.is_in_match(), seconds)
+		line.hide_lines(consent.asker())
+
+
+func _exit_tree() -> void:
+	line.let_go()
+
+
+func _on_changed() -> void:
+	if _page != null:
+		_page.update()
+	changed.emit()
+
+
+func _on_asks_in_chat(code: String) -> void:
+	if _chat != null:
+		_chat.people(consent.chat_people())
+		_chat.question(code, consent.all_mods() if code != "" else [])

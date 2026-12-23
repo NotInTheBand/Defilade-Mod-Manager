@@ -15,6 +15,7 @@ GitHub (`NotInTheBand/Defilade-Mod-Manager`, branch `main`) is the source of tru
 - `snapshots.rs` (in the core): saves battles to start straight into. `dev/snapshots/run.sh` tries the snapshot helper in a stand-in game. `dev/snapshots/trial/trial.py` tries it in a separate copy of the real one, without anyone at the keyboard.
 - `dev/closing/run.sh`: closes the released engine while a mod holds models, without and with the helper in `crates/dmm-core/closing`.
 - `dev/keys/run.sh`: tries that helper in a real Godot with DefiladeSE.
+- `crates/dmm-core/lobby`, `dev/consent`: asks everybody in a lobby whether mods may be on. In development and in no release. `docs/lobby-consent.md` has the rules and how to try it; keep it true.
 - `dev/live/run.sh`: tries the helper in `crates/dmm-core/live` the same way: Load now, and what pages send and get.
 - `dev/names/run.sh`: tries the helper in `crates/dmm-core/names` in a stand-in game, run by a release build of Godot with DefiladeSE.
 - `dev/lobby/chat_consent.gd`: tries `crates/dmm-core/lobby/chat_consent.gd`, which asks players without the manager in the lobby's chat whether they consent to the mods. `godot --headless --script dev/lobby/chat_consent.gd`, with `-- show` for the chat as players see it. **In development, never in a release**, and not yet tried in the game. A yes counts only if it is surely meant for the question, a no always does, and an answer belongs to a Steam number, never to a name. What it says must fit in 120 letters, in few lines.
