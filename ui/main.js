@@ -225,7 +225,7 @@ async function trust(mod) {
 async function removeMod(mod) {
   const question = linkOf(mod)
     ? `Stop using ${mod.name}? Only the link is removed. Your folder stays as it is.`
-    : `Remove ${mod.name}? Its files move to the mods_removed folder, so you can get them back.`;
+    : `Remove ${mod.name}? You can put it back later, under Options.`;
   if (await ask(question, "Remove"))
     run(() => invoke("remove", { key: keyOf(mod) }), `Removed ${mod.name}`);
 }
@@ -328,6 +328,66 @@ async function putBackSaves() {
   dialog.showModal();
 }
 
+// ---- Removed mods ----
+
+// "today, 9:41 AM", "yesterday, 9:41 AM", or the date.
+function whenOf(seconds) {
+  const then = new Date(seconds * 1000);
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const days = Math.round((midnight - new Date(then).setHours(0, 0, 0, 0)) / 86400000);
+  const time = then.toLocaleTimeString(undefined, { timeStyle: "short" });
+  return days === 0 ? `today, ${time}` : days === 1 ? `yesterday, ${time}` : momentOf(seconds);
+}
+
+async function openRemoved() {
+  closeMenus();
+  let mods;
+  try {
+    mods = await invoke("removed_mods");
+  } catch (e) {
+    return say(String(e), true);
+  }
+  $("removed-text").textContent = mods.length ? "Nothing you remove or update is deleted. Put it back here."
+    : "Nothing here yet. Mods you remove, and versions an update replaces, are kept here so you can put them back.";
+  $("removed-list").hidden = !mods.length;
+  $("removed-list").replaceChildren(...mods.map((mod) => {
+    const { installed } = mod;
+    const now = installed === null ? "Not installed now"
+      : installed && installed === mod.version ? "The same version is installed now"
+      : `${installed || "Another copy"} is installed now`;
+    const back = button(`removed ${mod.root} ${mod.entry}`, "", () => putBackMod(mod), installed === null ? "Put back" : "Go back to this");
+    back.setAttribute("aria-label", `${back.textContent}: ${[mod.name, mod.version].filter(Boolean).join(" ")}`);
+    return el("li", "",
+      el("span", "", el("b", "", mod.name), mod.version && ` ${mod.version}`, el("small", "", `Taken out ${whenOf(mod.at)}. ${now}.`)),
+      back);
+  }));
+  $("removed").showModal();
+}
+
+async function putBackMod(mod) {
+  $("removed").close();
+  const place = { root: mod.root, entry: mod.entry };
+  const name = [mod.name, mod.version].filter(Boolean).join(" ");
+  let found;
+  await run(async () => {
+    say(`Checking ${name}…`);
+    found = await invoke("look_at_removed", { place });
+  });
+  if (!found) return;
+  const asks = unasked(found);
+  if (asks.length) {
+    const what = asks.map((f) => `it ${lowerFirst(canDo(f))}`).join("; ");
+    if (!(await ask(`Put back ${name}? The check found that ${what}. Only put it back if you trust whoever made it.`, "Put back"))) return;
+  }
+  await run(() => invoke("put_back_mod", { place, accepted: { [found.id]: found.findings.map((f) => f.kind) } }),
+    mod.installed === null ? `${name} is back. It is off until you turn it on.` : `You're back to ${name}. The version you had is under Removed mods in Options.`);
+  const back = view.mods.find((m) => m.id === found.id);
+  if (!back || $("message").classList.contains("error")) return;
+  $("filter").value = "";
+  choose([placeOf(back)]);
+  document.querySelector("tr.chosen")?.scrollIntoView({ block: "nearest" });
+}
+
 // ---- Adding mods ----
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -346,8 +406,14 @@ async function addMods(getPaths) {
   if (!found) return;
   const { mods, failed, other } = found;
   if (!mods.length) return say(nothingFound(failed, other), true);
-  const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && !unasked(mods[0]).length && !mods[0].changes?.pages;
-  const picks = simple ? mods : await review(found);
+  const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && isPlain(mods[0]);
+  await install(simple ? mods : await review(found));
+}
+
+// Nothing about it needs a decision.
+const isPlain = (found) => !unasked(found).length && !found.changes?.pages;
+
+async function install(picks) {
   if (!picks.length) return;
   // One archive can hold several mods.
   const items = new Map();
@@ -371,6 +437,56 @@ async function addMods(getPaths) {
   $("filter").value = "";
   choose(added.map(placeOf));
   document.querySelector("tr.chosen")?.scrollIntoView({ block: "nearest" });
+}
+
+const agoOf = (seconds) => {
+  const minutes = Math.max(0, Math.floor((Date.now() / 1000 - seconds) / 60));
+  return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago`
+    : minutes < 24 * 60 ? `${Math.floor(minutes / 60)} h ago` : count(Math.floor(minutes / 1440), "day") + " ago";
+};
+
+// Mods waiting in the downloads folder. Only looked for while the menu is open.
+let searches = 0;
+async function drawDownloads() {
+  const mine = ++searches;
+  $("downloads").hidden = !view.game || view.running;
+  if ($("downloads").hidden) return;
+  $("downloads-title").textContent = "Looking for new mods in your Downloads folder…";
+  $("download-list").replaceChildren();
+  $("downloads-add").hidden = true;
+  // Nobody asked for this, so a folder that can't be read is no reason for a message.
+  const found = await invoke("new_downloads").catch(() => []);
+  if (mine !== searches || $("adding").hidden) return;
+  $("downloads").hidden = !found.length;
+  $("downloads-title").textContent = "New in your Downloads folder";
+  const ticks = new Map();
+  const chosen = () => found.filter((mod) => ticks.get(mod).checked);
+  const update = () => {
+    const n = chosen().length;
+    $("downloads-add").textContent = n ? `Add ${count(n, "mod")}` : "Add";
+    $("downloads-add").disabled = !n;
+  };
+  $("download-list").replaceChildren(...found.map((mod) => {
+    const box = el("input");
+    box.type = "checkbox";
+    // As in the list of what was found: the person ticks what needs a closer look.
+    box.checked = isPlain(mod);
+    box.onchange = update;
+    ticks.set(mod, box);
+    const what = mod.state === "new" ? "New" : mod.state === "newer" ? "Update" : "Another file";
+    const li = el("li", "", el("label", "", box,
+      el("span", "", `${mod.name} ${mod.version}`.trim(), !isPlain(mod) && el("small", "warn", icon("warn"), "Needs a closer look")),
+      el("small", "", `${what}, ${agoOf(mod.saved)}`)));
+    li.title = mod.path;
+    return li;
+  }));
+  update();
+  $("downloads-add").hidden = false;
+  $("downloads-add").onclick = async () => {
+    const picks = chosen();
+    closeMenus();
+    await install(picks.every(isPlain) ? picks : await review({ mods: picks, failed: [], other: [] }));
+  };
 }
 
 function nothingFound(failed, other) {
@@ -701,18 +817,34 @@ function drawTable() {
   $("table").hidden = rows.length === 0;
   keepTip();
   drawChosen();
-  $("empty").hidden = rows.length > 0;
-  $("empty-choose").hidden = Boolean(view.game);
-  const noMods = view.game && !view.mods.length && !gone().length;
-  const first = noMods && view.extender === "missing";
-  $("empty-find").hidden = !noMods;
-  $("empty-find").textContent = first ? "Get DefiladeSE" : "Find mods on Nexus Mods";
-  $("empty-find").onclick = () => (first ? getExtender() : openPage("mods"));
-  $("empty-text").textContent = !view.game
-    ? "Defilade wasn't found. Choose the folder it is installed in. To see where that is, right-click Defilade in Steam, then choose Manage and Browse local files."
-    : !noMods ? "No mods match that filter."
-    : first ? "Start with DefiladeSE, which loads the mods. Download it, then choose Add mods and pick the file. After that, add mods the same way."
-    : "No mods yet. Download one, then choose Add mods and pick the .zip, .7z or .rar file. You can also drag files or a whole folder here.";
+  $("start").hidden = !isStart();
+  $("empty").hidden = rows.length > 0 || isStart();
+  if (isStart()) drawStart();
+}
+
+// Until the first mod is in.
+const isStart = () => !view.mods.length && !gone().length;
+
+function drawStart() {
+  const { game, extender } = view;
+  const steps = [
+    game ? ["Defilade found", game.dir]
+      : ["Find Defilade", "Choose the folder it is installed in. To see where that is, right-click Defilade in Steam, then choose Manage and Browse local files.", "Choose folder", chooseGame],
+    extender === "installed" ? ["DefiladeSE is installed", "It loads your mods."]
+      : ["Get DefiladeSE", "It loads your mods. On its page, choose Manual download. Then drop the file here, or choose Add mods.", "Open its page", getExtender],
+    ["Add your first mod", "Download it the same way, then drop it here or choose Add mods.", "Find mods", () => openPage("mods")],
+    ["Play", "Turn on the mods you want and press Play. From Steam, the game starts without mods."],
+  ];
+  const done = [Boolean(game), extender === "installed", false, false];
+  const now = done.indexOf(false);
+  $("start-steps").replaceChildren(...steps.map(([title, text, label, action], i) => {
+    const step = el("li", done[i] ? "done" : i === now ? "now" : "",
+      el("span", "number", done[i] ? icon("tick") : String(i + 1)),
+      el("div", "", el("b", "", title), el("small", "", text)),
+      action && button(`start ${i}`, i === now ? "primary" : "", action, label));
+    if (i === now) step.setAttribute("aria-current", "step");
+    return step;
+  }));
 }
 
 // ---- Details panel ----
@@ -1560,6 +1692,7 @@ function drawOptions() {
   const states = { none: "", checking: "Checking for updates…", current: "Up to date.", outdated: "An update is available.", unknown: "Can't tell if it's up to date, because its files don't match a published version.", failed: "Couldn't check for updates." };
   $("se-text").textContent = !game || extender === "missing" ? "Not installed." : `Version ${version ?? "unknown"}. ${states[update.state]}`;
   $("saves-open").disabled = !game || view.running;
+  $("removed-open").disabled = !game || view.running;
   $("se-check").hidden = !game || extender === "missing";
   for (const [id, name] of Object.entries(SWITCHES)) {
     $(id).checked = view.switches?.includes(name);
@@ -1587,6 +1720,7 @@ for (const opener of document.querySelectorAll("[data-menu]"))
     menu.hidden = !open;
     opener.setAttribute("aria-expanded", open);
     if (open) drawPresets();
+    if (open && menu === $("adding")) drawDownloads();
     // Save, beside it, comes and goes.
     $("adding").style.left = `${$("install").offsetLeft}px`;
   };
@@ -1701,7 +1835,10 @@ $("preset-new").onsubmit = (e) => {
   }, `Saved ${name}`);
 };
 $("new-name").oninput = () => ($("new-save").disabled = !$("new-name").value.trim());
-$("choose").onclick = $("empty-choose").onclick = () => run(() => invoke("choose_game"));
+const chooseGame = () => run(() => invoke("choose_game"));
+$("choose").onclick = chooseGame;
+$("removed-open").onclick = openRemoved;
+$("removed-close").onclick = () => $("removed").close();
 $("saves-open").onclick = putBackSaves;
 $("se-check").onclick = checkExtender;
 for (const [id, name] of Object.entries(SWITCHES))

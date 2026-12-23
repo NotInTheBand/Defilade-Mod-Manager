@@ -54,7 +54,7 @@ For a test build of the newest code, open the latest successful run on the [Acti
 
 1. Start Defilade once, then quit it.
 2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it. On Mac, pick the MacOS file under Optional files.
-3. In the manager, choose **Add mods** and pick that file.
+3. In the manager, choose **Add mods**. If the file is in your Downloads folder, it is already listed there. Otherwise pick it, or drag it onto the window.
 4. DefiladeSE isn't listed with your mods, because it is what loads them. Its version is under Options. Install other mods the same way, or [a whole folder at once](#add-many-mods-at-once).
 5. New mods start turned off. Tick the ones you want to play with.
 6. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
@@ -88,6 +88,10 @@ A version of DefiladeSE that the manager doesn't know gives a warning as well, b
 
 **No warning doesn't mean a mod is safe.** Someone who wants to hide something from the check can. It mostly helps against careless mods and simple malware, so keep your antivirus on and prefer mods whose authors you know.
 
+### New downloads
+
+When you open **Add mods**, the manager looks in your Downloads folder and lists mods you don't have yet and newer versions of the ones you have. It only looks while you open that menu, only at `.zip`, `.7z` and `.rar` files from the last 7 days, and not in folders inside. Mods with a warning aren't ticked, and nothing is added until you choose **Add**. On a Mac, the system may ask first whether the manager can use that folder.
+
 ### Add many mods at once
 
 Drag files or folders onto the window, or choose **Add mods**, then **Choose a folder**. The manager looks through the folder and the ones inside it for `.zip`, `.7z` and `.rar` files and for mods that are already unpacked. Your own files stay where they are.
@@ -101,6 +105,10 @@ If there is more than one mod, or something to point out, you see a list first a
 - Files that can't be installed are listed with the reason, and don't stop the rest.
 
 The manager also tells you if a mod is already installed twice.
+
+### Put back a mod or an older version
+
+Removing or updating a mod never deletes the old files. Under **Options**, **Put back a mod** lists them with the date. A removed mod comes back turned off. An older version takes the place of the one you have, which goes to the same list, so you can switch back. The mod stays on or off, and keeps settings it saved in its own folder. It is checked like a new download, and you are asked first if there is a warning.
 
 ### Turn many mods on or off
 
@@ -312,7 +320,7 @@ This hasn't been tried with the real game yet, so please report how it goes. mac
 | `mods` | Mods that are on |
 | `mods/dmm_keys` | The helper for keys you moved, if there are any. It goes away when you undo them. |
 | `mods_disabled` | Mods you turned off |
-| `mods_removed` | Mods you removed, and old versions replaced by an update. Delete it whenever you like. |
+| `mods_removed` | Mods you removed, and old versions replaced by an update. The manager can put them back. Delete it whenever you like. |
 | `saves_backup` | Copies of your campaign, saved battles and game settings |
 
 On Windows and Linux these are in the game folder. On Mac they are in `~/Library/Application Support/Godot/app_userdata/Defilade`. The manager also lists mods from the other folder that DefiladeSE reads on each system.

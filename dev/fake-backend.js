@@ -59,6 +59,13 @@ const listItems = (text) => {
   if (!items.length) throw "There is no mod list in that text.";
   return items;
 };
+// Downloads that wait, and what was removed.
+const wait = (id, name, version, is, installed, minutes) => ({ path: `C:\\Users\\Sam\\Downloads\\${name}.zip`, file: `${name}.zip`, id, name, version, state: is, installed, repeated: false, pick: true, findings: [], changes: null, trusted: false, saved: Date.now() / 1000 - minutes * 60 });
+let removed = state === "first" || state === "nomods" ? [] : [
+  { root: 0, entry: "3-snow", name: "Deep Snow", version: "1.0.0", at: Date.now() / 1000 - 600 },
+  { root: 0, entry: "2-drone", name: "Drone Controls Plus", version: "2.0.2", at: Date.now() / 1000 - 90000 },
+  { root: 0, entry: "1-smoke", name: "Better Smoke", version: "1.2", at: Date.now() / 1000 - 500000 },
+];
 const find = ({ key }) => {
   const m = mods.find((x) => x.entry === key.entry && x.active_folder === key.active_folder);
   if (!m) throw `"${key.entry}" is no longer there`;
@@ -188,7 +195,7 @@ let showSplash = true;
 const opened = Date.now() - (state === "long" ? 95000 : 0);
 const kept = [];
 const troubles = state === "takendown" ? { sight: "staff", drone: "quarantined", tunnel: "review", winter: "gone", night: "staff" } : {};
-const none = ["nogame", "noextender", "first"].includes(state);
+let none = ["nogame", "noextender", "first"].includes(state);
 const finding = (kind, text, asks, ...places) => ({ kind, text, asks, places, details: [] });
 const online = { ...finding("internet", "Can connect to the internet", true, "main.gd, line 12", "net/client.gd, line 3"), details: ["api.example.com"] };
 const sends = { ...finding("sends", "Can send things from your computer to the internet", true, "net/client.gd, line 9"), details: ["files from outside the game to stats.example.net"] };
@@ -296,8 +303,35 @@ const commands = {
   }),
   install_mods: change(({ items }) => {
     const ids = items.flatMap((i) => i.ids);
+    if (ids.includes("DefiladeSE")) { none = false; return ["DefiladeSE"]; }
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
+  }),
+  new_downloads: () => {
+    if (state === "nogame") return [];
+    if (state === "first") return !none ? [] : [{ ...wait("DefiladeSE", "DefiladeSE", "1.2.1", "new", null, 1) }];
+    return [
+      ...(mods.find((m) => m.id === "radio")?.version === "1.1.0" ? [wait("radio", "Quiet Radio Chatter", "1.2.0", "newer", "1.1.0", 2)] : []),
+      ...(mods.some((m) => m.id === "input_helper") ? [] : [wait("input_helper", "Input Helper", "1.0.0", "new", null, 3)]),
+      ...(mods.some((m) => m.id === "smoke") ? [] : [{ ...wait("smoke", "Better Smoke", "1.3", "new", null, 1500), findings: [online, deletes] }]),
+    ];
+  },
+  removed_mods: () => removed.map((m) => ({ ...m, installed: mods.find((x) => x.id === m.entry.split("-")[1])?.version ?? null })),
+  look_at_removed: ({ place }) => {
+    const m = removed.find((x) => x.entry === place.entry);
+    const id = m.entry.split("-")[1];
+    return { ...wait(id, m.name, m.version, "older", null, 0), findings: id === "smoke" ? [online] : [] };
+  },
+  put_back_mod: change(({ place }) => {
+    const m = removed.find((x) => x.entry === place.entry);
+    const id = m.entry.split("-")[1];
+    const now = mods.find((x) => x.id === id);
+    removed = removed.filter((x) => x !== m);
+    if (now) {
+      removed.unshift({ root: 0, entry: `9-${id}`, name: now.name, version: now.version, at: Date.now() / 1000 });
+      now.version = m.version;
+    } else mods.push(mod(id, m.name, m.version, "Kestrel", "", [], { active_folder: false }));
+    return m.name;
   }),
   load_now: ({ key }) => {
     const mod = find({ key });
