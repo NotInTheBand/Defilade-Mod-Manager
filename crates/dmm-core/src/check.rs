@@ -6,7 +6,7 @@
 //! still get past it, so finding nothing must never be shown as "safe".
 
 use crate::rehearse::{rehearse, Files, Rehearsal};
-use crate::{mods, Result};
+use crate::{lookalike, mods, Result};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -44,6 +44,8 @@ pub enum Kind {
     Drops,
     Mods,
     Long,
+    /// Its name, or who it says made it.
+    Imitates,
 }
 
 impl Kind {
@@ -77,6 +79,7 @@ impl Kind {
             Kind::Drops => "Can put program files on your computer",
             Kind::Mods => "Can change other mods",
             Kind::Long => "Has code that takes too long to check, so parts were left out",
+            Kind::Imitates => "Has a name that is easy to mistake for another one",
             Kind::Deletes => "Can delete or rename files. Many mods do this with their own saves",
         }
     }
@@ -110,6 +113,14 @@ impl Report {
         }
     }
 
+    fn imitates(&mut self, place: &str, what: String) {
+        self.add(Kind::Imitates, place.into());
+        let details = &mut self.0.entry(Kind::Imitates).or_default().details;
+        if !details.contains(&what) {
+            details.push(what);
+        }
+    }
+
     fn done(self) -> Vec<Finding> {
         let finding = |(kind, found): (Kind, Found)| Finding {
             kind,
@@ -126,6 +137,43 @@ pub(crate) fn unknown_loader(file: &str) -> Vec<Finding> {
     let mut report = Report::default();
     report.add(Kind::Loader, file.into());
     report.done()
+}
+
+/// What only shows next to the mods that are there already, and in the name of the download.
+/// `others` are their ids and names.
+pub(crate) fn mistakable<'a>(
+    names: [&str; 2],
+    file: &str,
+    others: impl Iterator<Item = [&'a str; 2]>,
+) -> Vec<Finding> {
+    let mut report = Report::default();
+    if let Some(what) = lookalike::of_the_game(file) {
+        report.imitates("name of the file", what);
+    }
+    for other in others {
+        for (name, other) in names.into_iter().zip(other) {
+            if let Some(what) = lookalike::of_another(name, other) {
+                report.imitates("mod.json", what);
+            }
+        }
+    }
+    report.done()
+}
+
+/// Adds `more` to what was found already.
+pub(crate) fn join(found: &mut Vec<Finding>, more: Vec<Finding>) {
+    for new in more {
+        let Some(old) = found.iter_mut().find(|f| f.kind == new.kind) else {
+            found.push(new);
+            continue;
+        };
+        let add = |to: &mut Vec<String>, from: Vec<String>| {
+            let new: Vec<_> = from.into_iter().filter(|x| !to.contains(x)).collect();
+            to.extend(new);
+        };
+        add(&mut old.places, new.places);
+        add(&mut old.details, new.details);
+    }
 }
 
 /// Everything worth telling about the mod in this folder.
@@ -253,6 +301,11 @@ fn manifest(dir: &Path, report: &mut Report) -> Option<PathBuf> {
         }
         return None;
     };
+    for name in [&json["name"], &json["id"], &json["author"]] {
+        if let Some(what) = name.as_str().and_then(lookalike::of_the_game) {
+            report.imitates("mod.json", what);
+        }
+    }
     let mut paths: Vec<&str> = [&json["entry"], &json["patches"]]
         .into_iter()
         .filter_map(|v| v.as_str())

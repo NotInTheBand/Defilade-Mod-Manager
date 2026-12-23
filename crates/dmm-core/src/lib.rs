@@ -15,6 +15,7 @@ mod files;
 pub mod game;
 pub mod install;
 pub mod keys;
+mod lookalike;
 mod mac;
 pub mod manager;
 pub mod mistakes;

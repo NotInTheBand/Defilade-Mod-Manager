@@ -278,12 +278,21 @@ fn candidates(
                 }
             };
             let name = if m.name.is_empty() { &m.id } else { &m.name };
-            let findings = check::folder(dir);
+            let mut findings = check::folder(dir);
             let replaces = !matches!(state, State::Same | State::AddsPage);
             let changes = old.filter(|_| replaces).map(|o| {
                 let source = size.and_then(|_| Source::of(path, &m.version));
                 changes::between(game, o, dir, source, &findings)
             });
+            // After the comparison, because this can come from the other mods and not the update.
+            let others = installed
+                .iter()
+                .filter(|o| !o.id.eq_ignore_ascii_case(&m.id));
+            let others = others.map(|o| [o.id.as_str(), o.name.as_str()]);
+            check::join(
+                &mut findings,
+                check::mistakable([&m.id, name], file, others),
+            );
             let old = old.map(|o| o.version.clone());
             let version = m.version.clone();
             Candidate {
@@ -608,6 +617,52 @@ mod tests {
         assert_eq!(changes.new_kinds, []);
         let what = (check::Kind::Internet, "b.example".to_string());
         assert_eq!(changes.new_details, [what]);
+    }
+
+    #[test]
+    fn warns_about_names_in_other_letters() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        let zip = |file: &str, id: &str, name: &str| {
+            let file = t.path().join(file);
+            let json = format!(r#"{{"id":"{id}","name":"{name}"}}"#);
+            let id = format!("{id}/");
+            make_zip(
+                &file,
+                &[
+                    (&(id.clone() + "mod.json"), &json),
+                    (&(id + "main.gd"), "x"),
+                ],
+            );
+            file
+        };
+        let told = |file: PathBuf| {
+            let mut found = scan(&g, &[file]).unwrap().mods.remove(0).findings;
+            assert!(found.len() < 2 && found.iter().all(|f| f.asks));
+            found.pop().map(|f| (f.kind, f.places, f.details))
+        };
+        let glass = zip("1.zip", "glass_ui", "Glass UI");
+        assert_eq!(told(glass.clone()), None);
+        add(&g, &glass, None).unwrap();
+        // The mod itself and its next version aren't another mod.
+        assert_eq!(told(glass), None);
+        assert_eq!(told(zip("2.zip", "glass_ui", "GIass UI")), None);
+
+        let (kind, places, details) = told(zip("3.zip", "other", "GIass UI")).unwrap();
+        assert_eq!(
+            (kind, places),
+            (check::Kind::Imitates, vec!["mod.json".into()])
+        );
+        let what = r#""GIass UI" looks like "Glass UI", with a capital i"#;
+        assert_eq!(details, [what]);
+
+        let (_, places, details) = told(zip("DefiIade 1 2.zip", "x", "DefiIade")).unwrap();
+        assert_eq!(places, ["mod.json", "name of the file"]);
+        assert_eq!(details.len(), 2);
+        // Nothing gets in without the person knowing.
+        let fake = zip("4.zip", "x", "DefiIade");
+        let e = install::add(&g, &fake, None, &Trusted::default()).unwrap_err();
+        assert!(e.contains("easy to mistake"), "{e}");
     }
 
     #[test]

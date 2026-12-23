@@ -204,7 +204,7 @@ impl Stage<'_> {
             }
         }
         // Twice, because a function can use what a later one keeps.
-        let mut all: Vec<_> = self.waiting.drain(..).collect();
+        let mut all = std::mem::take(&mut self.waiting);
         let funcs: usize = all.iter().map(|d| d.class.funcs.len()).sum();
         self.share = (ROUND_STEPS / (funcs as u64 + 1)).clamp(4000, ROUND_STEPS / 100);
         for round in 0..2 {

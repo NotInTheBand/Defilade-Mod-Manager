@@ -72,6 +72,7 @@ DefiladeSE runs mods inside the game without limits, so a mod could read your fi
 - downloads code and runs it
 - changes other mods, or puts program files on your computer
 - changes how the game starts
+- has a name that is easy to mistake for Defilade or for a mod you have, such as "DefiIade" with a capital i
 - hides what it does
 - can't be checked, such as program files and most `.pck` files with scripts in them
 
