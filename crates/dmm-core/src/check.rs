@@ -1116,7 +1116,7 @@ pub(crate) fn is_media(path: &Path) -> bool {
 
 /// What the person has accepted for each mod, by id, so they are asked again only when a mod
 /// starts to do something new.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Trusted(BTreeMap<String, BTreeSet<Kind>>);
 
 impl Trusted {

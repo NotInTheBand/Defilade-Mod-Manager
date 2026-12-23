@@ -217,7 +217,9 @@ fn play(
         game,
         || {
             let dir = game.dir.clone();
-            guard = Some(std::thread::spawn(move || session::guard(&dir, None, None)));
+            guard = Some(std::thread::spawn(move || {
+                session::guard(&dir, None, None, None)
+            }));
             // It notes what the game's files look like, before the game starts.
             std::thread::sleep(Duration::from_secs(1));
             Ok(())

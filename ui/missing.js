@@ -3,7 +3,7 @@
 
 // `list` holds { id, name, version, linked, open }, as it was when the window opened.
 // `preset` is the name of a preset kept for later, if the list was pasted while the game ran.
-let getting = { title: "", list: [], opened: new Set(), note: "", preset: "", partly: new Set() };
+let getting = { title: "", list: [], opened: new Set(), note: "", preset: "", partly: new Set(), loaded: new Set() };
 
 const gotten = (item) => view.mods.find((m) => m.id === item.id && !m.problem);
 const toGet = () => getting.list.filter((i) => !gotten(i));
@@ -11,7 +11,7 @@ const toTurnOn = () => canTurnOn(getting.list.map(gotten).filter(Boolean));
 
 function getMissing(title, list, preset = "") {
   closeMenus();
-  getting = { title, list, opened: new Set(), note: "", preset, partly: new Set() };
+  getting = { title, list, opened: new Set(), note: "", preset, partly: new Set(), loaded: new Set() };
   showMissing();
 }
 
@@ -42,9 +42,12 @@ const plainVersion = (v) => v.trim().toLowerCase().replace(/^v+/, "");
 const isOther = (item, mod) => Boolean(item.version) && plainVersion(item.version) !== plainVersion(mod.version);
 // Two copies of a mod can be there. The one that is on counts.
 const copyOf = (item) => view.mods.find((m) => m.id === item.id && !m.problem && m.enabled) ?? gotten(item);
-const toLoad = () => getting.list.map(copyOf).filter((m) => m && !m.enabled);
-// Runs in another version, or only partly. A running game can't change that.
-const toRestart = () => getting.list.filter((i) => copyOf(i)?.enabled && (isOther(i, copyOf(i)) || getting.partly.has(i.id)));
+const toLoad = () => (view.live_problem ? [] : getting.list.map(copyOf).filter((m) => m && !m.enabled));
+// Runs in another version, or only partly. A running game can't change that. Or nothing can be loaded into it.
+const toRestart = () => getting.list.filter((i) => copyOf(i)
+  && (copyOf(i).enabled ? isOther(i, copyOf(i)) || getting.partly.has(i.id) : view.live_problem));
+// A mod loaded into the game comes last there. The battle's own process, and the next start, use the usual order.
+const outOfOrder = () => getting.list.filter((i) => getting.loaded.has(i.id) && copyOf(i)?.enabled && hasClash(copyOf(i)) && !toRestart().includes(i));
 const notListed = () => view.mods.filter((m) => m.enabled && !getting.list.some((i) => i.id === m.id));
 
 function showMissing() {
@@ -81,7 +84,7 @@ function gameRow(item, mod) {
   const state = getting.partly.has(item.id) ? "Partly on until a restart"
     : !view.running ? "Added"
     : mod.enabled ? (other ? "Needs a restart" : "On")
-    : "Ready to load";
+    : view.live_problem ? "Needs a restart" : "Ready to load";
   const open = other && button(`get ${item.id}`, "", () => openToGet(item), item.linked ? "Open its page" : "Search Nexus Mods");
   if (open) open.setAttribute("aria-label", `${open.textContent}: ${item.name}`);
   return el("li", other ? "" : "got", icon(other ? "warn" : "tick"),
@@ -90,13 +93,17 @@ function gameRow(item, mod) {
 
 function gameText(left, ready) {
   const restart = toRestart().map((i) => i.name);
+  const mixed = outOfOrder().map((i) => i.name);
   const extra = notListed().map((m) => m.name);
   return [
+    view.live_problem && `Mods can't be loaded into this game. ${view.live_problem}`,
     left && (view.adding ? "Download each mod from its page, then drop all the files on this window."
+      : view.live_problem ? "Close Defilade to add downloads."
       : "Downloads can't be added to this game, because this window was closed since you pressed Play. You can add them once Defilade is closed."),
     ready && `${count(ready, "mod")} can be loaded into the running game now.`,
     !left && !ready && !restart.length && "All of them are on in the running game.",
     restart.length && `${named(restart)} ${restart.length === 1 ? "needs" : "need"} a restart: close Defilade, choose the preset ${getting.preset} and press Play.`,
+    mixed.length && `${named(mixed)} ${mixed.length === 1 ? "changes" : "change"} the same things as another mod. Restart before the match, so that they load in the usual order.`,
     extra.length && `You also have ${someOf(extra)} on, which ${extra.length === 1 ? "isn't" : "aren't"} on the list.`,
   ].filter(Boolean);
 }
@@ -154,6 +161,7 @@ async function loadListed() {
       try {
         if (unasked(checkOf(next)).length) await trust(next);
         if (await invoke("load_now", { key: keyOf(next) })) getting.partly.add(next.id);
+        getting.loaded.add(next.id);
         done++;
       } catch (e) {
         failed.push(String(e));

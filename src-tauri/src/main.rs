@@ -9,6 +9,7 @@ mod splash;
 #[cfg(feature = "github")]
 use dmm_core::upgrade;
 use dmm_core::{
+    altered::Added,
     changelog,
     check::{self, Finding, Trusted},
     choices,
@@ -31,7 +32,7 @@ use dmm_core::{
     saves::{self, Saves},
     scan::{self, Scan},
     scenarios::{self, Scenario, Seen, Wish},
-    session,
+    session::{self, News},
     settings::{self, Setting, Switch},
     share::{self, Shared},
     snapshots::{self, Ask, Snapshot},
@@ -39,10 +40,11 @@ use dmm_core::{
     Result,
 };
 use serde::{Deserialize, Serialize};
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 #[cfg(feature = "github")]
 use tauri::Emitter;
@@ -72,8 +74,70 @@ const GODOT_PAGE: &str = "https://godotengine.org/download/archive/4.7.1-stable/
 /// The folder with the lists of names in the game.
 const NAMES: &str = "names";
 const TRUSTED: &str = "trusted.json";
+const REOPENED: &str =
+    "Close Defilade first. That only works during a game if this window was open when it started.";
 /// Set this to test without touching the person's own settings and presets.
 const CONFIG_DIR: &str = "DMM_CONFIG_DIR";
+
+/// The guard that this window started, until it ends.
+static GUARD_LINK: Mutex<Option<GuardLink>> = Mutex::new(None);
+
+/// While a game runs, mods can change every file. So what the player does here then goes to the
+/// guard through its standard input, and what they accepted before is kept in memory.
+struct GuardLink {
+    news: Sender<News>,
+    ended: Arc<AtomicBool>,
+    trusted: Trusted,
+}
+
+/// Does something with the guard's link, if there is one. A window that was opened during the
+/// game has none.
+fn with_guard<T>(action: impl FnOnce(&mut GuardLink) -> T) -> Option<T> {
+    let mut link = GUARD_LINK.lock().unwrap_or_else(|e| e.into_inner());
+    if link
+        .as_ref()
+        .is_some_and(|l| l.ended.load(Ordering::Relaxed))
+    {
+        *link = None;
+    }
+    link.as_mut().map(action)
+}
+
+/// What the player accepted. During a game not from the file, which a mod could have changed.
+fn read_trusted(app: &AppHandle) -> Result<Trusted> {
+    let known = with_guard(|link| link.trusted.clone());
+    let file = config_dir(app)?.join(TRUSTED);
+    Ok(known.unwrap_or_else(|| Trusted::read(&file)))
+}
+
+/// Adds to it. While the game runs, only the guard writes the file.
+fn accept(app: &AppHandle, more: Trusted, running: bool) -> Result<()> {
+    let told = with_guard(|link| {
+        link.trusted.extend(more.clone());
+        link.news.send(News::Accepted(more.clone())).is_ok()
+    });
+    if running {
+        return match told {
+            Some(true) => Ok(()),
+            _ => Err(REOPENED.into()),
+        };
+    }
+    let file = config_dir(app)?.join(TRUSTED);
+    let mut trusted = Trusted::read(&file);
+    trusted.extend(more);
+    trusted.write(&file)
+}
+
+/// Takes a removed mod out of it. Never while the game runs.
+fn forget_trusted(app: &AppHandle, id: &str) -> Result<()> {
+    with_guard(|link| link.trusted.forget(id));
+    let file = config_dir(app)?.join(TRUSTED);
+    let mut trusted = Trusted::read(&file);
+    if trusted.forget(id) {
+        trusted.write(&file)?;
+    }
+    Ok(())
+}
 
 /// Held for every change, so two clicks can't move the same files at once.
 #[derive(Default)]
@@ -163,6 +227,10 @@ struct View {
     running: bool,
     /// Mods can be loaded into the game that is running.
     live: bool,
+    /// Mods can be added now, also into the game that is running.
+    adding: bool,
+    /// Why the game that is running can't load mods, such as after an update.
+    live_problem: Option<String>,
     /// A game with mods is starting, running or being cleaned up after.
     guarded: bool,
     /// The last game with mods.
@@ -272,6 +340,8 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         let _ = names::collect(g, &dir.join(NAMES));
         look_early(&app);
     }
+    let helper = running && guarded && game.as_ref().is_some_and(live::is_there);
+    let live_problem = game.as_ref().filter(|_| helper).and_then(live::problem);
     let mods = game.as_ref().map(mods::list).unwrap_or_default();
     let damaged = damaged(&app);
     let usable = game.as_ref().filter(|_| !damaged.contains(&"presets"));
@@ -293,7 +363,9 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
         running,
-        live: running && guarded && game.as_ref().is_some_and(live::is_there),
+        live: helper,
+        adding: !running || (helper && live_problem.is_none() && with_guard(|_| ()).is_some()),
+        live_problem,
         guarded,
         report: game.as_ref().and_then(|g| report::last(g, &mods)),
         switches: game.as_ref().map(settings::switches).unwrap_or_default(),
@@ -513,8 +585,8 @@ fn choose_mods(app: AppHandle, folder: bool) -> Result<Vec<PathBuf>> {
 /// Looks for mods in files and folders. Installs nothing.
 #[tauri::command(async)]
 fn scan_mods(app: AppHandle, busy: State<Busy>, paths: Vec<PathBuf>) -> Result<Scan> {
-    let trusted = Trusted::read(&config_dir(&app)?.join(TRUSTED));
-    change(&app, &busy, |game| {
+    let trusted = read_trusted(&app)?;
+    change_or_add(&app, &busy, |game, _| {
         let mut scan = scan::scan(game, &paths)?;
         for m in &mut scan.mods {
             // Only for an update. Someone else's mod could use the same id.
@@ -541,21 +613,26 @@ struct Item {
 
 #[tauri::command(async)]
 fn install_mods(app: AppHandle, busy: State<Busy>, items: Vec<Item>) -> Result<Vec<String>> {
-    let file = config_dir(&app)?.join(TRUSTED);
-    change(&app, &busy, |game| {
+    change_or_add(&app, &busy, |game, running| {
         let (mut done, mut failed) = (vec![], vec![]);
         let before = mods::list(game);
-        let mut trusted = Trusted::read(&file);
+        let (mut trusted, mut new) = (Trusted::default(), vec![]);
+        let add = if running {
+            install::add_beside_game
+        } else {
+            install::add
+        };
         for Item {
             path,
             ids,
             accepted,
         } in items
         {
-            match install::add(game, &path, Some(&ids), &accepted) {
+            match add(game, &path, Some(&ids), &accepted) {
                 Ok(names) => {
                     done.extend(names);
                     trusted.extend(accepted);
+                    new.extend(ids);
                 }
                 Err(e) => {
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -563,14 +640,19 @@ fn install_mods(app: AppHandle, busy: State<Busy>, items: Vec<Item>) -> Result<V
                 }
             }
         }
-        if let Err(e) = trusted.write(&file) {
-            failed.push(e);
-        }
         if !done.is_empty() {
+            failed.extend(accept(&app, trusted, running).err());
             let placed = config_dir(&app)
                 .and_then(|dir| Presets::read(&dir.join(PRESETS), &before))
                 .and_then(|p| p.place_new(&before, game));
             failed.extend(placed.err());
+        }
+        // Otherwise it would report them as something that turned up by itself.
+        let is_new = |m: &&Mod| new.iter().any(|id| id.eq_ignore_ascii_case(&m.id));
+        for m in mods::list(game).iter().filter(is_new) {
+            if let Some(added) = Added::of(game, m) {
+                with_guard(|link| link.news.send(News::Added(added)));
+            }
         }
         if failed.is_empty() {
             return Ok(done);
@@ -594,6 +676,33 @@ fn change<T>(
     action(&game)
 }
 
+/// The same for what also works while the game runs, because it leaves alone what that uses.
+fn change_or_add<T>(
+    app: &AppHandle,
+    busy: &State<Busy>,
+    action: impl FnOnce(&Game, bool) -> Result<T>,
+) -> Result<T> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(app)?;
+    let running = session::game_running(game.build);
+    if running {
+        refuse_adding(&game)?;
+    }
+    action(&game, running)
+}
+
+/// Adding a mod during a game only makes sense if the game can load it, and only the guard can
+/// write down what was accepted.
+fn refuse_adding(game: &Game) -> Result<()> {
+    if !session::guarded(game) || !live::is_there(game) {
+        return refuse_while_running(game);
+    }
+    if let Some(problem) = live::problem(game) {
+        return Err(problem);
+    }
+    with_guard(|_| ()).ok_or_else(|| REOPENED.into())
+}
+
 fn refuse_while_running(game: &Game) -> Result<()> {
     if session::game_running(game.build) {
         return Err("Close Defilade first. It reads mods when it starts, and can overwrite changes made while it runs.".into());
@@ -611,10 +720,8 @@ fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<bool> {
     }
     let m = find_mod(&game, &key)?;
     let findings = check::folder(&mods::path_of(&game, &m));
-    let trusted = Trusted::read(&config_dir(&app)?.join(TRUSTED));
-    if !trusted.covers(&m.id, &findings) {
-        // The list of what was accepted can't change during a game, because mods could do it then.
-        return Err(format!("{} can do things outside the game that you haven't accepted yet. Close Defilade, turn it on here, and you are asked.", m.name));
+    if !read_trusted(&app)?.covers(&m.id, &findings) {
+        return Err(format!("{} can do things outside the game that you haven't accepted yet. Look at \"What it can do\" in its details first.", m.name));
     }
     let m = live::load(&game, &key)?;
     Ok(live::needs_restart(&game, &m))
@@ -629,14 +736,10 @@ fn set_all_enabled(app: AppHandle, busy: State<Busy>, keys: Vec<Key>, enabled: b
 
 #[tauri::command(async)]
 fn remove(app: AppHandle, busy: State<Busy>, key: Key) -> Result<()> {
-    let file = config_dir(&app)?.join(TRUSTED);
     change(&app, &busy, |game| {
         let gone = find_mod(game, &key)?;
         mods::remove(game, key.root, &key.entry, key.active_folder)?;
-        let mut trusted = Trusted::read(&file);
-        if trusted.forget(&gone.id) {
-            trusted.write(&file)?;
-        }
+        forget_trusted(&app, &gone.id)?;
         change_presets(&app, game, |p, mods| {
             p.removed(&gone, mods);
             Ok(())
@@ -657,7 +760,7 @@ struct Checked {
 #[tauri::command(async)]
 fn check_files(app: AppHandle) -> Result<Vec<Checked>> {
     let game = game(&app)?;
-    let trusted = Trusted::read(&config_dir(&app)?.join(TRUSTED));
+    let trusted = read_trusted(&app)?;
     // A large mod can take a second or two, so several are looked at together.
     let all = mods::list(&game);
     let next = AtomicUsize::new(0);
@@ -684,15 +787,12 @@ fn check_files(app: AppHandle) -> Result<Vec<Checked>> {
 /// The person accepts what was found in a mod.
 #[tauri::command(async)]
 fn trust_mod(app: AppHandle, busy: State<Busy>, key: Key) -> Result<()> {
-    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
-    let game = game(&app)?;
-    // The guard takes any change during a game for one that a mod made.
-    refuse_while_running(&game)?;
-    let m = find_mod(&game, &key)?;
-    let file = config_dir(&app)?.join(TRUSTED);
-    let mut trusted = Trusted::read(&file);
-    trusted.trust(&m.id, &check::folder(&mods::path_of(&game, &m)));
-    trusted.write(&file)
+    change_or_add(&app, &busy, |game, running| {
+        let m = find_mod(game, &key)?;
+        let mut more = Trusted::default();
+        more.trust(&m.id, &check::folder(&mods::path_of(game, &m)));
+        accept(&app, more, running)
+    })
 }
 
 /// `keys` names every readable mod, in the order they should load.
@@ -990,12 +1090,9 @@ fn developer_link(
     path: PathBuf,
     accepted: Trusted,
 ) -> Result<()> {
-    let file = config_dir(&app)?.join(TRUSTED);
     change(&app, &busy, |game| {
         let id = developer::link(game, &path, &accepted)?;
-        let mut trusted = Trusted::read(&file);
-        trusted.extend(accepted);
-        trusted.write(&file)?;
+        accept(&app, accepted, false)?;
         change_developer(&app, |c| c.work_on(&id, true))
     })
 }
@@ -1450,6 +1547,16 @@ fn found_early(app: &AppHandle) -> Option<Vec<u8>> {
     last.as_ref().and_then(|e| serde_json::to_vec(e).ok())
 }
 
+/// Sends what was found early and then all the news, a line each. Ends with the guard.
+fn tell_guard(mut input: impl Write, early: Option<Vec<u8>>, told: Receiver<News>) -> Option<()> {
+    let mut line = early.unwrap_or_else(|| b"null".to_vec());
+    loop {
+        line.push(b'\n');
+        input.write_all(&line).ok()?;
+        line = serde_json::to_vec(&told.recv().ok()?).ok()?;
+    }
+}
+
 /// Runs this program again without a window, to clean up when the game closes. Returns once
 /// that is at work.
 fn spawn_guard(config_dir: &Path, game: &Game, early: Option<Vec<u8>>) -> Result<()> {
@@ -1458,6 +1565,7 @@ fn spawn_guard(config_dir: &Path, game: &Game, early: Option<Vec<u8>>) -> Result
         Some(path) => PathBuf::from(path),
         None => std::env::current_exe().map_err(|e| e.to_string())?,
     };
+    let trusted = Trusted::read(&config_dir.join(TRUSTED));
     let mut command = std::process::Command::new(exe);
     // In its own group, so it isn't closed along with the app or the terminal it's in.
     #[cfg(unix)]
@@ -1472,11 +1580,11 @@ fn spawn_guard(config_dir: &Path, game: &Game, early: Option<Vec<u8>>) -> Result
         .stderr(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("Could not start a modded game: {e}"))?;
-    // On its own, because it can block until the guard reads it. Closes the pipe at the end.
+    // On its own, because it can block until the guard reads it. The pipe stays open for as long
+    // as there may be more to tell.
     let input = guard.stdin.take();
-    std::thread::spawn(move || {
-        input.and_then(|mut input| input.write_all(&early.unwrap_or_default()).ok())
-    });
+    let (news, told) = channel::<News>();
+    std::thread::spawn(move || tell_guard(input?, early, told));
     let begun = Instant::now();
     while !session::taken_over(game) {
         let ended = guard.try_wait().is_ok_and(|s| s.is_some());
@@ -1488,7 +1596,17 @@ fn spawn_guard(config_dir: &Path, game: &Game, early: Option<Vec<u8>>) -> Result
         std::thread::sleep(Duration::from_millis(50));
     }
     // Takes notice when it ends. Until then Linux and Mac go on listing it.
-    std::thread::spawn(move || guard.wait());
+    let ended = Arc::new(AtomicBool::new(false));
+    let link = GuardLink {
+        news,
+        ended: ended.clone(),
+        trusted,
+    };
+    *GUARD_LINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
+    std::thread::spawn(move || {
+        let _ = guard.wait();
+        ended.store(true, Ordering::Relaxed);
+    });
     Ok(())
 }
 
@@ -1529,6 +1647,30 @@ fn stay_here<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
+/// The next line that the window sends to the guard. Nothing once the window is gone.
+fn next_input() -> Option<Vec<u8>> {
+    let mut line = Vec::new();
+    let input = std::io::stdin().lock();
+    let read = input.take(MAX_INPUT).read_until(b'\n', &mut line);
+    read.is_ok_and(|n| n > 0).then_some(line)
+}
+
+/// Waits for what the window tells while the game runs.
+fn hear_news() -> Receiver<News> {
+    let (tell, news) = channel();
+    std::thread::spawn(move || {
+        while let Some(line) = next_input() {
+            let Ok(said) = serde_json::from_slice(&line) else {
+                continue;
+            };
+            if tell.send(said).is_err() {
+                break;
+            }
+        }
+    });
+    news
+}
+
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
@@ -1539,11 +1681,11 @@ fn main() {
     if first.is_some_and(|a| a == GUARD) {
         let done = args.next().map(|dir| {
             let accepted = args.next().map(PathBuf::from);
-            let early = args.next().filter(|a| a == FROM_INPUT).and_then(|_| {
-                let input = std::io::stdin().take(MAX_INPUT);
-                serde_json::from_reader(input).ok()
-            });
-            session::guard(dir.as_ref(), accepted.as_deref(), early)
+            let listens = args.next().is_some_and(|a| a == FROM_INPUT);
+            let early = listens.then(next_input).flatten();
+            let early = early.and_then(|line| serde_json::from_slice(&line).ok());
+            let news = listens.then(hear_news);
+            session::guard(dir.as_ref(), accepted.as_deref(), early, news)
         });
         std::process::exit(i32::from(!matches!(done, Some(Ok(())))));
     }

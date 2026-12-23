@@ -27,6 +27,8 @@ const ANSWER: &str = "answer.json";
 const PAGE_REQUEST: &str = "page.json";
 const PAGE_ANSWER: &str = "page_answer.json";
 const SHOWN: &str = "shown.json";
+/// Whether the helper found everything in the game and in DefiladeSE that it relies on.
+const STATE: &str = "state.json";
 /// The helper looks every 0.4 seconds, but not while the game loads a battle.
 const PAGE_PATIENCE: Duration = Duration::from_secs(6);
 /// A large mod can hold the game up for a while.
@@ -53,7 +55,7 @@ fn manifest() -> Value {
 /// True only for exactly what we wrote. Anything else with this name has to stay visible.
 pub(crate) fn is_ours(dir: &Path) -> bool {
     let known = |e: fs::DirEntry| {
-        let ours = [REQUEST, ANSWER, PAGE_REQUEST, PAGE_ANSWER, SHOWN];
+        let ours = [REQUEST, ANSWER, PAGE_REQUEST, PAGE_ANSWER, SHOWN, STATE];
         let name = e.file_name().to_string_lossy().into_owned();
         let name = name.strip_suffix(".tmp").unwrap_or(&name);
         ["mod.json", "main.gd"].contains(&name) || ours.contains(&name)
@@ -90,6 +92,15 @@ pub(crate) fn clean(game: &Game) {
 /// Whether the game that is running has the helper.
 pub fn is_there(game: &Game) -> bool {
     folder(game).is_some_and(|d| is_ours(&d))
+}
+
+/// Why the game that is running can't load mods although the helper is there, such as after an
+/// update. Only for showing: the helper itself refuses.
+pub fn problem(game: &Game) -> Option<String> {
+    let dir = folder(game).filter(|d| is_ours(d))?;
+    let state = read_json(&dir.join(STATE)).ok()?;
+    let problem = one_line(state["problem"].as_str()?, 300);
+    (!problem.is_empty()).then_some(problem)
 }
 
 /// Whether a part of the mod only starts together with the game: DefiladeSE opens libraries in
@@ -138,31 +149,50 @@ fn load_within(game: &Game, key: &Key, patience: Duration) -> Result<Mod> {
     // A battle in a process of its own reads the mods from `mods`, so it has to be there.
     let moved = !m.active_folder;
     if moved {
-        mods::move_to(game, &m, true)?;
+        // Until it runs, it is switched off there. A match that starts in between then
+        // doesn't get a mod that the window lacks.
+        ask(&dir, "hold", &m, patience)?;
+        if let Err(e) = mods::move_to(game, &m, true) {
+            release(&dir, &m);
+            return Err(e);
+        }
     }
     let now = Mod {
         active_folder: true,
         ..m.clone()
     };
-    let asked = ask(&dir, &now, patience);
+    let asked = ask(&dir, "load", &now, patience);
     if asked.is_err() && moved {
         // A file the game holds on to can keep it from moving. Then it is on from the next start.
         if let Err(e) = mods::move_to(game, &now, false) {
             return asked.map(|()| now).map_err(|why| format!("{why}\n{e}"));
         }
+        release(&dir, &m);
     }
     asked.map(|()| now)
 }
 
-fn ask(dir: &Path, m: &Mod, patience: Duration) -> Result<()> {
+/// Tells the game that a mod is where it was. Nobody waits for that.
+fn release(dir: &Path, m: &Mod) {
+    let request = dir.join(REQUEST);
+    let mut asked = read_json(&request).unwrap_or_default();
+    asked["number"] = json!(asked["number"].as_u64().unwrap_or(0) + 1);
+    asked["do"] = json!("release");
+    asked["id"] = json!(m.id);
+    let _ = write_json(&request, &asked, "");
+}
+
+fn ask(dir: &Path, what_for: &str, m: &Mod, patience: Duration) -> Result<()> {
     let what = "Could not reach Defilade";
     let (request, answer) = (dir.join(REQUEST), dir.join(ANSWER));
     let last = read_json(&request).unwrap_or_default();
     let number = last["number"].as_u64().unwrap_or(0) + 1;
     let mut loaded = names(&last);
-    let mut asked = json!({"number": number, "id": m.id, "folder": m.entry, "loaded": loaded});
+    let mut asked =
+        json!({"number": number, "do": what_for, "id": m.id, "folder": m.entry, "loaded": loaded});
     write_json(&request, &asked, what)?;
     match wait(&answer, number, patience).as_deref() {
+        Some("") if what_for == "hold" => Ok(()),
         Some("") => {
             loaded.push(m.entry.clone());
             asked["loaded"] = json!(loaded);
@@ -179,7 +209,7 @@ fn ask(dir: &Path, m: &Mod, patience: Duration) -> Result<()> {
             // Nobody may load it later, when it is off again.
             asked["id"] = json!("");
             let _ = write_json(&request, &asked, what);
-            Err(format!("Defilade didn't answer, so {} wasn't loaded. Wait until you see the main menu, and try again.", m.name))
+            Err(format!("Defilade didn't answer, so {} wasn't loaded. Wait until you see the main menu or the lobby, and try again.", m.name))
         }
     }
 }
@@ -283,16 +313,24 @@ mod tests {
     use super::*;
     use crate::mods::tests::{add, game};
 
-    /// Answers like the helper in the game, once.
+    /// Answers like the helper in the game: yes to a hold, and `problem` to loading.
     fn answer(g: &Game, problem: &'static str) -> std::thread::JoinHandle<Value> {
         let dir = folder(g).unwrap();
-        let last = read_json(&dir.join(REQUEST)).unwrap_or_default()["number"].clone();
+        let mut last = read_json(&dir.join(REQUEST)).unwrap_or_default()["number"].clone();
+        let there = g.mod_roots[0].clone();
         std::thread::spawn(move || loop {
             let asked = read_json(&dir.join(REQUEST)).unwrap_or_default();
             if !asked["number"].is_null() && asked["number"] != last {
+                let hold = asked["do"] == "hold";
+                let folder = there.join(asked["folder"].as_str().unwrap());
+                assert_eq!(folder.exists(), !hold, "it is told before anything moves");
+                let problem = if hold { "" } else { problem };
                 let said = json!({"number": asked["number"], "problem": problem});
                 write_json(&dir.join(ANSWER), &said, "x").unwrap();
-                return asked;
+                if !hold {
+                    return asked;
+                }
+                last = asked["number"].clone();
             }
             std::thread::sleep(Duration::from_millis(5));
         })
@@ -328,6 +366,11 @@ mod tests {
         game_says.join().unwrap();
         assert!(off.join("maps").is_dir() && !g.mod_roots[0].join("maps").exists());
         assert!(loaded(&g).is_empty());
+        let last = read_json(&folder(&g).unwrap().join(REQUEST)).unwrap();
+        assert_eq!(
+            (&last["do"], &last["id"]),
+            (&json!("release"), &json!("maps"))
+        );
 
         // Nobody answers, and nobody may load it later.
         let said = load_within(&g, &key("maps"), Duration::from_millis(50)).unwrap_err();

@@ -190,6 +190,27 @@ pub fn add(
     only: Option<&[String]>,
     trusted: &Trusted,
 ) -> Result<Vec<String>> {
+    install(game, item, only, trusted, false)
+}
+
+/// The same while the game runs, for what it doesn't use: new mods, and newer versions of mods
+/// that are off.
+pub fn add_beside_game(
+    game: &Game,
+    item: &Path,
+    only: Option<&[String]>,
+    trusted: &Trusted,
+) -> Result<Vec<String>> {
+    install(game, item, only, trusted, true)
+}
+
+fn install(
+    game: &Game,
+    item: &Path,
+    only: Option<&[String]>,
+    trusted: &Trusted,
+    running: bool,
+) -> Result<Vec<String>> {
     let root = game.mod_roots.first().ok_or("No mod folder found")?;
     let staging = Staging::new(game)?;
     let is_archive = !item.is_dir();
@@ -210,6 +231,9 @@ pub fn add(
     )?;
 
     let mut done = Vec::new();
+    if running && found.extender.is_some() {
+        return Err("Close Defilade first. It is using DefiladeSE.".into());
+    }
     if let Some((loader, folder)) = found.extender {
         let size = match is_archive {
             true => ctx(fs::metadata(item), "Could not read the file")?.len(),
@@ -230,6 +254,13 @@ pub fn add(
     for (dir, m) in &plan {
         let name = if m.name.is_empty() { &m.id } else { &m.name };
         refuse_unless(trusted, &m.id, name, &check::folder(dir))?;
+        // Also one that is switched off under F9: the game may have loaded it before that.
+        let used = |o: &mods::Mod| same(&o.id, m) && o.active_folder;
+        if running && installed.iter().any(used) {
+            return Err(format!(
+                "Close Defilade to update \"{name}\". The game may be using it."
+            ));
+        }
         // Two mods in one folder would both break. It needs a free place to be turned on, too.
         let taken = root.join(&m.id).exists() || off.join(&m.id).exists();
         if taken && !installed.iter().any(|o| same(&o.id, m)) {
@@ -407,6 +438,23 @@ pub(crate) mod tests {
             let size = fs::metadata(&archive).unwrap().len();
             assert_eq!((source.mod_id, source.size), (id, size), "{kind}");
         }
+    }
+
+    #[test]
+    fn adds_beside_a_running_game_only_what_it_does_not_use() {
+        let t = tempfile::tempdir().unwrap();
+        let (g, z) = (game(t.path()), t.path().join("a.zip"));
+        make_zip(&z, &[("cool/mod.json", r#"{"id":"cool"}"#)]);
+        let trusted = Trusted::default();
+        let add = || add_beside_game(&g, &z, None, &trusted);
+        assert_eq!(add().unwrap(), ["cool"]);
+        assert_eq!(add().unwrap(), ["cool"], "an update of a mod that is off");
+        mods::set_enabled(&g, 0, "cool", false, true).unwrap();
+        assert!(add().unwrap_err().contains("Close Defilade to update"));
+        assert!(mods::list(&g)[0].enabled);
+        make_zip(&z, &[(DLL, LOADER), ("mods/DefiladeSE/core/x.gd", "x")]);
+        assert!(add().is_err());
+        no_staging_left(t.path());
     }
 
     #[test]
