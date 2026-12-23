@@ -273,7 +273,7 @@ fn is_on(settings: &[Setting], key: &str) -> bool {
 }
 
 /// The values in the file that `patches` names. DefiladeSE sets them when a match starts.
-fn patches(dir: &std::path::Path, manifest: &Value) -> Vec<Touch> {
+pub(crate) fn patches(dir: &std::path::Path, manifest: &Value) -> Vec<Touch> {
     let Some(file) = manifest["patches"].as_str().filter(|f| !f.is_empty()) else {
         return vec![];
     };
