@@ -56,8 +56,9 @@ const FROM_INPUT: &str = "-";
 /// How old that may get, in seconds, before the window looks again.
 const SLOW_AGE: u64 = 600;
 const MAX_INPUT: u64 = 4 * 1024 * 1024;
-const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3";
+const EXTENDER_PAGE: &str = "https://www.nexusmods.com/defilade/mods/3?tab=files";
 const MODS_PAGE: &str = "https://www.nexusmods.com/defilade";
+const SEARCH_PAGE: &str = "https://www.nexusmods.com/games/defilade/mods";
 /// As in `tauri.conf.json`. A test compares the two.
 const IDENTIFIER: &str = "io.github.notintheband.defilade-mod-manager";
 const SETTINGS: &str = "settings.json";
@@ -118,6 +119,8 @@ struct Settings {
     check_updates: bool,
     /// Show a picture until the game opens.
     splash: bool,
+    /// Where mods were last added from.
+    add_from: Option<PathBuf>,
     /// Mods the person keeps although Nexus Mods took them down, as `kept_name` writes them.
     kept: Vec<String>,
 }
@@ -128,6 +131,7 @@ impl Default for Settings {
             game_dir: None,
             check_updates: true,
             splash: true,
+            add_from: None,
             kept: vec![],
         }
     }
@@ -461,7 +465,7 @@ fn choose_game(app: AppHandle) -> Result<bool> {
         return Ok(false);
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
-    let game = Game::at(&path).ok_or("Defilade isn't in that folder")?;
+    let game = Game::near(&path).ok_or("Defilade isn't in that folder. To see where it is, right-click it in Steam, then choose Manage and Browse local files.")?;
     change_settings(&app, |s| s.game_dir = Some(game.dir))?;
     Ok(true)
 }
@@ -469,7 +473,11 @@ fn choose_game(app: AppHandle) -> Result<bool> {
 /// Files or a folder to look for mods in. Empty if the person closed the picker.
 #[tauri::command(async)]
 fn choose_mods(app: AppHandle, folder: bool) -> Result<Vec<PathBuf>> {
-    let picker = app.dialog().file();
+    let mut picker = app.dialog().file();
+    let last = read_settings(&app).add_from.filter(|d| d.is_dir());
+    if let Some(dir) = last.or_else(dirs::download_dir) {
+        picker = picker.set_directory(dir);
+    }
     let picked = if folder {
         let picker = picker.set_title("Choose a folder with mods in it");
         picker.blocking_pick_folder().map(|f| vec![f])
@@ -479,7 +487,18 @@ fn choose_mods(app: AppHandle, folder: bool) -> Result<Vec<PathBuf>> {
         picker.blocking_pick_files()
     };
     let paths = picked.into_iter().flatten().map(|f| f.into_path());
-    paths.map(|p| p.map_err(|e| e.to_string())).collect()
+    let paths: Vec<_> = paths
+        .map(|p| p.map_err(|e| e.to_string()))
+        .collect::<Result<_>>()?;
+    let from = paths.first().and_then(|p| match folder {
+        true => Some(p.as_path()),
+        false => p.parent(),
+    });
+    if let Some(from) = from {
+        // Only saves a few clicks next time, so a failure isn't worth a message.
+        let _ = change_settings(&app, |s| s.add_from = Some(from.into()));
+    }
+    Ok(paths)
 }
 
 /// Looks for mods in files and folders. Installs nothing.
@@ -1178,12 +1197,36 @@ fn find_mod(game: &Game, key: &Key) -> Result<Mod> {
         .ok_or_else(|| format!("\"{}\" is no longer there", key.entry))
 }
 
+/// `files` opens the page at its downloads.
 #[tauri::command(async)]
-fn open_mod_page(app: AppHandle, key: Key) -> Result<()> {
+fn open_mod_page(app: AppHandle, key: Key, files: bool) -> Result<()> {
     let source = find_mod(&game(&app)?, &key)?.source;
     let source = source.ok_or("This mod's Nexus Mods page isn't known")?;
+    let page = match files {
+        true => nexus::files(source.mod_id),
+        false => source.page(),
+    };
     app.opener()
-        .open_url(source.page(), None::<&str>)
+        .open_url(page, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// Searches Defilade's mods on Nexus Mods for a mod that another one needs.
+#[tauri::command(async)]
+fn find_on_nexus(app: AppHandle, name: String) -> Result<()> {
+    let url = search_page(&name)?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// The name comes from a mod, so it can hold anything. Often it is only an id, such as
+/// "input_helper".
+fn search_page(name: &str) -> Result<String> {
+    let words = name.replace(['_', '-'], " ");
+    let words: String = words.chars().take(80).collect();
+    tauri::Url::parse_with_params(SEARCH_PAGE, [("keyword", words.trim())])
+        .map(String::from)
         .map_err(|e| e.to_string())
 }
 
@@ -1511,6 +1554,7 @@ fn main() {
             set_splash,
             changelog,
             open_mod_page,
+            find_on_nexus,
             choose_game,
             choose_mods,
             scan_mods,
@@ -1593,5 +1637,17 @@ mod tests {
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(config["identifier"], super::IDENTIFIER);
+    }
+
+    #[test]
+    fn searches_for_any_name_on_nexus_only() {
+        let search = |name: &str| super::search_page(name).unwrap();
+        let start = "https://www.nexusmods.com/games/defilade/mods?keyword=";
+        assert_eq!(search("input_helper"), format!("{start}input+helper"));
+        assert_eq!(
+            search("a&b=c#d/../é"),
+            format!("{start}a%26b%3Dc%23d%2F..%2F%C3%A9")
+        );
+        assert!(search(&"x".repeat(5000)).len() < 200);
     }
 }

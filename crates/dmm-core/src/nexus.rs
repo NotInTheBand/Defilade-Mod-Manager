@@ -61,6 +61,11 @@ pub fn page(mod_id: u32) -> String {
     format!("{PAGE}{mod_id}")
 }
 
+/// The part of a mod's page with its downloads.
+pub fn files(mod_id: u32) -> String {
+    format!("{PAGE}{mod_id}?tab=files")
+}
+
 /// Saves where a mod came from. Without a source, removes what an archive or an older
 /// version may have left there.
 pub(crate) fn record(mod_dir: &Path, source: Option<Source>) -> Result<()> {

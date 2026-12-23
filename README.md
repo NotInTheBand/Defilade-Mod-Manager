@@ -55,7 +55,7 @@ For a test build of the newest code, open the latest successful run on the [Acti
 1. Start Defilade once, then quit it.
 2. Download [DefiladeSE](https://www.nexusmods.com/defilade/mods/3) as a `.zip` with Manual Download. Don't unpack it. On Mac, pick the MacOS file under Optional files.
 3. In the manager, choose **Add mods** and pick that file.
-4. Install other mods the same way, or [a whole folder at once](#add-many-mods-at-once).
+4. DefiladeSE isn't listed with your mods, because it is what loads them. Its version is under Options. Install other mods the same way, or [a whole folder at once](#add-many-mods-at-once).
 5. New mods start turned off. Tick the ones you want to play with.
 6. Choose **Play with mods**, then press **F9** in the game to see your mods and their settings.
 
@@ -104,7 +104,7 @@ The manager also tells you if a mod is already installed twice.
 
 ### Turn many mods on or off
 
-A new mod is off until you turn it on. An update stays on or off as the old version was. The mods you just added are selected, so **Turn on** at the bottom of the list turns them all on.
+A new mod is off until you turn it on. Turning on a mod also turns on the mods it needs, if they are installed. An update stays on or off as the old version was. The mods you just added are selected, so **Turn on** at the bottom of the list turns them all on.
 
 To select mods yourself:
 
@@ -112,7 +112,7 @@ To select mods yourself:
 - **Shift+click** selects everything from the last mod you clicked to this one.
 - **Ctrl+A** selects all mods, and **Esc** clears the selection.
 
-With the keyboard, use Ctrl or Shift with the space bar on a mod's name. The box at the top of the list turns all mods on or off. If you typed something in the filter, all of this only touches the mods that are listed.
+With the keyboard, use Ctrl or Shift with the space bar on a mod's name. The box at the top of the list turns all mods on or off. If you typed something in the filter, all of this only touches the mods that are listed, and mods that those need.
 
 ### Presets
 
@@ -228,7 +228,7 @@ This protects against mistakes, not against a mod that means harm. Such a mod co
 
 ### Updates
 
-When it opens, and when you add or remove a mod, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the mod's page. Download the new file and add it the same way.
+When it opens, and when you add or remove a mod, the manager asks Nexus Mods whether your mods and DefiladeSE have newer files. You don't need an account for this. It sends the Nexus page numbers of your mods, and nothing about you. **Get update** opens the downloads on the mod's page. Choose **Manual download** there, and add the new file the same way.
 
 The same check tells you when Nexus Mods took a mod you have down:
 

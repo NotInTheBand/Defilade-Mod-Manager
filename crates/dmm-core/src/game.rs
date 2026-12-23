@@ -56,6 +56,15 @@ impl Game {
         })
     }
 
+    /// The game in or around a folder the person chose, such as Steam's library or the game's
+    /// `mods` folder.
+    pub fn near(path: &Path) -> Option<Game> {
+        let inside = ["", "common", "steamapps/common"];
+        let below = inside.map(|dir| path.join(dir).join(GAME_FOLDER));
+        let above = path.ancestors().take(4).map(PathBuf::from);
+        above.chain(below).find_map(|dir| Game::at(&dir))
+    }
+
     /// Steam's number for the installed version of the game. It changes with every update.
     pub fn steam_build(&self) -> Option<String> {
         let apps = self.dir.parent()?.parent()?;
@@ -220,6 +229,24 @@ mod tests {
             Game::at(&t.path().join("Defilade.app")).unwrap().dir,
             t.path()
         );
+    }
+
+    #[test]
+    fn finds_the_game_near_the_chosen_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let game = t.path().join("steamapps/common/Defilade");
+        fs::create_dir_all(game.join("mods/a")).unwrap();
+        fs::create_dir_all(t.path().join("steamapps/common/Other")).unwrap();
+        fs::write(game.join("Defilade.exe"), "").unwrap();
+        fs::write(game.join("Defilade.pck"), "").unwrap();
+        for chosen in ["", "steamapps", "steamapps/common"] {
+            assert_eq!(Game::near(&t.path().join(chosen)).unwrap().dir, game);
+        }
+        for chosen in ["", "mods", "mods/a"] {
+            let found = Game::near(&game.join(chosen)).unwrap();
+            assert!(found.dir.ends_with("steamapps/common/Defilade"));
+        }
+        assert!(Game::near(&t.path().join("steamapps/common/Other")).is_none());
     }
 
     #[test]

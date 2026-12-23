@@ -1,5 +1,5 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, nomods, many, noextender, running, mac, nosaves, offline, checksoff,
+// Add ?state=nogame, first (nothing installed yet), nomods, many, noextender, running, steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
@@ -21,7 +21,7 @@ let mods = [
   mod("night", "Night Battles", "0.4.0", "Kestrel", "Adds a night setting to skirmish maps.", [], { active_folder: false }),
   mod("maps", "Bigger Maps Pack", "", "", "Four large maps for long skirmishes.", [], { active_folder: false, source: null }),
 ];
-if (state === "nomods" || state === "nogame") mods = [];
+if (["nomods", "nogame", "first"].includes(state)) mods = [];
 if (state === "many") for (let i = 30; i--; ) mods.push(mod(`extra${i}`, `Extra mod ${i} with a rather long name <b>x</b>`, "1.0.0-beta.12", "Someone With A Long Name", "Text. ".repeat(80), [], i ? {} : { problem: "Won't load. mod.json is not valid: EOF while parsing" }));
 if (state === "twice") mods.push(mod("Winter camo", "Winter Camouflage", "1.1.0", "Kestrel", "", [], { id: "winter", root: 1 }));
 // The Scenario Box, with made-up scenarios and lobbies.
@@ -60,7 +60,7 @@ const find = ({ key }) => {
   if (!m) throw `"${key.entry}" is no longer there`;
   return m;
 };
-let running = ["running", "clashrunning", "devgame", "scenariosgame"].includes(state);
+let running = ["running", "clashrunning", "devgame", "scenariosgame", "steam"].includes(state);
 // Pages of mods, as pages.rs works them out.
 const withChanged = (s) => ({ ...s, changed: s.default != null && s.value !== s.default });
 const keyFrom = ({ root, entry, active_folder }) => ({ root, entry, active_folder });
@@ -184,7 +184,7 @@ let showSplash = true;
 const opened = Date.now() - (state === "long" ? 95000 : 0);
 const kept = [];
 const troubles = state === "takendown" ? { sight: "staff", drone: "quarantined", tunnel: "review", winter: "gone", night: "staff" } : {};
-const none = ["nogame", "noextender"].includes(state);
+const none = ["nogame", "noextender", "first"].includes(state);
 const finding = (kind, text, asks, ...places) => ({ kind, text, asks, places, details: [] });
 const online = { ...finding("internet", "Can connect to the internet", true, "main.gd, line 12", "net/client.gd, line 3"), details: ["api.example.com"] };
 const sends = { ...finding("sends", "Can send things from your computer to the internet", true, "net/client.gd, line 9"), details: ["files from outside the game to stats.example.net"] };
@@ -205,10 +205,10 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
-      guarded: running, report: none || state === "nomods" ? null : report, switches,
-      extender: state === "nogame" ? null : state === "noextender" ? "missing" : "installed",
+      guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches,
+      extender: state === "nogame" ? null : none ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), missing: needs.filter((n) => !on.has(n)) })),
       presets: damaged || ["nogame", "problem"].includes(state) ? null : {
@@ -255,14 +255,14 @@ const commands = {
     }));
   },
   keep_mod: ({ key, trouble }) => { const { source } = find({ key }); kept.push(`${source.mod_id}/${source.size}/${trouble}`); },
-  open_mod_page: () => {},
+  open_mod_page: () => {}, find_on_nexus: () => {},
   choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => ({ battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] }), stop_game: () => { running = false; report.stopped = true; },
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: change(({ paths }) => {
     const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "lookalike" ? [lookalike] : id === "smoke" || (id === "input_helper" && state === "risky") ? [online, deletes] : [], changes: null, trusted: false });
     if (paths[0].endsWith(".zip")) return { mods: [found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0")], failed: [], other: [] };
-    if (state === "badzip") return { mods: [], failed: [{ file: "broken.zip", problem: "Could not read the file as a .zip, .7z or .rar archive" }], other: [] };
+    if (state === "badzip") return { mods: [], failed: [{ file: "broken.zip", problem: "This isn't a complete .zip, .7z or .rar file. Try downloading it again. (invalid Zip archive: Could not find EOCD)" }], other: [] };
     return {
       mods: [
         found("Better Smoke 41 1.3 2026-12-19T08-10Z kd82Hs.zip", "smoke", "Better Smoke", "1.3", "new", null, true),
