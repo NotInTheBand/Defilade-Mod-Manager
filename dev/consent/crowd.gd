@@ -1,7 +1,7 @@
 extends SceneTree
 # A made-up lobby in which people come, go, come back, change mods and take over as owner at random, some of
 # them without the companion, and each PC hears of everything a little later. Two things must hold:
-# - Nobody counts as agreed who didn't say yes to all of these people and mods, in one question, after their last no.
+# - Nobody counts as agreed who didn't say yes to all of these mods, in one question, after their last no.
 # - Once it is calm and everybody wants the mods, everybody ends up agreed: nobody is left who isn't asked, or
 #   whose answer isn't heard.
 #   godot --headless --path dev/consent --script crowd.gd [-- first seed, how many]
@@ -42,7 +42,7 @@ var plain := {}                      # id -> when they answer, 0 for nothing to 
 var now := 0.0
 var said := []                       # lines on their way: [who, text]
 var asked := {}                      # id -> how often
-var gave := {}                       # id -> [{people, mods, until}] of every yes in the pop-up
+var gave := {}                       # id -> [{mods, until}] of every yes in the pop-up
 var moody := true                    # some say no
 var wrong := ""
 var log := []
@@ -75,7 +75,7 @@ func part(name: String) -> GDScript:
 
 
 func mod(n: int) -> Dictionary:
-	return {"id": "m%d" % n, "name": "Mod %d" % n, "version": "1", "print": str(n).sha256_text().left(12), "kind": ["host", "visual"][n % 2], "asks": 1, "page": 7, "hint": ""}
+	return {"id": "m%d" % n, "name": "Mod %d" % n, "version": "1", "print": str(n).sha256_text().left(12), "kind": ["host", "visual", ""][n % 3], "asks": 1 if n < 3 else 0, "page": 7, "hint": ""}
 
 
 func note(text: String) -> void:
@@ -112,11 +112,11 @@ func take_back(id: int) -> void:
 
 func answer(id: int, yes: bool) -> void:
 	var c = pcs[id].consent
-	var about: Array = [c.people().map(func(p): return p.id), c.all_mods().map(Consent._key)]
+	var about: Array = c.all_mods().map(Consent._key)
 	if c.answer(yes, c.question):
 		note("%d %s" % [id, "agrees" if yes else "says no"])
 		if yes:
-			gave.get_or_add(id, []).append({"people": about[0], "mods": about[1], "until": INF})
+			gave.get_or_add(id, []).append({"mods": about, "until": INF})
 		else:
 			take_back(id)
 
@@ -128,7 +128,7 @@ func look_for_lies(id: int) -> void:
 		return
 	for p in c.people():
 		if p.said == true and p.way == "popup" and not gave.get(p.id, []).any(func(y): return y.until >= now \
-				and c.people().all(func(x): return x.id in y.people) and c.all_mods().all(func(m): return Consent._key(m) in y.mods)):
+				and c.all_mods().filter(Consent._waits).all(func(m): return Consent._key(m) in y.mods)):
 			wrong = "%.1f: at %d, %d counts as agreed and never was" % [now, id, p.id]
 
 
@@ -202,7 +202,7 @@ func one_lobby() -> String:
 	var mods := {50: [mod(0), mod(1)]}
 	for id in range(41, 60):
 		has[id] = has.get(id, randf() < 0.6)
-		mods[id] = mods.get(id, range(randi() % 3).map(func(k): return mod(k)))
+		mods[id] = mods.get(id, range(randi() % 4).map(func(k): return mod(k)))
 	come(50, true, mods[50])
 	for turn in 40:
 		run([0.5, 2, 5, 12, 40].pick_random())
@@ -218,7 +218,7 @@ func one_lobby() -> String:
 			5:
 				if not pcs.is_empty():
 					var id: int = pcs.keys().pick_random()
-					mods[id] = range(3).filter(func(_k): return randf() < 0.5).map(func(k): return mod(k))
+					mods[id] = range(4).filter(func(_k): return randf() < 0.5).map(func(k): return mod(k))
 					note("%d has %s now" % [id, str(mods[id].map(func(m): return m.id))])
 					pcs[id].consent.set_mods(mods[id])
 			6:
@@ -238,7 +238,7 @@ func one_lobby() -> String:
 			for id in plain:
 				if plain[id] == 0.0 and pcs.values().any(func(p): return p.consent.answer_of(id) == false):
 					said.append([id, "y"])
-		if pcs.values().all(func(p): return p.consent.state() in ["yes", "none"] and not p.consent.settling()):
+		if pcs.values().all(func(p): return p.consent.state() in ["yes", "none"]):
 			break
 	if wrong != "":
 		return wrong

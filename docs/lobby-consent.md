@@ -5,8 +5,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
 
 ## The rules in words
 
-- **The question** is always the same: "May these mods be on in this match?" It is about the people who are in the
-  lobby now and the exact files of the mods they have on. The game's version is the same for all of them anyway.
+- **The question** is always the same: "May these mods be on in this match?" It is about the exact files of the mods that
+  people in the lobby have on and that wait for an answer. The game's version is the same for all of them anyway.
 - **It is only asked** when at least two people are in the lobby and an answer decides something: at least one mod asks
   whether it is online, or can't be told (`asks` 1 or 2), isn't `never`, and could be on. Mods of kind `everyone` or
   `""` can't be on while somebody plays without the companion, so they don't count then. Mods that run online anyway are shown, and the text
@@ -16,16 +16,19 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
 - **A no** leaves the mods off. Everybody can still play, and the pop-up has a calm line for it, no reproach.
 - **No answer** is never a yes. There is no time limit, the host can start whenever they like, and then the mods stay off.
 - Everybody can change their answer as long as they are in the lobby.
-- **Asked again** when somebody joins, when a mod is there that wasn't in the question (also other files of the same mod,
-  or another label), and after a match that really began. **Not** asked again when somebody leaves, a mod is turned off,
-  or somebody gets a mod that was in the question already: all of that was agreed to. So catching up with "Get missing
+- **Everybody in the lobby** has to agree. Whoever comes in is asked, and until they have answered the mods stay off.
+- **Only whoever came in** is asked then, not the others (the user's choice, December 2026): their yes goes on counting as
+  long as the mods are the same, and the pop-up says so.
+- **Asked again** when a mod is there that wasn't in the question (also other files of the same mod, or another label),
+  and after a match that really began. **Not** asked again when somebody joins or leaves, a mod is turned off, somebody
+  gets a mod that was in the question already, or a mod comes in that no answer changes. So catching up with "Get missing
   mods" asks nobody again, as long as the files are the same.
-- Every answer is kept with the question it was given to, until the match is over. So when somebody leaves and comes
-  back with the same mods, or a mod is turned off and on again, the others aren't asked: they have agreed to exactly
-  that. Whoever left is asked, because an answer ends with leaving. A no takes back every yes before it.
+- Every answer is kept with the question it was given to, until the match is over. So when a mod is turned off and on
+  again, or whoever has it leaves and comes back, the others aren't asked: they have agreed to exactly that.
+- An answer ends with leaving, so whoever comes back is asked. A no takes back every yes before it.
 - A no holds, too, when a mod it may have been about is gone. But they are shown the question once more.
-- If several come in one after the other, whoever had answered before is asked once after the last of them, at most 15
-  seconds later. "Decide later" holds until there is another mod or a match was played.
+- If several come in one after the other and bring mods, whoever had answered before is asked once after the last of
+  them, at most 15 seconds later. "Decide later" holds until there is another mod or a match was played.
 - One's own yes ends with the match, also if the asker never starts a new round.
 - **Two labels for one mod**: the label isn't one of the files in `print`, so players can have the same files and different
   labels. A `never` then keeps the mod off for everybody, and any other difference counts as `""`. Pop-up, question and `judge`
@@ -43,7 +46,7 @@ player mods stay off.
 
 | Key | Value |
 | --- | --- |
-| `dmm` | `1`: the version of these rules. Whoever has it gets the pop-up |
+| `dmm` | `2`: the version of these rules. Whoever has it gets the pop-up |
 | `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if there are too many: then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_round` | On the asker: 8 letters, new after every match |
@@ -67,9 +70,9 @@ the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `nev
 `everyone` or `""`, what the manager guesses when nobody gave a label. It is shown as a guess and never counts. If it gets
 too long, the names go first, then the versions.
 
-`code`: 12 letters of a SHA-256 over the round, the Steam numbers and the mods (id, print, kind), all sorted. Everybody
+`code`: 12 letters of a SHA-256 over the round and the mods that wait for an answer (id, print, kind), sorted. Everybody
 works it out from what they see. Each companion remembers what every code of this lobby stood for. An answer counts if its
-question covers what is there now: same round, no other people, no other mods.
+question covers what is there now: same round and no other mods.
 
 ## Parts, all in `crates/dmm-core/lobby/`
 
