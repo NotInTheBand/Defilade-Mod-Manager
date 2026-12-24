@@ -11,7 +11,7 @@
 
 use crate::{
     ctx,
-    files::{replace, unfinished, writable},
+    files::{self, replace, unfinished, writable},
     game::{Build, Game},
     mac, mods, session, Result,
 };
@@ -143,8 +143,11 @@ pub(crate) fn installed_zip_size(game: &Game) -> Option<u64> {
     (record.version == version(game) && record.zip_size > 0).then_some(record.zip_size)
 }
 
+/// Far more than any of these libraries. Nothing larger is read into the memory.
+const MAX_LIBRARY: u64 = 256 * 1024 * 1024;
+
 fn mentions(file: &Path, text: &str) -> bool {
-    let Ok(bytes) = fs::read(file) else {
+    let Ok(Some(bytes)) = read(file) else {
         return false;
     };
     let ascii = text.as_bytes().to_vec();
@@ -167,7 +170,7 @@ fn is_ours(dll: &Path) -> bool {
 /// Also knows the parked loader by its exact contents, in case a build of it lacks those
 /// names.
 fn is_loader(dll: &Path, parked: &Path) -> bool {
-    is_ours(dll) || fs::read(dll).is_ok_and(|d| fs::read(parked).is_ok_and(|p| d == p))
+    is_ours(dll) || matches!(read(parked), Ok(Some(p)) if files::holds(dll, &p))
 }
 
 fn put(from: &Path, to: &Path) -> Result<()> {
@@ -185,6 +188,9 @@ fn put_bytes(bytes: &[u8], to: &Path) -> Result<()> {
 /// Nothing if the file isn't there. An empty one is what a crash can leave, and no library.
 /// Any other trouble is an error, because a file that can't be read may still be the loader.
 fn read(file: &Path) -> Result<Option<Vec<u8>>> {
+    if fs::metadata(file).is_ok_and(|m| m.len() > MAX_LIBRARY) {
+        return Err(format!("{} is far too large", name_of(file)));
+    }
     match fs::read(file) {
         Ok(bytes) => Ok(Some(bytes).filter(|b| !b.is_empty())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -202,13 +208,14 @@ fn replaced(result: std::io::Result<()>, to: &Path) -> Result<()> {
     let what = format!("Could not replace {} (is the game running?)", name_of(to));
     let result = ctx(result, what);
     if cfg!(target_os = "macos") && blocked {
-        return result.map_err(|e| format!("{e}. If macOS blocked it, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Management."));
+        return result.map_err(|e| format!("{}. If macOS blocked it, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Management.", e.trim_end_matches('.')));
     }
     result
 }
 
 /// Keeps a copy of the loader, ready to be put in place.
 fn park(game: &Game, loader: &Path, parked: &Path) -> Result<()> {
+    way_made(parked)?;
     put(loader, parked)?;
     match game.build {
         Build::Windows => Ok(()),
@@ -252,7 +259,7 @@ pub(crate) fn disarm(game: &Game, adopt: bool) -> Result<()> {
         return Ok(());
     }
     if let Some(parked) = parked {
-        if !parked.is_file() || (adopt && fs::read(&live).ok() != fs::read(&parked).ok()) {
+        if !parked.is_file() || (adopt && read(&live).ok() != read(&parked).ok()) {
             park(game, &live, &parked)?;
         }
     }
@@ -282,6 +289,10 @@ pub(crate) struct Before {
     loader: Vec<u8>,
     settings: Option<Vec<u8>>,
     steam_build: Option<String>,
+    /// The game has started, so whatever Steam had to do before that is over.
+    started: bool,
+    /// Files that are different and were left so, because Steam may have updated them.
+    pub left: Vec<String>,
 }
 
 /// Godot reads this file beside the program at every start, and it can name a script to run.
@@ -294,10 +305,11 @@ fn override_file(game: &Game) -> PathBuf {
 }
 
 impl Before {
-    /// Nothing if the loader isn't in place, or the game's own library is missing.
-    pub fn take(game: &Game) -> Option<Before> {
+    /// Nothing if the loader isn't in place, or the game's own library is missing. Also nothing
+    /// if the game is already `running`, because then mods may have changed all of it.
+    pub fn take(game: &Game, running: bool) -> Option<Before> {
         let (live, original) = places(game);
-        if !is_live(game) || is_stand_in(&original) {
+        if running || !is_live(game) || is_stand_in(&original) {
             return None;
         }
         Some(Before {
@@ -305,7 +317,29 @@ impl Before {
             loader: read(&live).ok()??,
             settings: read(&override_file(game)).ok()?,
             steam_build: game.steam_build(),
+            started: false,
+            left: vec![],
         })
+    }
+
+    /// Called when the game is first seen. Steam updates it before it starts and never while it
+    /// runs. So this is the last time that Steam's own notes can explain why something is
+    /// different.
+    pub fn game_started(&mut self, game: &Game) {
+        self.started = true;
+        if self.same_version(game) {
+            return;
+        }
+        self.steam_build = game.steam_build();
+        let (live, _) = places(game);
+        if !is_stand_in(&live) && !files::holds(&live, &self.loader) {
+            if let Ok(Some(library)) = read(&live) {
+                self.library = library;
+            }
+        }
+        if let Ok(settings) = read(&override_file(game)) {
+            self.settings = settings;
+        }
     }
 
     /// False if a Steam update can be why something is different now.
@@ -315,48 +349,88 @@ impl Before {
 
     /// Makes sure that `disarm` puts the right library back. Adds the names of files that
     /// something else had changed.
-    pub fn repair_library(&self, game: &Game, changed: &mut Vec<String>) -> Result<()> {
+    pub fn repair_library(&mut self, game: &Game, changed: &mut Vec<String>) -> Result<()> {
         let (live, original) = places(game);
-        let now = read(&live)?;
-        let is_loader = now.as_ref() == Some(&self.loader) || is_ours(&live);
-        if now.is_none() || is_loader {
+        if way_made(&live)? {
+            changed.push(name_of(&live));
+        }
+        let gone = fs::metadata(&live).map_or_else(
+            |e| e.kind() == std::io::ErrorKind::NotFound,
+            |m| m.len() == 0,
+        );
+        if gone || files::holds(&live, &self.loader) || is_ours(&live) {
             // Steam doesn't know this file, so an update never changes it.
-            let kept = read(&original)?;
-            if kept.as_ref() != Some(&self.library) {
+            if !files::holds(&original, &self.library) {
+                let there = original.symlink_metadata().is_ok();
+                way_made(&original)?;
                 put_bytes(&self.library, &original)?;
-                if kept.is_some() {
+                if there {
                     changed.push(name_of(&original));
                 }
             }
-        } else if now.as_ref() != Some(&self.library) && self.same_version(game) {
-            put_bytes(&self.library, &live)?;
-            changed.push(name_of(&live));
+        } else if !files::holds(&live, &self.library) {
+            if self.same_version(game) {
+                put_bytes(&self.library, &live)?;
+                changed.push(name_of(&live));
+            } else {
+                // One that can't be read may still be the loader, so that is tried again.
+                read(&live)?;
+                if self.started {
+                    self.left.push(name_of(&live));
+                }
+            }
         }
         Ok(())
     }
 
-    /// The same for the rest, which matters less than getting the loader out.
+    /// The same for the rest, which matters less than getting the loader out. Each on its own,
+    /// so that trouble with one doesn't keep the other.
     pub fn repair_rest(&self, game: &Game, changed: &mut Vec<String>) -> Result<()> {
+        let settings = self.repair_settings(game, changed);
+        self.repair_parked(game, changed).and(settings)
+    }
+
+    fn repair_parked(&self, game: &Game, changed: &mut Vec<String>) -> Result<()> {
         if let Some(parked) = folder(game).map(|f| f.join(PARKED)) {
-            if read(&parked)?.as_ref() != Some(&self.loader) {
+            if !files::holds(&parked, &self.loader) {
+                way_made(&parked)?;
                 put_bytes(&self.loader, &parked)?;
                 changed.push(name_of(&parked));
             }
         }
-        let settings = override_file(game);
-        let now = read(&settings)?;
-        if now != self.settings && self.same_version(game) {
-            if now.is_some() {
-                // Kept in `mods_removed` in the game's folder, which is on the same drive.
-                mods::retire(&game.dir.join("mods"), &settings)?;
-            }
-            if let Some(before) = &self.settings {
-                put_bytes(before, &settings)?;
-            }
-            changed.push(name_of(&settings));
-        }
         Ok(())
     }
+
+    fn repair_settings(&self, game: &Game, changed: &mut Vec<String>) -> Result<()> {
+        let settings = override_file(game);
+        let there = settings.symlink_metadata().is_ok();
+        let same = match &self.settings {
+            Some(before) => files::holds(&settings, before),
+            // An empty one does nothing.
+            None => !there || files::holds(&settings, b""),
+        };
+        if same || !(self.started || self.same_version(game)) {
+            return Ok(());
+        }
+        if there {
+            // Kept in `mods_removed` in the game's folder, which is on the same drive. Should
+            // that fail, any other name will do, because the game mustn't read it.
+            mods::retire(&game.dir.join("mods"), &settings)
+                .map(|_| ())
+                .or_else(|e| files::put_aside(&settings).map_err(|_| e))?;
+        }
+        if let Some(before) = &self.settings {
+            put_bytes(before, &settings)?;
+        }
+        changed.push(name_of(&settings));
+        Ok(())
+    }
+}
+
+/// Moves a folder out of the way that is where one of these files belongs.
+fn way_made(file: &Path) -> Result<bool> {
+    let what = format!("Could not move the folder {}", name_of(file));
+    ctx(files::make_way(file), what)
 }
 
 /// The loader is in the game folder, so the game loads mods however it is started.
@@ -384,6 +458,10 @@ pub(crate) fn arm(game: &Game) -> Result<()> {
     if is_stand_in(&live) {
         return Err("Another mod has replaced the game's libsentry file, so DefiladeSE can't load. Uninstall that mod first.".into());
     }
+    // Such as after a crash. Copying that would spoil the kept original, the only good one left.
+    if read(&live)?.is_none() {
+        return Err("The game's own libsentry file is missing or empty. To fix it, open Defilade's Properties in Steam, then Installed Files, and choose Verify integrity of game files.".into());
+    }
     // Copied every time, because a Steam update can change it.
     put(&live, &original)?;
     put(&parked, &live)
@@ -399,7 +477,7 @@ pub(crate) fn install(game: &Game, loader: &Path, from: &Path, zip_size: u64) ->
     // own, and is no reason to refuse the install.
     let _ = disarm(game, true);
     let folder = game.mod_roots[0].join(EXTENDER_FOLDER);
-    copy_over(from, &folder)?;
+    swap_in(from, &folder)?;
     let parked = folder.join(PARKED);
     let (live, _) = places(game);
     // Only when the original is missing, so the loader could not be taken out.
@@ -417,6 +495,66 @@ pub(crate) fn install(game: &Game, loader: &Path, from: &Path, zip_size: u64) ->
         fs::write(folder.join(RECORD), json),
         "Could not record the DefiladeSE version",
     )
+}
+
+/// Every file under `dir`, as the way there from it.
+fn files_in(dir: &Path, at: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    for e in fs::read_dir(dir.join(at))? {
+        let e = e?;
+        let path = at.join(e.file_name());
+        match e.path().is_dir() {
+            true => files_in(dir, &path, out)?,
+            false => out.push(path),
+        }
+    }
+    Ok(())
+}
+
+/// Moves the unpacked files over those in `to` and leaves everything else there alone. Either
+/// all of them are new afterwards or none, because half an update of DefiladeSE loads no mods.
+fn swap_in(from: &Path, to: &Path) -> Result<()> {
+    let mut files = Vec::new();
+    ctx(
+        files_in(from, Path::new(""), &mut files),
+        "Could not read the unpacked files",
+    )?;
+    let new = |f: &PathBuf| files::unfinished(&to.join(f));
+    let old = |f: &PathBuf| new(f).with_extension("dmm-old");
+    // What takes room or time comes first, beside the files in use.
+    let ready = files.iter().try_for_each(|f| {
+        let what = format!("Could not write {}", to.join(f).display());
+        let made = new(f).parent().map_or(Ok(()), fs::create_dir_all);
+        let there = made.and_then(|()| {
+            fs::rename(from.join(f), new(f)).or_else(|_| fs::copy(from.join(f), new(f)).map(drop))
+        });
+        ctx(there, what)
+    });
+    let mut done = Vec::new();
+    let swapped = ready.and_then(|()| {
+        files.iter().try_for_each(|f| {
+            let target = to.join(f);
+            let _ = fs::remove_file(old(f));
+            if target.exists() {
+                replaced(fs::rename(&target, old(f)), &target)?;
+            }
+            done.push(f);
+            replaced(fs::rename(new(f), &target), &target)
+        })
+    });
+    if swapped.is_err() {
+        for f in done {
+            let target = to.join(f);
+            let _ = fs::remove_file(&target);
+            let _ = fs::rename(old(f), &target);
+        }
+    }
+    for f in &files {
+        let _ = fs::remove_file(new(f));
+        if to.join(f).exists() {
+            let _ = fs::remove_file(old(f));
+        }
+    }
+    swapped
 }
 
 pub(crate) fn copy_over(from: &Path, to: &Path) -> Result<()> {
@@ -445,6 +583,43 @@ mod tests {
 
     const LOADER: &str = "DefiladeSE -> libsentry_orig";
 
+    #[test]
+    fn half_an_update_is_undone() {
+        let t = tempfile::tempdir().unwrap();
+        let (from, to) = (t.path().join("from"), t.path().join("to"));
+        let fill = |dir: &Path, names: &[&str], text: &str| {
+            for n in names {
+                let file = dir.join(n);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, text).unwrap();
+            }
+        };
+        let names = ["core/a.gd", "core/b.gd", "ui/c.gd", "d.txt"];
+        fill(&to, &names[..3], "old");
+        fill(&to, &["core/mine.json"], "kept");
+        let read = |n: &str| fs::read_to_string(to.join(n)).ok();
+        // Each file in turn can't be moved away.
+        for n in &names[..3] {
+            fill(&from, &names, "new");
+            let block = to.join(format!("{n}.dmm-old"));
+            fs::create_dir_all(block.join("x")).unwrap();
+            assert!(swap_in(&from, &to).is_err());
+            fs::remove_dir_all(block).unwrap();
+            for n in &names[..3] {
+                assert_eq!(read(n).as_deref(), Some("old"), "{n}");
+            }
+            assert_eq!(read("d.txt"), None);
+        }
+        fill(&from, &names, "new");
+        swap_in(&from, &to).unwrap();
+        for n in names {
+            assert_eq!(read(n).as_deref(), Some("new"), "{n}");
+        }
+        assert_eq!(read("core/mine.json").as_deref(), Some("kept"));
+        let left = fs::read_dir(to.join("core")).unwrap().count();
+        assert_eq!(left, 3, "nothing of ours stays");
+    }
+
     /// Both kinds of game, with the loader in place.
     fn while_playing(dir: &Path) -> [Game; 2] {
         let games = [game(&dir.join("windows")), mac_game(&dir.join("mac"))];
@@ -465,7 +640,7 @@ mod tests {
     }
 
     /// What the guard does when the game has closed.
-    fn put_back(g: &Game, before: &Before) -> Vec<String> {
+    fn put_back(g: &Game, before: &mut Before) -> Vec<String> {
         let mut changed = vec![];
         before.repair_library(g, &mut changed).unwrap();
         disarm(g, false).unwrap();
@@ -487,9 +662,9 @@ mod tests {
             assert_eq!(live(&g), "game");
         }
         for g in while_playing(t.path()) {
-            let before = Before::take(&g).unwrap();
+            let mut before = Before::take(&g, false).unwrap();
             fs::remove_file(places(&g).1).unwrap();
-            assert!(put_back(&g, &before).is_empty());
+            assert!(put_back(&g, &mut before).is_empty());
             assert_eq!(live(&g), "game");
         }
     }
@@ -510,14 +685,14 @@ mod tests {
     fn puts_back_the_files_from_before_the_game() {
         let t = tempfile::tempdir().unwrap();
         for g in while_playing(t.path()) {
-            let before = Before::take(&g).unwrap();
+            let mut before = Before::take(&g, false).unwrap();
             let (library, original) = places(&g);
             let parked = folder(&g).unwrap().join(PARKED);
-            assert!(put_back(&g, &before).is_empty());
+            assert!(put_back(&g, &mut before).is_empty());
             for file in [&library, &original, &parked, &override_file(&g)] {
                 arm(&g).unwrap();
                 fs::write(file, "changed").unwrap();
-                assert_eq!(put_back(&g, &before), [name_of(file)]);
+                assert_eq!(put_back(&g, &mut before), [name_of(file)]);
                 assert_eq!(live(&g), "game");
                 assert_eq!(fs::read_to_string(&parked).unwrap(), LOADER);
                 assert!(!override_file(&g).exists());
@@ -541,19 +716,19 @@ mod tests {
         };
         steam(4, 1);
         fs::write(override_file(g), "the player's own").unwrap();
-        let before = Before::take(g).unwrap();
+        let mut before = Before::take(g, false).unwrap();
         // In the middle of an update, and after it.
         for (state, build) in [(1026, 1), (4, 2)] {
             fs::write(places(g).0, "game v2").unwrap();
             steam(state, build);
-            assert!(put_back(g, &before).is_empty());
+            assert!(put_back(g, &mut before).is_empty());
             assert_eq!(live(g), "game v2");
         }
         let settings = fs::read_to_string(override_file(g)).unwrap();
         assert_eq!(settings, "the player's own");
 
         steam(4, 1);
-        assert_eq!(put_back(g, &before), [DLL]);
+        assert_eq!(put_back(g, &mut before), [DLL]);
         assert_eq!(live(g), "game");
     }
 
@@ -591,5 +766,91 @@ mod tests {
         arm(g).unwrap();
         assert_eq!(live(g), LOADER);
         assert_eq!(fs::read_to_string(&outside).unwrap(), "private");
+    }
+
+    #[test]
+    fn nothing_in_the_way_keeps_the_files_from_going_back() {
+        let t = tempfile::tempdir().unwrap();
+        for i in 0..5 {
+            for g in while_playing(&t.path().join(i.to_string())) {
+                let mut before = Before::take(&g, false).unwrap();
+                let (library, original) = places(&g);
+                let parked = folder(&g).unwrap().join(PARKED);
+                fs::write(override_file(&g), "[autoload]").unwrap();
+                fs::write(&original, "changed").unwrap();
+                match i {
+                    0 => {
+                        for file in [&library, &original, &parked] {
+                            fs::create_dir_all(unfinished(file).join("x")).unwrap();
+                        }
+                    }
+                    // Where changed files are kept.
+                    4 => fs::write(g.dir.join("mods_removed"), "").unwrap(),
+                    _ => {
+                        let file = [&library, &original, &parked][i - 1];
+                        fs::remove_file(file).unwrap();
+                        fs::create_dir_all(file.join("x")).unwrap();
+                    }
+                }
+                put_back(&g, &mut before);
+                assert_eq!(live(&g), "game", "{i}");
+                assert_eq!(fs::read_to_string(&parked).unwrap(), LOADER);
+                assert!(!override_file(&g).exists());
+            }
+        }
+    }
+
+    #[test]
+    fn an_update_is_no_excuse_once_the_game_has_started() {
+        let t = tempfile::tempdir().unwrap();
+        let g = &while_playing(&t.path().join("steamapps/common"))[0];
+        let g = &Game {
+            dir: t.path().join("steamapps/common/windows"),
+            ..g.clone()
+        };
+        let steam = |build: u32| {
+            let acf = format!("\"StateFlags\"\t\t\"4\"\n\"buildid\"\t\t\"{build}\"\n");
+            fs::write(t.path().join("steamapps/appmanifest_5246700.acf"), acf).unwrap();
+        };
+        steam(1);
+        let mut before = Before::take(g, false).unwrap();
+        // Steam updates the game first, as it does before it starts one.
+        steam(2);
+        fs::write(places(g).0, "game v2").unwrap();
+        fs::write(override_file(g), "from the update").unwrap();
+        before.game_started(g);
+        assert!(put_back(g, &mut before).is_empty());
+        assert_eq!(live(g), "game v2");
+
+        arm(g).unwrap();
+        let mut before = Before::take(g, false).unwrap();
+        before.game_started(g);
+        steam(3);
+        fs::write(override_file(g), "[autoload]").unwrap();
+        assert_eq!(put_back(g, &mut before), ["override.cfg"]);
+        let settings = fs::read_to_string(override_file(g)).unwrap();
+        assert_eq!(
+            (settings.as_str(), before.left.len()),
+            ("from the update", 0)
+        );
+
+        // An update right after the game closed is possible, so this is only told.
+        fs::write(places(g).0, "changed").unwrap();
+        assert!(put_back(g, &mut before).is_empty());
+        assert_eq!(
+            (live(g).as_str(), before.left.as_slice()),
+            ("changed", &[DLL.to_string()][..])
+        );
+    }
+
+    #[test]
+    fn an_empty_library_never_replaces_the_kept_original() {
+        let t = tempfile::tempdir().unwrap();
+        for g in while_playing(t.path()) {
+            let (live, original) = places(&g);
+            fs::write(&live, "").unwrap();
+            assert!(arm(&g).is_err());
+            assert_eq!(fs::read_to_string(original).unwrap(), "game");
+        }
     }
 }

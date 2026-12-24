@@ -13,7 +13,7 @@ use crate::{
     game::Game,
     mods::{self, read_json, Manifest},
     order::Key,
-    updates::{ask, Upload},
+    updates::{ask, Failed, Upload},
     write_json, Result,
 };
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,10 @@ pub(crate) const RECORD: &str = "dmm-source.json";
 const PAGE: &str = "https://www.nexusmods.com/defilade/mods/";
 /// Mods asked about in one request.
 const AT_ONCE: usize = 10;
+/// Far more than anybody downloads by hand for one lobby.
+const MOST_PAGES: usize = 100;
+/// Requests on top, for finding the mods that Nexus can't answer for.
+const EXTRA: usize = 40;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Source {
@@ -59,6 +63,11 @@ impl Source {
 
 pub fn page(mod_id: u32) -> String {
     format!("{PAGE}{mod_id}")
+}
+
+/// The part of a mod's page with its downloads.
+pub fn files(mod_id: u32) -> String {
+    format!("{PAGE}{mod_id}?tab=files")
 }
 
 /// Saves where a mod came from. Without a source, removes what an archive or an older
@@ -173,11 +182,7 @@ pub fn check(game: &Game, app_version: &str) -> Result<Vec<Found>> {
         .collect();
     let ids: BTreeSet<u32> = mods.iter().map(|(_, s)| s.mod_id).collect();
     let ids: Vec<u32> = ids.into_iter().collect();
-    let mut pages = Pages::new();
-    for ids in ids.chunks(AT_ONCE) {
-        let mut data: HashMap<String, serde_json::Value> = ask(&query(ids), app_version)?;
-        read(&mut data, ids, &mut pages);
-    }
+    let pages = look_up(&ids, |query| ask(query, app_version))?;
     let found = mods.into_iter().filter_map(|(key, source)| {
         let (author, status, files) = pages.get(&source.mod_id)?;
         let details = judge(author, status, files, source.size)?;
@@ -186,11 +191,57 @@ pub fn check(game: &Game, app_version: &str) -> Result<Vec<Found>> {
     Ok(found.collect())
 }
 
+/// Which of these pages can't be downloaded from any more, and why. For mods on a pasted list, so
+/// that nobody looks for a page that is closed.
+pub fn closed(ids: &[u32], app_version: &str) -> Result<HashMap<u32, Trouble>> {
+    let ids: BTreeSet<u32> = ids.iter().copied().filter(|id| *id > 0).collect();
+    let ids: Vec<u32> = ids.into_iter().take(MOST_PAGES).collect();
+    let pages = look_up(&ids, |query| ask(query, app_version))?;
+    Ok(closed_of(&pages))
+}
+
+fn closed_of(pages: &Pages) -> HashMap<u32, Trouble> {
+    let why =
+        |(id, (_, status, _)): (&u32, &(_, String, _))| Some((*id, Trouble::of(status, None)?));
+    pages.iter().filter_map(why).collect()
+}
+
 /// Author, status and files of each page.
 type Pages = HashMap<u32, (String, String, Vec<Upload>)>;
 
+type Answer = HashMap<String, serde_json::Value>;
+
+/// Asks about all of them. One number that Nexus stumbles over must not cost the others their
+/// answer, so a request that gets none is asked again in halves.
+fn look_up(
+    ids: &[u32],
+    mut ask: impl FnMut(&str) -> std::result::Result<Answer, Failed>,
+) -> Result<Pages> {
+    let mut pages = Pages::new();
+    let mut waiting: Vec<&[u32]> = ids.chunks(AT_ONCE).rev().collect();
+    let (mut extra, mut refused) = (EXTRA, None);
+    while let Some(ids) = waiting.pop() {
+        match ask(&query(ids)) {
+            Ok(mut data) => read(&mut data, ids, &mut pages),
+            Err(Failed::Refused(problem)) => {
+                refused = Some(problem);
+                if ids.len() > 1 && extra >= 2 {
+                    extra -= 2;
+                    let (first, second) = ids.split_at(ids.len() / 2);
+                    waiting.extend([second, first]);
+                }
+            }
+            Err(down) => return Err(down.into()),
+        }
+    }
+    match refused {
+        Some(problem) if pages.is_empty() => Err(problem),
+        _ => Ok(pages),
+    }
+}
+
 /// Takes the answer to `query` apart.
-fn read(data: &mut HashMap<String, serde_json::Value>, ids: &[u32], pages: &mut Pages) {
+fn read(data: &mut Answer, ids: &[u32], pages: &mut Pages) {
     for id in ids {
         let mut take = |part: &str| data.remove(&format!("{part}{id}")).unwrap_or_default();
         // A page that Nexus doesn't know gives nothing useful. The others still count.
@@ -376,6 +427,55 @@ mod tests {
     }
 
     #[test]
+    fn one_mod_without_an_answer_does_not_cost_the_others_theirs() {
+        let ids: Vec<u32> = (1..=25).collect();
+        let answer = |query: &str| -> Answer {
+            let asked = ids
+                .iter()
+                .filter(|id| query.contains(&format!("page{id}:")));
+            let parts = asked.flat_map(|id| {
+                let page =
+                    serde_json::json!({ "nodes": [{ "author": "a", "status": "published" }] });
+                [
+                    (format!("page{id}"), page),
+                    (format!("files{id}"), serde_json::json!([])),
+                ]
+            });
+            parts.collect()
+        };
+        let mut requests = 0;
+        let pages = look_up(&ids, |query| {
+            requests += 1;
+            match query.contains("page7:") {
+                true => Err(Failed::Refused("no".into())),
+                false => Ok(answer(query)),
+            }
+        });
+        let pages = pages.unwrap();
+        assert!(ids.iter().all(|id| pages.contains_key(id) == (*id != 7)));
+        assert!(requests < 15, "{requests}");
+
+        // Something else that answers, such as a hotel's sign-in page, isn't asked for ever.
+        let many: Vec<u32> = (1..=500).collect();
+        let mut requests = 0;
+        let refused = look_up(&many, |_| {
+            requests += 1;
+            Err(Failed::Refused("no".into()))
+        });
+        assert_eq!(
+            (refused.unwrap_err().as_str(), requests),
+            ("no", 50 + EXTRA)
+        );
+        let mut requests = 0;
+        let down = look_up(&many, |_| {
+            requests += 1;
+            Err(Failed::Down("down".into()))
+        });
+        assert_eq!((down.unwrap_err().as_str(), requests), ("down", 1));
+        assert!(look_up(&[], |_| unreachable!()).unwrap().is_empty());
+    }
+
+    #[test]
     fn finds_the_file_that_replaces_ours() {
         let files = [
             file("Foot Soldier 0.1 ModLoader", "OLD_VERSION", 1, 10),
@@ -401,5 +501,22 @@ mod tests {
             file("Mod V1.1", "MAIN", 2, 2),
         ];
         assert!(judge("A", "published", &both, 1).unwrap().update.is_some());
+    }
+
+    #[test]
+    fn tells_which_pages_of_a_list_are_closed() {
+        let pages = [
+            (1, "published"),
+            (2, "wastebinned"),
+            (3, "removed"),
+            (4, ""),
+            (5, "under_moderation"),
+        ];
+        let pages = pages.map(|(id, status)| (id, (String::new(), status.into(), vec![])));
+        let closed = closed_of(&Pages::from(pages));
+        assert_eq!(closed.len(), 3);
+        assert_eq!(closed[&2], Trouble::Staff);
+        assert_eq!(closed[&3], Trouble::Gone);
+        assert_eq!(closed[&5], Trouble::Review);
     }
 }

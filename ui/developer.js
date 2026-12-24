@@ -5,7 +5,7 @@ const MAX_LINES = 3000;
 let log = []; // Messages from the game and results of checks, oldest first.
 let position = {}; // How far the log of the game has been read.
 let reading = false;
-let logOpen = true;
+let logOpen = localStorage.getItem("log-closed") === null;
 
 const working = () => view.mods.filter((m) => view.developer?.mods.includes(m.id));
 const linkOf = (mod) => view.developer?.links.find((l) => sameKey(l, mod))?.folder;
@@ -120,6 +120,8 @@ $("dev-clear").onclick = () => {
 $("dev-problems").onchange = $("dev-from").onchange = drawLog;
 $("dev-toggle").onclick = () => {
   logOpen = !logOpen;
+  if (logOpen) localStorage.removeItem("log-closed");
+  else localStorage.setItem("log-closed", "yes");
   drawDeveloper();
   $("dev-log").scrollTop = $("dev-log").scrollHeight;
 };
@@ -139,6 +141,22 @@ async function check() {
   ]);
   return mistakes.filter((m) => m.sure).length;
 }
+
+// Saves the zip where the person chooses, and lists in the log what they should look at.
+const pack = (mod) => run(async () => {
+  const packed = await invoke("developer_pack", { key: keyOf(mod) });
+  if (!packed) return "";
+  const { path, files, left_out, mistakes } = packed;
+  logOpen = true;
+  const time = clock();
+  const without = left_out.length ? ` Left out: ${left_out.slice(0, 10).join(", ")}${left_out.length > 10 ? ` and ${left_out.length - 10} more` : ""}.` : "";
+  addLines([
+    ...mistakes.map((m) => ({ check: true, time, level: m.sure ? "error" : "warn", mod: m.mod, text: m.text, file: m.file, line: m.line })),
+    { check: true, time, level: "info", mod: "", text: `Packed ${count(files, "file")} of ${mod.name} into ${path}. The zip installs correctly.${without}` },
+  ]);
+  const name = path.split(/[\\/]/).pop();
+  return mistakes.length ? `Saved ${name}. Before you upload it, look at the ${count(mistakes.length, "thing")} in the log.` : `Saved ${name}`;
+}, (text) => text);
 
 $("dev-check").onclick = () => run(async () => {
   logOpen = true;
@@ -247,7 +265,7 @@ $("link-mod").onclick = async () => {
   if (!found) return;
   const asks = found.findings.filter((f) => f.asks);
   if (asks.length) {
-    const what = asks.map((f) => `it ${lowerFirst(f.text)} (${f.places.join("; ")})`).join("; ");
+    const what = asks.map((f) => `it ${lowerFirst(canDo(f))} (${f.places.join("; ")})`).join("; ");
     if (!(await ask(`Link ${found.name}? The check found that ${what}. Only link it if you wrote it or trust whoever did.`, "Link"))) return;
   }
   let linked = false;
@@ -273,7 +291,9 @@ function developerSection(mod) {
   notes.className = "after";
   notes.title = "Puts AGENTS.md and DEFILADE.md in the mod's folder, with how Defilade and its mods work and what often goes wrong";
   notes.onclick = () => run(() => invoke("developer_notes", { key: keyOf(mod) }), "Added AGENTS.md and DEFILADE.md to the mod's folder");
-  return el("section", "", el("h3", "", "Developer"), el("label", "setting", about, box), box.checked && notes, folder && el("p", "note", `Loaded from ${folder}`));
+  const zip = box.checked && button("pack", "", () => pack(mod), "Pack for Nexus Mods");
+  if (zip) zip.title = "Makes a zip to upload yourself, and checks it first";
+  return el("section", "", el("h3", "", "Developer"), el("label", "setting", about, box), box.checked && notes, zip, folder && el("p", "note", `Loaded from ${folder}`));
 }
 
 // ---- Options ----

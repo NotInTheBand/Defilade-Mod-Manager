@@ -171,18 +171,36 @@ fn write(game: &Game, sorted: &[Mod]) -> Result<()> {
 /// After an update: keeps the priority the person chose for the old version, if they did.
 pub(crate) fn carry_over(old: &Path, new: &Path) -> Result<()> {
     let old = read_json(&old.join("mod.json")).unwrap_or_default();
-    if old.get(OWN).is_none() {
-        return Ok(());
-    }
     let path = new.join("mod.json");
     let mut json = read_json(&path)?;
+    let what = "Could not keep the mod's place in the load order";
+    // A version that is put back can still have the place it had back then.
+    let had_place = as_the_author_had_it(&mut json);
+    if old.get(OWN).is_none() {
+        return match had_place {
+            true => write_json(&path, &json, what),
+            false => Ok(()),
+        };
+    }
     json[OWN] = json["priority"].clone();
     json["priority"] = old["priority"].clone();
-    write_json(
-        &path,
-        &json,
-        "Could not keep the mod's place in the load order",
-    )
+    write_json(&path, &json, what)
+}
+
+/// Takes the person's own place in the load order out of a `mod.json`. False if there is none.
+pub(crate) fn as_the_author_had_it(json: &mut Value) -> bool {
+    let Some(own) = json.as_object_mut().and_then(|j| j.shift_remove(OWN)) else {
+        return false;
+    };
+    match own {
+        Value::Null => json
+            .as_object_mut()
+            .and_then(|j| j.shift_remove("priority")),
+        own => json
+            .as_object_mut()
+            .and_then(|j| j.insert("priority".into(), own)),
+    };
+    true
 }
 
 #[cfg(test)]

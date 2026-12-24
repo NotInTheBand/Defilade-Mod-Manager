@@ -5,12 +5,13 @@
 //! when a mod is turned on, so both agree.
 
 use crate::{
-    ctx, developer,
+    closing, ctx, developer,
     extender::EXTENDER_FOLDER,
     game::Game,
-    keys, names,
+    keys, leftovers, live, names,
     nexus::Source,
     order::{self, Key},
+    pages, snapshots,
     text::{one_line, paragraphs},
     write_json, Result,
 };
@@ -25,6 +26,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const MAX_JSON: u64 = 16 * 1024 * 1024;
 /// Far more than real mods use. Anything longer would only bury the rest of the window.
 const MAX_NAME: usize = 100;
+/// A folder's name can't be longer on any system.
+const MAX_ID: usize = 255;
 const MAX_DESCRIPTION: usize = 10_000;
 const MAX_NEEDS: usize = 100;
 
@@ -52,16 +55,18 @@ impl Manifest {
             _ => String::new(),
         };
         let line = |key: &str| one_line(&text(key), MAX_NAME);
+        // Cut the same way everywhere, so that they still match.
+        let id = |text: &str| text.chars().take(MAX_ID).collect::<String>();
         let ids = |key: &str| -> Vec<String> {
             let list = json[key].as_array().into_iter().flatten().take(MAX_NEEDS);
-            list.filter_map(|v| v.as_str().map(String::from)).collect()
+            list.filter_map(|v| v.as_str().map(id)).collect()
         };
         // The loader reads `depends`; some mods write `requires` instead.
         let after = ids("depends");
         let mut depends = after.clone();
         depends.extend(ids("requires"));
         Ok(Manifest {
-            id: text("id"),
+            id: id(&text("id")),
             name: line("name"),
             version: line("version"),
             author: line("author"),
@@ -193,6 +198,8 @@ pub struct Mod {
     /// Will load: in `mods`, and not switched off in the F9 menu.
     pub enabled: bool,
     pub missing: Vec<String>,
+    /// Ids of all mods it needs, also those that are on.
+    pub needs: Vec<String>,
     #[serde(skip)]
     pub(crate) after: Vec<String>,
     #[serde(skip)]
@@ -200,6 +207,14 @@ pub struct Mod {
     pub problem: Option<String>,
     /// The download it came from, if that is known.
     pub source: Option<Source>,
+    /// It has a page of its own for the manager to show.
+    pub page: bool,
+}
+
+/// The installed copy of a mod that counts: the one that is on, if there are several.
+pub(crate) fn copy_of<'a>(mods: &'a [Mod], id: &str) -> Option<&'a Mod> {
+    let copies = mods.iter().filter(|m| m.id.eq_ignore_ascii_case(id));
+    copies.min_by_key(|m| (!m.enabled, !m.active_folder))
 }
 
 pub(crate) fn sibling(root: &Path, name: &str) -> PathBuf {
@@ -233,6 +248,13 @@ pub fn list(game: &Game) -> Vec<Mod> {
     order::sort(found)
 }
 
+#[cfg(feature = "lobby-mods")]
+use crate::lobby::is_ours as is_for_lobbies;
+#[cfg(not(feature = "lobby-mods"))]
+fn is_for_lobbies(_: &Path) -> bool {
+    false
+}
+
 fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -246,7 +268,12 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             || !path.is_dir()
             || keys::is_ours(&path)
             || developer::is_ours(&path)
+            || closing::is_ours(&path)
+            || live::is_ours(&path)
             || names::is_ours(&path)
+            || snapshots::is_ours(&path)
+            || is_for_lobbies(&path)
+            || leftovers::is_one(&path)
         {
             continue;
         }
@@ -265,11 +292,13 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             description: manifest.description,
             active_folder,
             enabled: false,
+            needs: manifest.depends.clone(),
             missing: manifest.depends,
             after: manifest.after,
             priority: manifest.priority,
             problem,
             source,
+            page: pages::has(&path),
             entry,
         });
     }
@@ -338,27 +367,33 @@ pub fn set_all_enabled(game: &Game, keys: &[Key], enabled: bool) -> Result<()> {
 }
 
 fn switch(game: &Game, m: &Mod, enabled: bool) -> Result<()> {
-    let entry = &m.entry;
-    if enabled != m.active_folder {
-        let root = &game.mod_roots[m.root];
-        let to = if enabled {
-            root.clone()
-        } else {
-            disabled_dir(root)
-        };
-        if to.join(entry).exists() {
-            return Err(format!("{} already has a \"{entry}\"", to.display()));
-        }
-        ctx(fs::create_dir_all(&to), "Could not create the mod folder")?;
-        ctx(
-            fs::rename(path_of(game, m), to.join(entry)),
-            format!("Could not move \"{entry}\" (is the game running?)"),
-        )?;
-    }
+    move_to(game, m, enabled)?;
     if enabled {
         switch_on_in_game(game, &m.id)?;
     }
     Ok(())
+}
+
+/// Moves a mod between `mods` and `mods_disabled`, and leaves the F9 switches alone.
+pub(crate) fn move_to(game: &Game, m: &Mod, enabled: bool) -> Result<()> {
+    if enabled == m.active_folder {
+        return Ok(());
+    }
+    let entry = &m.entry;
+    let root = &game.mod_roots[m.root];
+    let to = if enabled {
+        root.clone()
+    } else {
+        disabled_dir(root)
+    };
+    if to.join(entry).exists() {
+        return Err(format!("{} already has a \"{entry}\"", to.display()));
+    }
+    ctx(fs::create_dir_all(&to), "Could not create the mod folder")?;
+    ctx(
+        fs::rename(path_of(game, m), to.join(entry)),
+        format!("Could not move \"{entry}\" (is the game running?)"),
+    )
 }
 
 /// Moves a mod to `mods_removed`, where it can still be recovered. Returns its new place.
@@ -482,9 +517,10 @@ pub(crate) mod tests {
     #[test]
     fn a_mod_cannot_bury_or_garble_the_window() {
         let t = tempfile::tempdir().unwrap();
-        let needs: Vec<String> = (0..5000).map(|i| i.to_string()).collect();
+        let long = "9".repeat(300);
+        let needs: Vec<String> = (0..5000).map(|i| format!("{i}{long}")).collect();
         let json = serde_json::json!({
-            "id": "a", "name": format!("Nice\u{202e}\n\n{}", "x".repeat(5000)), "author": "\u{3164}",
+            "id": long, "name": format!("Nice\u{202e}\n\n{}", "x".repeat(5000)), "author": "\u{3164}",
             "description": "One\nTwo\u{202e}".repeat(5000), "depends": needs,
         });
         fs::write(t.path().join("mod.json"), json.to_string()).unwrap();
@@ -493,6 +529,7 @@ pub(crate) mod tests {
         assert_eq!(m.author, "");
         assert!(m.description.starts_with("One\nTwoOne") && m.description.len() == MAX_DESCRIPTION);
         assert_eq!((m.depends.len(), m.after.len()), (MAX_NEEDS, MAX_NEEDS));
+        assert_eq!((m.id.len(), m.depends[7].len()), (MAX_ID, MAX_ID));
     }
 
     #[test]

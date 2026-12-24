@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request makes the run before it pointless. Main and releases always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 # Actions are named by commit, because a tag can be moved to other code. To update one, look up
 # the commit of its newest tag.
 jobs:
@@ -22,10 +27,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: windows, os: windows-latest, args: "" }
-          - { name: mac, os: macos-latest, args: "--target universal-apple-darwin" }
+          - { name: windows, os: windows-latest, args: "", program: target/release/defilade-mod-manager.exe }
+          - { name: mac, os: macos-latest, args: "--target universal-apple-darwin", program: target/universal-apple-darwin/release/defilade-mod-manager }
           # The oldest supported Ubuntu, so the build also runs on older systems.
-          - { name: linux, os: ubuntu-22.04, args: "" }
+          - { name: linux, os: ubuntu-22.04, args: "", program: target/release/defilade-mod-manager }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
@@ -50,6 +55,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+      - name: Get the checked tools that pack the AppImage
+        if: matrix.name == 'linux'
+        run: .github/appimage-tools.sh fetch >> "$GITHUB_ENV"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: lts/*
@@ -68,7 +76,21 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked -p dmm-core
       - run: cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
+      # Mods in agreed lobbies, which only development builds have.
+      - run: cargo clippy --locked --workspace --all-targets --features lobby-mods -- -D warnings
+      - run: cargo test --locked -p dmm-core --features lobby-mods lobby
       - run: npx tauri build ${{ matrix.args }} -- --locked
+      - name: Check that the AppImage was packed with them
+        if: matrix.name == 'linux'
+        run: .github/appimage-tools.sh check target/release/bundle/appimage/*.AppImage
+      # First shows on a program that has it that the search finds it.
+      - name: Check that mods in agreed lobbies are left out
+        shell: bash
+        run: |
+          python=$(command -v python3 || command -v python)
+          cargo build --locked -p dmm-core --features lobby-mods --example lobby_mods
+          $python .github/no-lobby-mods.py --there target/debug/examples/lobby_mods${{ matrix.name == 'windows' && '.exe' || '' }}
+          $python .github/no-lobby-mods.py ${{ matrix.program }}
       # Debian would see 0.6.0-test.3 as newer than 0.6.0, but not 0.6.0~test.3.
       - name: Mark a test version in the .deb
         if: matrix.name == 'linux'
@@ -127,10 +149,21 @@ jobs:
           Wait-App
           if ((Get-FileHash $exe).Hash -ne $old) { throw 'The old version did not come back' }
 
+          # A game with mods that nobody tidied up. Uninstalling has to put its own file back.
+          $game = "$env:RUNNER_TEMP\Defilade"
+          $env:DMM_CONFIG_DIR = "$env:RUNNER_TEMP\config"
+          New-Item -ItemType Directory "$game\mods\DefiladeSE", $env:DMM_CONFIG_DIR | Out-Null
+          New-Item "$game\Defilade.exe", "$game\Defilade.pck" | Out-Null
+          $library = "$game\libsentry.windows.release.x86_64.dll"
+          [IO.File]::WriteAllText($library, 'DefiladeSE -> libsentry_orig')
+          [IO.File]::WriteAllText("$game\libsentry_orig.dll", 'game')
+          @{ game_dir = $game } | ConvertTo-Json | Set-Content "$env:DMM_CONFIG_DIR\settings.json"
+
           Start-Process "$dir\uninstall.exe" /S -Wait
           # The uninstaller carries on in a second process.
           for ($i = 0; (Test-Path $exe) -and $i -lt 30; $i++) { Start-Sleep 1 }
           if (Test-Path $exe) { throw 'Uninstalling left the app behind' }
+          if ([IO.File]::ReadAllText($library) -ne 'game') { throw 'Uninstalling left the loader in the game' }
       - name: Try the Mac disk image
         if: matrix.name == 'mac'
         run: |
@@ -198,7 +231,10 @@ jobs:
             mac) npx tauri build ${{ matrix.args }} --bundles dmg -- --locked --no-default-features; file=target/universal-apple-darwin/release/bundle/dmg/*.dmg ;;
             linux) npx tauri build --bundles appimage -- --locked --no-default-features; file=target/release/bundle/appimage/*.AppImage ;;
           esac
-          $(command -v python3 || command -v python) .github/nexus-zip.py ${{ matrix.name }} $file nexus
+          python=$(command -v python3 || command -v python)
+          $python .github/no-lobby-mods.py ${{ matrix.program }}
+          if [ ${{ matrix.name }} = linux ]; then .github/appimage-tools.sh check $file; fi
+          $python .github/nexus-zip.py ${{ matrix.name }} $file nexus
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nexus-${{ matrix.name }}

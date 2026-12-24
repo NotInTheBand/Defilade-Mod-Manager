@@ -10,12 +10,12 @@ use std::path::{Path, PathBuf};
 /// Says which files to write, by their path inside the archive.
 type Want<'a> = &'a dyn Fn(&Path) -> bool;
 
-const MAX_FILES: usize = 50_000;
+pub(crate) const MAX_FILES: usize = 50_000;
 /// Folders in folders, and letters in a whole name. Real mods stay far below both, and Windows
 /// has trouble with longer ones anyway.
 const MAX_DEPTH: usize = 32;
 const MAX_NAME: usize = 1000;
-const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+pub(crate) const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// 7z and RAR files choose how much memory unpacking takes.
 const MAX_MEMORY: u64 = 1024 * 1024 * 1024;
 
@@ -27,24 +27,96 @@ const PASSWORD: &str =
 
 /// Goes by the file's first bytes, because downloads are sometimes misnamed.
 pub(crate) fn unpack(archive: &Path, to: &Path) -> Result<()> {
-    unpack_some(archive, to, &|_| true)
+    unpack_some(archive, to, &|_| true, MAX_BYTES)
 }
 
-/// Makes every folder, but only writes the files that `want` picks. For a look inside.
-pub(crate) fn unpack_some(archive: &Path, to: &Path, want: Want) -> Result<()> {
+/// Makes every folder, but only writes the files that `want` picks, up to `max` bytes. For a
+/// look inside.
+pub(crate) fn unpack_some(archive: &Path, to: &Path, want: Want, max: u64) -> Result<()> {
+    match format(archive)? {
+        Format::SevenZ => unpack_7z(archive, to, want, max),
+        Format::Rar => unpack_rar(archive, to, want, max),
+        Format::Zip => unpack_zip(archive, to, want, max),
+    }
+}
+
+enum Format {
+    Zip,
+    SevenZ,
+    Rar,
+}
+
+fn open(archive: &Path) -> Result<File> {
+    use std::io::ErrorKind::{NotFound, PermissionDenied};
+    File::open(archive).map_err(|e| match e.kind() {
+        NotFound => "This file isn't there any more. Was it moved or deleted?".into(),
+        // Windows says 32 while another program holds it, such as a virus scanner.
+        PermissionDenied => {
+            "Another program may still be using this file. Try again in a moment.".into()
+        }
+        _ if cfg!(windows) && e.raw_os_error() == Some(32) => {
+            "Another program is still using this file. Try again in a moment.".into()
+        }
+        _ => format!("Could not open the file: {e}"),
+    })
+}
+
+fn format(archive: &Path) -> Result<Format> {
     let mut start = Vec::new();
-    let file = ctx(File::open(archive), "Could not open the file")?;
+    let file = open(archive)?;
     ctx(
         file.take(8).read_to_end(&mut start),
         "Could not read the file",
     )?;
-    if start.starts_with(b"7z\xBC\xAF\x27\x1C") {
-        unpack_7z(archive, to, want)
+    Ok(if start.starts_with(b"7z\xBC\xAF\x27\x1C") {
+        Format::SevenZ
     } else if start.starts_with(b"Rar!\x1A\x07") {
-        unpack_rar(archive, to, want)
+        Format::Rar
     } else {
-        unpack_zip(archive, to, want)
+        Format::Zip
+    })
+}
+
+/// Whether an archive has a file with such a name, without unpacking anything. For telling mods
+/// from other downloads, so whatever can't be read counts as no.
+pub(crate) fn has_file(archive: &Path, wanted: &dyn Fn(&str) -> bool) -> bool {
+    let is_wanted = |path: &str| wanted(path.rsplit(['/', '\\']).next().unwrap_or_default());
+    match format(archive) {
+        Ok(Format::Zip) => {
+            let zip = File::open(archive).ok();
+            let zip = zip.and_then(|f| zip::ZipArchive::new(f).ok());
+            zip.is_some_and(|z| z.file_names().any(|n| n.is_ok_and(|n| is_wanted(&n))))
+        }
+        Ok(Format::SevenZ) => {
+            use sevenz_rust2::{ArchiveReader, Password};
+            let memory = (MAX_MEMORY / 1024) as usize;
+            let file = File::open(archive).ok();
+            let reader = file.and_then(|f| {
+                ArchiveReader::new_with_memory_limit(f, Password::empty(), memory).ok()
+            });
+            reader.is_some_and(|r| r.archive().files.iter().any(|f| is_wanted(f.name())))
+        }
+        Ok(Format::Rar) => {
+            let rar = rars::ArchiveReader::read_path_with_options(archive, rar_options());
+            rar.is_ok_and(|rar| {
+                let encoding = rar.detect_legacy_name_encoding();
+                rar.members().any(|m| {
+                    let name = m.decoded_name(encoding);
+                    name.is_ok_and(|n| is_wanted(&String::from_utf8_lossy(&n)))
+                })
+            })
+        }
+        Err(_) => false,
     }
+}
+
+fn rar_options<'a>() -> rars::ArchiveReadOptions<'a> {
+    rars::ArchiveReadOptions::new()
+        // Allow for the few headers that aren't files.
+        .with_max_header_count(MAX_FILES as u64 + 100)
+        .with_max_header_bytes(64 * 1024 * 1024)
+        .with_max_rar50_dictionary_bytes(MAX_MEMORY)
+        .with_max_total_output_bytes(MAX_BYTES)
 }
 
 /// Counts what an archive puts on the disk, before it does. A single name can stand for
@@ -68,7 +140,7 @@ impl Names {
 
 /// Where an entry goes below the unpacking folder. Applies Windows' rules everywhere, so an
 /// archive is treated the same on every system.
-fn safe_path(name: &str) -> Result<PathBuf> {
+pub(crate) fn safe_path(name: &str) -> Result<PathBuf> {
     let bad = || format!("The archive has a file with an unsafe name: {name:?}");
     if name.starts_with(['/', '\\']) {
         return Err(bad());
@@ -176,11 +248,11 @@ fn write(out: &Path, from: &mut dyn Read, left: &mut u64) -> Result<()> {
     Ok(())
 }
 
-fn unpack_zip(archive: &Path, to: &Path, want: Want) -> Result<()> {
+fn unpack_zip(archive: &Path, to: &Path, want: Want, max: u64) -> Result<()> {
     let bad = |e: zip::result::ZipError| {
-        format!("Could not read the file as a .zip, .7z or .rar archive: {e}")
+        format!("This isn't a complete .zip, .7z or .rar file. Try downloading it again. ({e})")
     };
-    let file = ctx(File::open(archive), "Could not open the file")?;
+    let file = open(archive)?;
     let mut zip = zip::ZipArchive::new(file).map_err(bad)?;
     if zip.len() > MAX_FILES {
         return Err(TOO_MANY.into());
@@ -189,7 +261,7 @@ fn unpack_zip(archive: &Path, to: &Path, want: Want) -> Result<()> {
     for name in zip.file_names() {
         names.add(&safe_path(&name.map_err(bad)?)?)?;
     }
-    let mut left = MAX_BYTES;
+    let mut left = max;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(bad)?;
         let path = safe_path(&entry.name().map_err(bad)?)?;
@@ -207,7 +279,7 @@ fn unpack_zip(archive: &Path, to: &Path, want: Want) -> Result<()> {
     Ok(())
 }
 
-fn unpack_7z(archive: &Path, to: &Path, want: Want) -> Result<()> {
+fn unpack_7z(archive: &Path, to: &Path, want: Want, max: u64) -> Result<()> {
     use sevenz_rust2::{ArchiveReader, Error, Password};
     let bad = |e: Error| match e {
         Error::PasswordRequired | Error::MaybeBadPassword(_) => PASSWORD.into(),
@@ -216,9 +288,9 @@ fn unpack_7z(archive: &Path, to: &Path, want: Want) -> Result<()> {
             format!("The .7z file uses a compression method that is not supported ({m}). Unpack it yourself, then zip the mod's folder.")
         }
         Error::MaxMemLimited { .. } => "The archive needs too much memory to unpack".into(),
-        e => format!("Could not read the .7z file: {e}"),
+        e => format!("Could not read the .7z file. Try downloading it again. ({e})"),
     };
-    let file = ctx(File::open(archive), "Could not open the file")?;
+    let file = open(archive)?;
     let memory = (MAX_MEMORY / 1024) as usize;
     let mut reader =
         ArchiveReader::new_with_memory_limit(file, Password::empty(), memory).map_err(bad)?;
@@ -244,7 +316,7 @@ fn unpack_7z(archive: &Path, to: &Path, want: Want) -> Result<()> {
         }
     }
 
-    let mut left = MAX_BYTES;
+    let mut left = max;
     // The library has its own error type, so keep ours on the side.
     let mut failed = None;
     let result = reader.for_each_entries(|entry, data| {
@@ -274,21 +346,16 @@ fn unpack_7z(archive: &Path, to: &Path, want: Want) -> Result<()> {
     }
 }
 
-fn unpack_rar(archive: &Path, to: &Path, want: Want) -> Result<()> {
-    use rars::{ArchiveReadOptions, ArchiveReader, ErrorKind, ExtractionDecision};
+fn unpack_rar(archive: &Path, to: &Path, want: Want, max: u64) -> Result<()> {
+    use rars::{ArchiveReader, ErrorKind, ExtractionDecision};
     let bad = |e: rars::Error| match e.kind() {
         ErrorKind::PasswordRequired | ErrorKind::BadPassword => PASSWORD.into(),
         // Decryption is left out of our build, and it's the only such feature reading needs.
         _ if matches!(e.root_cause(), rars::Error::FeatureDisabled { .. }) => PASSWORD.into(),
         ErrorKind::ResourceLimit => "The archive is too large, or needs too much memory".into(),
-        _ => format!("Could not read the .rar file: {e}"),
+        _ => format!("Could not read the .rar file. Try downloading it again. ({e})"),
     };
-    let options = ArchiveReadOptions::new()
-        // Allow for the few headers that aren't files.
-        .with_max_header_count(MAX_FILES as u64 + 100)
-        .with_max_header_bytes(64 * 1024 * 1024)
-        .with_max_rar50_dictionary_bytes(MAX_MEMORY)
-        .with_max_total_output_bytes(MAX_BYTES);
+    let options = rar_options().with_max_total_output_bytes(max);
     let rar = ArchiveReader::read_path_with_options(archive, options).map_err(bad)?;
     if rar.is_volume() {
         return Err("This .rar is one part of a set, which is not supported. Unpack the set yourself, then zip the mod's folder.".into());
@@ -341,6 +408,15 @@ pub(crate) mod tests {
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
 
     pub(crate) type Files<'a> = &'a [(&'a str, &'a [u8])];
+
+    #[test]
+    fn says_when_the_file_is_gone() {
+        let t = tempfile::tempdir().unwrap();
+        for name in ["a.zip", "a.7z", "a.rar"] {
+            let said = format(&t.path().join(name)).err().unwrap();
+            assert!(said.contains("isn't there any more"), "{said}");
+        }
+    }
 
     pub(crate) fn make_7z(path: &Path, files: Files, attributes: u32) {
         let mut w = ArchiveWriter::create(path).unwrap();

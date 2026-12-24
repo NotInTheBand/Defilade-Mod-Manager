@@ -9,10 +9,13 @@ use crate::{
     game::Game,
     mods::{self, read_json, Mod},
     order::Key,
+    text::{one_line, paragraphs},
     write_json, Result,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -20,6 +23,15 @@ const MAX_SCRIPT: u64 = 1024 * 1024;
 const MAX_SCRIPTS: usize = 500;
 /// Each one can mean a search through the whole script.
 const MAX_CALLS: usize = 1000;
+/// Of one call or constant, in bytes. A mod decides how many there are and how often each is
+/// used, so without a limit a small script could take minutes and gigabytes.
+const MAX_LITERAL: usize = 64 * 1024;
+/// Constants with the same name, in different classes of a script.
+const MAX_SAME_NAME: usize = 10;
+const MAX_KEY: usize = 200;
+const MAX_LABEL: usize = 200;
+const MAX_DESCRIPTION: usize = 4000;
+const MAX_OPTIONS: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -31,6 +43,8 @@ pub enum Kind {
     Choice,
     /// Exists, but its choices are only known while the game runs.
     InGame,
+    /// A button in the F9 menu. It has no value.
+    Action,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -44,6 +58,91 @@ pub struct Setting {
     pub max: Option<f64>,
     pub step: Option<f64>,
     pub options: Vec<String>,
+    /// What the mod starts with, if its script says so in place.
+    pub default: Option<Value>,
+    /// Differs from that default. False if the default isn't known.
+    pub changed: bool,
+    /// The mod is told at once when this changes in a running game.
+    pub at_once: bool,
+    /// Only known because it has a saved value. It can also be something the mod notes for
+    /// itself, such as a score.
+    #[serde(skip)]
+    pub(crate) guessed: bool,
+}
+
+/// Saved values, by mod and then by setting. Null where the mod uses its default.
+pub(crate) type Saved = BTreeMap<String, BTreeMap<String, Option<Value>>>;
+
+type Registered = BTreeMap<String, Vec<(Setting, Option<Value>)>>;
+
+/// Every setting that the installed mods register, by the mod's id, with its saved value. Reads
+/// the scripts of all mods, so it takes a moment.
+pub(crate) fn registered(game: &Game) -> Result<Registered> {
+    let config = config(game)?;
+    let mut all = BTreeMap::new();
+    let mut mods = mods::list(game);
+    // Of two copies, the one that is on counts.
+    mods.sort_by_key(|m| !m.enabled);
+    for m in mods.iter().filter(|m| m.problem.is_none()) {
+        if all.contains_key(&m.id) {
+            continue;
+        }
+        let saved = &config["mod_settings"][&m.id];
+        let scripts = scripts(&mods::path_of(game, m)).into_iter();
+        let scripts: Vec<String> = scripts.map(|(_, text)| text).collect();
+        let known = describe(&scripts, saved).into_iter();
+        let known = known.filter(|s| !s.guessed && s.kind != Kind::Action);
+        let with_saved = known.map(|s| {
+            let value = saved.get(&s.key).cloned();
+            (s, value)
+        });
+        all.insert(m.id.clone(), with_saved.collect());
+    }
+    Ok(all)
+}
+
+/// Saves many values at once, the later lists over the earlier ones. The game has to be closed.
+pub(crate) fn put(game: &Game, lists: &[&Saved]) -> Result<()> {
+    let bad = "DefiladeSE's settings file isn't in the expected form";
+    let before = config(game)?;
+    let mut after = if before.is_null() {
+        json!({})
+    } else {
+        before.clone()
+    };
+    for (id, values) in lists.iter().flat_map(|l| l.iter()) {
+        for (key, value) in values {
+            if let Some(value) = value {
+                let mut part = after.as_object_mut().ok_or(bad)?;
+                for name in ["mod_settings", id] {
+                    let next = part.entry(name).or_insert(Value::Null);
+                    if next.is_null() {
+                        *next = json!({});
+                    }
+                    part = next.as_object_mut().ok_or(bad)?;
+                }
+                part.insert(key.clone(), value.clone());
+            } else if let Some(of_mod) = after
+                .get_mut("mod_settings")
+                .and_then(|all| all.get_mut(id)?.as_object_mut())
+            {
+                of_mod.remove(key);
+            }
+        }
+    }
+    if after == before || (before.is_null() && after == json!({})) {
+        return Ok(());
+    }
+    change_config(game, |config| {
+        *config = after;
+        Ok(())
+    })
+}
+
+/// DefiladeSE's settings file, or null if there is none yet.
+pub(crate) fn config(game: &Game) -> Result<Value> {
+    let path = game.loader_config.as_ref().filter(|p| p.exists());
+    path.map_or(Ok(Value::Null), |p| read_json(p))
 }
 
 fn find(game: &Game, key: &Key) -> Result<Mod> {
@@ -55,20 +154,24 @@ fn find(game: &Game, key: &Key) -> Result<Mod> {
 
 pub fn list(game: &Game, key: &Key) -> Result<Vec<Setting>> {
     let m = find(game, key)?;
-    let config = game.loader_config.as_ref().filter(|p| p.exists());
-    let config = config.map_or(Ok(Value::Null), |p| read_json(p))?;
+    let config = config(game)?;
     let saved = &config["mod_settings"][&m.id];
     let scripts = scripts(&mods::path_of(game, &m));
     let scripts: Vec<String> = scripts.into_iter().map(|(_, text)| text).collect();
     Ok(describe(&scripts, saved))
 }
 
-/// Saves one value. The game has to be closed, because it overwrites this file.
-pub fn set(game: &Game, key: &Key, setting: &str, value: Value) -> Result<()> {
+/// One of a mod's settings, and the mod's id.
+pub(crate) fn one(game: &Game, key: &Key, setting: &str) -> Result<(String, Setting)> {
     let known = list(game, key)?.into_iter().find(|s| s.key == setting);
     let known = known.ok_or("That setting is no longer there")?;
+    Ok((find(game, key)?.id, known))
+}
+
+/// Saves one value. The game has to be closed, because it overwrites this file.
+pub fn set(game: &Game, key: &Key, setting: &str, value: Value) -> Result<()> {
+    let (id, known) = one(game, key, setting)?;
     let value = known.accept(value)?;
-    let id = find(game, key)?.id;
     change_config(game, |config| {
         for part in [&config["mod_settings"], &config["mod_settings"][&id]] {
             if !part.is_object() && !part.is_null() {
@@ -76,6 +179,28 @@ pub fn set(game: &Game, key: &Key, setting: &str, value: Value) -> Result<()> {
             }
         }
         config["mod_settings"][&id][setting] = value;
+        Ok(())
+    })
+}
+
+/// Lets the mod use its own defaults again, for one setting or for all of them. Other things a
+/// mod keeps among its settings stay. The game has to be closed.
+pub fn reset(game: &Game, key: &Key, setting: Option<&str>) -> Result<()> {
+    let id = find(game, key)?.id;
+    let known = list(game, key)?;
+    // One without a readable default can come from the saved values alone.
+    let known = known
+        .iter()
+        .filter(|s| setting.map_or(s.default.is_some(), |k| k == s.key));
+    let keys: Vec<&str> = known.map(|s| s.key.as_str()).collect();
+    if !game.loader_config.as_ref().is_some_and(|p| p.exists()) {
+        return Ok(());
+    }
+    change_config(game, |config| {
+        let all = config.get_mut("mod_settings");
+        if let Some(of_mod) = all.and_then(|a| a.get_mut(&id)?.as_object_mut()) {
+            of_mod.retain(|k, _| !keys.contains(&k.as_str()));
+        }
         Ok(())
     })
 }
@@ -141,8 +266,7 @@ pub(crate) fn owner(game: &Game, key: &Key) -> Result<(String, String)> {
 
 /// The saved value, or nothing while the mod uses its default.
 pub(crate) fn saved(game: &Game, id: &str, setting: &str) -> Result<Option<Value>> {
-    let config = game.loader_config.as_ref().filter(|p| p.exists());
-    let config = config.map_or(Ok(Value::Null), |p| read_json(p))?;
+    let config = config(game)?;
     Ok(config["mod_settings"][id].get(setting).cloned())
 }
 
@@ -183,7 +307,7 @@ impl Setting {
         }
     }
 
-    fn accept(&self, value: Value) -> Result<Value> {
+    pub(crate) fn accept(&self, value: Value) -> Result<Value> {
         let bad = || format!("That value doesn't work for \"{}\"", self.label);
         match self.kind {
             Kind::Bool if value.is_boolean() => Ok(value),
@@ -247,11 +371,12 @@ fn means_off(choice: &str) -> bool {
 }
 
 fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
-    let (mut found, mut buttons) = (Vec::<Setting>::new(), Vec::new());
+    let mut found = Vec::<Setting>::new();
     let mut unclear = false;
     let mut left = MAX_CALLS;
     for text in scripts {
-        let calls = calls(text, left);
+        let constants = Constants::of(text);
+        let calls = calls(text, &constants, left);
         left -= calls.len();
         for call in calls {
             let Some((key, spec)) = call else {
@@ -261,14 +386,11 @@ fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
             if found.iter().any(|s| s.key == key) {
                 continue;
             }
-            match setting(text, &key, &spec, saved.get(&key)) {
-                Some(s) => found.push(s),
-                None => buttons.push(key),
-            }
+            found.push(setting(&constants, &key, &spec, saved.get(&key)));
         }
     }
     // Anything registered in a way that can't be read still shows up once it has a value.
-    if unclear || found.is_empty() {
+    if unclear || found.iter().all(|s| s.kind == Kind::Action) {
         for (key, value) in saved.as_object().into_iter().flatten() {
             let kind = match value {
                 Value::Bool(_) => Kind::Bool,
@@ -276,7 +398,7 @@ fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
                 Value::String(_) => Kind::Text,
                 _ => continue,
             };
-            if !buttons.contains(key) && !found.iter().any(|s| s.key == *key) {
+            if !found.iter().any(|s| s.key == *key) {
                 found.push(Setting {
                     key: key.clone(),
                     kind,
@@ -287,6 +409,10 @@ fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
                     max: None,
                     step: None,
                     options: vec![],
+                    default: None,
+                    changed: false,
+                    at_once: false,
+                    guessed: true,
                 });
             }
         }
@@ -302,17 +428,16 @@ fn readable(key: &str) -> String {
     first.unwrap_or_default() + chars.as_str()
 }
 
-/// None for an "action", which is a button and has no value.
 fn setting(
-    text: &str,
+    constants: &Constants,
     key: &str,
     spec: &[(String, Lit)],
     saved: Option<&Value>,
-) -> Option<Setting> {
+) -> Setting {
     let get = |name: &str| {
         let value = spec.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
         match value {
-            Some(Lit::Name(n)) => constant(text, &n),
+            Some(Lit::Name(n)) => constants.get(&n),
             other => other,
         }
     };
@@ -325,9 +450,10 @@ fn setting(
         _ => None,
     };
     let options: Vec<String> = match get("options") {
-        Some(Lit::List(l)) => {
+        // Nobody picks from more, and one that is cut could be saved wrongly.
+        Some(Lit::List(l)) if l.len() <= MAX_OPTIONS => {
             let names = l.iter().map(|o| match o {
-                Lit::Str(s) => Some(s.clone()),
+                Lit::Str(s) if s.len() <= MAX_LABEL => Some(s.clone()),
                 _ => None,
             });
             names.collect::<Option<_>>().unwrap_or_default()
@@ -335,7 +461,7 @@ fn setting(
         _ => vec![],
     };
     let kind = match (get("type"), words("type").as_deref()) {
-        (_, Some("action")) => return None,
+        (_, Some("action")) => Kind::Action,
         (None, _) | (_, Some("bool")) => Kind::Bool,
         (_, Some("int")) => Kind::Int,
         (_, Some("float")) => Kind::Float,
@@ -343,36 +469,48 @@ fn setting(
         (_, Some("choice")) if !options.is_empty() => Kind::Choice,
         _ => Kind::InGame,
     };
-    let value = saved.cloned().or_else(|| match get("default") {
-        Some(Lit::Str(s)) => Some(json!(s)),
+    let default = match get("default") {
+        Some(Lit::Str(s)) if s.len() <= MAX_DESCRIPTION => Some(json!(s)),
         Some(Lit::Num(n)) => Some(json!(n)),
         Some(Lit::Bool(b)) => Some(json!(b)),
+        // What DefiladeSE uses when a mod names none.
+        None => Some(json!(false)),
         _ => None,
-    });
-    let value = match kind {
+    };
+    let fit = |value: Option<Value>| match kind {
         Kind::Bool => json!(value.is_some_and(|v| v.as_bool().unwrap_or(v.as_f64() != Some(0.0)))),
         // Without a known value, the field stays empty instead of showing a wrong one.
         Kind::Int | Kind::Float => value.filter(Value::is_number).unwrap_or_default(),
+        Kind::Action => Value::Null,
         _ => value.filter(Value::is_string).unwrap_or_default(),
     };
-    Some(Setting {
+    let default = default.map(|d| fit(Some(d))).filter(|d| !d.is_null());
+    let value = fit(saved.cloned().or_else(|| default.clone()));
+    // 3 and 3.0 are the same, and the game writes either.
+    let same = |d: &Value| *d == value || (d.is_number() && d.as_f64() == value.as_f64());
+    let changed = !value.is_null() && default.as_ref().is_some_and(|d| !same(d));
+    Setting {
         key: key.into(),
         kind,
-        label: words("label").unwrap_or_else(|| readable(key)),
-        description: words("description").unwrap_or_default(),
+        label: words("label").map_or_else(|| readable(key), |l| one_line(&l, MAX_LABEL)),
+        description: paragraphs(&words("description").unwrap_or_default(), MAX_DESCRIPTION),
         value,
         min: number("min"),
         max: number("max"),
         step: number("step"),
         options,
-    })
+        default,
+        changed,
+        at_once: spec.iter().any(|(k, _)| k == "callback"),
+        guessed: false,
+    }
 }
 
 type Call = Option<(String, Vec<(String, Lit)>)>;
 
 /// Every `register_setting(...)` in a script. None for one whose key or details are not
 /// written out in place.
-fn calls(text: &str, most: usize) -> Vec<Call> {
+fn calls(text: &str, constants: &Constants, most: usize) -> Vec<Call> {
     let mut out = Vec::new();
     for (at, name) in text.match_indices("register_setting").take(most) {
         let line = text[..at].rsplit('\n').next().unwrap_or_default();
@@ -383,17 +521,19 @@ fn calls(text: &str, most: usize) -> Vec<Call> {
         {
             continue;
         }
-        let Lit::List(args) = Parser::new(after).list(b')') else {
+        let Lit::List(args) = Parser::new(start_of(after)).list(b')') else {
             continue;
         };
         let named = |arg| match arg {
-            Lit::Name(name) => constant(text, &name).unwrap_or(Lit::Name(name)),
+            Lit::Name(name) => constants.get(&name).unwrap_or(Lit::Name(name)),
             other => other,
         };
         let args: Vec<Lit> = args.into_iter().map(named).collect();
         // Mods call the API as (key, details). DefiladeSE itself takes the mod's id first.
         out.push(match args.as_slice() {
-            [Lit::Str(key), Lit::Dict(d)] | [_, Lit::Str(key), Lit::Dict(d)] => {
+            [Lit::Str(key), Lit::Dict(d)] | [_, Lit::Str(key), Lit::Dict(d)]
+                if key.len() <= MAX_KEY =>
+            {
                 Some((key.clone(), d.clone()))
             }
             _ => None,
@@ -402,27 +542,65 @@ fn calls(text: &str, most: usize) -> Vec<Call> {
     out
 }
 
-/// The value of `const NAME := ...` in the same script.
-fn constant(text: &str, name: &str) -> Option<Lit> {
-    text.lines().find_map(|line| {
-        let rest = line
-            .trim_start()
-            .strip_prefix("const ")?
-            .trim_start()
-            .strip_prefix(name)?;
-        if rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
-            return None;
+fn start_of(text: &str) -> &str {
+    let mut end = text.len().min(MAX_LITERAL);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// The values of every `const NAME := ...` in a script, each read once and only if it is used.
+struct Constants<'a> {
+    text: &'a str,
+    /// Where the values begin, by name.
+    places: HashMap<&'a str, Vec<usize>>,
+    known: RefCell<HashMap<String, Option<Lit>>>,
+}
+
+impl<'a> Constants<'a> {
+    fn of(text: &'a str) -> Self {
+        let mut places = HashMap::<_, Vec<_>>::new();
+        for line in text.lines() {
+            let Some(rest) = line.trim_start().strip_prefix("const ") else {
+                continue;
+            };
+            let rest = rest.trim_start();
+            let end = rest.find(|c: char| !c.is_alphanumeric() && c != '_');
+            let name = &rest[..end.unwrap_or(rest.len())];
+            let Some(equals) = rest.find('=') else {
+                continue;
+            };
+            let same = places.entry(name).or_default();
+            if same.len() < MAX_SAME_NAME {
+                same.push(rest.as_ptr() as usize - text.as_ptr() as usize + equals + 1);
+            }
         }
-        let from = rest.as_ptr() as usize - text.as_ptr() as usize + rest.find('=')? + 1;
-        let mut p = Parser::new(&text[from..]);
+        Constants {
+            text,
+            places,
+            known: RefCell::default(),
+        }
+    }
+
+    fn get(&self, name: &str) -> Option<Lit> {
+        if let Some(known) = self.known.borrow().get(name) {
+            return known.clone();
+        }
+        let places = self.places.get(name).into_iter().flatten();
+        let found = places.copied().find_map(|from| self.read(from));
+        self.known.borrow_mut().insert(name.into(), found.clone());
+        found
+    }
+
+    fn read(&self, from: usize) -> Option<Lit> {
+        let text = start_of(&self.text[from..]);
+        let mut p = Parser::new(text);
         let value = p.primary();
-        let left = text[from + p.at..]
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .trim();
-        (left.is_empty() || left.starts_with('#')).then_some(value)
-    })
+        let cut = p.at >= text.len() && from + text.len() < self.text.len();
+        let left = text[p.at..].lines().next().unwrap_or_default().trim();
+        (!cut && (left.is_empty() || left.starts_with('#'))).then_some(value)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -673,14 +851,41 @@ func register_setting(key, spec): pass
 "##;
 
     #[test]
+    fn a_hostile_script_cannot_hold_up_the_window() {
+        let details = ["type", "label", "description", "options", "default"]
+            .map(|d| format!("\"{d}\": LAST"))
+            .join(", ");
+        let mut script: String = (0..MAX_CALLS)
+            .map(|i| format!("register_setting(\"k{i}\", {{{details}}})\n"))
+            .collect();
+        script += &"const A = [\n".repeat(50_000);
+        script += &format!("const LAST = \"{}\"\n", "x".repeat(200_000));
+        let begun = std::time::Instant::now();
+        let list = describe(&[script], &Value::Null);
+        assert_eq!(list.len(), MAX_CALLS);
+        assert!(list.iter().all(|s| s.description.is_empty()));
+        // Reading everything anew for each setting takes far longer.
+        assert!(begun.elapsed().as_secs() < 20, "{:?}", begun.elapsed());
+
+        let long = "y".repeat(10_000);
+        let script = format!(
+            "const L = \"{long}\"\nregister_setting(\"a\", {{\"label\": L, \"description\": L}})\nregister_setting(\"b\", {{\"type\": \"choice\", \"options\": [L]}})"
+        );
+        let list = describe(&[script], &Value::Null);
+        assert_eq!(list[0].label.len(), MAX_LABEL);
+        assert_eq!(list[0].description.len(), MAX_DESCRIPTION);
+        assert_eq!(list[1].kind, Kind::InGame);
+    }
+
+    #[test]
     fn reads_settings_from_a_script() {
         let list = describe(
             &[SCRIPT.into()],
             &json!({"mode": "Fast (it's \"quick\")", "stale": 1}),
         );
         let keys: Vec<_> = list.iter().map(|s| s.key.as_str()).collect();
-        assert_eq!(keys, ["pitch", "mode", "late", "count", "plain_flag"]);
-        let [pitch, mode, late, count, flag] = &list[..] else {
+        assert_eq!(keys, ["pitch", "mode", "late", "go", "count", "plain_flag"]);
+        let [pitch, mode, late, go, count, flag] = &list[..] else {
             panic!()
         };
         assert_eq!((pitch.kind, &pitch.value), (Kind::Float, &json!(35.3)));
@@ -695,6 +900,11 @@ func register_setting(key, spec): pass
         );
         assert_eq!(mode.value, json!(mode.options[1]));
         assert_eq!(late.kind, Kind::InGame);
+        assert_eq!((go.kind, &go.value), (Kind::Action, &Value::Null));
+        assert_eq!((pitch.changed, mode.changed), (false, true));
+        assert_eq!(mode.default, Some(json!("Slow")));
+        assert_eq!((pitch.at_once, mode.at_once), (true, false));
+        assert_eq!((&count.default, count.changed), (&None, false));
         assert_eq!((count.kind, &count.value), (Kind::Int, &Value::Null));
         assert_eq!(
             (flag.label.as_str(), &flag.value),
@@ -710,7 +920,14 @@ func register_setting(key, spec): pass
             &json!({"b": false, "fog_on": true, "n": 2.5, "x": []}),
         );
         let shown: Vec<_> = list.iter().map(|s| (s.label.as_str(), s.kind)).collect();
-        assert_eq!(shown, [("Fog on", Kind::Bool), ("N", Kind::Float)]);
+        assert_eq!(
+            shown,
+            [
+                ("B", Kind::Action),
+                ("Fog on", Kind::Bool),
+                ("N", Kind::Float)
+            ]
+        );
         assert!(describe(&[], &Value::Null).is_empty());
     }
 
@@ -767,6 +984,30 @@ func register_setting(key, spec): pass
         }
         fs::write(&config, r#"{"mod_settings":[]}"#).unwrap();
         assert!(set(&g, &key, "pitch", json!(40)).is_err());
+    }
+
+    #[test]
+    fn goes_back_to_the_defaults_and_keeps_what_else_a_mod_saved() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "cam", "");
+        fs::write(g.mod_roots[0].join("cam/main.gd"), SCRIPT).unwrap();
+        let key = Key::of(&mods::list(&g)[0]);
+        reset(&g, &key, None).unwrap(); // Nothing was ever saved.
+        let config = g.loader_config.clone().unwrap();
+        let text = r#"{"a":1,"mod_settings":{"cam":{"pitch":35.30,"mode":"x","own":[1],"count":4},"other":{"pitch":2}}}"#;
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, text).unwrap();
+        assert!(!list(&g, &key).unwrap()[0].changed);
+        reset(&g, &key, Some("mode")).unwrap();
+        let saved = |id: &str| read_json(&config).unwrap()["mod_settings"][id].clone();
+        assert_eq!(saved("cam"), json!({"pitch":35.3,"own":[1],"count":4}));
+        reset(&g, &key, None).unwrap();
+        // Its default can't be read, so all at once leaves it.
+        assert_eq!(saved("cam"), json!({"own":[1],"count":4}));
+        reset(&g, &key, Some("count")).unwrap();
+        assert_eq!(saved("cam"), json!({"own":[1]}));
+        assert_eq!(saved("other"), json!({"pitch":2}));
     }
 
     #[test]

@@ -6,8 +6,13 @@
   <title>Defilade Mod Management</title>
   <link rel="stylesheet" href="style.css">
   <script src="main.js" defer></script>
+  <script src="snapshots.js" defer></script>
   <script src="developer.js" defer></script>
   <script src="clashes.js" defer></script>
+  <script src="tags.js" defer></script>
+  <script src="missing.js" defer></script>
+  <script src="scenarios.js" defer></script>
+  <script src="pages.js" defer></script>
 </head>
 <body>
   <svg hidden aria-hidden="true">
@@ -32,12 +37,26 @@
     <symbol id="i-paste" viewBox="0 0 24 24"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM12 11v6M9 14l3 3 3-3"/></symbol>
     <symbol id="i-get" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5.500 5 12.500 0 18M12 3c-5 5.500-5 12.500 0 18"/></symbol>
+    <symbol id="i-process" viewBox="0 0 24 24"><path d="M6 6h12v12H6zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+    <symbol id="i-locked" viewBox="0 0 24 24"><path d="M5 11h14v10H5zM8 11V7a4 4 0 018 0v4"/></symbol>
+    <symbol id="i-unlocked" viewBox="0 0 24 24"><path d="M5 11h14v10H5zM8 11V7a4 4 0 017.500-2"/></symbol>
     <symbol id="i-grip" viewBox="0 0 24 24"><path stroke-width="2.6" d="M9 6v.1M15 6v.1M9 12v.1M15 12v.1M9 18v.1M15 18v.1"/></symbol>
   </svg>
 
   <h1 class="unseen">Defilade mods</h1>
 
-  <header>
+  <div id="top">
+    <div id="tabs" role="tablist" aria-label="Parts of the manager">
+      <button id="tab-mods" role="tab" aria-selected="true" aria-controls="mods-side">Mods</button>
+      <button id="tab-pages" role="tab" aria-selected="false" aria-controls="pages" tabindex="-1">Mod pages</button>
+      <button id="tab-scenarios" role="tab" aria-selected="false" aria-controls="scenarios" tabindex="-1" hidden>Scenarios</button>
+    </div>
+    <button id="play" class="primary"><svg><use href="#i-play"/></svg><span id="play-text">Play</span></button>
+    <button id="stop" class="primary" hidden><svg><use href="#i-stop"/></svg>Stop game</button>
+  </div>
+
+  <header id="mods-tools">
     <button id="preset" data-menu="presets" aria-expanded="false"><span class="muted">Preset</span><span id="preset-name"></span><svg><use href="#i-down"/></svg></button>
     <button id="save" class="accent" title="Save these changes to the preset" hidden><svg><use href="#i-save"/></svg>Save</button>
     <button id="install" data-menu="adding" aria-expanded="false"><svg><use href="#i-add"/></svg>Add mods</button>
@@ -45,8 +64,6 @@
     <button id="refresh" aria-label="Refresh" title="Refresh"><svg><use href="#i-refresh"/></svg></button>
     <button id="options-button" data-menu="options" aria-expanded="false" aria-label="Options" title="Options"><svg><use href="#i-options"/></svg></button>
     <label id="search"><svg><use href="#i-search"/></svg><input id="filter" type="search" aria-label="Filter mods" placeholder="Filter"></label>
-    <button id="play" class="primary"><svg><use href="#i-play"/></svg><span id="play-text">Play</span></button>
-    <button id="stop" class="primary" hidden><svg><use href="#i-stop"/></svg>Stop game</button>
   </header>
 
   <div id="presets" class="menu" hidden>
@@ -54,6 +71,8 @@
     <form id="preset-new">
       <label for="new-name">Save the current mods as a new preset</label>
       <div><input id="new-name" placeholder="Preset name" maxlength="60" autocomplete="off"><button id="new-save" disabled>Save</button></div>
+      <label class="tick"><input id="new-settings" type="checkbox">Also keep the mods' settings</label>
+      <small>A preset keeps which mods are on and their order. Without the tick, it shares mod settings with the other presets.</small>
     </form>
     <div id="preset-share">
       <button id="copy-list"><svg><use href="#i-copy"/></svg>Copy for Discord</button>
@@ -66,6 +85,11 @@
     <button id="add-folder" class="row"><svg><use href="#i-folder"/></svg>Choose a folder…</button>
     <button id="new-mod" class="row" hidden><svg><use href="#i-pen"/></svg>Make a new mod…</button>
     <button id="link-mod" class="row" hidden><svg><use href="#i-link"/></svg>Link my mod's folder…</button>
+    <div id="downloads" hidden>
+      <h2 id="downloads-title"></h2>
+      <ul id="download-list" aria-labelledby="downloads-title"></ul>
+      <button id="downloads-add" class="primary"></button>
+    </div>
     <p>Or drag files or folders onto this window.</p>
   </div>
 
@@ -89,20 +113,24 @@
     <h2>Saves</h2>
     <p>Your campaign, saved battles and game settings are copied before each game with mods.</p>
     <button id="saves-open">Put back saves</button>
+    <h2>Removed mods</h2>
+    <p>Mods you remove and versions you replace are kept.</p>
+    <button id="removed-open">Put back a mod</button>
     <h2>Developer mode</h2>
     <label class="tick"><input id="dev-on" type="checkbox">Show tools for making mods</label>
   </div>
 
   <div id="message" role="status" hidden><p id="message-text"></p><button id="message-close" class="bare" aria-label="Dismiss"><svg><use href="#i-close"/></svg></button></div>
 
-  <main>
+  <main id="mods-side">
     <div id="left">
       <div id="scroll">
         <table id="table">
-          <thead><tr><th scope="col" class="c-on"><label><input id="all-on" type="checkbox"><span>On</span></label></th><th scope="col" class="c-order">Order</th><th scope="col">Mod</th><th scope="col" class="c-version">Version</th><th scope="col" class="c-author">Author</th><th scope="col" class="c-status">Status</th></tr></thead>
+          <thead><tr><th scope="col" class="c-on"><label><input id="all-on" type="checkbox"><span>On</span></label></th><th scope="col" class="c-order" title="The order mods load in, 1 first">Order</th><th scope="col">Mod</th><th scope="col" class="c-version">Version</th><th scope="col" class="c-author">Author</th><th scope="col" class="c-status">Status</th></tr></thead>
           <tbody id="mods"></tbody>
         </table>
-        <div id="empty" hidden><p id="empty-text"></p><button id="empty-choose">Choose folder</button></div>
+        <div id="empty" hidden><p>No mods match that filter.</p></div>
+        <section id="start" aria-labelledby="start-title" hidden><h2 id="start-title">Get ready to play with mods</h2><ol id="start-steps"></ol></section>
       </div>
       <div id="chosen" role="group" aria-label="Selected mods" hidden>
         <span id="chosen-count" role="status"></span>
@@ -114,6 +142,24 @@
     </div>
     <aside id="details" aria-label="Mod details" hidden></aside>
     <aside id="clashes" aria-label="Mods that clash" hidden></aside>
+  </main>
+
+  <main id="scenarios" aria-label="Scenarios and lobbies" hidden>
+    <div>
+      <div class="scenes-head">
+        <h2>Scenarios</h2>
+        <label id="scenes-search"><svg><use href="#i-search"/></svg><input id="scenes-find" type="search" aria-label="Filter scenarios and lobbies" placeholder="Filter"></label>
+      </div>
+      <div id="scenes-list"></div>
+    </div>
+    <div id="lobby-list"></div>
+  </main>
+  <main id="pages" hidden>
+    <nav id="pages-side" aria-label="Mods with a page or settings">
+      <label id="pages-search"><svg><use href="#i-search"/></svg><input id="pages-find" type="search" aria-label="Find a setting in any mod" placeholder="Find a setting"></label>
+      <div id="pages-mods"></div>
+    </nav>
+    <div id="page"></div>
   </main>
 
   <section id="dev" aria-label="Developer log" hidden>
@@ -131,6 +177,7 @@
       <button id="dev-check"><svg><use href="#i-tick"/></svg>Check my mods</button>
       <button id="dev-reload"><svg><use href="#i-refresh"/></svg>Reload in game</button>
       <button id="dev-names"><svg><use href="#i-search"/></svg>Look up names</button>
+      <button id="dev-snapshots">Snapshots</button>
       <span class="gap"></span>
       <label class="tick"><input id="dev-problems" type="checkbox">Problems only</label>
       <select id="dev-from" aria-label="Show messages from"></select>
@@ -141,7 +188,7 @@
     <div id="dev-log" role="log" tabindex="0" aria-label="Messages"></div>
   </section>
 
-  <footer><span id="count"></span><button id="clash-link" class="link" hidden></button><span><span id="steam-note"></span><span id="version"></span><button id="manager-update" class="primary" hidden></button></span></footer>
+  <footer><span id="count"></span><button id="clash-link" class="link" hidden></button><button id="get-link" class="link" hidden></button><span><span id="steam-note"></span><span id="version"></span><button id="manager-update" class="primary" hidden></button></span></footer>
 
   <dialog id="share" class="wide" aria-labelledby="share-title">
     <h2 id="share-title"></h2>
@@ -173,7 +220,25 @@
     </form>
   </dialog>
 
+  <div id="tip" aria-hidden="true" hidden></div>
+
   <div id="drop" hidden><p id="drop-text"></p></div>
+
+  <dialog id="missing" class="wide" aria-labelledby="missing-title">
+    <h2 id="missing-title"></h2>
+    <p id="missing-about" class="muted"></p>
+    <ul id="missing-list"></ul>
+    <p id="missing-note" role="status"></p>
+    <div class="actions">
+      <button id="missing-close"></button>
+      <button id="missing-add"><svg><use href="#i-add"/></svg>Choose files…</button>
+      <button id="missing-out"></button>
+      <button id="missing-use">Switch to this preset</button>
+      <button id="missing-on"></button>
+      <button id="missing-next" class="primary"></button>
+      <button id="missing-found" class="primary"></button>
+    </div>
+  </dialog>
 
   <dialog id="review" aria-labelledby="review-title">
     <form method="dialog">
@@ -184,7 +249,7 @@
         <div id="review-rest"></div>
       </div>
       <div class="actions">
-        <p id="review-note" class="muted">Versions you replace move to mods_removed.</p>
+        <p id="review-note" class="muted">You can go back to a version you replace, under Options.</p>
         <button value="no">Cancel</button>
         <button id="review-yes" value="yes" class="primary"></button>
       </div>
@@ -247,10 +312,38 @@
     </form>
   </dialog>
 
+  <dialog id="snapshots" class="wide" aria-labelledby="snapshots-title">
+    <h2 id="snapshots-title">Battle snapshots</h2>
+    <p class="muted">Save a battle once, and start Defilade straight into it whenever you want to test something. They are kept apart from your own saved battles.</p>
+    <ul id="snapshot-list"></ul>
+    <form id="snapshot-form">
+      <h3 id="snapshot-new"></h3>
+      <div class="pair">
+        <span><label for="snapshot-name">Name</label><input id="snapshot-name" maxlength="60" autocomplete="off" required></span>
+        <span><label for="snapshot-men" id="snapshot-men-label"></label><input id="snapshot-men" type="number" min="2" max="1000" step="1"></span>
+        <button id="snapshot-take" class="primary"></button>
+      </div>
+      <p id="snapshot-about" class="muted"></p>
+    </form>
+    <p id="snapshot-state" role="status"></p>
+    <div class="actions">
+      <button id="snapshot-stop">Stop waiting</button>
+      <button id="snapshots-close">Close</button>
+    </div>
+  </dialog>
+
   <dialog id="changelog" class="wide" aria-labelledby="changelog-title">
     <h2 id="changelog-title">What's new</h2>
     <div id="changelog-list" tabindex="0" role="region" aria-labelledby="changelog-title"></div>
     <div class="actions"><button id="changelog-close" class="primary">Close</button></div>
+  </dialog>
+
+  <dialog id="slow">
+    <p id="slow-text"></p>
+    <div class="actions">
+      <button id="slow-stop">Stop Defilade</button>
+      <button id="slow-wait" class="primary">Keep waiting</button>
+    </div>
   </dialog>
 
   <dialog id="confirm">
@@ -258,9 +351,17 @@
       <p id="confirm-text"></p>
       <div class="actions">
         <button value="no">Cancel</button>
+        <button id="confirm-other" value="other" hidden></button>
         <button id="confirm-yes" value="yes" class="primary"></button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="removed" class="wide" aria-labelledby="removed-title">
+    <h2 id="removed-title">Removed mods and older versions</h2>
+    <p id="removed-text" class="muted"></p>
+    <ul id="removed-list"></ul>
+    <div class="actions"><button id="removed-close" class="primary">Close</button></div>
   </dialog>
 
   <dialog id="saves" aria-labelledby="saves-title">

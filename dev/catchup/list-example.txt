@@ -1,0 +1,7 @@
+```
+Defilade mod list "Lobby of Ann 'x'": 3 mods, in load order
+1. Drone *Controls* | 2.0.3 | drone_controls_plus | nexusmods.com/defilade/mods/41
+2. 地图 1. Pack | ? | 地图 | no link
+3. a/b | 1.0 beta | plain | no link
+To use it, copy all of this and choose Preset, Paste a list in Defilade Mod Management (nexusmods.com/defilade/mods/208)
+```

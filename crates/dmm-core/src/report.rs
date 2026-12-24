@@ -9,13 +9,16 @@
 //! didn't load and games that crashed, not a mod that misbehaves in the middle of a battle.
 
 use crate::{
-    beside,
+    accepted,
+    altered::{self, Change},
+    beside, ctx,
     exits::Exit,
-    extender,
+    extender, files,
     game::Game,
+    later,
     mods::{self, Mod},
     newest::{self, Lineup, Newest},
-    text::without_user_name,
+    text::{one_line, without_user_name},
     write_json, Result,
 };
 use serde::{Deserialize, Serialize};
@@ -35,6 +38,8 @@ const MAX_LINE: usize = 500;
 const LOADER_TIME: u64 = 120;
 /// More than this at once is no accident, and moving the rest out can wait for another round.
 const MAX_NEW: usize = 100;
+/// How many lines the window shows for one problem.
+const MAX_FOUND: usize = 20;
 /// A game this long without trouble counts as one that went well. A shorter one says little,
 /// because loading alone can take minutes and many mods only act in a battle.
 const GOOD_TIME: u64 = 600;
@@ -50,6 +55,15 @@ pub struct Problem {
     /// New files beside the game, which `take_out_files` can move away.
     #[serde(default)]
     pub files: Vec<String>,
+    /// Changes to mods, which `put_mods_back` can undo.
+    #[serde(default)]
+    pub altered: Vec<Change>,
+    /// `put_mods_back` can undo at least some of it.
+    #[serde(default)]
+    pub can_put_back: bool,
+    /// What was found, a line for each.
+    #[serde(default)]
+    pub found: Vec<String>,
     line: String,
 }
 
@@ -68,6 +82,9 @@ struct Record {
     stopped: bool,
     #[serde(default)]
     crashed: bool,
+    /// Something was changed that mods have no business with.
+    #[serde(default)]
+    meddled: bool,
     #[serde(default)]
     played: Lineup,
     /// The mods in the last game that went well, if there was one.
@@ -85,7 +102,7 @@ pub struct LastGame {
     pub text: String,
     pub hidden: bool,
     pub stopped: bool,
-    /// After a crash or a stop, the mods that are new or changed since the last game that
+    /// After a crash, a stop or a change like those, the mods that are new or changed since the last game that
     /// went well, and those that need them. Empty if there was no such game.
     pub newest: Vec<Newest>,
     /// Steam has updated Defilade since.
@@ -97,7 +114,7 @@ pub(crate) fn seconds(t: SystemTime) -> u64 {
         .map_or(0, |d: Duration| d.as_secs())
 }
 
-pub(crate) fn now() -> u64 {
+pub fn now() -> u64 {
     seconds(SystemTime::now())
 }
 
@@ -120,6 +137,7 @@ fn write_record(game: &Game, record: &Record) -> Result<()> {
     let what = "Could not save the report of the last game";
     let path = record_file(game).ok_or("DefiladeSE isn't installed")?;
     let json = serde_json::to_value(record).map_err(|e| e.to_string())?;
+    ctx(files::make_way(&path), what)?;
     write_json(&path, &json, what)
 }
 
@@ -128,7 +146,7 @@ pub fn last(game: &Game, mods: &[Mod]) -> Option<LastGame> {
     let record = read_record(game)?;
     let build = game.steam_build();
     let newest = match &record.good {
-        Some(good) if record.crashed || record.stopped => {
+        Some(good) if record.crashed || record.stopped || record.meddled => {
             let changed = newest::changed(&record.played, good);
             newest::still_there(game, mods, &record.played, &changed)
         }
@@ -153,6 +171,9 @@ pub fn last(game: &Game, mods: &[Mod]) -> Option<LastGame> {
 fn still_applies(problem: &Problem, game: &Game, mods: &[Mod], ended: u64) -> bool {
     if !problem.files.is_empty() {
         return problem.files.iter().any(|f| beside::is_there(game, f));
+    }
+    if !problem.altered.is_empty() {
+        return problem.altered.iter().any(|c| c.is_there(game));
     }
     let Some(entry) = &problem.entry else {
         return true;
@@ -182,6 +203,17 @@ pub fn take_out_files(game: &Game) -> Result<()> {
     beside::take_out(game, &files)
 }
 
+/// Undoes what the last game changed in mods. Returns how many files there was no copy of.
+pub fn put_mods_back(game: &Game) -> Result<usize> {
+    let record = read_record(game).ok_or("There is no report any more")?;
+    let changes: Vec<_> = record
+        .problems
+        .into_iter()
+        .flat_map(|p| p.altered)
+        .collect();
+    altered::put_back(game, &changes)
+}
+
 /// Stops saying that the game was updated, until the next update.
 pub fn hide_update(game: &Game) -> Result<()> {
     let mut record = read_record(game).ok_or("There is no report any more")?;
@@ -206,6 +238,14 @@ pub(crate) struct Seen {
     pub changed: Vec<String>,
     /// What else is different beside the game.
     pub beside: beside::Changes,
+    /// What is different in the mods.
+    pub altered: altered::Changes,
+    /// Folder names of mods that the player loaded meanwhile. Mods can write to that list.
+    pub loaded: Vec<String>,
+    /// What was set to run later.
+    pub later: later::Changes,
+    /// What was done to the list of accepted warnings.
+    pub accepted: accepted::Changed,
 }
 
 /// Saves what the logs say about a game that has just closed.
@@ -214,21 +254,33 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
         started,
         build,
         exits,
-        played,
+        mut played,
         stopped,
         changed,
         beside,
+        altered,
+        loaded,
+        later,
+        accepted,
     } = seen;
     let ended = now();
     let length = ended.saturating_sub(started);
     let mods = mods::list(game);
+    let late = mods.iter().filter(|m| loaded.contains(&m.entry));
+    let late: Vec<_> = late.cloned().collect();
+    // These can have crashed it like any other.
+    played.extend(newest::lineup(game, &late));
     let logs = Logs::read(game, started);
     let mut problems = logs.problems(&mods, length, &exits);
-    problems.splice(0..0, tampering(&changed, beside));
+    let mut meddling = tampering(&changed, beside);
+    meddling.extend(meddled_with(&mods, altered, later.lines, &accepted));
+    let meddled = !meddling.is_empty();
+    problems.splice(0..0, meddling);
+    problems.extend(not_looked_at(later.unread));
     let crashed = logs.crash(&exits).is_some();
     let good = read_record(game).and_then(|r| r.good);
     let mut changes = String::new();
-    if let (Some(good), true) = (&good, crashed || stopped) {
+    if let (Some(good), true) = (&good, crashed || stopped || meddled) {
         let changed = newest::changed(&played, good);
         if !changed.is_empty() {
             let changed: Vec<_> = changed.into_iter().collect();
@@ -241,6 +293,13 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
     let mut notes = String::new();
     if stopped {
         notes.push_str("Ended with the manager's Stop button.\n");
+    }
+    let loaded: Vec<_> = late.iter().map(|m| m.name.as_str()).collect();
+    if !loaded.is_empty() {
+        notes.push_str(&format!(
+            "Loaded while you played: {}.\n",
+            loaded.join(", ")
+        ));
     }
     notes.push_str(&changes);
     let text = write_up(
@@ -265,6 +324,7 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
         hidden: false,
         stopped,
         crashed,
+        meddled,
         good: match went_well {
             true => Some(played.clone()),
             false => good,
@@ -285,6 +345,9 @@ fn tampering(changed: &[String], beside: beside::Changes) -> Vec<Problem> {
                 serious: true,
                 entry: None,
                 files,
+                altered: vec![],
+                can_put_back: false,
+                found: vec![],
                 line: shorten(&names.join(", ")),
             });
         }
@@ -294,6 +357,103 @@ fn tampering(changed: &[String], beside: beside::Changes) -> Vec<Problem> {
     add("New program files turned up in Defilade's folder while you played", "They can run every time Defilade starts, also without mods. If you didn't add them yourself, move them out and be careful with mods you added lately.", new, new.iter().take(MAX_NEW).cloned().collect());
     add("Something changed Defilade's program files while you played", "The manager has no copy of these. Close Defilade, open its Properties in Steam, then Installed Files, and choose Verify integrity of game files.", &beside.different, vec![]);
     found
+}
+
+/// Where a person sees and switches off what starts by itself.
+const STARTUP: &str = if cfg!(windows) {
+    "Windows lists most of it in Settings under Apps, Startup, and scheduled tasks in Task Scheduler."
+} else if cfg!(target_os = "macos") {
+    "macOS lists it in System Settings under General, Login Items & Extensions."
+} else {
+    "Look at those files, or at your desktop's settings for autostart."
+};
+
+/// Changes to mods, to what the person accepted, and what was set to run later. All of it would
+/// outlast the game.
+fn meddled_with(
+    mods: &[Mod],
+    altered: altered::Changes,
+    later: Vec<String>,
+    accepted: &accepted::Changed,
+) -> Vec<Problem> {
+    let mut found = vec![];
+    let mut add = |title: &str, advice: String, changes: Vec<Change>, lines: Vec<String>| {
+        // People post the report, so it leaves out what the programs on this computer are
+        // started with.
+        let short = lines.iter().map(|l| match changes.is_empty() {
+            true => l.split(": ").next().unwrap_or(l),
+            false => l,
+        });
+        let line = shorten(&short.collect::<Vec<_>>().join("; "));
+        found.push(Problem {
+            title: title.into(),
+            advice,
+            serious: true,
+            entry: None,
+            files: vec![],
+            can_put_back: altered::can_put_back(&changes),
+            altered: changes,
+            line,
+            found: lines.into_iter().take(MAX_FOUND).collect(),
+        });
+    };
+    let name = |entry: &String| {
+        let known = mods.iter().find(|m| m.entry == *entry);
+        known.map_or_else(|| one_line(entry, 100), |m| m.name.clone())
+    };
+    let mut lines = vec![];
+    for (what, entries) in [
+        ("Changed", &altered.different),
+        ("Added or moved", &altered.new),
+        ("Gone", &altered.gone),
+    ] {
+        if !entries.is_empty() {
+            let names: Vec<_> = entries.iter().map(name).collect();
+            lines.push(format!("{what}: {}", names.join(", ")));
+        }
+    }
+    if !lines.is_empty() {
+        let undo = match altered::can_put_back(&altered.all) {
+            true => "If it wasn't you, put them back as they were before you played. What is there now is kept in mods_removed.",
+            false => "If it wasn't you, add their downloads again.",
+        };
+        add("Mods were changed while you played", format!("A mod can write itself into another one, and then stays when you remove it. {undo} Be careful with mods you added lately."), altered.all, lines);
+    }
+    if accepted.changed {
+        let known = |id: &String| {
+            let found = mods.iter().find(|m| m.id == *id);
+            found.map_or_else(|| one_line(id, 100), |m| m.name.clone())
+        };
+        let names: Vec<_> = accepted.mods.iter().take(MAX_FOUND).map(known).collect();
+        let lines = match names.is_empty() {
+            true => vec![],
+            false => vec![format!("Accepted without you: {}", names.join(", "))],
+        };
+        let state = match accepted.left {
+            true => "The manager couldn't put it back, so look at the warnings of your mods again.",
+            false => "It was put back as it was before you played.",
+        };
+        add("Something changed which mod warnings you accepted", format!("That can keep the manager from asking you about a mod. {state} Mods have no good reason to do this, so be careful with those named here and any you added lately."), vec![], lines);
+    }
+    if !later.is_empty() {
+        add("Something was set to start by itself while you played", format!("It may be another program on your computer, such as one that updated itself. If you don't know it, switch it off, and be careful with mods you added lately. {STARTUP}"), vec![], later);
+    }
+    found
+}
+
+/// Silence would look as if nothing had been found there.
+fn not_looked_at(places: Vec<String>) -> Option<Problem> {
+    (!places.is_empty()).then(|| Problem {
+        title: "The manager couldn't check everything that starts by itself".into(),
+        advice: "It couldn't read these places, or not in time before the game started. So it can't tell if something was added there while you played.".into(),
+        serious: false,
+        entry: None,
+        files: vec![],
+        altered: vec![],
+        can_put_back: false,
+        line: shorten(&places.join("; ")),
+        found: places,
+    })
 }
 
 /// What DefiladeSE logs once its scripts run.
@@ -521,6 +681,9 @@ impl Found {
                 serious,
                 entry,
                 files: vec![],
+                altered: vec![],
+                can_put_back: false,
+                found: vec![],
                 line: shorten(line.trim()),
             });
         }
@@ -918,5 +1081,80 @@ mod tests {
             .iter()
             .all(|t| !t.contains("New program files")));
         assert_eq!(titles(&g, true).len(), 2);
+    }
+
+    #[test]
+    fn a_mod_loaded_during_the_game_counts_as_new() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        let start = newest::lineup(&g, &mods::list(&g));
+        let long = now() - GOOD_TIME;
+        let seen = |started, stopped, loaded: &[&str]| Seen {
+            played: start.clone(),
+            started,
+            stopped,
+            loaded: loaded.iter().map(|l| l.to_string()).collect(),
+            ..Seen::default()
+        };
+        let new = |g: &Game| -> Vec<_> {
+            let newest = report(g).newest.into_iter();
+            newest.map(|n| n.key.entry).collect()
+        };
+        record(&g, seen(long, false, &[])).unwrap();
+        add(&g.mod_roots[0], "fresh", "");
+        record(&g, seen(now(), true, &["fresh"])).unwrap();
+        assert_eq!(new(&g), ["fresh"]);
+        assert!(report(&g).text.contains("went well: fresh"));
+        // And one that ran well is known from then on.
+        record(&g, seen(long, false, &["fresh"])).unwrap();
+        record(&g, seen(now(), true, &["fresh"])).unwrap();
+        assert!(new(&g).is_empty());
+    }
+
+    #[test]
+    fn tells_what_would_outlast_a_mod_and_puts_mods_back() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        let script = g.mod_roots[0].join("sight/main.gd");
+        fs::write(&script, "one").unwrap();
+        let good = newest::lineup(&g, &mods::list(&g));
+        let seen = Seen {
+            played: good,
+            started: now() - GOOD_TIME,
+            ..Seen::default()
+        };
+        record(&g, seen).unwrap();
+        assert!(report(&g).problems.is_empty());
+
+        add(&g.mod_roots[0], "fresh", "");
+        let before = altered::Mods::take(&g);
+        let with_new = newest::lineup(&g, &mods::list(&g));
+        fs::write(&script, "two").unwrap();
+        let later = vec![r"Starts with Windows, odd: C:\odd.exe --key 123".to_string()];
+        let seen = Seen {
+            played: with_new,
+            altered: before.changes(&g, &[]),
+            loaded: vec![],
+            later: later::Changes {
+                lines: later.clone(),
+                unread: vec!["Scheduled task".into()],
+            },
+            ..Seen::default()
+        };
+        record(&g, seen).unwrap();
+        let last = report(&g);
+        assert_eq!(last.problems.len(), 3);
+        assert_eq!(last.problems[2].found, ["Scheduled task"]);
+        assert!(!last.problems[2].serious);
+        assert_eq!(last.problems[0].found, ["Changed: sight"]);
+        assert_eq!(last.problems[1].found, later);
+        assert!(last.text.contains("odd") && !last.text.contains("--key"));
+        // A hint about where to look, as after a crash. Not the mod that was changed.
+        let newest: Vec<_> = last.newest.iter().map(|n| &n.key.entry).collect();
+        assert_eq!(newest, ["fresh"]);
+
+        assert_eq!(put_mods_back(&g), Ok(0));
+        assert_eq!(fs::read_to_string(&script).unwrap(), "one");
+        assert_eq!(report(&g).problems.len(), 2);
     }
 }

@@ -1,0 +1,8 @@
+{
+  "id": "example_page_mod",
+  "name": "Example with a page",
+  "version": "1.0.0",
+  "author": "Defilade Mod Management",
+  "description": "Shows what a mod can put on its own page in Defilade Mod Management. It only counts seconds and changes nothing in the game.",
+  "entry": "main.gd"
+}

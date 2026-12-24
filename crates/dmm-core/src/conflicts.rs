@@ -273,7 +273,7 @@ fn is_on(settings: &[Setting], key: &str) -> bool {
 }
 
 /// The values in the file that `patches` names. DefiladeSE sets them when a match starts.
-fn patches(dir: &std::path::Path, manifest: &Value) -> Vec<Touch> {
+pub(crate) fn patches(dir: &std::path::Path, manifest: &Value) -> Vec<Touch> {
     let Some(file) = manifest["patches"].as_str().filter(|f| !f.is_empty()) else {
         return vec![];
     };
@@ -307,6 +307,12 @@ fn packs(files: &[(String, String)], manifest: &Value) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether a mod puts files of its own among the game's.
+pub(crate) fn has_packs(dir: &Path) -> bool {
+    let manifest = mods::read_json(&dir.join("mod.json")).unwrap_or_default();
+    !packs(&settings::scripts(dir), &manifest).is_empty()
 }
 
 fn compare(a: &Read, b: &Read, all: &[Read]) -> Vec<Clash> {
