@@ -198,7 +198,8 @@ func _process(_seconds: float) -> void:
 		shut_at = now()
 	was_open = page.is_open()
 	var c = asking.consent
-	# A change counts from the next look at the lobby.
+	# A change counts from the next look at the lobby. What somebody lacks can't be on, so nobody is asked again
+	# because a newcomer brings it.
 	if c.mine() == true and not agreed.any(func(then): return files(c.rows().filter(func(r): return r.id in c._known[c.question].mods.values())).all(func(f): return f in then)):
 		wrong_since = now() if wrong_since == 0.0 else wrong_since
 		if now() - wrong_since > 0.4:

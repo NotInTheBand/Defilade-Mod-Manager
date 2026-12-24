@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 103
+const ALL := 107
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -646,3 +646,37 @@ func a_mod_goes_and_comes_back() -> void:
 	pcs[5].set_mods([mod("tanks"), mod("snow")])
 	run(3)
 	ok("it says what is new", all_say("wait") and pcs[3].news() == {"mods": ["Snow"], "changed": [], "gone": []})
+	start([5, 3, 9], {5: [mod("tanks"), mod("rain")], 3: [], 9: []})
+	run(2)
+	for p in [5, 3, 9]:
+		says(p, true)
+	pcs[5].set_mods([mod("tanks")])
+	for id in [5, 3]:
+		pcs[id].look()
+	ok("those who see a change first don't take their yes from those who see it later", pcs[9].state() == "yes" and all_say("yes"))
+	says(3, false)
+	pcs[5].set_mods([])
+	pcs[3].look()
+	ok("nor does a no become a yes", pcs[9].state() != "yes")
+	start([5, 3], {5: [mod("tanks")], 3: []})
+	run(2)
+	says(3, true)
+	says(5, true)
+	run(10)
+	var asked := 0
+	var before := false
+	for n in 4:
+		pcs[5].set_mods(range(n + 2).map(func(i): return mod("m%d" % i)))
+		for i in 12:
+			run(0.25)
+			var now: bool = pcs[3].asks_me() and not pcs[3].still_filling()
+			asked += 1 if now and not before else 0
+			before = now
+	run(5)
+	ok("one question after somebody turned on four mods, not four", asked == 0 and pcs[3].asks_me() and not pcs[3].still_filling())
+	pcs[5].set_mods([mod("tanks")])
+	run(1)
+	for n in 12:
+		pcs[5].set_mods([mod("tanks"), mod("n%d" % n)])
+		run(2)
+	ok("but not later and later", not pcs[3].still_filling())

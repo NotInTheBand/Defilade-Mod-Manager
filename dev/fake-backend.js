@@ -528,6 +528,12 @@ const commands = {
     presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
     return { name, made: true };
   },
+  preset_adopt: ({ name }) => {
+    const to = presets.find((p) => p.name === name);
+    if (mods.every((m) => m.active_folder === to.on.includes(m.id)) && !to.settings && !preset.settings) preset = to;
+    return preset === to;
+  },
+  preset_mods: ({ name }) => presets.find((p) => p.name === name).on.map((id) => ({ id, name: id, version: "", mod_id: null, ...mods.find((m) => m.id === id) && { name: mods.find((m) => m.id === id).name }, ...listed[id], after: null })),
   closed_pages: ({ pages }) => { if (!checkUpdates) return {}; return pages.includes(66) ? { 66: "staff" } : {}; },
   listed_downloads: ({ wanted, seen }) => {
     if (!canAdd()) throw "Close Defilade first.";

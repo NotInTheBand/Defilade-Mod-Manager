@@ -6,6 +6,7 @@
 //! become part of a path.
 
 use crate::{extender::EXTENDER_FOLDER, text::one_line, Result};
+use serde::Serialize;
 
 /// What a message can hold without Nitro.
 const DISCORD_LIMIT: usize = 2000;
@@ -20,7 +21,7 @@ const LONGEST_ID: usize = 100;
 const LONGEST_TEXT: usize = 200_000;
 const MOST_MODS: usize = 500;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Item {
     pub id: String,
     pub name: String,

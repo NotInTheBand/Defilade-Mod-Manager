@@ -34,6 +34,7 @@ const KIND := {
 	"host": ["Host only", "Runs on the PC that hosts the match."],
 	"everyone": ["Needed by everyone", "Works only if every player has the same version."],
 	"never": ["Not for online", "Its author keeps it out of online matches."],
+	"reload": ["Off for now", "A player's game has to load it again first, with Reload Mods in the F9 menu."],
 	"": ["Not tested online", "Nobody has said whether it works online."],
 }
 
@@ -487,7 +488,7 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name)
-	var tag := _label(KIND[row.kind][0], 13, WARN if row.kind in ["", "never"] else GOLD, 600)
+	var tag := _label(KIND[row.kind][0], 13, WARN if row.kind in ["", "never", "reload"] else GOLD, 600)
 	top.add_child(tag)
 	out.add_child(top)
 	var about: String = KIND[row.kind][1]
