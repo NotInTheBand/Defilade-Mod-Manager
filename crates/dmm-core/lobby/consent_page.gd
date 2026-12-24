@@ -76,6 +76,7 @@ var starting := false:               # the game counts down
 		if on != starting:
 			starting = on
 			_tell_news()
+var _needs := 0.0                    # how high it has to be with the shortest list
 var _held := 0                       # the key that closed it, until it is let go
 var _since_key := 1000.0
 var _looked := 0
@@ -109,6 +110,7 @@ func _on_size() -> void:
 	var room := get_viewport().get_visible_rect().size
 	var small := minf(1.0, minf(room.x / (WIDE + 40.0), room.y / 620.0))
 	var by := maxf(small, room.y / 1080.0) if room.y > 1300.0 and small == 1.0 else small
+	by = minf(by, room.y / maxf(_needs, 1.0))
 	scale = Vector2(by, by)
 	_root.size = room / by
 
@@ -203,6 +205,8 @@ func _shut() -> void:
 	if not is_open():
 		return
 	_is_open = false
+	_needs = 0.0
+	_on_size()
 	if not _by_hand:
 		# Somebody who turns mods on and off all the time, or wants to annoy, can't keep others busy.
 		_quiet = minf(REST * pow(2, _times - OFTEN), LONGEST_REST) if _times >= OFTEN else 0.0
@@ -446,6 +450,10 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool) -> void:
 # only know their height once they have been laid out.
 func _fit() -> void:
 	var others := _pane.get_combined_minimum_size().y - _scroll.custom_minimum_size.y
+	# With much to say and many people, all of it gets smaller. Or the buttons would leave the window.
+	if absf(others + 84.0 - _needs) > 0.5:
+		_needs = others + 84.0
+		_on_size()
 	var high := clampf(_list.get_combined_minimum_size().y, 0.0, clampf(_root.size.y - 24.0 - others, 60.0, MOST_LIST))
 	if not is_equal_approx(high, _scroll.custom_minimum_size.y):
 		_scroll.custom_minimum_size.y = high

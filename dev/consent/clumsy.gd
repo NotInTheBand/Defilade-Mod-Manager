@@ -230,6 +230,18 @@ func sizes() -> void:
 		var pane: Rect2 = page._pane.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, page._pane.size)
 		ok("all of it is in a window of %d x %d" % [size.x, size.y], Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).encloses(pane) and page._scroll.size.y >= 60)
 		await picture("size-%d" % size.x)
+	var words: String = page._about.text
+	page._about.text = " ".join(range(12).map(func(_n): return words))
+	for size in [Vector2i(800, 600), Vector2i(1600, 900), Vector2i(2560, 1440)]:
+		get_window().size = size
+		await wait(0.3)
+		var pane: Rect2 = page._pane.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, page._pane.size)
+		ok("however much there is to say, in %d x %d" % [size.x, size.y], Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).encloses(pane))
+		await picture("wordy-%d" % size.x)
+	get_window().size = Vector2i(1600, 900)
+	page._about.text = words
+	await wait(0.3)
+	ok("and then it's as big as before", is_equal_approx(page.scale.y, 1.0))
 	page._scroll.scroll_vertical = 400
 	await wait(0.2)
 	var at: int = page._scroll.scroll_vertical
