@@ -19,6 +19,7 @@ mod run;
 mod values;
 
 use crate::check::Kind;
+use crate::signin::Signs;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -42,6 +43,7 @@ pub struct Rehearsal {
     /// It ended with a fault of ours, and nothing is known.
     pub failed: bool,
     pub steps: u64,
+    pub signs: Signs,
 }
 
 /// The files of a mod: their path in the mod, and the text of those that are text.

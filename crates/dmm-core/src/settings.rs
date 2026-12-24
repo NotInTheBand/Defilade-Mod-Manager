@@ -9,6 +9,7 @@ use crate::{
     game::Game,
     mods::{self, read_json, Mod},
     order::Key,
+    signin,
     text::{one_line, paragraphs},
     write_json, Result,
 };
@@ -64,6 +65,8 @@ pub struct Setting {
     pub changed: bool,
     /// The mod is told at once when this changes in a running game.
     pub at_once: bool,
+    /// Asks for the password of an account, going by its name.
+    pub asks_password: bool,
     /// Only known because it has a saved value. It can also be something the mod notes for
     /// itself, such as a score.
     #[serde(skip)]
@@ -412,6 +415,7 @@ fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
                     default: None,
                     changed: false,
                     at_once: false,
+                    asks_password: kind == Kind::Text && signin::asks(&readable(key)),
                     guessed: true,
                 });
             }
@@ -489,11 +493,15 @@ fn setting(
     // 3 and 3.0 are the same, and the game writes either.
     let same = |d: &Value| *d == value || (d.is_number() && d.as_f64() == value.as_f64());
     let changed = !value.is_null() && default.as_ref().is_some_and(|d| !same(d));
+    let label = words("label").map_or_else(|| readable(key), |l| one_line(&l, MAX_LABEL));
+    let description = paragraphs(&words("description").unwrap_or_default(), MAX_DESCRIPTION);
+    let asks = signin::asks(&label) || signin::asks(&description);
     Setting {
         key: key.into(),
         kind,
-        label: words("label").map_or_else(|| readable(key), |l| one_line(&l, MAX_LABEL)),
-        description: paragraphs(&words("description").unwrap_or_default(), MAX_DESCRIPTION),
+        label,
+        description,
+        asks_password: kind == Kind::Text && asks,
         value,
         min: number("min"),
         max: number("max"),
@@ -849,6 +857,17 @@ func register_setting(key, spec): pass
 	se.register_setting("me", "count", { "type": "int", "default": BASE + 1, "max": 9, })
 	_api.register_setting(FLAG, {})
 "##;
+
+    #[test]
+    fn notes_a_setting_that_asks_for_a_password() {
+        let script = "func _mod_init(api):
+	api.register_setting(\"a\", {\"type\": \"string\", \"label\": \"Your Skyline password\"})
+	api.register_setting(\"b\", {\"type\": \"string\", \"label\": \"Lobby password\"})
+	api.register_setting(\"c\", {\"type\": \"bool\", \"label\": \"Hide your password\"})";
+        let found = describe(&[script.into()], &json!({}));
+        let asks: Vec<_> = found.iter().map(|s| (&*s.key, s.asks_password)).collect();
+        assert_eq!(asks, [("a", true), ("b", false), ("c", false)]);
+    }
 
     #[test]
     fn a_hostile_script_cannot_hold_up_the_window() {

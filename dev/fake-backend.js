@@ -216,8 +216,10 @@ const online = { ...finding("internet", "Can connect to the internet", true, "ma
 const sends = { ...finding("sends", "Can send things from your computer to the internet", true, "net/client.gd, line 9"), details: ["files from outside the game to stats.example.net"] };
 const locked = finding("packed", "Contains files this check can't look inside", true, "drone.pck");
 const lookalike = { ...finding("imitates", "Has a name that is easy to mistake for another one", true, "mod.json"), details: ['"GIass UI" looks like "Glass UI", with a capital i'] };
+if (state === "risky") mods.find((m) => m.entry === "night").settings?.push({ ...bool("sky", "Your Skyline password", ""), kind: "text", asks_password: true });
+const signIn = { ...finding("sign_in", "Can ask you for a password or show a sign-in", true, "main.gd, line 40"), details: ["a field that hides what you type", '"Your Skyline password"'] };
 const deletes = finding("deletes", "Can delete or rename files. Many mods do this with their own saves", false, "save.gd, line 88");
-const findings = { names: [deletes], ...(state === "risky" && { drone: [online, locked], night: [online, sends] }) };
+const findings = { names: [deletes], ...(state === "risky" && { drone: [online, locked], night: [online, sends, signIn] }) };
 const trusted = new Set();
 let damaged = state === "damaged";
 const commands = {
