@@ -15,6 +15,7 @@ const SCENES := [
 	["2-answers", "Two answers", [BOB, ANN], [[1, BOB, "yep", "wait"], [5, ANN, "ok", "yes"]]],
 	["3-unclear", "Something that might be a yes, and one who asks", [BOB, ANN], [[1, BOB, "ok lets go", ""], [6, ANN, "what mods?", ""]]],
 	["4-language", "Somebody who writes in another language", [BOB], [[1, BOB, "was ist das?", ""], [8, BOB, "ja", "yes"]]],
+	["6-many", "Many mods, and somebody who wants to see all of them", [BOB], [[1, BOB, "mods", ""]], 14],
 	["5-no", "A no", [BOB], [[1, BOB, "no thanks", "no"]]],
 ]
 
@@ -33,7 +34,7 @@ func _draw_all() -> void:
 	DirAccess.make_dir_recursive_absolute(folder)
 	root.size = Vector2i(1500, 640)
 	for s in SCENES:
-		_play(s[2], s[3])
+		_play(s[2], s[3], s[4] if s.size() > 4 else 2)
 		var box := _box(s[1])
 		root.add_child(box)
 		for i in 3:
@@ -44,14 +45,17 @@ func _draw_all() -> void:
 	quit()
 
 
-func _play(who: Array, steps: Array) -> void:
+func _play(who: Array, steps: Array, many: int) -> void:
 	chat = _chat()
 	now = 1000.0
 	lines = []
 	back = []
 	chat.say.connect(func(text: String) -> void: back.append(text))
 	chat.people(who.map(func(id: int) -> Dictionary: return {"id": id, "name": NAMES[id]}))
-	chat.question("one", MODS)
+	var mods := MODS.duplicate()
+	for i in many - 2:
+		mods.append({"id": "m%d" % i, "name": "Another mod %d" % (i + 1), "version": "1", "kind": "host", "asks": 1})
+	chat.question("one", mods)
 	_wait(15)
 	for step in steps:
 		_wait(step[0])

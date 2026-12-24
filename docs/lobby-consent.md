@@ -63,7 +63,7 @@ player mods stay off.
 - Nobody writes a line in chat if everybody has the companion.
 - A clear yes in chat is one of the words in `chat_consent.gd`, in about 25 languages, with nothing else in the line but words
   like "please". Everything that only might be one ("sounds good", "yse", "ok lets go") is asked back, at most three times.
-  "What mods?" gets an explanation. Whoever writes in one of 12 languages gets the question back in that language. Nobody who
+  "What mods?" gets an explanation, and "mods" the whole list. Whoever writes in one of 12 languages gets the question back in that language. Nobody who
   speaks them has read these texts yet.
 - An answer typed while there is no question for a moment, because somebody is coming in or the question is only half
   written, isn't lost: a no counts for the next question, a yes only if the same question comes back, or it is asked back.
