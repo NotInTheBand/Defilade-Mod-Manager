@@ -21,7 +21,7 @@ const GONE = ["taken", "Taken Down", "1.0", 66];
 const NOWHERE = ["home", "Homemade", "1.0", null];
 
 // The other states of dev/fake-backend.js that some of them begin in.
-const begins = { "coming back later still shows what is missing": "lobbylacks", "the game that started meanwhile counts": "none", "lists of the same friend don't pile up": "none", "a preset that gets another name or goes": "lobby" };
+const begins = { "coming back later still shows what is missing": "lobbylacks", "the game that started meanwhile counts": "none", "lists of the same friend don't pile up": "none", "a preset that gets another name or goes": "lobby", "only the Enter key": "lobby" };
 
 const tries = {
   "coming back later still shows what is missing": async (t) => {
@@ -73,6 +73,21 @@ const tries = {
     t.is(await lobbies(), "Lobby of Ann");
     await made(listOf("Lobby of Ann", SIGHT, NIGHT), async () => {});
     t.is(await lobbies(), "Lobby of Ann,Lobby of Ann (2)");
+  },
+  "only the Enter key": async (t) => {
+    const enter = async () => { await t.page.waitForTimeout(500); await t.page.keyboard.press("Enter"); };
+    const at = (id) => t.page.waitForFunction((id) => document.activeElement?.id === id && !document.body.inert, id, { timeout: 6000 });
+    await t.paste(listOf("Lobby of Ann", ROADS, SMOKE));
+    await at("paste-use");
+    await enter();
+    await at("missing-next");
+    await enter();
+    await t.arrive("roads@2.0", "fog@1.3");
+    await at("missing-found");
+    await enter();
+    await t.page.waitForSelector("#review[open]");
+    await enter();
+    await t.page.waitForFunction(() => view.mods.some((m) => m.id === "roads"));
   },
   "a preset that gets another name or goes": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT.with(2, "0.4.0")));

@@ -215,6 +215,7 @@ fn play(
     let mut guard = None;
     let started = session::play(
         game,
+        true,
         || {
             let dir = game.dir.clone();
             guard = Some(std::thread::spawn(move || {

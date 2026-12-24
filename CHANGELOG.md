@@ -35,6 +35,7 @@ Only versions that players could download are listed, newest first. The manager 
 - In the same tab, see the open lobbies of The Scenario Box as the game saw them last, which mods each one needs, and which scenarios are popular right now.
 - A picture shows while Defilade starts, and tells you if the game didn't open. You can turn it off in Options.
 - The check of a mod's files goes through its scripts step by step, without running them. It finds more tricks, such as changing other mods or sending your files away, and names the website, program or folder.
+- The check asks you about a mod if it couldn't read a line of its scripts, because it may have missed something there.
 - A mod that only searches a text for backslashes is no longer said to use files outside the game's folders.
 - Get asked again when an update of a mod you trust reaches another website, program or folder.
 - Get a warning when a mod has a name that is easy to mistake for Defilade or a mod you have, such as "DefiIade" with a capital i.
@@ -57,10 +58,15 @@ Only versions that players could download are listed, newest first. The manager 
 - Save a preset with its own mod settings, so "Hard" and "With friends" can use the same mods with different options. Your other presets keep sharing theirs.
 - Get all mods a preset, a scenario or a lobby still needs from one window. It opens each page in turn, finds the files in your Downloads folder, adds them with one click and ticks the mods off. If you close it, **Get mods** at the bottom brings it back.
 - That window also tells you when a mod on the list can't be downloaded any more, and when you have another version than the list. While Defilade runs, it can put the right version in the place of the other one without a restart.
+- Paste a list you already have as a preset, and the manager offers to switch to it. A newer list from the same friend can replace the earlier one.
+- Get every mod of a pasted list with only the Enter key.
 - Copying a whole chat with several mod lists takes the last one, and a list still works without its first line.
 - Adding a file that your browser hasn't finished says so, instead of calling it broken.
 - Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
 - When the disk is full, the manager says so in plain words. If the computer goes off while a game with mods starts, no odd mod called "dmm_..." stays behind in your list.
+- Opening the manager twice brings up the window you already have. If you close it while you play with mods, it comes back as you left it, and you can still add mods to the running game.
+- If your saves can't be copied, for example because the disk is full, you can choose to start Defilade without a copy.
+- If Defilade's folder is gone, for example because its drive isn't connected, the manager says where it was instead of starting from zero.
 
 ## 0.6.0 (2026-12-22)
 

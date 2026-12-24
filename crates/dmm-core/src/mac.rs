@@ -148,6 +148,7 @@ END
         assert_eq!(who(), "game\n");
         session::play(
             &g,
+            true,
             || Ok(()),
             || {
                 assert_eq!(who(), "DefiladeSE\n");

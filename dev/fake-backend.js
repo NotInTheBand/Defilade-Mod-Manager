@@ -1,8 +1,8 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, first (nothing installed yet), nomods, many, noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
+// Add ?state=nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
-// failedmod (running, and a mod that is on couldn't start),
+// failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
 // lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
 // lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
@@ -30,7 +30,7 @@ let mods = [
   mod("night", "Night Battles", "0.4.0", "Kestrel", "Adds a night setting to skirmish maps.", [], { active_folder: false }),
   mod("maps", "Bigger Maps Pack", "", "", "Four large maps for long skirmishes.", [], { active_folder: false, source: null }),
 ];
-if (["nomods", "nogame", "first"].includes(state)) mods = [];
+if (["nomods", "nogame", "gonegame", "first"].includes(state)) mods = [];
 if (state === "many") for (let i = 30; i--; ) mods.push(mod(`extra${i}`, `Extra mod ${i} with a rather long name <b>x</b>`, "1.0.0-beta.12", "Someone With A Long Name", "Text. ".repeat(80), [], i ? {} : { problem: "Won't load. mod.json is not valid: EOF while parsing" }));
 if (state === "twice") mods.push(mod("Winter camo", "Winter Camouflage", "1.1.0", "Kestrel", "", [], { id: "winter", root: 1 }));
 // The Scenario Box, with made-up scenarios and lobbies.
@@ -222,7 +222,7 @@ let showSplash = true;
 const opened = Date.now() - (state === "long" ? 95000 : 0);
 const kept = [];
 const troubles = state === "takendown" ? { sight: "staff", drone: "quarantined", tunnel: "review", winter: "gone", night: "staff" } : {};
-let none = ["nogame", "noextender", "first"].includes(state);
+let none = ["nogame", "gonegame", "noextender", "first"].includes(state);
 const finding = (kind, text, asks, ...places) => ({ kind, text, asks, places, details: [] });
 const online = { ...finding("internet", "Can connect to the internet", true, "main.gd, line 12", "net/client.gd, line 3"), details: ["api.example.com"] };
 const sends = { ...finding("sends", "Can send things from your computer to the internet", true, "net/client.gd, line 9"), details: ["files from outside the game to stats.example.net"] };
@@ -250,14 +250,15 @@ const commands = {
     const same = preset.order.filter((x) => now.order.includes(x)).join() === now.order.filter((x) => preset.order.includes(x)).join()
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
-      game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
+      game_was: state === "gonegame" ? "D:\\Games\\steamapps\\common\\Defilade" : null,
+      game: ["nogame", "gonegame"].includes(state) ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
       version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, live_busy: running ? waits : null, late, partly: late.filter((id) => id === "night"), remains, failed, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
       guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches,
-      extender: state === "nogame" ? null : none ? "missing" : "installed",
+      extender: ["nogame", "gonegame"].includes(state) ? null : none ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
       mods: mods.map(({ settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: m.needs.filter((n) => !on.has(n)) })),
-      presets: damaged || ["nogame", "problem"].includes(state) ? null : {
+      presets: damaged || ["nogame", "gonegame", "problem"].includes(state) ? null : {
         list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset, own_settings: Boolean(p.settings) })),
         edited: !same || Boolean(preset.settings && JSON.stringify(preset.settings) !== JSON.stringify(settingsNow())), gone: notInstalled(),
         other_versions: mods.filter((m) => listed[m.id] && listed[m.id].version !== m.version).map((m) => ({ id: m.id, wants: listed[m.id].version })),
@@ -302,7 +303,11 @@ const commands = {
   },
   keep_mod: ({ key, trouble }) => { const { source } = find({ key }); kept.push(`${source.mod_id}/${source.size}/${trouble}`); },
   open_mod_page: () => {}, find_on_nexus: () => {},
-  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => ({ battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] }), stop_game: () => { running = false; report.stopped = true; },
+  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: ({ copy }) => {
+    if (state === "nocopy" && copy) throw "Your saves weren't copied. Could not copy your saves, because the disk is full. Make some room on it, then try again.";
+    return { battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] };
+  },
+  stop_game: () => { running = false; report.stopped = true; },
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: changeBeside(({ paths }) => {
@@ -364,7 +369,7 @@ const commands = {
     return mod.id === "winter" ? ["vehicle.gd: snow", "files that take the place of the game's"] : [];
   },
   new_downloads: () => {
-    if (state === "nogame") return [];
+    if (["nogame", "gonegame"].includes(state)) return [];
     if (running) return [wait("smoke", "Better Smoke", "1.3", "new", null, 1)];
     if (state === "first") return !none ? [] : [{ ...wait("DefiladeSE", "DefiladeSE", "1.2.1", "new", null, 1) }];
     return [

@@ -37,7 +37,8 @@ addEventListener("DOMContentLoaded", () => {
     await invoke("lobby_leave", { preset: getting.preset });
     held.clear();
   };
-  const back = () => invoke("lobby_return");
+  let copy = true; // Of the saves, before the start.
+  const back = () => invoke("lobby_return", { copy });
 
   // Each step can fail by itself. The bar then says where the player stands.
   const go = async (steps, done = "") => {
@@ -50,6 +51,13 @@ addEventListener("DOMContentLoaded", () => {
     }, done);
     busy = false;
     await look();
+    const problem = $("message-text").textContent;
+    if (!good && steps.includes(back) && problem.startsWith(NOT_COPIED) && (await askWithoutCopy(problem))) {
+      copy = false;
+      good = await go([back], done);
+      copy = true;
+      return good;
+    }
     if (where.back?.step === "closing") {
       say(""); // The bar says it.
       onward = { steps: steps.slice(1), until: Date.now() + 300000 };
