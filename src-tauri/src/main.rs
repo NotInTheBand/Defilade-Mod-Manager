@@ -853,13 +853,19 @@ fn check_files(app: AppHandle) -> Result<Vec<Checked>> {
     Ok(checked.collect())
 }
 
-/// The person accepts what was found in a mod.
+/// The person accepts what was found in a mod. `accepted` is what they were shown, because the
+/// files can have changed since.
 #[tauri::command(async)]
-fn trust_mod(app: AppHandle, busy: State<Busy>, key: Key) -> Result<()> {
+fn trust_mod(app: AppHandle, busy: State<Busy>, key: Key, accepted: Trusted) -> Result<()> {
     change_or_add(&app, &busy, |game, running| {
         let m = find_mod(game, &key)?;
-        let mut more = Trusted::default();
-        more.trust(&m.id, &check::folder(&mods::path_of(game, &m)));
+        let more = accepted.for_mod(&m.id, &check::folder(&mods::path_of(game, &m)));
+        let more = more.ok_or_else(|| {
+            format!(
+                "{} has changed since it was checked. Look at \"What it can do\" in its details again.",
+                m.name
+            )
+        })?;
         accept(&app, more, running)
     })
 }

@@ -52,6 +52,9 @@ Only versions that players could download are listed, newest first. The manager 
 - Put back a mod you removed, or go back to the version you had before an update. Look for **Put back a mod** in Options.
 - Save a preset with its own mod settings, so "Hard" and "With friends" can use the same mods with different options. Your other presets keep sharing theirs.
 - Get all mods a preset, a scenario or a lobby still needs from one window. It opens each page in turn, takes the files you drop on it and ticks the mods off.
+- "I trust this mod" counts only for what the manager showed you. If the mod changed since then, you get to look again first. Your mods are also checked again after each game.
+- Developer mode is stricter about never running a script while it checks it.
+- Fixed: a mod with a huge script or an endless setting name could freeze the manager or bury its window.
 
 ## 0.6.0 (2026-12-22)
 

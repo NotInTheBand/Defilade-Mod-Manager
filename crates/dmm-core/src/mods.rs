@@ -26,6 +26,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const MAX_JSON: u64 = 16 * 1024 * 1024;
 /// Far more than real mods use. Anything longer would only bury the rest of the window.
 const MAX_NAME: usize = 100;
+/// A folder's name can't be longer on any system.
+const MAX_ID: usize = 255;
 const MAX_DESCRIPTION: usize = 10_000;
 const MAX_NEEDS: usize = 100;
 
@@ -53,16 +55,18 @@ impl Manifest {
             _ => String::new(),
         };
         let line = |key: &str| one_line(&text(key), MAX_NAME);
+        // Cut the same way everywhere, so that they still match.
+        let id = |text: &str| text.chars().take(MAX_ID).collect::<String>();
         let ids = |key: &str| -> Vec<String> {
             let list = json[key].as_array().into_iter().flatten().take(MAX_NEEDS);
-            list.filter_map(|v| v.as_str().map(String::from)).collect()
+            list.filter_map(|v| v.as_str().map(id)).collect()
         };
         // The loader reads `depends`; some mods write `requires` instead.
         let after = ids("depends");
         let mut depends = after.clone();
         depends.extend(ids("requires"));
         Ok(Manifest {
-            id: text("id"),
+            id: id(&text("id")),
             name: line("name"),
             version: line("version"),
             author: line("author"),
@@ -503,9 +507,10 @@ pub(crate) mod tests {
     #[test]
     fn a_mod_cannot_bury_or_garble_the_window() {
         let t = tempfile::tempdir().unwrap();
-        let needs: Vec<String> = (0..5000).map(|i| i.to_string()).collect();
+        let long = "9".repeat(300);
+        let needs: Vec<String> = (0..5000).map(|i| format!("{i}{long}")).collect();
         let json = serde_json::json!({
-            "id": "a", "name": format!("Nice\u{202e}\n\n{}", "x".repeat(5000)), "author": "\u{3164}",
+            "id": long, "name": format!("Nice\u{202e}\n\n{}", "x".repeat(5000)), "author": "\u{3164}",
             "description": "One\nTwo\u{202e}".repeat(5000), "depends": needs,
         });
         fs::write(t.path().join("mod.json"), json.to_string()).unwrap();
@@ -514,6 +519,7 @@ pub(crate) mod tests {
         assert_eq!(m.author, "");
         assert!(m.description.starts_with("One\nTwoOne") && m.description.len() == MAX_DESCRIPTION);
         assert_eq!((m.depends.len(), m.after.len()), (MAX_NEEDS, MAX_NEEDS));
+        assert_eq!((m.id.len(), m.depends[7].len()), (MAX_ID, MAX_ID));
     }
 
     #[test]

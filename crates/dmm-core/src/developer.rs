@@ -7,11 +7,10 @@
 
 use crate::{
     check::{self, Finding, Trusted},
-    ctx, extender,
+    ctx,
     game::Game,
-    install, keys,
+    install,
     mods::{self, is_plain_name, read_json, Manifest, Mod},
-    names, snapshots,
     text::{json_from_godot, without_user_name},
     unpack::{holds, is_safe_name},
     write_json, Result,
@@ -310,10 +309,12 @@ fn tidy(mut entry: Entry) -> Entry {
         entry.level = "info".into();
     }
     entry.time = short(&entry.time, 20);
+    entry.id = entry.id.chars().take(MAX_NAME).collect();
     entry.text = short(&entry.text, MAX_TEXT);
     entry.file = short(&entry.file, MAX_NAME);
     entry.trace.truncate(MAX_TRACE);
     for f in &mut entry.trace {
+        f.id = f.id.chars().take(MAX_NAME).collect();
         f.file = short(&f.file, MAX_NAME);
         f.function = short(&f.function, MAX_NAME);
     }
@@ -346,14 +347,7 @@ fn id_from(name: &str) -> String {
 /// Where a new mod can go, if nothing has that id yet.
 fn free_place(game: &Game, id: &str) -> Result<PathBuf> {
     let root = game.mod_roots.first().ok_or("No mod folder found")?;
-    let reserved = [
-        extender::EXTENDER_FOLDER,
-        keys::FOLDER,
-        names::FOLDER,
-        FOLDER,
-        snapshots::HELPER_FOLDER,
-    ];
-    if reserved.iter().any(|r| id.eq_ignore_ascii_case(r)) {
+    if !install::is_usable(id) {
         return Err(format!("A mod can't use the id \"{id}\""));
     }
     let place = root.join(id);
@@ -661,7 +655,13 @@ mod tests {
     fn new_mods_stay_clear_of_our_own_folders() {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());
-        for name in ["DefiladeSE", "DMM keys", "dmm developer"] {
+        for name in [
+            "DefiladeSE",
+            "DMM keys",
+            "dmm developer",
+            "DMM live",
+            "dmm closing",
+        ] {
             assert!(new_mod(&g, name, "").is_err(), "{name}");
         }
     }
