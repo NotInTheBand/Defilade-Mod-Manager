@@ -365,6 +365,8 @@ func _look_at_people() -> void:
 			one.mods = _mods if _packed != "!" else null
 			continue
 		var mark: String = line.mark_of(id, HAS)
+		if mark == "" and one.has:
+			one.since = _now         # their mods are being reloaded, so it's too early to ask them in chat
 		one.has = mark == RULES
 		one.other = mark != "" and mark != RULES
 		var raw: String = line.mark_of(id, MODS) if one.has else ""
