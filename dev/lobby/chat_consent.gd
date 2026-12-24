@@ -880,3 +880,19 @@ func test_yes_about_something_else() -> void:
 		check(chat.read(t).says == "yes?", "%s: %s" % [t, chat.read(t).says])
 	for t in ["yes i do", "yes i would", "yes to all", "yes thank you", "i will allow it", "im fine with that", "yes for me", "yes i want", "yes you can use the mods", "i agree to that", "sure by me"]:
 		check(chat.read(t).says == "yes", "%s: %s" % [t, chat.read(t).says])
+
+
+func test_says_hello_and_asks() -> void:
+	for t in ["hi, what is this", "hey what's this?", "wait what", "um what is this"]:
+		fresh()
+		ask([BOB, ANN])
+		line(OWNER, "hey bob")
+		line(BOB, t)
+		wait(8)
+		check(ours()[-1].begins_with("[Mods] Bob: [Y]"), "%s: %s" % [t, ours()[-1]])
+	fresh()
+	ask([BOB, ANN])
+	line(ANN, "seen the new tank?")
+	line(BOB, "what")
+	wait(8)
+	same(ours().size(), 3, "that was for Ann")

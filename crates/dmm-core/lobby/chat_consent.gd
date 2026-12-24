@@ -34,6 +34,7 @@ const EARLY := 60.0                 # so long an answer waits for the question t
 const CONFIRM_GAP := 5.0
 const CONFIRMS_GAP := 3.0           # several who answer at once get one line
 const HINT_GAP := 12.0
+const JUST_ASKED := 40.0
 const THEIR_QUESTION := 30.0         # so long a "y" may be meant for what another player has asked
 const HINT_AFTER := 1.5             # somebody who writes in two lines gets to finish
 const HINT_LATER := 6.0             # the question has only just come, which mostly is enough
@@ -116,6 +117,7 @@ const PERHAPS_LINES := ["+", "++", "+1", "-", "1", "0", "go ahead", "go for it",
 const SMILES := [":d", ":p", ":o", ":3", ";d", "=d", "xd", "<3", "^^"]
 const PART := ["only", "but", "except", "just", "without", "to", "for"]
 const WHAT := "where,what,whats,wat,wut,which,why,how,who,whos,explain,info,huh,help,virus,scam,bot,safe,welche,warum,wer,que,qué,quoi,quels,pourquoi,cuales,cuáles,quais,co,jakie,что,какие,зачем,почему,кто"
+const HELLO := ["hi", "hey", "helo", "yo", "halo", "hola", "salut", "oi", "ciao", "привет", "wait", "um", "uh", "er", "ok", "so"]
 const IT := ["это", "за", "ist", "das", "cest", "est", "esto", "eso", "isso", "questo", "bu"]
 # These languages leave no spaces between words.
 const WHAT_INSIDE := ["什么", "什麼", "何", "なに", "뭐", "무슨"]
@@ -297,7 +299,8 @@ func _weigh(id: int, line: Dictionary, alone: bool) -> void:
 		"help":
 			_help(id)
 		"what":
-			if p.said == "" and alone:
+			# Right after our question that's what they mean, unless somebody has asked them something else.
+			if p.said == "" and (alone or (_now - p.asked_at < JUST_ASKED and not _others_ask(id))):
 				_help(id)
 
 
@@ -806,7 +809,7 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 	if not yes and not no and turned == 0:
 		if about and asks:
 			return "help"
-		var only := Array(rest).all(func(w: String) -> bool: return _words.what.has(w) or w in IT or w == "was")
+		var only := Array(rest).all(func(w: String) -> bool: return _words.what.has(w) or w in IT or w in HELLO or w == "was")
 		if (wonders and words.size() <= 5 and only) or (words.is_empty() and asks):
 			return "what"
 		if not rest.is_empty() and Array(rest).all(func(w: String) -> bool: return _words.perhaps.has(w)):
