@@ -355,7 +355,6 @@ func _forget(lobby: int) -> void:
 	_mine = []
 	_chat = {}
 	_names = {}
-	_told_chat = ""
 	_handed = ""
 	_nos = {}
 	_calm_since = _now

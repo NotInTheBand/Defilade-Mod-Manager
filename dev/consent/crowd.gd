@@ -102,7 +102,10 @@ func come(id: int, companion: bool, mods: Array) -> void:
 	chat.answered.connect(func(who: int, what: String, code: String) -> void: consent.heard_in_chat(who, what, code))
 	consent.asks_in_chat.connect(func(code: String) -> void:
 		chat.people(consent.chat_people())
-		chat.question(code, consent.rows() if code != "" else []))
+		chat.question(code, consent.rows() if code != "" else [])
+		for p in consent.people() if code != "" else []:
+			if p.way == "chat" and p.said != null:
+				chat.knows(p.id, "yes" if p.said else "no", code))
 	pcs[id] = {"consent": consent, "chat": chat}
 
 
@@ -123,6 +126,17 @@ func answer(id: int, yes: bool) -> void:
 			take_back(id)
 
 
+# What a yes in chat was about: the question that the asker had put to them there.
+func in_chat(id: int, yes: bool) -> void:
+	if not yes:
+		take_back(id)
+		return
+	for one in pcs.values():
+		var theirs: Dictionary = one.chat._people.get(id, {})
+		if one.consent.i_am_asker() and one.consent._known.has(theirs.get("code", "")):
+			gave.get_or_add(id, []).append({"mods": one.consent._known[theirs.code].mods.keys(), "until": INF})
+
+
 # Whether somebody counts as agreed at `id` who never said so.
 func look_for_lies(id: int) -> void:
 	var c = pcs[id].consent
@@ -138,7 +152,7 @@ func look_for_lies(id: int) -> void:
 			if not on in c._known[c.question].mods.values():
 				wrong = "%.1f: %s is on at %d, and nobody was asked about it" % [now, on, id]
 	for p in c.people():
-		if p.said == true and p.way == "popup" and not gave.get(p.id, []).any(func(y): return y.until >= now \
+		if p.said == true and not gave.get(p.id, []).any(func(y): return y.until >= now \
 				and about.all(func(key): return key in y.mods)):
 			wrong = "%.1f: at %d, %d counts as agreed and never was" % [now, id, p.id]
 
@@ -174,9 +188,13 @@ func run(seconds: float) -> void:
 			if not steam.people.has(l[0]):
 				continue
 			note("%d: %s" % l)
+			if plain.has(l[0]):
+				in_chat(l[0], l[1] == "y")
 			for id in pcs:
 				if pcs[id].consent.i_am_asker() and pcs[id].consent.line.phase() in ["open", "starting"]:
 					pcs[id].chat.heard(l[0], l[1])
+				elif pcs[id].consent.line.phase() in ["open", "starting"] and pcs[id].chat.read(l[1]).says == "no":
+					pcs[id].consent.overheard_no(l[0])
 			if "[Y]" in l[1]:
 				for id in plain:
 					if not "[Mods] Player" in l[1] or steam.people[id] + ":" in l[1] or steam.people[id] + "," in l[1]:
@@ -191,6 +209,7 @@ func run(seconds: float) -> void:
 			c.tick(now)
 			pcs[id].chat.people(c.chat_people() if c.i_am_asker() else [])
 			if c.i_am_asker():
+				pcs[id].chat.outcome(c.state())
 				pcs[id].chat.tick(now)
 			if c.asks_me() and randf() < 0.1:
 				asked[id] = asked.get(id, 0) + 1
@@ -238,6 +257,17 @@ func one_lobby() -> String:
 					steam.phase = "playing"
 					run(20)
 					steam.phase = "open"
+			7:
+				# A change of mind in chat, right around the moment in which the asker goes.
+				if not plain.is_empty() and steam.people.size() > 2 and pcs.has(steam.owner):
+					var late := randf() < 0.5
+					var owner: int = steam.owner
+					if late:
+						go(owner)
+					said.append([plain.keys().pick_random(), "n"])
+					if not late:
+						run([0.0, 0.25, 0.5].pick_random())
+						go(owner)
 	# At most: a chat question can wait 120 seconds, and what is said to it is confirmed.
 	moody = false
 	for n in 60:
