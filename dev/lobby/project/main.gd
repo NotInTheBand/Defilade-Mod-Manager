@@ -346,6 +346,7 @@ func _changes_in_the_lobby() -> void:
 func _changes_in_the_match() -> void:
 	se.set_mod_enabled("byhand", true)
 	_check("a mod switched on during a match changes nothing for the others", await _holds(func(): return _state() == "good" and _answers().looks == false and not _here("byhand"), 1.5))
+	_check("and the player hears why it does nothing", _helper()._held.keys() == ["byhand"])
 	se.set_mod_enabled("byhand", false)
 	se.set_mod_enabled("looks", false)
 	_check("one can be switched off", await _until(func(): return not _helper()._on.has("looks") and _state() == "good", 2.0))

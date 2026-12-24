@@ -77,6 +77,8 @@ var _listed := {}
 var _looked := {}
 var _agree := false
 var _scripts := {}
+# id -> print of what came in during this match and waits for the next one.
+var _held := {}
 var _broken := ""
 # asking.gd. Not in the battle's process, where there is nobody to ask.
 var _asking: Node
@@ -175,7 +177,7 @@ func _hand_on() -> void:
 	_asking.waits = true
 	remove_child(_catchup)
 	remove_child(_asking)
-	_se.set_meta(HANDED, {"asking": _asking, "catchup": _catchup, "match": _match, "refused": _refused, "why": _why, "told": _told, "waiting_since": _waiting_since, "was_good": _was_good, "word_file": _word_file, "mods": _mods})
+	_se.set_meta(HANDED, {"asking": _asking, "catchup": _catchup, "match": _match, "refused": _refused, "why": _why, "told": _told, "waiting_since": _waiting_since, "was_good": _was_good, "word_file": _word_file, "mods": _mods, "held": _held})
 	_word_file = ""
 	# If nobody comes, they go too, and the others in the lobby see it.
 	get_tree().create_timer(1.0).timeout.connect(_asking.nobody_came.bind(_catchup))
@@ -201,6 +203,7 @@ func _take_over(wanted: bool) -> bool:
 	_was_good = handed["was_good"]
 	_word_file = handed["word_file"]
 	_mods = handed["mods"]
+	_held = handed["held"]
 	if _refused:
 		_settle("bad", handed["why"])
 	return true
@@ -397,11 +400,14 @@ func _look_at_list() -> void:
 # and a mod can fail to load. If that changes anything, everybody has to agree again.
 func _look_at_mods() -> void:
 	var now := _running()
-	if _has_begun():
+	if not _has_begun():
+		_held = {}
+	else:
 		# Nobody can be asked now. What came in since hears the truth until the match is over,
 		# and what everybody agreed to goes on.
 		for id in now.keys():
 			if not _mods.has(id) or _mods[id].get("print") != now[id].get("print"):
+				_hold(id, now[id])
 				now.erase(id)
 	if now == _mods and now.keys() == _mods.keys():
 		return
@@ -410,6 +416,13 @@ func _look_at_mods() -> void:
 	if _match != "" and _match != "lobby":
 		_forget()
 		_settle("off", "")
+
+# F9 says that it's on, so without a word nobody would know why it does nothing.
+func _hold(id: String, about: Dictionary) -> void:
+	if not asks(about) or _held.get(id) == about.get("print"):
+		return
+	_held[id] = about.get("print")
+	_show("%s waits for the next match. In this one only the mods run that everyone was asked about when it began." % about.get("name", id))
 
 # From the moment the host starts it. The battle's own process gets its mods before that.
 func _has_begun() -> bool:
@@ -769,9 +782,12 @@ func _settle(state: String, why: String, on := {}, off := {}) -> void:
 			text += " %s stays off: %s." % [_name_of(id), off[id]]
 	if text != _told:
 		_told = text
-		_say(text)
-		if DisplayServer.get_name() != "headless":
-			_api.notify(text, "info", 8.0)
+		_show(text)
+
+func _show(text: String) -> void:
+	_say(text)
+	if DisplayServer.get_name() != "headless":
+		_api.notify(text, "info", 8.0)
 
 func _names(ids: Dictionary) -> String:
 	return ", ".join(ids.keys().map(_name_of))
