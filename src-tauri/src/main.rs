@@ -632,7 +632,7 @@ fn is_trusted(m: &Candidate, trusted: &Trusted) -> bool {
 #[tauri::command(async)]
 fn new_downloads(app: AppHandle, busy: State<Busy>) -> Result<Vec<Download>> {
     let trusted = read_trusted(&app)?;
-    let Some(dir) = dirs::download_dir() else {
+    let Some(dir) = downloads_folder() else {
         return Ok(vec![]);
     };
     change_or_add(&app, &busy, |game, running| {
@@ -658,10 +658,16 @@ fn listed_downloads(
     wanted: Vec<Wanted>,
     seen: String,
 ) -> Result<InDownloads> {
-    let dir = dirs::download_dir().ok_or("There is no downloads folder")?;
+    let dir = downloads_folder().ok_or("There is no downloads folder")?;
     change_or_add(&app, &busy, |game, _| {
         Ok(scan::arrived(game, &dir, &wanted, &seen))
     })
+}
+
+/// Some Linux systems don't say where it is.
+fn downloads_folder() -> Option<PathBuf> {
+    let usual = || dirs::home_dir().map(|home| home.join("Downloads"));
+    dirs::download_dir().or_else(|| usual().filter(|d| d.is_dir()))
 }
 
 /// Which pages of a pasted list are closed. Asks Nexus Mods, so not if the player turned that off.
