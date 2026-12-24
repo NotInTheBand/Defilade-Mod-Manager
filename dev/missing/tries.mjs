@@ -21,7 +21,7 @@ const GONE = ["taken", "Taken Down", "1.0", 66];
 const NOWHERE = ["home", "Homemade", "1.0", null];
 
 // The other states of dev/fake-backend.js that some of them begin in.
-const begins = { "another version that runs doesn't lead in circles": "lobbylater", "coming back later still shows what is missing": "lobbylacks" };
+const begins = { "an update in the middle of a battle waits for its end": "battle", "another version that runs doesn't lead in circles": "lobbylater", "coming back later still shows what is missing": "lobbylacks" };
 
 const tries = {
   "coming back later still shows what is missing": async (t) => {
@@ -125,6 +125,14 @@ const tries = {
     await t.hasNot("#missing-list", "the list has");
     await t.has("#missing-about", "Winter Camouflage left something behind");
     await t.has("#missing-back", "Restart into the lobby");
+  },
+  "an update in the middle of a battle waits for its end": async (t) => {
+    await t.drop("radio@1.2.0");
+    await t.has("#message", "Quiet Radio Chatter waits until Defilade is at its main menu");
+    await t.has("#mods", "On, update waits");
+    await t.page.evaluate(() => { endBattle(); dispatchEvent(new Event("focus")); });
+    await t.has("#message", "Added Quiet Radio Chatter. Loaded Quiet Radio Chatter");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "radio").version), "1.2.0");
   },
   "a bad file brings the old version back": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));

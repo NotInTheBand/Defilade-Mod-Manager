@@ -255,7 +255,7 @@ async function loadNow(mod) {
 
 // What the running game does next, as { root, entry, name, on, closed }: mods to load or take out as soon as
 // the battle is over. If the game closes first, they are turned on or off for the next start.
-// With `closed` they wait for that in any case.
+// With `closed` they wait for that in any case. With `items` it is a new version of a mod that runs.
 let queue = [];
 const queued = (mod) => queue.find((q) => q.root === mod.root && q.entry === mod.entry);
 const forget = (mods) => { queue = queue.filter((q) => !mods.some((m) => m.root === q.root && m.entry === q.entry)); };
@@ -301,6 +301,8 @@ async function workOffQueue() {
   if (!closed && (!view.live || view.live_problem || view.live_busy)) return;
   const now = queue.filter((q) => closed || !q.closed);
   if (!now.length) return;
+  const updates = now.filter((q) => q.items);
+  if (updates.length) return workOffUpdates(updates, closed);
   const find = (q) => view.mods.find((m) => m.root === q.root && m.entry === q.entry && m.enabled !== q.on);
   const [on, off] = [true, false].map((which) => now.filter((q) => q.on === which).map(find).filter(Boolean));
   queue = queue.filter((q) => !now.includes(q));
@@ -335,6 +337,20 @@ async function workOffQueue() {
     getting.note = $("message-text").textContent;
     showMissing();
   }
+}
+
+// New versions of mods that were running. The rest of the queue comes with the next look.
+async function workOffUpdates(updates, closed) {
+  queue = queue.filter((q) => !updates.includes(q));
+  const items = updates.flatMap((q) => q.items);
+  const mods = view.mods.filter((m) => m.enabled && updates.some((q) => q.root === m.root && q.entry === m.entry));
+  const open = $("missing").open;
+  if (open) $("missing").close();
+  if (closed || !mods.length) await run(() => invoke("install_mods", { items }), (names) => `Added ${named(names)}.`);
+  else await replaceInGame(withUsers(mods), items);
+  if (!open) return;
+  getting.note = $("message-text").textContent;
+  showMissing();
 }
 
 // The rest of the window is locked while the game works on a mod. A mod can freeze the game for
@@ -630,21 +646,24 @@ async function addMods(getPaths, prefer = () => {}) {
 const isPlain = (found) => !unasked(found).length && !found.changes?.pages;
 
 async function install(picks) {
-  if (!picks.length) return;
-  // One archive can hold several mods.
-  const items = new Map();
-  for (const { path, id, findings } of picks) {
-    if (!items.has(path)) items.set(path, { path, ids: [], accepted: {} });
-    items.get(path).ids.push(id);
-    items.get(path).accepted[id] = findings.map((f) => f.kind);
+  const waits = view.live && !view.live_problem && view.live_busy ? runningCopies(picks) : [];
+  if (waits.length) {
+    const isFor = (m) => (p) => p.id.toLowerCase() === m.id.toLowerCase();
+    forget(waits);
+    queue.push(...waits.map((m) => ({ root: m.root, entry: m.entry, name: m.name, on: true, items: itemsOf(picks.filter(isFor(m))) })));
+    picks = picks.filter((p) => !waits.some((m) => isFor(m)(p)));
+    draw();
+    say(`The new ${waits.length === 1 ? "version" : "versions"} of ${named(waits.map((m) => m.name))} ${waits.length === 1 ? "waits" : "wait"} until Defilade is at its main menu or in an open lobby.`);
   }
+  if (!picks.length) return;
+  const items = itemsOf(picks);
   const before = new Set(view.mods.map(placeOf));
-  const used = runningCopies(picks);
-  if (used.length) return (await updateInGame(used, [...items.values()])) ? picks : [];
+  const used = view.live && !view.live_problem ? runningCopies(picks) : [];
+  if (used.length) return (await updateInGame(used, items)) ? picks : [];
   let done = [];
   await run(() => {
     say(`Adding ${count(picks.length, "mod")}…`);
-    return invoke("install_mods", { items: [...items.values()] });
+    return invoke("install_mods", { items });
   }, (names) => (done = picks) && [`Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`, picks.length === 1 && changesOf(picks[0])].filter(Boolean).join(". "));
   // New mods start off. Selecting them makes turning them on one click.
   const added = view.mods.filter((m) => !m.problem && !m.enabled && !before.has(placeOf(m)));
@@ -669,8 +688,18 @@ async function install(picks) {
 }
 
 // The mods among these that run in the game now, which holds on to their files.
-const runningCopies = (picks) => (view.live && !view.live_busy && !view.live_problem
-  ? view.mods.filter((m) => m.enabled && picks.some((p) => p.id.toLowerCase() === m.id.toLowerCase())) : []);
+const runningCopies = (picks) => view.mods.filter((m) => m.enabled && picks.some((p) => p.id.toLowerCase() === m.id.toLowerCase()));
+
+// What the backend needs to install them. One archive can hold several mods.
+function itemsOf(picks) {
+  const items = new Map();
+  for (const { path, id, findings } of picks) {
+    if (!items.has(path)) items.set(path, { path, ids: [], accepted: {} });
+    items.get(path).ids.push(id);
+    items.get(path).accepted[id] = findings.map((f) => f.kind);
+  }
+  return [...items.values()];
+}
 
 // Out of the game, replaced, and in again, with the mods that need them. Whatever goes wrong on the
 // way, those that are still there come back.
@@ -680,6 +709,10 @@ async function updateInGame(used, items) {
   const it = used.length === 1 ? "It is" : "They are";
   const question = `${named(used.map((m) => m.name))} ${used.length === 1 ? "is" : "are"} running. Replace ${used.length === 1 ? "it with the new file" : "them with the new files"}? ${it} taken out of the game${others.length ? `, with ${named(others)},` : ""} and loaded again.`;
   if (!(await ask(question, "Replace"))) return void say("Nothing was added. Mods that are running can also be updated once Defilade is closed.");
+  return replaceInGame(all, items);
+}
+
+async function replaceInGame(all, items) {
   let added = false;
   await outAndIn(all, async () => {
     say(`Adding ${count(items.flatMap((i) => i.ids).length, "mod")}…`);
@@ -943,7 +976,7 @@ function drawChosen() {
 function status(mod) {
   if (mod.problem) return el("span", "warn", icon("warn"), "Won't load");
   const next = view.running && queued(mod);
-  if (next) return next.on ? "Off, waits" : "On, leaves soon";
+  if (next) return next.items ? "On, update waits" : next.on ? "Off, waits" : "On, leaves soon";
   if (!mod.enabled) return "Off";
   if (whyFailed(mod)) return el("span", "warn", icon("warn"), "Didn't start");
   if (mod.missing.length) return el("span", "warn", icon("warn"), isOpen() ? "Missing" : "Missing a mod");
@@ -1554,7 +1587,7 @@ const openPage = (page) => run(() => invoke("open_page", { page }));
 function liveRow(mod) {
   const on = !mod.enabled;
   if (queued(mod))
-    return [`${view.live_problem || queued(mod).closed ? `This mod is turned ${on ? "on" : "off"} once Defilade is closed.` : `This mod is ${on ? "loaded" : "taken out"} as soon as Defilade is at its main menu or in an open lobby.`} Keep this window open until then.`,
+    return [`${queued(mod).items ? "Its new version takes its place as soon as Defilade is at its main menu, in an open lobby or closed." : view.live_problem || queued(mod).closed ? `This mod is turned ${on ? "on" : "off"} once Defilade is closed.` : `This mod is ${on ? "loaded" : "taken out"} as soon as Defilade is at its main menu or in an open lobby.`} Keep this window open until then.`,
       button("not-then", "link", () => { forget([mod]); draw(); }, "Cancel")];
   if (view.live_problem)
     return [`Defilade is running, but can't ${on ? "load mods" : "take mods out"} now. ${view.live_problem}`,
