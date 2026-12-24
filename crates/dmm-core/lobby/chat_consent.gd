@@ -92,8 +92,8 @@ const ABOUT := "mod,mods,modded,modding,моды,мод,модов,mody,模组,�
 # In front of a yes they make it a question, also without a question mark: "is it ok", "do i agree".
 const ASKING := ["is", "do", "am", "are", "can", "may", "should", "would", "does"]
 # Around a no, these only say it again: "changed my mind, no", "oops meant n", "we dont want mods".
-const STILL_NO := "meant,mean,changed,mind,oops,ops,nvm,nevermind,said,already"
-const NO_LINES := ["no way", "no way man", "no way bro", "no consent", "vanilla only", "only vanilla", "i prefer vanilla", "id prefer vanilla", "prefer vanilla", "lets play vanilla", "play vanilla", "normal game", "normal game pls", "normal game please", "lets play normal", "play normal"]
+const STILL_NO := "meant,mean,changed,mind,oops,ops,nvm,nevermind,said,already,from,hard,big,vote,votes,answer,gonna,going,say,go,going,chance,firm,solid,still"
+const NO_LINES := ["not a chance", "certainly not", "count me out", "none of them", "hard pass", "no way jose", "in your dreams", "over my dead body", "no way", "no way man", "no way bro", "no consent", "vanilla only", "only vanilla", "i prefer vanilla", "id prefer vanilla", "prefer vanilla", "lets play vanilla", "play vanilla", "normal game", "normal game pls", "normal game please", "lets play normal", "play normal"]
 # What to do with them, said about all of the mods: "turn them off", "disable the mods".
 const TURN_OFF := ["disable", "remove", "uninstal"]
 const TURN_ON := ["enable", "activate"]
@@ -113,7 +113,7 @@ const NEITHER := ["not sure", "no sure", "no idea"]
 const PERHAPS := "maybe,yes1,good,cool,alright,aight,bet,gladly,deal,roger,np,idc,idm,whatever,yse,ys,yed,yers,yesh,yeas,yex,yws,yrs,ues,tes,eys,mo,bo,ni,nk,on," \
 	+ "👌,🆗,klar,gerne,claro,dale,bueno,certo,beleza,blz,dobra,dobrze,jasne,spoko,хорошо,ладно,конечно,давай,olur,nu,行,没问题,没关系,可以啊,可以吧,行吧,了解,はいはい,大丈夫,いいよ,いいです,좋아,좋아요"
 const PERHAPS_LINES := ["+", "++", "+1", "-", "1", "0", "go ahead", "go for it", "go on", "why not", "sounds good", "of course", "im down", "im in", "fair enough", "i do", "do it", "it works", "works for me",
-	"idk", "idk man", "i dont know", "dunno", "depends", "it depends", "lets try", "lets try it", "try it", "ill try", "ill try it", "maybe later", "next time", "not this time", "dont care", "i dont care", "dont mind", "i dont mind", "up to you", "no problem", "no prob", "no worries", "no objections", "va bene", "de acuerdo", "of course not", "y not", "i guess", "i guess so", "if you want", "bien sûr", "je veux bien", "pourquoi pas"]
+	"if u want", "as you wish", "as you like", "if you say so", "i suppose", "i suppose so", "suppose so", "guess so", "probably", "probably not", "most likely", "certainly", "count me in", "im out", "skip", "idk", "idk man", "i dont know", "dunno", "depends", "it depends", "lets try", "lets try it", "try it", "ill try", "ill try it", "maybe later", "next time", "not this time", "dont care", "i dont care", "dont mind", "i dont mind", "up to you", "no problem", "no prob", "no worries", "no objections", "va bene", "de acuerdo", "of course not", "y not", "i guess", "i guess so", "if you want", "bien sûr", "je veux bien", "pourquoi pas"]
 const SMILES := [":d", ":p", ":o", ":3", ";d", "=d", "xd", "<3", "^^"]
 const PART := ["only", "but", "except", "just", "without", "to", "for"]
 const WHAT := "where,what,whats,wat,wut,which,why,how,who,whos,explain,info,huh,help,virus,scam,bot,safe,welche,warum,wer,que,qué,quoi,quels,pourquoi,cuales,cuáles,quais,co,jakie,что,какие,зачем,почему,кто"

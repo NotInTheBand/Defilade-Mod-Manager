@@ -920,3 +920,12 @@ func test_many_mods_in_another_language() -> void:
 	line(BOB, "ist das ein Virus?")
 	wait(15)
 	check("Dürfen" in ours()[-1] and "(+" in ours()[-1] and not "more" in ours()[-1], ours()[-1])
+
+
+func test_a_no_in_other_words() -> void:
+	for t in ["my answer is no", "i vote no", "hard no", "no from me", "its a no from me", "id say no", "im gonna say no", "ill go with no", "no chance", "count me out", "not a chance", "still no"]:
+		same(chat.read(t).says, "no", t)
+	for t in ["bob says no", "dont say no", "i dont want to say no", "did bob say no?", "why say no", "no, go left"]:
+		check(chat.read(t).says != "no", "%s: %s" % [t, chat.read(t).says])
+	for t in ["i vote yes", "my answer is yes", "yes from me"]:
+		same(chat.read(t).says, "yes?", t)
