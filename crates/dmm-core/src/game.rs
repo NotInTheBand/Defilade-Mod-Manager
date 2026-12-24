@@ -80,7 +80,7 @@ impl Game {
     }
 
     /// False while Steam is updating or checking the game.
-    pub(crate) fn steam_is_done(&self) -> bool {
+    pub fn steam_is_done(&self) -> bool {
         let apps = self.dir.parent().and_then(Path::parent);
         let acf = apps.and_then(|apps| std::fs::read_to_string(manifest(apps)).ok());
         // 4 means "fully installed" and nothing else.

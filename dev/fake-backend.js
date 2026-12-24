@@ -8,7 +8,7 @@
 // lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
 // marks (a development build with single player mods), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
-// /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
+// /splash.html is the picture shown while the game starts, with ?state=long, updating (by Steam), failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state");
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -274,7 +274,7 @@ const commands = {
   set_splash: ({ on }) => { showSplash = on; },
   splash_state: () => ({
     seconds: Math.floor((Date.now() - opened) / 1000), mods: state === "nomods" ? null : { preset: "Everyday", on: 6 },
-    failed: ["failed", "never"].includes(state), lasted: state === "failed" ? 38 : null, report: state === "failed",
+    updating: state === "updating", failed: ["failed", "never"].includes(state), lasted: state === "failed" ? 38 : null, report: state === "failed",
   }),
   splash_close: () => {}, splash_report: () => {},
   changelog: () => [

@@ -43,6 +43,8 @@ pub enum News {
 /// Holds the id of the process that will put things back, and `SEEN` once the game was there.
 const MARKER: &str = "dmm-session";
 const SEEN: &str = "seen";
+/// How long a guard waits for Steam to update the game before it starts.
+const LONGEST_UPDATE: Duration = Duration::from_secs(60 * 60);
 /// How long Steam gets before it can be asked again.
 const ASK_AGAIN: Duration = Duration::from_secs(15);
 /// Tells the guard that the person ended the game with the Stop button.
@@ -489,7 +491,12 @@ pub fn guard(
         there && holder(&game).is_none_or(|pid| pid == std::process::id())
     };
     let stopped = || late || extender::folder(&game).is_some_and(|d| d.join(STOPPED).is_file());
-    let asked = || fs::metadata(marker(&game)?).ok()?.modified().ok();
+    let begun = Instant::now();
+    let asked = || match game.steam_is_done() || begun.elapsed() > LONGEST_UPDATE {
+        true => fs::metadata(marker(&game)?).ok()?.modified().ok(),
+        // It downloads an update first, and starts the game after that.
+        false => Some(SystemTime::now()),
+    };
     wait_for_end(
         running,
         wanted,
