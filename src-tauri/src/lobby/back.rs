@@ -182,6 +182,9 @@ pub fn lobby_return(app: AppHandle, busy: State<Busy>, left: State<Left>) -> Res
     let game = game(&app)?;
     let link = back.open().then(|| back.link()).transpose()?;
     if session::active(&game) {
+        if !back.closed() {
+            return Err("Defilade is still closing. Try again in a moment.".into());
+        }
         let link = link.ok_or("Defilade is already running or starting")?;
         back.send(&game, now());
         crate::open_link(link)?;

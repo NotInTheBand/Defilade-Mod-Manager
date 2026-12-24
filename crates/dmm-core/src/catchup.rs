@@ -252,10 +252,17 @@ impl Back {
     pub fn send(&mut self, game: &Game, now: u64) {
         // A number of its own for each try, also within one second.
         self.sent = now.max(self.sent + 1);
+        // Nobody may have looked between the end of the last game and this start.
+        self.closed = true;
         if let Some(dir) = folder(game) {
             let wish = json!({"number": self.sent, "lobby": self.lobby, "seat": self.seat});
             let _ = write_json(&dir.join(BACK), &wish, "");
         }
+    }
+
+    /// Whether the game that the player left the lobby with is known to be gone.
+    pub fn closed(&self) -> bool {
+        self.closed
     }
 
     /// There is no lobby any more. The game was started all the same.
@@ -462,6 +469,17 @@ mod tests {
         b.sent = 1100;
         assert_eq!(b.look(&menu, 1101), Some(Step::Coming));
         assert_eq!(b.look(&menu, 1100 + SILENT + 1), Some(Step::Missed));
+    }
+
+    #[test]
+    fn a_restart_in_one_go_is_no_game_that_still_closes() {
+        let t = tempfile::tempdir().unwrap();
+        let mut b = Back::new(&place(NUMBER), "", None, 1000);
+        b.send(&game(t.path()), 1010);
+        let running = seen(true, true, None);
+        assert_eq!(b.look(&running, 1015), Some(Step::Coming));
+        let there = seen(true, true, Some(NUMBER));
+        assert_eq!(b.look(&there, 1020), Some(Step::Arrived));
     }
 
     #[test]
