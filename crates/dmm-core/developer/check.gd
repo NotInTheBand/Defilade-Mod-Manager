@@ -2,10 +2,11 @@ extends SceneTree
 
 # Run by Defilade Mod Management in the person's own Godot, to find mistakes in a mod's
 # scripts without running them. Each script gets a last line that can't be right, so Godot
-# reads all of it, reports every mistake, and then refuses to run it.
+# reads all of it, reports every mistake, and then refuses to run it. That line uses a new name
+# each time.
 # Usage: godot --headless --path <folder> --script check.gd -- <list of scripts> <results>
 
-const LAST := "\n\nfunc __dmm_end(): return __dmm_unknown\n"
+const LAST := "\n\nfunc __dmm_end(): return __dmm_%s\n"
 
 class Catch extends Logger:
 	var found: Array = []
@@ -29,11 +30,12 @@ func _init() -> void:
 	var catcher := Catch.new()
 	OS.add_logger(catcher)
 	ResourceLoader.add_resource_format_loader(Empty.new(), true)
+	var last := LAST % Crypto.new().generate_random_bytes(16).hex_encode()
 	var results := []
 	for path in JSON.parse_string(FileAccess.get_file_as_string(args[0])):
 		catcher.found = []
 		var script := GDScript.new()
-		script.source_code = FileAccess.get_file_as_string(path) + LAST
+		script.source_code = FileAccess.get_file_as_string(path) + last
 		script.reload()
 		results.append(catcher.found)
 	OS.remove_logger(catcher)

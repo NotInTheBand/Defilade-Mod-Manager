@@ -1222,6 +1222,13 @@ impl Trusted {
         self.covers(id, findings) && !findings.iter().any(|f| f.kind.unreadable())
     }
 
+    /// What to accept for one mod, if this covers everything found in it now.
+    pub fn for_mod(&self, id: &str, findings: &[Finding]) -> Option<Trusted> {
+        let mut only = Trusted::default();
+        only.trust(id, findings);
+        self.covers(id, findings).then_some(only)
+    }
+
     pub fn trust(&mut self, id: &str, findings: &[Finding]) {
         let kinds = findings.iter().filter(|f| f.asks).map(|f| f.kind);
         self.0.entry(id.into()).or_default().extend(kinds);
@@ -1601,6 +1608,12 @@ mod tests {
         assert!(trusted.covers("a", &found(Kind::Packed)));
         assert!(!trusted.covers_update("a", &found(Kind::Packed)));
         assert!(!trusted.covers("b", &found(Kind::Internet)));
+        // Accepting what was shown says nothing about what came into the files since.
+        let shown = Trusted::read(&file);
+        assert!(shown.for_mod("a", &found(Kind::Programs)).is_none());
+        assert!(shown.for_mod("b", &found(Kind::Internet)).is_none());
+        let only = shown.for_mod("a", &found(Kind::Internet)).unwrap();
+        assert!(only.covers("a", &found(Kind::Internet)));
         assert!(trusted.forget("a") && !trusted.covers("a", &found(Kind::Internet)));
     }
 }

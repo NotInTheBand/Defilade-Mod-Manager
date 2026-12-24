@@ -10,6 +10,7 @@ const pages = {
   page: null,
   problem: "",
   drawn: "",
+  preset: "", // The preset with settings of its own that is in use.
   before: new Map(), // What settings were when they were last changed here, until the window closes.
 };
 const LOOK_AGAIN_MS = 1000;
@@ -54,7 +55,10 @@ async function loadPages() {
     problem = String(e);
   }
   if (turn !== pageLoads) return;
-  Object.assign(pages, { list, problem });
+  // These are other settings then, and Undo would put in what belongs to the ones before.
+  const preset = ownSettings() ?? "";
+  if (preset !== pages.preset) pages.before.clear();
+  Object.assign(pages, { list, problem, preset });
   if (!currentEntry()) {
     pages.at = null;
     const first = withPage()[0] ?? withSettings()[0];
