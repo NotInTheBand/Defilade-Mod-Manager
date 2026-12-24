@@ -83,6 +83,8 @@ function getNeeds(title, needs) {
 // A list pasted while the game runs, such as the one of a lobby's host. The preset waits until the
 // game is closed, and what is on the list can be loaded into the game.
 function getForGame({ name, made }, mods, unnamed = 0) {
+  // The same list once more changes nothing about where the preset came from.
+  made ||= getting.made && getting.preset === name;
   getMissing(`Get the mods for ${name}`,
     mods.map((m) => ({ id: m.id, name: m.name, version: m.version, page: m.mod_id })), name, made, unnamed);
 }
@@ -90,7 +92,8 @@ function getForGame({ name, made }, mods, unnamed = 0) {
 // The preset that this window is for has another name now, or none if it was deleted.
 function listRenamed(from, to) {
   if (getting.preset !== from) return;
-  if (to) Object.assign(getting, { preset: to, title: `Get the mods for ${to}` });
+  // A name of their own means that they want to keep it, so the next list doesn't replace it.
+  if (to) Object.assign(getting, { preset: to, title: `Get the mods for ${to}`, made: false });
   else getting = nothingToGet();
 }
 

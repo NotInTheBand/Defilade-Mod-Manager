@@ -140,6 +140,14 @@ const tries = {
     await t.confirmReview("winter", "1.1.0");
     await t.has("#missing-about", "All of them are here and on.");
   },
+  "lists of a lobby that changes a few times leave one preset": async (t) => {
+    const before = await t.page.evaluate(() => view.presets.list.length);
+    for (const mods of [[SIGHT, ROADS], [SIGHT, ROADS], [SIGHT, ROADS, SMOKE], [SIGHT, SMOKE]]) {
+      await t.paste(listOf("Lobby of Ann", ...mods));
+      await t.use();
+    }
+    t.is(await t.page.evaluate(() => view.presets.list.length), before + 1);
+  },
   "only the Enter key": async (t) => {
     const enter = async () => { await t.page.waitForTimeout(500); await t.page.keyboard.press("Enter"); };
     const at = (id) => t.page.waitForFunction((id) => document.activeElement?.id === id && !document.body.inert, id, { timeout: 6000 });
@@ -164,6 +172,13 @@ const tries = {
     await t.page.fill("[data-focus='rename']", "Fridays");
     await t.page.keyboard.press("Enter");
     await t.page.waitForFunction(() => view.presets.list.some((p) => p.name === "Fridays") && !document.body.inert);
+    await t.page.keyboard.press("Escape");
+    // The host turns on another mod, and then the first list is right again.
+    await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT.with(2, "0.4.0"), ROADS));
+    await t.use();
+    t.is(await t.page.evaluate(() => view.presets.list.map((p) => p.name).join()).then((all) => all.includes("Fridays") && all.includes("Lobby of Ann")), true);
+    await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT.with(2, "0.4.0")));
+    await t.use();
     await t.page.keyboard.press("Escape");
     await t.page.evaluate(() => { closeGame(); return refresh(); });
     await t.has("#get-link", "Switch to Fridays");
