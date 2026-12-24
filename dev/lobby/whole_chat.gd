@@ -44,6 +44,9 @@ func _init() -> void:
 	var first := int(args[1]) if args.size() > 1 else 1
 	Consent = _script("consent.gd")
 	Chat = _script("chat_consent.gd")
+	if Consent == null or Chat == null:
+		quit(1)
+		return
 	for i in many:
 		evening = first + i
 		seed(evening)
@@ -58,8 +61,8 @@ func _script(name: String) -> GDScript:
 	var made := GDScript.new()
 	made.source_code = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join(PARTS + name))
 	if made.reload() != OK:
-		print(name, " doesn't compile")
-		quit(1)
+		print("FAILED  %s doesn't compile" % name)
+		return null
 	return made
 
 
