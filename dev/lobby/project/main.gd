@@ -275,8 +275,49 @@ func _window() -> void:
 	_say("over")
 	await _heard("battle-over")
 	await _heard("pal-over")
+	await _part_of_a_mod()
 	_lobby().leave()
 	await _until(func(): return _state() == "off")
+
+func _box() -> Node:
+	return se.mods.scenario_box.instance
+
+# The host wants the one part of a mod that is held back online. The battle runs in the window then.
+func _part_of_a_mod() -> void:
+	var id := "scenario_box/gods_eye"
+	_check("nobody was asked about a part that nobody wanted", _box().heard.get("state") == "none" and not _consent().rows().any(func(row): return row.id == id))
+	_check("the last question is through", await _agree(3))
+	var before: String = _consent().question
+	_lobby().said.clear()
+	_box().want(true)
+	_check("a wish brings a new question", await _until(func(): return _consent().question != before and _consent().rows().any(func(row): return row.id == id)))
+	_check("the mod hears that people are asked", await _until(func(): return _box().heard.get("state") == "wait" and _box().heard.all == 3))
+	_check("the host has to agree, too", await _agree(3))
+	_check("the chat says what it is", await _until(func(): return _lobby().said.any(func(t): return "Gods Eye View" in t and "sees the whole map" in t), 30.0))
+	_check("and asks", await _until(func(): return _lobby().said.any(func(t): return "[Y]" in t), 20.0))
+	await _until(func(): return false, 3.0)
+	_check("two are not enough", _box().heard.state == "wait")
+	_lobby().link.lobby_message.emit(_lobby().lobby, CHATTER, "y", 1)
+	_check("everybody agreed", await _until(func(): return _box().heard.get("state") == "yes" and _box().heard.yes == 3, 20.0))
+	_check("nothing changes before the match", _all(false) and _box().online() == false)
+	_lobby().phase("ready")
+	_check("hosts in the window", net.host(PORT + 2) == OK)
+	_say("eye-up")
+	_check("the part runs", await _until(func(): return _box().online() == false and _box().heard.get("state") == "on"))
+	_check("DefiladeSE itself tells the truth", await _until(func(): return se.is_online_mp()))
+	await _heard("pal-eye")
+	_lobby().put_in(LATE, "Late", {})
+	_check("off when somebody comes in who didn't agree", await _until(func(): return _box().online(), 2.0))
+	_check("and the mod hears it", await _until(func(): return _box().heard.get("state") == "off" and _box().heard.why != ""))
+	_lobby().take_out(LATE)
+	net.stop()
+	_lobby().phase("open")
+	_say("eye-over")
+	_check("asked about again after the match", await _until(func(): return _box().heard.get("state") == "wait"))
+	_box().want(false)
+	_check("and gone when the host doesn't want it any more", await _until(func(): return _box().heard.get("state") == "none" and not _consent().rows().any(func(row): return row.id == id)))
+	_say("eye-done")
+	await _heard("pal-done")
 
 func _start(Split: Script) -> void:
 	_lobby().phase("ready")
@@ -349,6 +390,22 @@ func _pal() -> void:
 	_say("pal-good-2")
 	await _heard("over")
 	net.stop()
-	_lobby().leave()
 	_say("pal-over")
+	# The host may want the part before or after the answer to the next match's question.
+	_check("agrees to the part that the host wants", await _until(func():
+		if _consent().asks_me():
+			_consent().answer(true, _consent().question)
+		return _consent().mine() == true and _consent().rows().any(func(row): return row.id == "scenario_box/gods_eye"), 30.0))
+	_box().want(true)
+	await _heard("eye-up")
+	_check("it can't be wanted where the match doesn't run", _box().heard.get("state") == "none" and _box().heard.why != "")
+	net.join("steam", PORT + 2)
+	_check("a good lobby", await _until(func(): return _state() == "good", 20.0))
+	_check("but the part runs only at the host", _box().online() == true)
+	_say("pal-eye")
+	await _heard("eye-over")
+	net.stop()
+	await _heard("eye-done")
+	_lobby().leave()
+	_say("pal-done")
 	await _until(func(): return _state() == "off")

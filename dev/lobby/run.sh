@@ -41,7 +41,7 @@ go() {
       code=0
       place=$who
       [ $who = battle ] && place=window
-      HOME="$dir/$place/home" TMPDIR="$dir/tmp" timeout 100 "$dir/$place/game" --headless -- --who=$who --sync="$dir/sync" >"$dir/$who.log" 2>&1 || code=$?
+      HOME="$dir/$place/home" TMPDIR="$dir/tmp" timeout 170 "$dir/$place/game" --headless -- --who=$who --sync="$dir/sync" >"$dir/$who.log" 2>&1 || code=$?
       echo $code >"$dir/$who.code"
     ) &
   done

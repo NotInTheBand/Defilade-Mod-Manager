@@ -29,6 +29,11 @@ const HINT_GAP := 20.0
 const MOST_HINTS := 3
 const NAME_LONGEST := 16
 const MOD_LONGEST := 24
+## In place of the usual line, for a part of a mod that lets its host do more than the name tells.
+const ABOUT := {
+	"scenario_box/gods_eye": [" With Gods Eye View the host sees the whole map and can add, move and remove units on every side.",
+		" The host can also give them orders and call in fire."],
+}
 
 ## Whether an answer to an older question still counts for the one there is now, for example because
 ## somebody has only left. `consent.gd` knows that.
@@ -48,6 +53,7 @@ const MARKS := ".,!()[]{}<>*\"“”„«»:;-_/\\~|+=…！。、，「」【�
 
 var _code := ""                     # the question there is now, "" for none
 var _mods := []                     # names of the mods that a yes from these players could turn on
+var _about := []                    # what ABOUT says about them
 var _in_battle := false             # whether one of them can change the battle, or only its owner's picture
 var _people := {}                   # Steam number -> what is known about somebody without the manager
 var _rounds := {}                   # Steam number -> when they were asked
@@ -79,7 +85,13 @@ func question(code: String, mods: Array) -> void:
 	# Without the mod on their own PC, they can only play along with these two kinds. And what runs online
 	# anyway isn't up to them.
 	var theirs := mods.filter(func(m: Dictionary) -> bool: return m.kind in ["visual", "host"] and int(m.asks) == 1)
-	_mods = theirs.map(func(m: Dictionary) -> String: return clean(str(m.name), MOD_LONGEST, str(m.id)))
+	_mods = theirs.map(func(m: Dictionary) -> String:
+		# A part of a mod has the mod's name behind its own.
+		var shown := str(m.name).get_slice(" (", 0) if "/" in str(m.id) else str(m.name)
+		return clean(shown, MOD_LONGEST, str(m.id)))
+	_about = []
+	for m in theirs:
+		_about.append_array(ABOUT.get(str(m.id), []))
 	_in_battle = theirs.any(func(m: Dictionary) -> bool: return m.kind == "host")
 
 
@@ -222,6 +234,8 @@ func _ask(ids: Array) -> void:
 			_put("asked", ids, ": o" + again)
 		return
 	_put("ask", [], " This is a modded lobby. Mods: %s." % _list(_mods, LONGEST - TAG.length() - 33), ids)
+	for line in _about:
+		_put("ask", [], line, ids)
 	_put("ask", [], " They can change this battle for everyone. Nothing is installed on your PC." if _in_battle
 		else " They are meant to change only what their owners see. Nothing is installed on your PC.", ids)
 	# With names only if somebody else in the chat isn't asked.

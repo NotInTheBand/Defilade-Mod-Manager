@@ -65,6 +65,9 @@ var _plain: GDScript
 var _swapped: GDScript
 # id -> {name, version, print, kind, asks, reached, page}, from the manager. Every mod that is on.
 var _mods := {}
+# The same, with the parts of mods that are asked about now. See parts.gd.
+var _asked := {}
+var _parts
 var _agree := false
 var _scripts := {}
 var _broken := ""
@@ -81,6 +84,8 @@ var _state := "off"
 var _why := ""
 # id -> true, for the mods that hear "not online" now.
 var _on := {}
+# The mods that hear it: a part answers for the mod it is in.
+var _hear := {}
 # id -> why not.
 var _left_out := {}
 # What the match looked like when it was found good. Anything else ends it at once.
@@ -130,6 +135,8 @@ func _mod_init(api) -> void:
 		_catchup = _api.load_script("catchup.gd").new()
 		_catchup.setup(_api, _asking)
 		add_child(_catchup)
+		_parts = _api.load_script("parts.gd").new()
+		_parts.setup(_api, _asking.line)
 		_tell_mods()
 	_write_state()
 
@@ -153,6 +160,7 @@ func _mod_unload() -> void:
 
 func _give_back() -> void:
 	_on = {}
+	_hear = {}
 	_good_now = false
 	if _swapped != null and _se.get("_api_script") == _swapped:
 		_se.set("_api_script", _plain)
@@ -188,7 +196,7 @@ func is_online_mp() -> bool:
 
 ## Whether this mod hears "not online" right now. Mods ask in every frame, so this is short.
 func allows(id: String) -> bool:
-	if _on.is_empty() or not _on.has(id):
+	if _hear.is_empty() or not _hear.has(id):
 		return false
 	# Once a frame, look whether it is still the match everybody agreed to. Somebody may just
 	# have come in.
@@ -327,6 +335,7 @@ func _process(_delta: float) -> void:
 			_as_host(now)
 		"guest":
 			_as_guest(now)
+	_look_at_parts()
 
 # The manager can add a mod while the game runs. Then everybody has to agree again.
 func _look_at_list() -> void:
@@ -344,8 +353,17 @@ func _look_at_list() -> void:
 	_settle("off", "")
 
 func _tell_mods() -> void:
+	_asked = _parts.with(_mods, _asked) if _parts != null else _mods
 	if _asking != null:
-		_asking.set_mods(_mods.keys().map(func(id): return _mods[id].merged({"id": id})))
+		_asking.set_mods(_asked.keys().map(func(id): return _asked[id].merged({"id": id})))
+
+# The player can want a part of a mod or not at any time, and another PC can become the host.
+func _look_at_parts() -> void:
+	if _parts == null:
+		return
+	if _parts.with(_mods, _asked).keys() != _asked.keys():
+		_tell_mods()
+	_parts.tell(_mods, _asked, _asking.consent, _state, _on, _left_out, _why)
 
 func _forget() -> void:
 	_drop_card()
@@ -418,7 +436,7 @@ func _in_lobby(now: int) -> void:
 		var others: Array = consent.others()
 		var verdict := {"said": "off", "why": "There is nothing to ask."}
 		if consent.state() != "none":
-			verdict = {"said": "wait", "why": "Somebody came in who wasn't asked." if _was_good else "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _mods, others)
+			verdict = {"said": "wait", "why": "Somebody came in who wasn't asked." if _was_good else "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _asked, others)
 			if shape.ends_with("true"):
 				verdict = {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
 			if not leads and verdict["said"] == "good":
@@ -450,7 +468,7 @@ func _in_lobby(now: int) -> void:
 
 func _keep_out(verdict: Dictionary, why: String) -> void:
 	for id in verdict["on"].keys():
-		if _mods[id].get("kind") == "host":
+		if _asked.get(id, {}).get("kind") == "host":
 			verdict["on"].erase(id)
 			verdict["off"][id] = why
 
@@ -600,6 +618,9 @@ func _settle(state: String, why: String, on := {}, off := {}) -> void:
 	_state = state
 	_why = why
 	_on = on
+	_hear = {}
+	for id in on:
+		_hear[str(id).get_slice("/", 0)] = true
 	_left_out = off
 	_checked_frame = -1
 	if state != "good":
@@ -629,7 +650,7 @@ func _names(ids: Dictionary) -> String:
 	return ", ".join(ids.keys().map(_name_of))
 
 func _name_of(id: String) -> String:
-	return str(_mods.get(id, {}).get("name", id))
+	return str(_asked.get(id, _mods.get(id, {})).get("name", id))
 
 func _say(text: String) -> void:
 	_api.log_info(text)

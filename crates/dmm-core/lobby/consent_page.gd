@@ -28,6 +28,11 @@ const KIND := {
 	"never": ["Not for online", "Its author keeps it out of online matches."],
 	"": ["Not tested online", "Nobody has said whether it works online."],
 }
+## Parts of mods that need more words. They are ours and not the host's, so that everybody reads the same.
+const ABOUT := {
+	"scenario_box/gods_eye": "While the battle runs, the host can see the whole map, add, move, heal and remove units on every side, give them orders, and call in fire. "
+		+ "You need nothing for it. Messages and goals from the host only show if you have The Scenario Box.",
+}
 
 var consent                          # consent.gd
 var can_get := false                 # whether "Get missing mods" leads anywhere
@@ -267,7 +272,7 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 	var tag := _label(KIND[row.kind][0], 13, WARN if row.kind in ["", "never"] else GOLD, 600)
 	top.add_child(tag)
 	out.add_child(top)
-	var about: String = KIND[row.kind][1]
+	var about: String = ABOUT.get(row.id, KIND[row.kind][1])
 	if row.kind == "" and row.hint != "":
 		about += " Our guess from its files: %s." % KIND[row.hint][0].to_lower()
 	if row.asks == 2:

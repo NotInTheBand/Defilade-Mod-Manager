@@ -23,12 +23,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Also its id. `install` refuses a mod that calls itself this.
 pub(crate) const FOLDER: &str = "dmm_lobby";
 /// Its scripts. `main.gd` loads the others.
-const PARTS: [(&str, &str); 7] = [
+const PARTS: [(&str, &str); 8] = [
     ("main.gd", include_str!("../lobby/main.gd")),
     ("asking.gd", include_str!("../lobby/asking.gd")),
     ("consent.gd", include_str!("../lobby/consent.gd")),
     ("consent_page.gd", include_str!("../lobby/consent_page.gd")),
     ("lobby_line.gd", include_str!("../lobby/lobby_line.gd")),
+    ("parts.gd", include_str!("../lobby/parts.gd")),
     ("chat_consent.gd", include_str!("../lobby/chat_consent.gd")),
     ("catchup.gd", include_str!("../lobby/catchup.gd")),
 ];
@@ -43,6 +44,11 @@ const FORMAT: u32 = 1;
 const PRINT: usize = 12;
 /// In a mod's `mod.json`: `visual`, `host`, `everyone` or `never`.
 const LABEL: &str = "lobby_mods";
+/// Also in `mod.json`: the parts that hold themselves back online, `{"<part>": {"name", "kind"}}`.
+/// The rest of such a mod runs online anyway, so only a part is asked about, and only while the
+/// player who hosts wants it (see `lobby/parts.gd`).
+const HAS_PARTS: &str = "lobby_parts";
+const MOST_PARTS: usize = 4;
 /// Mods we leave alone whatever they say. The Undead's licence doesn't allow changing it.
 const NEVER: [&str; 1] = ["zombie_defilade"];
 
@@ -154,7 +160,8 @@ fn entry(game: &Game, m: &Mod) -> Option<(String, Value)> {
         },
         _ => "",
     };
-    let about = json!({
+    let parts = parts_of(kind, &manifest);
+    let mut about = json!({
         "name": m.name,
         "version": m.version,
         "print": record.print.get(..PRINT)?,
@@ -164,7 +171,25 @@ fn entry(game: &Game, m: &Mod) -> Option<(String, Value)> {
         "reached": reached(&record),
         "page": m.source.as_ref().map_or(0, |s| s.mod_id),
     });
+    if !parts.is_empty() {
+        about["asks"] = json!(0);
+        about["parts"] = Value::Object(parts);
+    }
     Some((m.id.clone(), about))
+}
+
+/// What a mod says about its parts, as far as it makes sense. A mod that must stay off has none.
+fn parts_of(kind: &str, manifest: &Value) -> Map<String, Value> {
+    let parts = manifest[HAS_PARTS].as_object().into_iter().flatten();
+    let good = parts.filter(|(id, about)| {
+        let known = matches!(about["kind"].as_str(), Some("visual" | "host" | "everyone"));
+        kind != "never" && known && crate::unpack::is_safe_name(id) && about["name"].is_string()
+    });
+    let entry = |(id, about): (&String, &Value)| {
+        let short = json!({"name": about["name"], "kind": about["kind"]});
+        (id.clone(), short)
+    };
+    good.take(MOST_PARTS).map(entry).collect()
 }
 
 fn kind_of<'a>(id: &str, manifest: &'a Value) -> &'a str {
@@ -305,6 +330,37 @@ mod tests {
         fs::write(folder(&g).unwrap().join("state-12.json"), "{}").unwrap();
         clean(&g);
         assert!(!folder(&g).unwrap().exists());
+    }
+
+    #[test]
+    fn only_the_part_that_holds_back_is_asked_about() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let root = &g.mod_roots[0];
+        for (id, label) in [("box", "visual"), ("closed", "never")] {
+            asking(root, id, label);
+            let file = root.join(id).join("mod.json");
+            let mut manifest = read_json(&file).unwrap();
+            manifest[HAS_PARTS] = json!({
+                "eye": {"name": "The eye", "kind": "host", "more": "x"},
+                "odd": {"name": "Odd", "kind": "sometimes"},
+                "../up": {"name": "Up", "kind": "host"},
+                "nameless": {"kind": "host"},
+            });
+            write_json(&file, &manifest, "x").unwrap();
+        }
+        prepare(&g).unwrap();
+        let all = listed(&g);
+        assert_eq!(
+            all["box"]["parts"],
+            json!({"eye": {"name": "The eye", "kind": "host"}})
+        );
+        assert_eq!(
+            all["box"]["asks"], 0,
+            "the rest of the mod runs online anyway"
+        );
+        assert!(all["closed"]["parts"].is_null());
+        assert_eq!(all["closed"]["asks"], 1);
     }
 
     #[test]
