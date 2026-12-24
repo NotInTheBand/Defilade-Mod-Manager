@@ -762,6 +762,27 @@ fn put_back_mod(
     })
 }
 
+/// Puts back the version that an update replaced, because the running game couldn't load the new
+/// one. Asks nothing: what it can do was accepted when it ran, or it is refused.
+#[tauri::command(async)]
+fn undo_update(app: AppHandle, busy: State<Busy>, place: Place) -> Result<String> {
+    let trusted = read_trusted(&app)?;
+    change_or_add(&app, &busy, |game, _| {
+        let id = removed::look(game, &place)?.id;
+        let name = removed::undo_update(game, &place, &trusted)?;
+        // Otherwise the guard would report it as something that changed by itself.
+        let all = mods::list(game);
+        if let Some(added) = all
+            .iter()
+            .find(|m| m.id.eq_ignore_ascii_case(&id))
+            .and_then(|m| Added::of(game, m))
+        {
+            with_guard(|link| link.news.send(News::Added(added)));
+        }
+        Ok(name)
+    })
+}
+
 /// An archive or folder that `scan_mods` found, and which mods to install from it.
 #[derive(Deserialize)]
 struct Item {
@@ -2118,6 +2139,7 @@ fn main() {
             new_downloads,
             removed_mods,
             look_at_removed,
+            undo_update,
             put_back_mod,
             set_all_enabled,
             load_now,

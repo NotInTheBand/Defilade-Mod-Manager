@@ -300,6 +300,15 @@ fn remember(game: &Game, mods: &Map<String, Value>) {
         for what in ["left", "clashes"] {
             about.as_object_mut().map(|a| a.shift_remove(what));
         }
+        // An update can be undone, and then the version from before counts again.
+        if let Some(e) = before.get(id).filter(|e| e.is_object()) {
+            let mut e = e.clone();
+            let older = e.as_object_mut().and_then(|e| e.shift_remove("replaced"));
+            let is_new = e["print"] != about["print"];
+            if let Some(replaced) = if is_new { Some(e) } else { older } {
+                about["replaced"] = replaced;
+            }
+        }
         known.insert(id.clone(), about);
     }
     if known != before {
@@ -372,7 +381,9 @@ fn entry(
         about["parts"] = Value::Object(parts);
     }
     // Only which files it came with. A newer version of the app may know the rest better.
-    if let Some(e) = earlier.filter(same).filter(|e| e["print"].is_string()) {
+    let mut versions = earlier.into_iter().flat_map(|e| [e, &e["replaced"]]);
+    let known = |e: &&Value| e["print"].is_string() && same(e);
+    if let Some(e) = versions.find(known) {
         for what in ["print", "files", "scripts"] {
             about[what] = e[what].clone();
         }
@@ -670,9 +681,28 @@ mod tests {
         fs::write(script, format!("{ASKS}# newer\n")).unwrap();
         assert_ne!(look(&g, &key()).unwrap().1["print"], first);
 
+        // After an update that is undone, the old one is still the same.
+        let script = g.mod_roots[0].join("late/main.gd");
+        mods::set_enabled(&g, 0, "late", false, true).unwrap();
+        clean(&g);
+        prepare(&g).unwrap();
+        assert_ne!(print(&listed(&g)), first);
+        fs::write(script, ASKS).unwrap();
+        for _ in 0..2 {
+            clean(&g);
+            prepare(&g).unwrap();
+            assert_eq!(print(&listed(&g)), first);
+        }
+        mods::set_enabled(&g, 0, "late", true, false).unwrap();
+
         // Mods can write to that file.
         let file = extender::folder(&g).unwrap().join(EARLIER);
-        for bad in ["{", "[]", r#"{"mods": {"late": 5}}"#] {
+        for bad in [
+            "{",
+            "[]",
+            r#"{"mods": {"late": 5}}"#,
+            r#"{"mods": {"late": {"replaced": 5}}}"#,
+        ] {
             fs::write(&file, bad).unwrap();
             prepare(&g).unwrap();
             assert!(look(&g, &key()).unwrap().1["print"].is_string());

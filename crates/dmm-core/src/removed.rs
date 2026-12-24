@@ -31,6 +31,7 @@ pub struct Place {
 pub struct Removed {
     #[serde(flatten)]
     pub place: Place,
+    pub id: String,
     pub name: String,
     pub version: String,
     /// When it went there, in seconds since 1970.
@@ -81,7 +82,12 @@ pub fn list(game: &Game) -> Vec<Removed> {
             found.push((
                 time,
                 Removed {
-                    name: if m.name.is_empty() { id } else { m.name },
+                    name: if m.name.is_empty() {
+                        id.clone()
+                    } else {
+                        m.name
+                    },
+                    id,
                     version: m.version,
                     at: time / 1000,
                     installed: installed.map(|o| o.version.clone()),
@@ -148,6 +154,20 @@ pub fn put_back(game: &Game, place: &Place, trusted: &Trusted) -> Result<String>
     Ok(found.name)
 }
 
+/// Puts back what an update replaced, while the game runs and couldn't load the new version. Only
+/// for a mod that is off, because the game may be using the files of any other.
+pub fn undo_update(game: &Game, place: &Place, trusted: &Trusted) -> Result<String> {
+    let found = look(game, place)?;
+    let all = mods::list(game);
+    match mods::copy_of(&all, &found.id) {
+        Some(now) if !now.active_folder => put_back(game, place, trusted),
+        _ => Err(format!(
+            "The version of {} from before is under Put back a mod in Options, for when Defilade is closed.",
+            found.name
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,6 +215,23 @@ mod tests {
         let place = list(&g).remove(0).place;
         put_back(&g, &place, &Trusted::default()).unwrap();
         assert_eq!(state(&g), [("2".into(), true)]);
+    }
+
+    #[test]
+    fn an_update_is_undone_only_while_the_mod_is_off() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        from_zip(&g, &zip(t.path(), "1", "extends Node")).unwrap();
+        from_zip(&g, &zip(t.path(), "2", "extends")).unwrap();
+        let place = list(&g).remove(0).place;
+        assert_eq!(list(&g)[0].id, "smoke");
+        mods::set_enabled(&g, 0, "smoke", false, true).unwrap();
+        assert!(undo_update(&g, &place, &Trusted::default()).is_err());
+        assert_eq!(state(&g), [("2".into(), true)]);
+        mods::set_enabled(&g, 0, "smoke", true, false).unwrap();
+        undo_update(&g, &place, &Trusted::default()).unwrap();
+        assert_eq!(state(&g), [("1".into(), false)]);
+        assert_eq!(removed(&g), [("2".into(), Some("1".into()))]);
     }
 
     #[test]

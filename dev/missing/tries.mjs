@@ -362,7 +362,7 @@ const tries = {
     await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
     await t.use();
     await t.arrive("winter@1.1.0");
-    await t.set("failing", { load_now: "Winter Camouflage wasn't loaded. A battle has begun." });
+    await t.set("failing", { load_now: "Winter Camouflage wasn't loaded. A battle has begun.", live_stuck: "A battle has begun." });
     await t.click("#missing-found");
     await t.has("#missing-note", "A battle has begun");
     await t.has("#missing-list", "Ready to load");
@@ -637,6 +637,22 @@ const tries = {
     await t.drop("wrong@1.0");
     await t.has("#missing-note", "wrong isn't on the list, so it stays off");
     await t.has("#missing-list", "Better Roads");
+  },
+  "the old version comes back if the game can't load the new one": async (t) => {
+    await t.page.evaluate(() => { mods.find((m) => m.id === "names").needs = ["radio"]; return refresh(); });
+    await t.set("broken", ["radio@1.2.0"]);
+    await t.drop("radio@1.2.0");
+    await t.click("#confirm-yes");
+    await t.has("#message", "Quiet Radio Chatter is on again in the version you had before. Squad Names is on again, too. The new one is under Put back a mod in Options.");
+    await t.has("#message", "DefiladeSE can't read its script main.gd");
+    t.is(await t.page.evaluate(() => ["radio", "names"].map((id) => view.mods.find((m) => m.id === id)).map((m) => `${m.version} ${m.enabled}`).join()), "1.1.0 true,1.0.4 true");
+    await t.picture("old-version-back");
+    // A better one goes in as usual.
+    await t.set("broken", []);
+    await t.drop("radio@1.2.0");
+    await t.click("#confirm-yes");
+    await t.has("#message", "Added Quiet Radio Chatter");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "radio").version), "1.2.0");
   },
   "an update of a mod that the game may still use waits, too": async (t) => {
     // Switched off under F9, so it is still in `mods`.
