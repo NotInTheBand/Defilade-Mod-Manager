@@ -97,6 +97,11 @@ func mine() -> Variant:
 	return answer_of(line.me()) if _lobby != 0 else null
 
 
+## The mods that are on here, as they were given.
+func my_mods() -> Array:
+	return _mods.duplicate()
+
+
 ## Everybody else, for the decision. `agree` is null as long as they said nothing that counts.
 func others() -> Array:
 	var out := []

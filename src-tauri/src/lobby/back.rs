@@ -70,8 +70,6 @@ pub struct Where {
     other_files: Vec<String>,
     /// The running game is in a lobby whose match hasn't begun.
     open: bool,
-    /// The match of that lobby has begun.
-    begun: bool,
     /// Nobody else is in that lobby.
     alone: bool,
     /// The player opened that lobby.
@@ -114,7 +112,6 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
     let seen = Seen::of(&game);
     let (mut ways, file) = left.ways(&app)?;
     let running = seen.running || seen.guarded;
-    let begun = running && seen.here.as_ref().is_some_and(|p| p.begun);
     let lobby = seen.here.as_ref().filter(|p| running && !p.begun);
     let lobby = lobby.map(|p| (p.people == 1, p.own, p.clone()));
     if running {
@@ -160,7 +157,6 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
             vec![]
         },
         open: lobby.is_some(),
-        begun,
         alone: lobby.as_ref().is_some_and(|l| l.0),
         own: lobby.as_ref().is_some_and(|l| l.1),
         back: way,

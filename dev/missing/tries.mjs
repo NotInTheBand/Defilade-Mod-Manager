@@ -21,7 +21,7 @@ const GONE = ["taken", "Taken Down", "1.0", 66];
 const NOWHERE = ["home", "Homemade", "1.0", null];
 
 // The other states of dev/fake-backend.js that some of them begin in.
-const begins = { "coming back later still shows what is missing": "lobbylacks" };
+const begins = { "coming back later still shows what is missing": "lobbylacks", "the game that started meanwhile counts": "none" };
 
 const tries = {
   "coming back later still shows what is missing": async (t) => {
@@ -49,6 +49,94 @@ const tries = {
     await t.click("#missing-close");
     await t.hidden("#get-link");
   },
+  "a list without its first line still counts": async (t) => {
+    await t.paste(listOf("Lobby of Ann", ROADS, SMOKE).split("\n").slice(2, 4).join("\n"));
+    await t.has("#paste-summary", "need to download");
+  },
+  "a list that isn't complete takes nothing out": async (t) => {
+    const all = listOf("Lobby of Ann", NIGHT.with(2, "0.4.0"));
+    await t.paste(all.replace(/```$/, "And 12 more that the lobby had no room to name\n```"));
+    await t.has("#paste-notes", "12 more mods on, which the lobby had no room to name");
+    await t.use();
+    await t.click("#missing-on");
+    await t.has("#missing-about", "12 more mods are on for the others");
+    await t.picture("incomplete");
+    await t.hidden("#missing-out");
+    // The host's own list.
+    await t.paste(all);
+    await t.use();
+    await t.has("#missing-out", "not on the list");
+  },
+  "a page that gives another mod isn't the end": async (t) => {
+    await t.paste(listOf("Lobby of Ann", ROADS));
+    await t.use();
+    await t.click("#missing-next");
+    await t.page.evaluate(() => { window.pageOf = { fog: 57 }; });
+    await t.drop("fog@1.3");
+    await t.confirmReview();
+    await t.has("#missing-note", "isn't on the list");
+    await t.has("#missing-note", "gave another mod");
+    await t.has("#missing-next", "Open the page again");
+    t.is(await t.page.$eval("#missing-next", (b) => b.classList.contains("primary")), false);
+    await t.page.waitForTimeout(700); // For a double click.
+    await t.picture("another-mod");
+    await t.click("[data-focus='find roads']");
+    await t.page.waitForTimeout(100);
+    t.is((await t.calls("find_on_nexus")).length, 1);
+  },
+  "after a restart nothing needs a restart": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, ["night", "Night Battles", "0.4.0", 7]));
+    await t.use();
+    await t.click("#missing-on");
+    await t.has("#missing-list", "Partly on until a restart");
+    await t.has("#missing-about", "needs a restart");
+    await t.click("#missing-back");
+    await t.has("#message", "You're back in the lobby", 9000);
+    await t.paste(listOf("Lobby of Ann", SIGHT, ["night", "Night Battles", "0.4.0", 7]));
+    await t.use();
+    await t.has("#missing-about", "All of them are on");
+    await t.hasNot("#missing-list", "Partly");
+    await t.hidden("#missing-back");
+  },
+  "the game that started meanwhile counts": async (t) => {
+    await t.page.evaluate(() => startGame());
+    await t.paste(listOf("Lobby of Ann", ROADS));
+    await t.has("#paste-use", "Get these mods");
+    await t.page.fill("#paste-name", "Mine");
+    await t.page.evaluate(() => closeGame());
+    await t.page.evaluate(() => refresh());
+    await t.has("#paste-use", "Make preset");
+    await t.page.evaluate(() => startGame());
+    await t.click("#paste-use");
+    await t.has("#missing-title", "Get the mods for Mine");
+    t.is((await t.calls("preset_add_list")).length, 0);
+  },
+  "the old version comes back if the new one can't be added": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
+    await t.use();
+    await t.arrive("winter@1.1.0");
+    await t.set("failing", { install_mods: "The disk is full." });
+    await t.click("#missing-found");
+    await t.has("#missing-note", "The disk is full. Winter Camouflage is on again as before.");
+    await t.has("#missing-list", "You have 1.2.0");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "winter").enabled), true);
+    await t.picture("disk-full");
+    await t.has("#missing-found", "Add 1 download");
+  },
+  "a new version that doesn't load can be tried again": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
+    await t.use();
+    await t.arrive("winter@1.1.0");
+    await t.set("failing", { load_now: "Winter Camouflage wasn't loaded. A battle has begun." });
+    await t.click("#missing-found");
+    await t.has("#missing-note", "A battle has begun");
+    await t.has("#missing-list", "Ready to load");
+    await t.picture("not-loaded");
+    await t.set("failing", {});
+    await t.click("#missing-on");
+    await t.has("#missing-list", "On");
+    await t.hidden("#missing-on");
+  },
   "a double click opens one page": async (t) => {
     await t.paste(listOf("Lobby of Ann", ROADS, SMOKE));
     await t.use();
@@ -62,6 +150,28 @@ const tries = {
     await t.page.dblclick("#paste-use");
     await t.has("#missing-title", "Get the mods for");
     t.is((await t.calls("preset_keep_list")).length, 1);
+  },
+  "the end of a double click or a held Enter does nothing": async (t) => {
+    for (const how of ["click", "key"]) {
+      await t.paste(listOf("Lobby of Ann", ["night", "Night Battles", "0.4.0", 7]));
+      await t.page.waitForSelector("#paste-use:enabled");
+      if (how === "click") {
+        await t.page.click("#paste-use");
+        await t.page.waitForSelector("#missing[open]");
+        await t.page.evaluate(() => document.getElementById("missing-on").click());
+      } else {
+        await t.page.focus("#paste-name");
+        await t.page.keyboard.down("Enter");
+        for (let i = 0; i < 20; i++) {
+          await t.page.waitForTimeout(40);
+          await t.page.keyboard.down("Enter");
+        }
+        await t.page.keyboard.up("Enter");
+      }
+      await t.has("#missing-list", "Ready to load");
+    }
+    await t.page.waitForTimeout(100);
+    t.is((await t.calls("load_now")).length, 0);
   },
   "Escape by accident loses nothing": async (t) => {
     await t.paste(listOf("Lobby of Ann", ROADS, SMOKE));
@@ -102,7 +212,12 @@ const tries = {
     await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
     await t.use();
     await t.has("#missing-list", "You have 1.2.0, the list has 1.1.0");
-    await t.has("#missing-about", "Winter Camouflage runs already");
+    await t.has("#missing-about", "Winter Camouflage is on, but not as in the list");
+    await t.set("stuckMods", ["winter"]);
+    await t.arrive("winter@1.1.0");
+    await t.click("#missing-found");
+    await t.confirmReview("winter");
+    await t.has("#missing-note", "needs it");
     await t.has("#missing-back", "Close Defilade to add it");
     await t.picture("other-version");
     await t.click("#missing-back");
@@ -111,6 +226,60 @@ const tries = {
     await t.confirmReview("winter");
     await t.has("#missing-back", "Go back to the lobby");
     await t.hasNot("#missing-list", "the list has");
+  },
+  "another version that runs is changed over in the game": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
+    await t.use();
+    await t.hidden("#missing-back");
+    await t.arrive("winter@1.1.0");
+    await t.has("#missing-found", "Add 1 download");
+    await t.hidden("#missing-back");
+    await t.picture("change-over");
+    await t.click("#missing-found");
+    await t.confirmReview("winter");
+    await t.has("#missing-note", "Added Winter Camouflage");
+    await t.has("#missing-list", "1.1.0");
+    await t.hasNot("#missing-list", "the list has");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "winter").enabled), true);
+    await t.has("#missing-about", "left something behind");
+  },
+  "saying no in the review leaves the running mod alone": async (t) => {
+    await t.paste(listOf("Lobby of Ann", ROADS, WINTER));
+    await t.use();
+    await t.arrive("winter@1.1.0", "roads@2.0");
+    await t.click("#missing-found");
+    await t.page.waitForSelector("#review[open]");
+    await t.page.keyboard.press("Escape");
+    await t.has("#missing-list", "You have 1.2.0");
+    t.is((await t.calls("take_out")).length, 0);
+  },
+  "a battle that begins meanwhile only makes it wait": async (t) => {
+    await t.paste(listOf("Lobby of Ann", NIGHT.with(2, "0.4.0"), WINTER));
+    await t.use();
+    await t.page.evaluate(() => startBattle());
+    await t.arrive("winter@1.1.0");
+    await t.has("#missing-about", "not right now", 8000);
+    await t.has("#missing-about", "Winter Camouflage is on, but not as in the list");
+    await t.hidden("#missing-found");
+    await t.click("#missing-on");
+    await t.has("#missing-about", "Night Battles waits for that");
+    await t.has("#missing-list", "Waits");
+    await t.picture("battle");
+    await t.page.evaluate(() => endBattle());
+    await t.has("#missing-found", "Add 1 download", 9000);
+    await t.has("#missing-list", "On");
+    await t.click("#missing-found");
+    await t.has("#missing-note", "Added Winter Camouflage");
+  },
+  "a bad file brings the old version back": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
+    await t.use();
+    await t.arrive("winter@1.1.0");
+    await t.page.evaluate(() => { commands.install_mods = () => { throw "winter@1.1.0.zip: This is no zip."; }; });
+    await t.click("#missing-found");
+    await t.has("#missing-note", "This is no zip.");
+    await t.has("#missing-list", "You have 1.2.0, the list has 1.1.0");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "winter").enabled), true);
   },
   "another version that is off isn't loaded by mistake": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT));
@@ -126,7 +295,8 @@ const tries = {
     await t.paste(listOf("Lobby of Ann", SIGHT));
     await t.use();
     await t.has("#missing-list", "with other files");
-    await t.has("#missing-back", "Close Defilade to add it");
+    await t.has("#missing-about", "without a restart");
+    await t.hidden("#missing-back");
     await t.picture("other-files");
   },
   "a page that is closed says so": async (t) => {
@@ -178,6 +348,7 @@ class Try {
     await this.page.click("#paste-use");
     await this.page.waitForSelector("#missing[open]");
     await this.page.waitForSelector("#paste:not([open])", { state: "attached" });
+    await this.page.waitForTimeout(450); // It ignores the end of a double click.
   }
   async click(what, wait = 0) {
     if (wait) await this.page.waitForTimeout(wait);
@@ -220,6 +391,7 @@ let failed = 0;
 // Side by side, because most of the time is spent waiting.
 await Promise.all(Object.entries(tries).filter(([name]) => name.includes(only)).map(async ([name, what]) => {
   const page = await browser.newPage({ viewport: { width: 1000, height: 680 }, deviceScaleFactor: pictures ? 2 : 1 });
+  page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   try {

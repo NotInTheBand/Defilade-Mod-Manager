@@ -21,6 +21,7 @@ class Consent:
 	var lacking := []
 	var people := []
 	func missing() -> Array: return lacking
+	func my_mods() -> Array: return here
 	func others() -> Array: return people
 
 class Asking extends Node:
@@ -118,6 +119,16 @@ func _ready() -> void:
 	await _picture("others")
 	await _wait()
 	_check("the manager hears of other files", _got("here.json").other_files == ["late"])
+	# A lobby with very many mods: versions are left out, and some mods aren't named at all.
+	asking.consent.people[1].more = 12
+	asking.consent.lacking = [HOST[2], {"id": "late", "name": "late", "version": "", "page": 0}]
+	asking.changed.emit()
+	await _wait()
+	_check("without a version, a mod that differs still counts", _got("here.json").other_files == ["late"] and "yours has other files" in _states(window))
+	window._copy.pressed.emit()
+	_check("the list says how many aren't on it", "\nAnd 12 more that the lobby had no room to name\nTo use it" in DisplayServer.clipboard_get())
+	asking.consent.people[1].erase("more")
+	asking.consent.lacking = [HOST[2], more]
 	asking.consent.here = [HOST[0], HOST[2]]
 	asking.consent.lacking = []
 	asking.changed.emit()
@@ -152,6 +163,28 @@ func _ready() -> void:
 	asking.get_missing.emit(many)
 	await _picture("many")
 	_check("a long list fits", window._copy.get_global_rect().end.y < get_viewport().get_visible_rect().size.y)
+
+	# Somebody else than the owner has one that is missing here.
+	var guests := {"id": "guests", "name": "A guest's", "version": "3", "page": 0}
+	asking.consent.lacking = [guests]
+	asking.get_missing.emit([guests])
+	window._copy.pressed.emit()
+	var text := DisplayServer.clipboard_get()
+	_check("the owner's list comes with what only a guest has", "drone_controls_plus" in text and "A guest's | 3 | guests" in text)
+	Lobby.i.owner_id = 5
+	asking.consent.here = [HOST[0], {"id": "guests", "name": "Mine", "version": "2", "page": 0}]
+	window._copy.pressed.emit()
+	text = DisplayServer.clipboard_get()
+	_check("without an owner's list it has the mods from here", "2 mods" in text and "drone_controls_plus" in text and "A guest's | 3 | guests" in text)
+	asking.consent.here = [guests, HOST[0]]
+	asking.consent.lacking = [{"id": "last", "name": "Last", "version": "1", "page": 0}]
+	asking.changed.emit()
+	_check("something else that is missing needs a new copy", "have changed" in window._say.text)
+	window._copy.pressed.emit()
+	asking.consent.here.append({"id": "extra", "name": "Extra", "version": "1", "page": 0})
+	asking.changed.emit()
+	_check("a mod that was loaded here doesn't", not "have changed" in window._say.text)
+	Lobby.i.owner_id = 76561198000000001
 
 	Lobby.i.state = "starting"
 	await _wait()

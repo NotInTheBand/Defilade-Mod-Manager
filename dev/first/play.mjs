@@ -352,7 +352,7 @@ const ways = {
     if (!await all.manager.press("Add 1 download", 2)) await all.manager.drop([file]);
     await wait(2500);
     const text = await all.manager.text();
-    check("nothing stands out that can't work now", !/^Load/.test(await all.manager.main() ?? ""), `${await all.manager.main()}\n${text}`);
+    check("nothing stands out that can't work now", !/^Load.*game$/.test(await all.manager.main() ?? ""), `${await all.manager.main()}\n${text}`);
     check("the window says what to wait for", /match|battle/i.test(text), text);
     await all.manager.picture(`${current}-in-the-match`);
     all.tell("end");

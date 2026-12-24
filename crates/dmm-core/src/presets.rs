@@ -120,6 +120,8 @@ pub struct Preview {
     pub mods: Vec<PreviewMod>,
     /// Mods missing from the text itself.
     pub lost: usize,
+    /// And those that the lobby it is from had no room to name.
+    pub unnamed: usize,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -486,6 +488,7 @@ impl Presets {
             name: name.unwrap_or_default(),
             mods: list.items.into_iter().map(show).collect(),
             lost: list.lost,
+            unnamed: list.unnamed,
         }
     }
 
@@ -743,6 +746,7 @@ mod tests {
             name: "Ann".into(),
             items: vec![item("b")],
             lost: 0,
+            unnamed: 0,
         };
         p.keep_list("Ann", list, None).unwrap();
         // Loaded for the lobby, and taken out for it.
