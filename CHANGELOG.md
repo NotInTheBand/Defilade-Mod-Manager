@@ -54,6 +54,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Save a preset with its own mod settings, so "Hard" and "With friends" can use the same mods with different options. Your other presets keep sharing theirs.
 - Get all mods a preset, a scenario or a lobby still needs from one window. It opens each page in turn, takes the files you drop on it and ticks the mods off.
 - Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
+- When the disk is full, the manager says so in plain words. If the computer goes off while a game with mods starts, no odd mod called "dmm_..." stays behind in your list.
 
 ## 0.6.0 (2026-12-22)
 

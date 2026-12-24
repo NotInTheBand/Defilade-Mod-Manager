@@ -21,6 +21,7 @@ pub mod game;
 pub mod install;
 pub mod keys;
 pub mod later;
+mod leftovers;
 pub mod live;
 #[cfg(feature = "lobby-mods")]
 pub mod lobby;
@@ -61,7 +62,25 @@ pub type Result<T> = std::result::Result<T, String>;
 
 /// Turns an I/O error into a message that names what was being done.
 pub(crate) fn ctx<T>(r: std::io::Result<T>, what: impl std::fmt::Display) -> Result<T> {
-    r.map_err(|e| format!("{what}: {e}"))
+    r.map_err(|e| match e.kind() {
+        // Each system words this in its own way, some with a hint in `what` that leads astray.
+        std::io::ErrorKind::StorageFull => {
+            let what = what.to_string();
+            let what = what.trim_end_matches(" (is the game running?)");
+            format!("{what}, because the disk is full. Make some room on it, then try again.")
+        }
+        _ => format!("{what}: {e}"),
+    })
+}
+
+#[test]
+fn a_full_disk_is_said_in_plain_words() {
+    let full = || Err::<(), _>(std::io::ErrorKind::StorageFull.into());
+    let said = ctx(full(), "Could not replace a.dll (is the game running?)").unwrap_err();
+    assert_eq!(
+        said,
+        "Could not replace a.dll, because the disk is full. Make some room on it, then try again."
+    );
 }
 
 /// Replaces a JSON file in one step, so a crash can't leave half of it.
