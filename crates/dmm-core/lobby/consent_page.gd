@@ -152,7 +152,7 @@ func _open(by_hand: bool) -> void:
 	_by_key = false
 	_by_hand = by_hand
 	_code = consent.question
-	_shown = consent.last_answered()
+	_shown = ""
 	_tell_news()
 	_hold = HOLD
 	_is_open = true
@@ -200,7 +200,7 @@ func _is_put_off() -> bool:
 func _tell_news() -> void:
 	var text := PackedStringArray()
 	if consent.question != "":
-		var new: Dictionary = consent.news(_shown) if _shown != "" and (consent.mine() == null or consent.no_was_for_more()) else {}
+		var new: Dictionary = consent.news(_shown) if consent.mine() == null or consent.no_was_for_more() else {}
 		if not new.is_empty():
 			if not new.mods.is_empty():
 				text.append("New: %s." % _some(new.mods))
@@ -210,7 +210,7 @@ func _tell_news() -> void:
 				text.append("No longer on: %s." % _some(new.gone))
 			if consent.no_was_for_more():
 				text.append("Your no still counts, unless you agree now.")
-		if _shown == "":
+		if _shown == "" and not consent.has_answered():
 			_shown = consent.question
 	_news.text = " ".join(text)
 	_news.visible = not text.is_empty()
@@ -236,7 +236,7 @@ func _press(yes: bool) -> void:
 
 
 func _decide_later() -> void:
-	_put_off = consent.question if consent.question != "" else _shown
+	_put_off = consent.question
 	_shut()
 
 
