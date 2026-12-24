@@ -76,6 +76,7 @@ var starting := false:               # the game counts down
 		if on != starting:
 			starting = on
 			_tell_news()
+var _way_back := ""                  # what opens it again for somebody who closed it without a mouse
 var _needs := 0.0                    # how high it has to be with the shortest list
 var _held := 0                       # the key that closed it, until it is let go
 var _since_key := 1000.0
@@ -281,6 +282,9 @@ func _decide_later() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		_by_key = false              # a click leaves the focus on a button, even on one that is off
+		if _way_back != "":
+			_way_back = ""
+			_update_chip()
 	var key := 0
 	var is_echo := false
 	if event is InputEventKey:
@@ -300,12 +304,18 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if not event.pressed:
 				_held = 0
+		elif event.pressed and not is_echo and _is_way_back(event) and _chip.visible:
+			get_viewport().set_input_as_handled()
+			_open(true)
 		return
+	if key == KEY_F11:
+		return                       # the game goes to the whole screen and back
 	get_viewport().set_input_as_handled()
 	if key == KEY_TAB and event.shift_pressed:
 		return                       # opens and closes Steam's overlay, and Agree would be chosen after that
 	if not event.pressed or (event is InputEventKey and (event.alt_pressed or event.ctrl_pressed or event.meta_pressed)):
 		return                       # Alt and Tab only leaves the window
+	_way_back = "Tab" if event is InputEventKey else "Y"
 	var all: Array = [_catch_up, _later, _no, _yes].filter(func(b): return b.visible and not b.disabled)
 	var at := all.find(get_viewport().gui_get_focus_owner()) if _by_key else -1
 	match key:
@@ -333,6 +343,15 @@ func _input(event: InputEvent) -> void:
 			if at >= 0 and not is_echo:
 				_held = key
 				all[at].pressed.emit()
+
+
+# The game's lobby can be used with keys alone, and the small button isn't among its buttons.
+func _is_way_back(event: InputEvent) -> bool:
+	if event is InputEventJoypadButton:
+		return _way_back == "Y" and event.button_index == JOY_BUTTON_Y
+	var at := get_viewport().gui_get_focus_owner()
+	return _way_back == "Tab" and event.keycode == KEY_TAB and not (at is LineEdit or at is TextEdit) \
+			and not (event.shift_pressed or event.alt_pressed or event.ctrl_pressed or event.meta_pressed)
 
 
 # --- What it shows -------------------------------------------------------------------------------
@@ -384,7 +403,7 @@ func _update_chip() -> void:
 				colour = GOLD
 			else:
 				text = "Mods: waiting for %s" % (_short(waiting[0].name) if waiting.size() == 1 else "%d players" % waiting.size())
-	_chip.text = text
+	_chip.text = text + (" (%s)" % _way_back if _way_back != "" else "")
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)
 	_chip.show()

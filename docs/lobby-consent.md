@@ -31,6 +31,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   them, at most 15 seconds later. "Decide later" holds until there is another mod or a match was played.
   After opening three times in a row it leaves the player alone for 20 seconds, then 40, up to 5 minutes. The small
   button says meanwhile that an answer is missing.
+- Whoever closed the pop-up with keys or a gamepad can open it again with Tab or Y. The small button says so. After a click
+  with the mouse, both belong to the game again.
 - While the game counts down (`starting`, at most 10 seconds of it), the pop-up doesn't open by itself, but whoever is still
   reading can answer, and everybody can change their mind. The match goes by the answers it finds once it runs.
 - One's own yes ends with the match, also if the asker never starts a new round.

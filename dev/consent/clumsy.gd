@@ -20,6 +20,7 @@ func run() -> void:
 	await busy()
 	await other_menus()
 	await again_and_again()
+	await no_mouse()
 	await back_to_the_window()
 	await odd_games()
 	await sizes()
@@ -175,6 +176,33 @@ func again_and_again() -> void:
 	ok("and after a while it asks again", await until(func(): return page.is_open(), 1.0))
 	await until(func(): return not page._yes.disabled, 2.0)
 	await click(page._yes)
+
+# The game's lobby can be used with arrows, Enter and Escape alone.
+func no_mouse() -> void:
+	await enter(42)
+	keys_below = 0
+	key(KEY_F11)
+	ok("F11 still switches to the whole screen", keys_below > 0 and page.is_open())
+	key(KEY_ESCAPE)
+	await wait(0.6)
+	ok("put off with Escape: the small button names the key", not page.is_open() and "(Tab)" in page._chip.text)
+	chat.grab_focus()
+	key(KEY_TAB)
+	ok("the chat keeps that key", not page.is_open())
+	chat.release_focus()
+	press(KEY_TAB, true, false, true)
+	press(KEY_TAB, false)
+	ok("and Alt and Tab only leaves", not page.is_open())
+	key(KEY_TAB)
+	ok("it brings the pop-up back", page.is_open())
+	await wait(0.9)
+	key(KEY_ENTER)
+	ok("without agreeing", page.is_open() and asking.consent.mine() == null)
+	key(KEY_ESCAPE)
+	await wait(0.6)
+	await click_at(Vector2(700, 600))
+	key(KEY_TAB)
+	ok("with a mouse, that key stays the game's", not page.is_open() and not "Tab" in page._chip.text)
 
 func back_to_the_window() -> void:
 	await enter(9)
