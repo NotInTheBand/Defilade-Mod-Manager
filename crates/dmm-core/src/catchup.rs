@@ -269,6 +269,11 @@ impl Back {
         }
     }
 
+    /// Whether Steam was asked to go there and the player hasn't got in yet.
+    pub fn sent(&self) -> bool {
+        self.sent > 0 && !self.arrived
+    }
+
     /// Whether the game that the player left the lobby with is known to be gone.
     pub fn closed(&self) -> bool {
         self.closed
