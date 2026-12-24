@@ -329,7 +329,13 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
     let mut problems = Vec::new();
     if let Some(g) = &game {
         problems.extend(
-            session::tidy(g, || spawn_guard(&config_dir(&app)?, g, found_early(&app))).err(),
+            session::tidy(g, || match with_guard(|_| ()) {
+                // It is still at work and marks the game again by itself. Another one would
+                // know nothing from before the game.
+                Some(()) => Ok(()),
+                None => spawn_guard(&config_dir(&app)?, g, found_early(&app)),
+            })
+            .err(),
         );
     }
     let running = game
@@ -403,9 +409,9 @@ fn start_over(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
 /// The first time there are mods, they become the first preset.
 fn view_presets(app: &AppHandle, game: &Game, mods: &[Mod]) -> Result<presets::View> {
     let file = config_dir(app)?.join(PRESETS);
-    let presets = Presets::read(&file, mods)?;
+    let mut presets = Presets::read(&file, mods)?;
     if !file.exists() && mods.iter().any(|m| m.problem.is_none()) {
-        presets.write(&file)?;
+        presets.write(&file, game)?;
     }
     let mut view = presets.view(mods);
     view.edited |= presets.settings_changed(mods, game);
@@ -853,13 +859,16 @@ fn check_files(app: AppHandle) -> Result<Vec<Checked>> {
     Ok(checked.collect())
 }
 
-/// The person accepts what was found in a mod.
+/// The person accepts what was found in a mod. `kinds` is what they were told. If the mod has
+/// changed since, the rest is asked about again.
 #[tauri::command(async)]
-fn trust_mod(app: AppHandle, busy: State<Busy>, key: Key) -> Result<()> {
+fn trust_mod(app: AppHandle, busy: State<Busy>, key: Key, kinds: Vec<check::Kind>) -> Result<()> {
     change_or_add(&app, &busy, |game, running| {
         let m = find_mod(game, &key)?;
         let mut more = Trusted::default();
-        more.trust(&m.id, &check::folder(&mods::path_of(game, &m)));
+        let mut findings = check::folder(&mods::path_of(game, &m));
+        findings.retain(|f| kinds.contains(&f.kind));
+        more.trust(&m.id, &findings);
         accept(&app, more, running)
     })
 }
@@ -1246,7 +1255,7 @@ fn change_presets(
     let mods = mods::list(game);
     let mut presets = Presets::read(&file, &mods)?;
     action(&mut presets, &mods)?;
-    presets.write(&file)
+    presets.write(&file, game)
 }
 
 #[tauri::command(async)]
@@ -1635,6 +1644,8 @@ fn spawn_guard(config_dir: &Path, game: &Game, early: Option<Vec<u8>>) -> Result
         None => std::env::current_exe().map_err(|e| e.to_string())?,
     };
     let trusted = Trusted::read(&config_dir.join(TRUSTED));
+    // Then mods may have changed that list, so nothing is accepted by it until the game closes.
+    let late = session::game_running(game.build);
     let mut command = std::process::Command::new(exe);
     // In its own group, so it isn't closed along with the app or the terminal it's in.
     #[cfg(unix)]
@@ -1671,7 +1682,9 @@ fn spawn_guard(config_dir: &Path, game: &Game, early: Option<Vec<u8>>) -> Result
         ended: ended.clone(),
         trusted,
     };
-    *GUARD_LINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
+    if !late {
+        *GUARD_LINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
+    }
     std::thread::spawn(move || {
         let _ = guard.wait();
         ended.store(true, Ordering::Relaxed);
