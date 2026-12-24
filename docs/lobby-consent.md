@@ -49,14 +49,13 @@ player mods stay off.
 | `dmm` | `2`: the version of these rules. Whoever has it gets the pop-up |
 | `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if there are too many: then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
-| `dmm_round` | On the asker: 8 letters for this lobby. The others keep it there only while the asker has none, so that an asker whose game or mods start anew finds it again |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
 
 - **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up
   later, they get the pop-up and their chat answer no longer counts.
 - **The asker** is one player: the lobby's owner if they have the companion, else the lowest Steam number among those who
-  have it. Only the asker writes in chat and reads answers there. If the asker leaves, the next one goes on with the same round.
+  have it. Only the asker writes in chat and reads answers there. If the asker leaves, the next one goes on.
   Whoever stops being the asker forgets the answers from chat, because they no longer hear when somebody changes their mind.
 - From Start until the match runs, nothing is written in chat, but a no there still counts. Later it doesn't, because it is
   about something else then.
@@ -70,9 +69,9 @@ the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `nev
 `everyone` or `""`, what the manager guesses when nobody gave a label. It is shown as a guess and never counts. If it gets
 too long, the names go first, then the versions.
 
-`code`: 12 letters of a SHA-256 over the round and the mods that the question is about (id, print, kind), sorted. Everybody
+`code`: 12 letters of a SHA-256 over the lobby's number and the mods that the question is about (id, print, kind), sorted. Everybody
 works it out from what they see. Each companion remembers what every code of this lobby stood for. An answer counts if its
-question covers what is there now: same round and no other mods. For one's own answer, everything counts that was in the list.
+question covers what is there now: no other mods. For one's own answer, everything counts that was in the list.
 
 ## Parts, all in `crates/dmm-core/lobby/`
 

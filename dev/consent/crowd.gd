@@ -1,7 +1,8 @@
 extends SceneTree
 # A made-up lobby in which people come, go, come back, change mods and take over as owner at random, some of
-# them without the companion, and each PC hears of everything a little later. Two things must hold:
+# them without the companion, and each PC hears of everything a little later. Three things must hold:
 # - Nobody counts as agreed who didn't say yes to all of these mods, in one question, after their last no.
+# - Nobody is asked again about what they have agreed to.
 # - Once it is calm and everybody wants the mods, everybody ends up agreed: nobody is left who isn't asked, or
 #   whose answer isn't heard.
 #   godot --headless --path dev/consent --script crowd.gd [-- first seed, how many]
@@ -115,10 +116,12 @@ func take_back(id: int, seconds := 5.0) -> void:
 func answer(id: int, yes: bool) -> void:
 	var c = pcs[id].consent
 	var about: Array = c.all_mods().map(Consent._key)
+	# What came into the list in the very last moment may be asked about again.
+	var seen := about.filter(func(key): return now - c._listed.get(key, now) >= 1.0 or c._known.get(c.question, {"mods": {}}).mods.has(key))
 	if c.answer(yes, c.question):
 		note("%d %s" % [id, "agrees" if yes else "says no"])
 		if yes:
-			gave.get_or_add(id, []).append({"mods": about, "until": INF})
+			gave.get_or_add(id, []).append({"mods": about, "seen": seen, "until": INF})
 		else:
 			take_back(id)
 
@@ -205,6 +208,8 @@ func run(seconds: float) -> void:
 			pcs[id].chat.people(c.chat_people() if c.i_am_asker() else [])
 			if c.i_am_asker():
 				pcs[id].chat.tick(now)
+			if c.asks_me() and gave.get(id, []).any(func(y): return y.until == INF and c._known[c.question].mods.keys().all(func(key): return key in y.get("seen", []))):
+				wrong = "%.1f: %d is asked again about what they have agreed to" % [now, id]
 			if c.asks_me() and randf() < 0.1:
 				asked[id] = asked.get(id, 0) + 1
 				answer(id, not moody or randf() < 0.85)

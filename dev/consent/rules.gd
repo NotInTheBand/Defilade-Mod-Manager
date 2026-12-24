@@ -118,7 +118,7 @@ func everybody_agrees() -> void:
 	start([5], {5: [mod("tanks")]})
 	run(8)
 	ok("nobody is asked alone", pcs[5].state() == "none")
-	ok("the lobby hears nothing new without a reason", pcs[5].line.writes == 3)
+	ok("the lobby hears nothing new without a reason", pcs[5].line.writes == 2)
 
 func who_is_asked_again() -> void:
 	start([5, 3, 9], {5: [mod("tanks"), mod("rain")], 3: [], 9: []})
@@ -226,7 +226,7 @@ func asker_goes() -> void:
 	go(5)
 	steam.owner = 3
 	run(1)
-	ok("the asker goes: the next one keeps the round", all_say("yes") and pcs[3].i_am_asker())
+	ok("the asker goes: what was answered holds", all_say("yes") and pcs[3].i_am_asker())
 
 func strangers() -> void:
 	start([5, 3], {5: [mod("tanks")], 3: []})
@@ -301,7 +301,6 @@ func match_is_over() -> void:
 	run(2)
 	for p in [5, 3]:
 		says(p, true)
-	var round_before: String = pcs[5].line.mark_of(5, "dmm_round")
 	for n in 3:
 		steam.phase = "playing"
 		run(2)
@@ -309,7 +308,7 @@ func match_is_over() -> void:
 			steam.owner = 3          # Whoever asks may change meanwhile.
 		steam.phase = "open"
 		run(5)
-	ok("a yes holds for every match in this lobby", pcs[3]._round == round_before and all_say("yes") and not pcs[3].asks_me() and not pcs[5].asks_me())
+	ok("a yes holds for every match in this lobby", all_say("yes") and not pcs[3].asks_me() and not pcs[5].asks_me())
 	pcs[5].set_mods([mod("tanks", "host", 1, "b")])
 	run(3)
 	ok("but not for other files", all_say("wait") and pcs[3].asks_me() and pcs[5].asks_me())
@@ -504,7 +503,7 @@ func owner_starts_anew() -> void:
 	pcs.erase(5)
 	steam.data.erase(5)
 	come(5, [mod("tanks")])
-	pcs[5].tick(now)                 # before the next asker has written down the round
+	pcs[5].tick(now)
 	run(4)
 	ok("the same after all mods were loaded anew", all_say("wait") and pcs[5].asks_me() and not pcs[3].asks_me() and not pcs[8].asks_me())
 
