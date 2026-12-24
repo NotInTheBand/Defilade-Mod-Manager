@@ -5,8 +5,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
 
 ## The rules in words
 
-- **The question** is always the same: "May these mods be on in this match?" It is about the exact files of the mods that
-  people in the lobby have on and that wait for an answer. The game's version is the same for all of them anyway.
+- **The question** is always the same: "May these mods be on in this match?" It is about the exact files of the mods that would
+  be on if everybody agreed: `visual` and `host` ones of anybody, and those that every PC needs if the lobby's owner has them. The game's version is the same for all of them anyway.
 - **It is only asked** when at least two people are in the lobby and an answer decides something: at least one mod asks
   whether it is online, or can't be told (`asks` 1 or 2), isn't `never`, and could be on. Mods of kind `everyone` or
   `""` can't be on while somebody plays without the companion, so they don't count then. Mods that run online anyway are shown, and the text
@@ -21,7 +21,7 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   long as the mods are the same, and the pop-up says so.
 - **Asked again** when a mod is there that wasn't in the question (also other files of the same mod, or another label),
   and after a match that really began. **Not** asked again when somebody joins or leaves, a mod is turned off, somebody
-  gets a mod that was in the question already, or a mod comes in that no answer changes. So catching up with "Get missing
+  gets a mod that was in the list already, or somebody brings a mod that can't be on because the owner doesn't have it. So catching up with "Get missing
   mods" asks nobody again, as long as the files are the same.
 - Every answer is kept with the question it was given to, until the match is over. So when a mod is turned off and on
   again, or whoever has it leaves and comes back, the others aren't asked: they have agreed to exactly that.
@@ -79,9 +79,9 @@ the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `nev
 `everyone` or `""`, what the manager guesses when nobody gave a label. It is shown as a guess and never counts. If it gets
 too long, the names go first, then the versions.
 
-`code`: 12 letters of a SHA-256 over the round and the mods that wait for an answer (id, print, kind), sorted. Everybody
+`code`: 12 letters of a SHA-256 over the round and the mods that the question is about (id, print, kind), sorted. Everybody
 works it out from what they see. Each companion remembers what every code of this lobby stood for. An answer counts if its
-question covers what is there now: same round and no other mods.
+question covers what is there now: same round and no other mods. For one's own answer, everything counts that was in the list.
 
 ## Parts, all in `crates/dmm-core/lobby/`
 
