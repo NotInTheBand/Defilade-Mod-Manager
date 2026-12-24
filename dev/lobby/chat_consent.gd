@@ -1019,3 +1019,18 @@ func test_none_later_and_some() -> void:
 	var after := lines.size()
 	wait(120)
 	check(ours(after).is_empty(), "stop the bot: %s" % [ours(after)])
+
+
+func test_taking_it_back() -> void:
+	for t in ["revoke", "opt out", "i take back my yes", "count me out"]:
+		same(chat.read(t).says, "no", t)
+	for t in ["Undo", "I take it back", "sorry, wrong button", "misclick", "can i change my mind?", "how do i change my answer?", "changed my mind", "cancel"]:
+		fresh()
+		ask()
+		line(BOB, "y")
+		wait(20)
+		var before := lines.size()
+		line(BOB, t)
+		wait(12)
+		check(ours(before).size() == 1 and "Type N to change" in ours(before)[0], "%s: %s" % [t, ours(before)])
+		same(said.size(), 1, t + " alone changes nothing")
