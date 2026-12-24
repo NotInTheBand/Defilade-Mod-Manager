@@ -712,7 +712,7 @@ static func is_ours(text: String) -> bool:
 
 
 ## {"says", "sure": bool, "lang": a key of LANGUAGES or "", "letter": sure only because of a "y",
-## "two_ways": the word if it is a yes in one language only}. `says` is "yes" or "no" for a clear answer, "yes?" or "no?"
+## "two_ways": the word if it is a yes in one language only, "about": whether it names the mods}. `says` is "yes" or "no" for a clear answer, "yes?" or "no?"
 ## if it has such a word and isn't one, "perhaps" for what only might be an answer, "help" for a question
 ## about the mods, "what" for a short question that may be about ours, and "" for everything else.
 static func read(text: String) -> Dictionary:
@@ -726,7 +726,7 @@ static func read(text: String) -> Dictionary:
 				all[_short(w)] = true
 			_words[part] = all
 	if text.length() > LONGEST:
-		return {"says": "", "sure": false, "lang": "", "letter": false, "two_ways": ""}
+		return {"says": "", "sure": false, "lang": "", "letter": false, "two_ways": "", "about": false}
 	var plain := clean(_narrow(text).to_lower(), LONGEST)
 	for m in "'’`´":
 		plain = plain.replace(m, "")
@@ -740,7 +740,7 @@ static func read(text: String) -> Dictionary:
 	for m in MARKS:
 		plain = plain.replace(m, " ")
 	var words := Array(plain.split(" ", false)).filter(func(w: String) -> bool: return not _is_laughter(w)).map(func(w: String) -> String: return w if w in AGAINST else _short(w))
-	var out := {"says": "", "sure": words.any(func(w: String) -> bool: return _words.sure.has(w)), "lang": _language(words, plain), "letter": not words.any(func(w: String) -> bool: return w != "y" and _words.sure.has(w)), "two_ways": ""}
+	var out := {"says": "", "sure": words.any(func(w: String) -> bool: return _words.sure.has(w)), "lang": _language(words, plain), "letter": not words.any(func(w: String) -> bool: return w != "y" and _words.sure.has(w)), "two_ways": "", "about": words.any(func(w: String) -> bool: return _words.about.has(w))}
 	var easy := whole.replace(",", "")
 	if LOST.has(easy):
 		out.says = "help"

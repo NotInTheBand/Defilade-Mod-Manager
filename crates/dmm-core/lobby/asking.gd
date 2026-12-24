@@ -16,6 +16,7 @@ var _page
 var _chat
 var _aside := false
 var _told := ""
+var _later := {}                     # who wrote "no mods" during a match. It counts for the next one
 
 
 ## Before this is added to the tree.
@@ -28,8 +29,13 @@ func setup(api) -> void:
 	consent.changed.connect(_on_changed)
 	consent.asks_in_chat.connect(_on_asks_in_chat)
 	line.heard.connect(func(id: int, text: String) -> void:
-		# Once the match runs, a "no" in chat is about something else.
-		if _chat == null or not line.phase() in ["open", "starting"]:
+		if _chat == null:
+			return
+		if not line.phase() in ["open", "starting"]:
+			# Once the match runs, a "no" alone is about something else, and what runs stays as it is.
+			var said: Dictionary = _chat.read(text)
+			if said.says == "no" and said.about:
+				_later[id] = line.lobby()
 			return
 		if consent.i_am_asker():
 			_chat.heard(id, text)
@@ -76,6 +82,15 @@ func _process(_seconds: float) -> void:
 		# Whoever isn't the asker misses answers, so nothing older may be left if that changes.
 		_chat.people(consent.chat_people() if consent.i_am_asker() else [])
 		_chat.hidden = not line.shows_chat()
+		if line.phase() == "open" and not _later.is_empty():
+			for id in _later:
+				if _later[id] != line.lobby():
+					continue
+				if consent.i_am_asker():
+					_chat.heard(id, "no mods")
+				else:
+					consent.overheard_no(id)
+			_later = {}
 		if consent.i_am_asker():
 			_chat.outcome(consent.state())
 			_chat.tick(now)

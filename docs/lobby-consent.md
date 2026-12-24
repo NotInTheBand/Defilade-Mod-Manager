@@ -60,8 +60,8 @@ player mods stay off.
   Whoever stops being the asker forgets the answers from chat, because they no longer hear when somebody changes their mind.
   The next one takes over what the last one had passed on (`dmm_chat`) about the same question, so nobody has to say it twice, and
   whoever was asked but hasn't answered is only reminded. A no that was written just then counts, whether or not it was passed on.
-- From Start until the match runs, nothing is written in chat, but a no there still counts. Later it doesn't, because it is
-  about something else then.
+- From Start until the match runs, nothing is written in chat, but a no there still counts. Later a "no" alone doesn't, because it is
+  about something else then. "No mods" or "I don't want mods" counts from the end of that match.
 - Nobody writes a line in chat if everybody has the companion.
 - A clear yes in chat is one of the words in `chat_consent.gd`, in about 25 languages, with nothing else in the line but words
   like "please". Everything that only might be one ("sounds good", "yse", "ok lets go") is asked back, at most three times.

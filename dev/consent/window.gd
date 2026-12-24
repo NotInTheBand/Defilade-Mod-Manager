@@ -232,6 +232,16 @@ func run() -> void:
 	await wait(4.5)
 	ok("and they hear that everybody agreed", asking.consent.state() == "yes" and "Everybody agreed" in lobby.said[-1])
 	ok("none of it is in the host's own chat box", lobby.lines.is_empty())
+	lobby.state = "playing"
+	await wait(0.6)
+	lobby.link.lobby_message.emit(9, WORF, "no", 1)
+	lobby.link.lobby_message.emit(9, WORF, "no mods next time please", 1)
+	lobby.link.lobby_message.emit(9, WORF, "i dont want mods", 1)
+	await wait(0.6)
+	ok("during a match nothing changes", asking.consent.others()[0].agree == true and asking.consent.state() == "yes")
+	lobby.state = "open"
+	await wait(3)
+	ok("but whoever wrote that they want no mods has taken back their yes", asking.consent.others()[0].agree == false and "Worf: no, noted" in lobby.said[-1])
 	await wait(1)
 	ok("marks are there", link.data[ME].dmm == "2")
 	asking.free()
