@@ -423,7 +423,8 @@ function redrawMissing() {
 
 // The way back into the window after Later, Escape or a wrong click.
 function drawResume() {
-  const left = getting.list.length ? toGet().length : 0;
+  // One that runs in another version is still to get, too.
+  const left = getting.list.length ? toGet().length + (forRunning() ? otherOn().filter((i) => !isChosen(i)).length : 0) : 0;
   const more = !left && getting.preset && (view.running ? toLoad().length : !isInUse());
   const busy = !left && !more ? "" : left ? `Get mods: ${left} left` : view.running ? `Load ${count(toLoad().length, "mod")}` : `Switch to ${getting.preset}`;
   $("get-link").hidden = !busy;

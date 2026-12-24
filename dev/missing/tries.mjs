@@ -568,6 +568,14 @@ const tries = {
     await t.click("#confirm-yes", 450);
     await t.page.waitForFunction(() => view.presets.list.some((p) => p.current && p.name === "Lobby of Ann"));
   },
+  "a wrong version is still to get after Later": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
+    await t.use();
+    await t.click("#missing-close");
+    await t.has("#get-link", "Get mods: 1 left");
+    await t.click("#get-link");
+    await t.has("#missing-list", "You have 1.2.0, the list has 1.1.0");
+  },
   "two copies of a mod are one line": async (t) => {
     await t.page.evaluate(() => closeGame());
     await t.paste(listOf("Lobby of Ann", WINTER));
