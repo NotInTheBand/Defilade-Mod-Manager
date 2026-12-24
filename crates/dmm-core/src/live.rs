@@ -688,6 +688,7 @@ mod tests {
         fs::write(g.mod_roots[0].join("rain/mod.json"), one).unwrap();
         crate::install::tests::make_zip(&zip, &[("rain/mod.json", two)]);
         prepare(&g).unwrap();
+        starts(&g);
         let dir = folder(&g).unwrap();
         let (stop, stopped) = std::sync::mpsc::channel::<()>();
         let helper = std::thread::spawn(move || {
@@ -736,6 +737,7 @@ mod tests {
             }
         }
         prepare(&g).unwrap();
+        starts(&g);
         let dir = folder(&g).unwrap();
         let (stop, stopped) = std::sync::mpsc::channel::<()>();
         let helper = std::thread::spawn(move || {
@@ -760,12 +762,14 @@ mod tests {
         };
         // Version and whether it is on, as it should be.
         let mut there: std::collections::BTreeMap<&str, (usize, bool)> = Default::default();
+        let mut loads = 0;
         for _ in 0..150 {
             let id = ids[pick(3) as usize];
             let key = mods::list(&g).iter().find(|m| m.id == id).map(Key::of);
             match (pick(3), key) {
                 (0, Some(key)) => {
                     if load(&g, &key).is_ok() {
+                        loads += 1;
                         there.get_mut(id).unwrap().1 = true;
                     }
                 }
@@ -796,7 +800,7 @@ mod tests {
                 assert_eq!(code, format!("# {} {version}", m.id));
             }
         }
-        assert_eq!(there.len(), 3);
+        assert!(there.len() == 3 && loads > 10, "{loads}");
         stop.send(()).unwrap();
         helper.join().unwrap();
     }
