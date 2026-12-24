@@ -54,6 +54,8 @@ const isOther = (item, mod) => (Boolean(item.version) && plainVersion(item.versi
 // swapped in the running game.
 const otherOn = () => getting.list.filter((i) => copyOf(i)?.enabled && isOther(i, copyOf(i)));
 const canSwap = () => view.live && view.adding && !view.live_problem;
+// The new version is chosen, but the game reads files of the old one until it closes.
+const atClose = () => otherOn().filter((i) => queued(copyOf(i))?.closed);
 const toLoad = () => {
   if (view.live_problem) return [];
   const off = getting.list.filter((i) => copyOf(i) && !copyOf(i).enabled);
@@ -176,7 +178,9 @@ function gameText() {
   const ready = toLoad().length;
   const closed = toGet().filter((i) => getting.closed.has(i.page)).map((i) => i.name);
   const other = getting.list.filter((i) => copyOf(i) && isOther(i, copyOf(i)));
-  const running = otherOn().map((i) => i.name);
+  const later = atClose().map((i) => i.name);
+  const running = otherOn().map((i) => i.name).filter((name) => !later.includes(name));
+  const soon = queue.filter((q) => !q.closed);
   const restart = toRestart().map((i) => i.name);
   const mixed = outOfOrder().map((m) => m.name);
   const extra = notListed().map((m) => m.name);
@@ -191,7 +195,8 @@ function gameText() {
       : `${areFew(running, "runs", "run")} already, so close Defilade before you add the right one.`),
     ready && view.live_busy ? `${count(ready, "mod")} can be loaded into the running game, but not right now. ${view.live_busy}`
       : ready && !loadsOther() && `${count(ready, "mod")} can be loaded into the running game now.`,
-    queue.length && `${someOf(queue.map((q) => q.name))} ${queue.length === 1 ? "waits" : "wait"} for that. Keep the manager open.`,
+    soon.length && `${someOf(soon.map((q) => q.name))} ${soon.length === 1 ? "waits" : "wait"} for that. Keep the manager open.`,
+    later.length && `${named(later)} can only be replaced once Defilade is closed. The new ${later.length === 1 ? "version goes" : "versions go"} in by ${later.length === 1 ? "itself" : "themselves"} then, if you keep the manager open.`,
     !left && !ready && !restart.length && !other.length && "All of them are on in the running game. Go back to Defilade.",
     restart.length && `${areFew(restart, "needs", "need")} a restart: close Defilade, then come back to this window.`,
     mixed.length && `${areFew(mixed, "changes", "change")} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,

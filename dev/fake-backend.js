@@ -345,6 +345,7 @@ const commands = {
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
+  live_stays: ({ key }) => find({ key }).id === "sight",
   live_stuck: () => (running ? waits : "Defilade isn't running any more."),
   take_out: ({ key }) => {
     const mod = find({ key });

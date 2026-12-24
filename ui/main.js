@@ -646,14 +646,18 @@ async function addMods(getPaths, prefer = () => {}) {
 const isPlain = (found) => !unasked(found).length && !found.changes?.pages;
 
 async function install(picks) {
-  const waits = view.live && !view.live_problem && view.live_busy ? runningCopies(picks) : [];
+  const running = view.live && !view.live_problem ? runningCopies(picks) : [];
+  // The game reads some files where they are until it closes.
+  const held = [];
+  for (const m of running) if (await invoke("live_stays", { key: keyOf(m) }).catch(() => false)) held.push(m);
+  const waits = view.live_busy ? running : held;
   if (waits.length) {
     const isFor = (m) => (p) => p.id.toLowerCase() === m.id.toLowerCase();
     forget(waits);
-    queue.push(...waits.map((m) => ({ root: m.root, entry: m.entry, name: m.name, on: true, items: itemsOf(picks.filter(isFor(m))) })));
+    queue.push(...waits.map((m) => ({ root: m.root, entry: m.entry, name: m.name, on: true, closed: held.includes(m), items: itemsOf(picks.filter(isFor(m))) })));
     picks = picks.filter((p) => !waits.some((m) => isFor(m)(p)));
     draw();
-    say(`The new ${waits.length === 1 ? "version" : "versions"} of ${named(waits.map((m) => m.name))} ${waits.length === 1 ? "waits" : "wait"} until Defilade is at its main menu or in an open lobby.`);
+    say(`The new ${waits.length === 1 ? "version" : "versions"} of ${named(waits.map((m) => m.name))} ${waits.length === 1 ? "waits" : "wait"} until Defilade is ${held.length ? "closed" : "at its main menu or in an open lobby"}.`);
   }
   if (!picks.length) return;
   const items = itemsOf(picks);
@@ -1587,7 +1591,7 @@ const openPage = (page) => run(() => invoke("open_page", { page }));
 function liveRow(mod) {
   const on = !mod.enabled;
   if (queued(mod))
-    return [`${queued(mod).items ? "Its new version takes its place as soon as Defilade is at its main menu, in an open lobby or closed." : view.live_problem || queued(mod).closed ? `This mod is turned ${on ? "on" : "off"} once Defilade is closed.` : `This mod is ${on ? "loaded" : "taken out"} as soon as Defilade is at its main menu or in an open lobby.`} Keep this window open until then.`,
+    return [`${queued(mod).items ? `Its new version takes its place as soon as Defilade is ${queued(mod).closed ? "closed" : "at its main menu, in an open lobby or closed"}.` : view.live_problem || queued(mod).closed ? `This mod is turned ${on ? "on" : "off"} once Defilade is closed.` : `This mod is ${on ? "loaded" : "taken out"} as soon as Defilade is at its main menu or in an open lobby.`} Keep this window open until then.`,
       button("not-then", "link", () => { forget([mod]); draw(); }, "Cancel")];
   if (view.live_problem)
     return [`Defilade is running, but can't ${on ? "load mods" : "take mods out"} now. ${view.live_problem}`,

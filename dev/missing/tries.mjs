@@ -134,6 +134,18 @@ const tries = {
     await t.has("#message", "Added Quiet Radio Chatter. Loaded Quiet Radio Chatter");
     t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "radio").version), "1.2.0");
   },
+  "a mod whose files the game reads until it closes waits for that": async (t) => {
+    await t.set("otherFiles", ["sight"]);
+    await t.paste(listOf("Lobby of Ann", SIGHT));
+    await t.use();
+    await t.arrive("sight@0.9.2");
+    await t.click("#missing-found");
+    await t.has("#missing-about", "Longer Sight Ranges can only be replaced once Defilade is closed.");
+    await t.has("#missing-back", "Close Defilade to add it");
+    await t.picture("at-close");
+    await t.page.evaluate(() => closeGame());
+    await t.has("#missing-note", "Added Longer Sight Ranges", 8000);
+  },
   "a bad file brings the old version back": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
     await t.use();

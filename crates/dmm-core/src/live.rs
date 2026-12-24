@@ -5,7 +5,7 @@
 //! loads that one mod and answers. `play` puts it in place and the guard takes it out again.
 
 use crate::{
-    ctx,
+    conflicts, ctx,
     game::Game,
     leftovers::Helper,
     mods::{self, read_json, Mod},
@@ -287,7 +287,7 @@ pub fn unload(game: &Game, key: &Key) -> Result<Vec<String>> {
         let _ = crate::lobby::remove(game, &m.id);
     }
     // If a file can't be moved, it stays switched off in the settings, so it is off either way.
-    if mods::move_to(game, &m, false).is_ok() {
+    if !stays(game, &m) && mods::move_to(game, &m, false).is_ok() {
         release(&dir, &m);
     }
     Ok(left)
@@ -352,7 +352,7 @@ fn load_within(
         ..m.clone()
     };
     let asked = ask(&dir, "load", &now, patience, closed);
-    if asked.is_err() && moved {
+    if asked.is_err() && moved && (closed() || !stays(game, &now)) {
         // A file the game holds on to can keep it from moving. Then it is on from the next start.
         if let Err(e) = mods::move_to(game, &now, false) {
             return asked.map(|_| now).map_err(|why| format!("{why}\n{e}"));
@@ -360,6 +360,13 @@ fn load_within(
         release(&dir, &m);
     }
     asked.map(|_| now)
+}
+
+/// The game goes on reading a pack where it was, also for files of its own that the pack replaces.
+/// Without it they would be missing until the next start. So such a mod stays in its place, switched
+/// off as in the F9 menu.
+pub fn stays(game: &Game, m: &Mod) -> bool {
+    conflicts::has_packs(&mods::path_of(game, m))
 }
 
 /// What a mod needs that isn't on, by name where it is installed.
@@ -811,6 +818,31 @@ mod tests {
         assert!(is_there(&g));
         clean(&g);
         assert!(!folder(&g).unwrap().exists() && loaded(&g).is_empty());
+    }
+
+    #[test]
+    fn a_pack_stays_where_the_game_reads_it() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        prepare(&g).unwrap();
+        starts(&g);
+        let off = t.path().join("mods_disabled");
+        add(&off, "maps", "");
+        let packs = r#"{"id": "maps", "packs": ["maps.zip"]}"#;
+        fs::write(off.join("maps/mod.json"), packs).unwrap();
+        let there = g.mod_roots[0].join("maps");
+        let helper = answer(&g, "It can't start.");
+        assert!(load_within(&g, &key("maps"), PATIENCE, &|| false).is_err());
+        helper.join().unwrap();
+        assert!(
+            there.exists(),
+            "the pack may have been put in before it failed"
+        );
+        // Off, because nothing tells the game to give it back.
+        let asked = read_json(&folder(&g).unwrap().join(REQUEST)).unwrap();
+        assert!(!asked["release"]
+            .as_array()
+            .is_some_and(|r| r.contains(&json!("maps"))));
     }
 
     #[test]
