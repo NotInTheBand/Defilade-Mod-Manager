@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 92
+const ALL := 95
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -247,6 +247,9 @@ func strangers() -> void:
 	run(2)
 	ok("nobody is asked about mods that can't be shown", not pcs[5].asks_me() and pcs[5].state() != "yes")
 	ok("no hidden letters", Consent.plain("a\u202eb\nc\u200bd\u0301\u0301\u0301\u0301", 60) == "ab cd\u0301\u0301")
+	ok("nor a name that looks like nothing", Consent.plain("\u2800\u3000\uffa0\u2003", 60) == "" and Consent.plain("a\u3000b", 60) == "a b")
+	ok("no piles of other signs either", Consent.plain("ab" + "\u20dd".repeat(30) + "\u0e47".repeat(30), 60).length() == 4)
+	ok("Thai, Arabic and Hebrew stay as they are", ["\u0e17\u0e35\u0e48\u0e19\u0e31\u0e48\u0e19", "\u0645\u064f\u062d\u064e\u0645\u0651\u064e\u062f", "\u05e9\u05c1\u05b8\u05dc\u05d5\u05b9\u05dd"].all(func(t): return Consent.plain(t, 60) == t))
 	ok("a number that's too large", Consent.unpack("[%s]" % good.replace("1,0,", "1e300,1e300,"))[0].page == 10000000)
 
 # The label isn't part of the files, so two players can have the same files and different labels.
