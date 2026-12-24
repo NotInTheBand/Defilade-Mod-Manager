@@ -277,11 +277,15 @@ func _window() -> void:
 	_check("without the mod that not everybody has", _answers().everywhere == true and _answers().looks == false)
 	await _heard("battle-good-2")
 	await _heard("pal-good-2")
+	_lobby().take_out(CHATTER)
+	_check("one that only becomes possible in the match stays off", not await _until(func(): return _state() != "good" or _answers().everywhere == false, 2.0))
+	se.reload_all_mods()
+	_check("also after Reload Mods", await _until(func(): return _state() == "good" and _answers().looks == false) and _answers().everywhere == true)
+	_check("and it stays so", not await _until(func(): return _state() != "good" or _answers().everywhere == false, 2.0))
 	_stop(Split)
 	await _until(func(): return _state() == "off")
 
 	# The pal is in the match long before this window is.
-	_lobby().take_out(CHATTER)
 	_check("the two agree as before", await _still(2, "yes"))
 	_say("pal-first")
 	await _heard("pal-waits")
