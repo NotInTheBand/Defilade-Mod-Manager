@@ -138,6 +138,28 @@ const tries = {
     await t.has("#missing-title", "Get the mods for");
     t.is((await t.calls("preset_keep_list")).length, 1);
   },
+  "the end of a double click or a held Enter does nothing": async (t) => {
+    for (const how of ["click", "key"]) {
+      await t.paste(listOf("Lobby of Ann", ["night", "Night Battles", "0.4.0", 7]));
+      await t.page.waitForSelector("#paste-use:enabled");
+      if (how === "click") {
+        await t.page.click("#paste-use");
+        await t.page.waitForSelector("#missing[open]");
+        await t.page.evaluate(() => document.getElementById("missing-on").click());
+      } else {
+        await t.page.focus("#paste-name");
+        await t.page.keyboard.down("Enter");
+        for (let i = 0; i < 20; i++) {
+          await t.page.waitForTimeout(40);
+          await t.page.keyboard.down("Enter");
+        }
+        await t.page.keyboard.up("Enter");
+      }
+      await t.has("#missing-list", "Ready to load");
+    }
+    await t.page.waitForTimeout(100);
+    t.is((await t.calls("load_now")).length, 0);
+  },
   "Escape by accident loses nothing": async (t) => {
     await t.paste(listOf("Lobby of Ann", ROADS, SMOKE));
     await t.use();
@@ -285,6 +307,7 @@ class Try {
     await this.page.click("#paste-use");
     await this.page.waitForSelector("#missing[open]");
     await this.page.waitForSelector("#paste:not([open])", { state: "attached" });
+    await this.page.waitForTimeout(450); // It ignores the end of a double click.
   }
   async click(what, wait = 0) {
     if (wait) await this.page.waitForTimeout(wait);

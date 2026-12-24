@@ -31,9 +31,20 @@ function getMissing(title, list, preset = "", made = false) {
   // What needs doing comes first. It keeps its place afterwards, so nothing moves under the mouse.
   const done = (i) => Boolean(copyOf(i)) && !isOther(i, copyOf(i));
   getting.shown = [...list.filter((i) => !done(i)), ...list.filter(done)];
+  begun = Date.now();
   showMissing();
   lookAtPages();
 }
+
+// The end of a double click or a held Enter, meant for the button before, may not open a page or load
+// anything here.
+let begun = 0;
+for (const what of ["click", "keydown"]) $("missing").addEventListener(what, (e) => {
+  if (!e.repeat && Date.now() - begun > 400) return;
+  if (what === "keydown" && !["Enter", " "].includes(e.key)) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 
 function getForPreset() {
   getMissing(`Get the mods for ${$("preset-name").textContent}`,

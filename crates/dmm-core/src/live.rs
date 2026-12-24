@@ -424,6 +424,90 @@ mod tests {
         helper.join().unwrap();
     }
 
+    /// Adds, loads and takes out in any order, with a game that sometimes says no.
+    #[test]
+    fn no_order_of_getting_mods_loses_one() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let ids = ["rain", "fog", "roads"];
+        let zip = |id: &str, version: usize| t.path().join(format!("{id}{version}.zip"));
+        for id in ids {
+            for version in 1..4 {
+                let json = format!(r#"{{"id":"{id}","version":"{version}"}}"#);
+                let files = [
+                    (format!("{id}/mod.json"), json),
+                    (format!("{id}/main.gd"), format!("# {id} {version}")),
+                ];
+                let files = files.each_ref().map(|(n, b)| (n.as_str(), b.as_str()));
+                crate::install::tests::make_zip(&zip(id, version), &files);
+            }
+        }
+        prepare(&g).unwrap();
+        let dir = folder(&g).unwrap();
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let helper = std::thread::spawn(move || {
+            let mut last = Value::Null;
+            while stopped.try_recv() == Err(std::sync::mpsc::TryRecvError::Empty) {
+                let asked = read_json(&dir.join(REQUEST)).unwrap_or_default();
+                let number = asked["number"].as_u64().unwrap_or(0);
+                if asked["number"] != last && number > 0 {
+                    let no = number.is_multiple_of(5) && asked["do"] != "release";
+                    let problem = if no { "Not now." } else { "" };
+                    let said = json!({"number": number, "problem": problem, "left": []});
+                    write_json(&dir.join(ANSWER), &said, "x").unwrap();
+                    last = asked["number"].clone();
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        let mut seed = 7_u32;
+        let mut pick = |n: u32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) % n
+        };
+        // Version and whether it is on, as it should be.
+        let mut there: std::collections::BTreeMap<&str, (usize, bool)> = Default::default();
+        for _ in 0..150 {
+            let id = ids[pick(3) as usize];
+            let key = mods::list(&g).iter().find(|m| m.id == id).map(Key::of);
+            match (pick(3), key) {
+                (0, Some(key)) => {
+                    if load(&g, &key).is_ok() {
+                        there.get_mut(id).unwrap().1 = true;
+                    }
+                }
+                (1, Some(key)) => {
+                    if unload(&g, &key).is_ok() {
+                        there.get_mut(id).unwrap().1 = false;
+                    }
+                }
+                _ => {
+                    let version = pick(3) as usize + 1;
+                    let file = zip(id, version);
+                    let trusted = Default::default();
+                    let added = crate::install::add_beside_game(&g, &file, None, &trusted);
+                    let runs = there.get(id).is_some_and(|m| m.1);
+                    assert_eq!(added.is_err(), runs, "{id}: {added:?}");
+                    if !runs {
+                        there.insert(id, (version, false));
+                    }
+                }
+            }
+            let mut now = mods::list(&g);
+            now.retain(|m| ids.contains(&m.id.as_str()));
+            assert_eq!(now.len(), there.len());
+            for m in &now {
+                let (version, on) = there[m.id.as_str()];
+                assert_eq!((m.version.clone(), m.enabled), (version.to_string(), on));
+                let code = fs::read_to_string(mods::path_of(&g, m).join("main.gd")).unwrap();
+                assert_eq!(code, format!("# {} {version}", m.id));
+            }
+        }
+        assert_eq!(there.len(), 3);
+        stop.send(()).unwrap();
+        helper.join().unwrap();
+    }
+
     #[test]
     fn takes_a_mod_out_and_tells_what_is_left() {
         let t = tempfile::tempdir().unwrap();
