@@ -3,7 +3,7 @@
 
 // `list` holds { id, name, version, linked, open }, as it was when the window opened.
 // `preset` is the name of a preset kept for later, if the list was pasted while the game ran.
-let getting = { title: "", list: [], opened: new Set(), note: "", preset: "", partly: new Set(), remains: new Set() };
+let getting = { title: "", list: [], opened: new Set(), note: "", preset: "" };
 
 const gotten = (item) => view.mods.find((m) => m.id === item.id && !m.problem);
 const toGet = () => getting.list.filter((i) => !gotten(i));
@@ -11,7 +11,7 @@ const toTurnOn = () => canTurnOn(getting.list.map(gotten).filter(Boolean));
 
 function getMissing(title, list, preset = "") {
   closeMenus();
-  getting = { title, list, opened: new Set(), note: "", preset, partly: new Set(), remains: new Set() };
+  getting = { title, list, opened: new Set(), note: "", preset };
   showMissing();
 }
 
@@ -45,7 +45,7 @@ const copyOf = (item) => view.mods.find((m) => m.id === item.id && !m.problem &&
 const toLoad = () => (view.live_problem ? [] : getting.list.map(copyOf).filter((m) => m && !m.enabled));
 // Runs in another version, or only partly. A running game can't change that. Or nothing can be loaded into it.
 const toRestart = () => getting.list.filter((i) => copyOf(i)
-  && (copyOf(i).enabled ? isOther(i, copyOf(i)) || getting.partly.has(i.id) : view.live_problem));
+  && (copyOf(i).enabled ? isOther(i, copyOf(i)) || view.partly.includes(i.id) : view.live_problem));
 const notListed = () => view.mods.filter((m) => m.enabled && !getting.list.some((i) => i.id === m.id));
 
 function showMissing() {
@@ -79,7 +79,7 @@ function missingRow(item) {
 function gameRow(item, mod) {
   const other = isOther(item, mod);
   const about = other ? `You have ${mod.version || "another version"}, the list has ${item.version}` : versionOf(mod);
-  const state = getting.partly.has(item.id) ? "Partly on until a restart"
+  const state = mod.enabled && view.partly.includes(item.id) ? "Partly on until a restart"
     : !view.running ? "Added"
     : mod.enabled ? (other ? "Needs a restart" : "On")
     : view.live_problem ? "Needs a restart" : "Ready to load";
@@ -98,42 +98,29 @@ function gameText(left, ready) {
     left && (view.adding ? "Download each mod from its page, then drop all the files on this window."
       : view.live_problem ? "Close Defilade to add downloads."
       : "Downloads can't be added to this game, because this window was closed since you pressed Play. You can add them once Defilade is closed."),
-    ready && `${count(ready, "mod")} can be loaded into the running game now.`,
+    ready && (view.live_busy ? `${count(ready, "mod")} can be loaded into the running game, but not right now. ${view.live_busy}`
+      : `${count(ready, "mod")} can be loaded into the running game now.`),
+    queue.length && `${someOf(queue.map((q) => q.name))} ${queue.length === 1 ? "waits" : "wait"} for that. Keep the manager open.`,
     !left && !ready && !restart.length && "All of them are on in the running game.",
     restart.length && `${named(restart)} ${restart.length === 1 ? "needs" : "need"} a restart: close Defilade, choose the preset ${getting.preset} and press Play.`,
     mixed.length && `${named(mixed)} ${mixed.length === 1 ? "changes" : "change"} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
-    getting.remains.size && `${named([...getting.remains])} left something behind in the game. Restart before the match.`,
+    view.remains.length && `${named(view.remains)} left something behind in the game. Restart before the match.`,
     extra.length && `You also have ${someOf(extra)} on, which ${extra.length === 1 ? "isn't" : "aren't"} on the list.`,
   ].filter(Boolean);
 }
 
-// Takes out what the list doesn't name. The game refuses a mod that another one still needs, so
-// those get another try once the other one is out.
+// Takes out what the list doesn't name.
 async function takeOutOthers() {
   $("missing").close();
-  let waiting = notListed();
-  let failed = [];
-  let done = 0;
-  await run(async () => {
-    for (let before = -1; waiting.length && done > before;) {
-      before = done;
-      failed = [];
-      const again = [];
-      for (const mod of waiting) {
-        say(`Taking out ${mod.name}…`);
-        try {
-          if ((await invoke("take_out", { key: keyOf(mod) })).length) getting.remains.add(mod.name);
-          done++;
-        } catch (e) {
-          failed.push(String(e));
-          again.push(mod);
-        }
-      }
-      waiting = again;
-    }
-  });
-  getting.note = [done && `Took ${count(done, "mod")} out of the game.`, ...failed].filter(Boolean).join(" ");
+  if (view.live_busy) await putInQueue(notListed(), false);
+  else await inWindow(() => takeOutEach(notListed()));
   showMissing();
+}
+
+async function inWindow(action) {
+  let said = { text: "" };
+  await run(async () => { said = await action(); });
+  getting.note = said.text || $("message-text").textContent;
 }
 
 // The next one whose page wasn't opened yet, or the first again.
@@ -154,12 +141,14 @@ function drawMissing() {
   // Another version of a mod that is off can be added too.
   $("missing-add").hidden = live ? !view.adding || (!left && !toLoad().length) : !left;
   $("missing-add").disabled = view.running && !view.adding;
-  $("missing-on").hidden = !off;
+  // Nothing left to press for what already waits.
+  const allWait = (mods) => live && view.live_busy && mods.every(queued);
+  $("missing-on").hidden = !off || allWait(toLoad());
   $("missing-on").disabled = view.running && !live;
-  $("missing-on").textContent = live ? `Load ${count(off, "mod")} into the game` : `Turn on ${count(off, "mod")}`;
+  $("missing-on").textContent = live ? `Load ${count(off, "mod")} ${view.live_busy ? "when possible" : "into the game"}` : `Turn on ${count(off, "mod")}`;
   $("missing-on").classList.toggle("primary", !left);
-  $("missing-out").hidden = !live || !view.live || Boolean(view.live_problem) || !notListed().length;
-  $("missing-out").textContent = `Take out ${count(notListed().length, "mod")} not on the list`;
+  $("missing-out").hidden = !live || !view.live || Boolean(view.live_problem) || !notListed().length || allWait(notListed());
+  $("missing-out").textContent = `Take out ${count(notListed().length, "mod")} not on the list${view.live_busy ? " when possible" : ""}`;
   $("missing-next").hidden = !left;
   $("missing-next").textContent = getting.opened.size ? "Open next page" : "Open first page";
   $("missing-close").textContent = left ? "Later" : "Close";
@@ -175,30 +164,15 @@ async function addToMissing(getPaths) {
   showMissing();
 }
 
-// One after the other, and what a mod needs before the mod itself.
 async function loadListed() {
   $("missing").close();
   await checkFiles();
-  let waiting = withNeeds(toLoad()).filter((m) => !m.enabled);
-  if (!(await sureAbout(waiting, "Load"))) return showMissing();
-  const failed = [];
-  let done = 0;
-  await run(async () => {
-    while (waiting.length) {
-      const next = waiting.find((m) => !m.missing.some((id) => waiting.some((o) => o.id === id && o !== m))) ?? waiting[0];
-      waiting = waiting.filter((m) => m !== next);
-      say(`Loading ${next.name}…`);
-      try {
-        if (unasked(checkOf(next)).length) await trust(next);
-        if (await invoke("load_now", { key: keyOf(next) })) getting.partly.add(next.id);
-        late.add(next.id);
-        done++;
-      } catch (e) {
-        failed.push(String(e));
-      }
-    }
-  });
-  getting.note = [done && `Loaded ${count(done, "mod")} into the game.`, ...failed].filter(Boolean).join(" ");
+  if (view.live_busy) {
+    await putInQueue(toLoad(), true);
+    return showMissing();
+  }
+  const mods = withNeeds(toLoad()).filter((m) => !m.enabled);
+  if (await sureAbout(mods, "Load")) await inWindow(() => loadEach(mods));
   showMissing();
 }
 

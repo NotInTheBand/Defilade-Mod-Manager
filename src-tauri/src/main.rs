@@ -232,6 +232,13 @@ struct View {
     adding: bool,
     /// Why the game that is running can't load mods, such as after an update.
     live_problem: Option<String>,
+    /// Why that has to wait right now, such as until a battle is over.
+    live_busy: Option<String>,
+    /// Ids of mods that came in late, and of those with a part that waits for the next start.
+    late: Vec<String>,
+    partly: Vec<String>,
+    /// Names of mods that were taken out and left something behind.
+    remains: Vec<String>,
     /// A game with mods is starting, running or being cleaned up after.
     guarded: bool,
     /// The last game with mods.
@@ -342,7 +349,8 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         look_early(&app);
     }
     let helper = running && guarded && game.as_ref().is_some_and(live::is_there);
-    let live_problem = game.as_ref().filter(|_| helper).and_then(live::problem);
+    let live_now = game.as_ref().filter(|_| helper).map(live::state);
+    let live_now = live_now.unwrap_or_default();
     let mods = game.as_ref().map(mods::list).unwrap_or_default();
     let damaged = damaged(&app);
     let usable = game.as_ref().filter(|_| !damaged.contains(&"presets"));
@@ -365,8 +373,12 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         extender_version: game.as_ref().and_then(extender::version),
         running,
         live: helper,
-        adding: !running || (helper && live_problem.is_none() && with_guard(|_| ()).is_some()),
-        live_problem,
+        adding: !running || (helper && live_now.problem.is_none() && with_guard(|_| ()).is_some()),
+        live_problem: live_now.problem,
+        live_busy: live_now.busy,
+        late: live_now.late,
+        partly: live_now.partly,
+        remains: live_now.remains,
         guarded,
         report: game.as_ref().and_then(|g| report::last(g, &mods)),
         switches: game.as_ref().map(settings::switches).unwrap_or_default(),
@@ -783,6 +795,17 @@ fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<bool> {
     }
     let m = live::load(&game, &key)?;
     Ok(live::needs_restart(&game, &m))
+}
+
+/// Why the running game can't load or take out anything at the moment, or nothing.
+#[tauri::command(async)]
+fn live_stuck(app: AppHandle, busy: State<Busy>) -> Result<Option<String>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    if !session::game_running(game.build) {
+        return Ok(Some("Defilade isn't running any more.".into()));
+    }
+    Ok(live::stuck(&game))
 }
 
 /// Takes a mod out of the running game and turns it off. Returns what it may have left behind.
@@ -1839,6 +1862,7 @@ fn main() {
             set_all_enabled,
             load_now,
             take_out,
+            live_stuck,
             remove,
             reorder,
             mod_settings,

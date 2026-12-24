@@ -1,5 +1,5 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, first (nothing installed yet), nomods, many, noextender, running, livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
+// Add ?state=nogame, first (nothing installed yet), nomods, many, noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later),
@@ -7,6 +7,10 @@
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state");
+let waits = { battle: "Go to Defilade's main menu first. In a battle, only some units would get the change.", starting: "Defilade is still starting. Wait until you see its main menu." }[state] ?? null;
+window.endBattle = () => { waits = null; };
+window.closeGame = () => { running = false; };
+let late = [], remains = [];
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
 });
@@ -72,7 +76,7 @@ const find = ({ key }) => {
   if (!m) throw `"${key.entry}" is no longer there`;
   return m;
 };
-let running = ["running", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater"].includes(state);
+let running = ["running", "battle", "starting", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater"].includes(state);
 // In a lobby of a running game. In "lobbylater" the window was closed since Play.
 let inLobby = running && state.startsWith("lobby");
 let leftLobby = false;
@@ -234,7 +238,7 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, live_busy: running ? waits : null, late, partly: late.filter((id) => id === "night"), remains, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
       guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : none ? "missing" : "installed",
@@ -317,9 +321,13 @@ const commands = {
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
+  live_stuck: () => (running ? waits : "Defilade isn't running any more."),
   take_out: ({ key }) => {
     const mod = find({ key });
+    if (waits) throw `${mod.name} wasn't taken out. ${waits}`;
     mod.active_folder = mod.enabled = false;
+    late = late.filter((id) => id !== mod.id);
+    if (mod.id === "winter") remains.push(mod.name);
     return mod.id === "winter" ? ["vehicle.gd: snow", "files that take the place of the game's"] : [];
   },
   new_downloads: () => {
@@ -351,8 +359,10 @@ const commands = {
   }),
   load_now: ({ key }) => {
     const mod = find({ key });
-    if (mod.id === "maps") throw `${mod.name} wasn't loaded. Go to Defilade's main menu first. In a battle, only some units would get the change.`;
+    if (waits) throw `${mod.name} wasn't loaded. ${waits}`;
+    if (mod.id === "maps") throw `${mod.name} wasn't loaded. DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod.`;
     mod.active_folder = mod.enabled = true;
+    late.push(mod.id);
     return false;
   },
   set_all_enabled: change((a) => { for (const m of a.keys.map((key) => find({ key }))) m.active_folder = a.enabled; }),

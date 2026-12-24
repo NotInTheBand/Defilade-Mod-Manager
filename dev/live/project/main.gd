@@ -7,6 +7,7 @@ var game: Node
 var mods: String
 var number := 0
 var failed := 0
+var said_there := []
 
 func _ready() -> void:
 	game = load("res://game.gd").new()
@@ -33,9 +34,12 @@ func _ready() -> void:
 		await _after_an_update()
 		return
 	_check("it finds what it relies on", _state() == "")
+	se.toast_requested.connect(func(_who, text, _kind, _time): said_there.append(text))
 
 	_turn_on("late")
 	game.arena = Node.new()
+	await get_tree().create_timer(0.6).timeout
+	_check("the manager can see that it has to wait", "main menu" in _where().busy and _where().lobby == false)
 	_check("not in a battle", "main menu" in await _ask("late") and not _runs("late"))
 	game.arena.free()
 	game.arena = null
@@ -50,15 +54,24 @@ func _ready() -> void:
 	_check("never twice", "already" in await _ask("late") and _copies("late") == 1)
 	_turn_on("child")
 	_check("one that builds on another", await _ask("child") == "" and _runs("child"))
+	_check("it says that in the game, too", said_there.has("late is on now.") and said_there.has("child is on now."))
 	Lobby.i.lobby = 7
+	await get_tree().create_timer(0.6).timeout
+	_check("the manager can see that a lobby is open", _where().busy == "" and _where().lobby == true)
 	var heard := []
 	se.mods_changed.connect(func(): heard.append(true))
 	_check("in an open lobby it is switched off while its files are moved", await _ask("lobbied", "lobbied", "hold") == "" and "lobbied" in _off())
 	_turn_on("lobbied")
 	_check("and then loads", await _ask("lobbied") == "" and _runs("lobbied") and not "lobbied" in _off())
 	_check("the other mods hear of it", heard.size() == 1)
-	_check("when the manager gives up", await _ask("given_up", "given_up", "hold") == "" and "given_up" in _off() and await _ask("given_up", "given_up", "release") == "" and not "given_up" in _off())
-	_check("the player's own choice stays", await _ask("switched", "switched", "hold") == "" and await _ask("switched", "switched", "release") == "" and "switched" in _off())
+	_check("when the manager gives up", await _ask("given_up", "given_up", "hold") == "" and "given_up" in _off() and await _ask("given_up", "given_up", "", ["given_up"]) == "" and not "given_up" in _off())
+	await _ask("one", "one", "hold")
+	await _ask("two", "two", "hold")
+	_check("two at once", "one" in _off() and "two" in _off())
+	_check("one is given back while the next is asked for", await _ask("three", "three", "hold", ["one"]) == "" and not "one" in _off() and "two" in _off() and "three" in _off())
+	await _ask("", "", "", ["two", "three"])
+	_check("and the others later", not "two" in _off() and not "three" in _off())
+	_check("the player's own choice stays", await _ask("switched", "switched", "hold") == "" and await _ask("switched", "switched", "", ["switched"]) == "" and "switched" in _off())
 	Lobby.i.lobby = 0
 	var look: Gradient = load("res://look.tres")
 	_pack("looks", "look.tres", '[gd_resource type="Gradient" format=3]\n\n[resource]\noffsets = PackedFloat32Array(0, 0.75)\n')
@@ -67,10 +80,10 @@ func _ready() -> void:
 	rule.kept = "something"
 	_pack("rules", "scripts/rule.gd", "extends RefCounted\nstatic var kept := \"nothing\"\nstatic func says() -> String:\n\treturn \"new\"\n")
 	_turn_on("rules")
-	_check("a script isn't, and the manager is told", await _ask("rules") == "" and rule.kept == "something" and rule.says() == "old" and _later() == true)
+	_check("a script isn't, and the manager is told", await _ask("rules") == "" and rule.kept == "something" and rule.says() == "old" and _later() == true and _noted().partly == ["rules"])
 	_turn_on("broken")
 	var said := await _ask("broken")
-	_check("a mistake is told and leaves nothing behind", "main.gd" in said and not se.mods.has("broken") and not "broken" in se.mod_order)
+	_check("a mistake is told and leaves nothing behind", "main.gd" in said and "newer version" in said and not se.mods.has("broken") and not "broken" in se.mod_order)
 	_check("one that was switched off under F9", se.mods.switched.status == "disabled" and await _ask("switched") == "" and _runs("switched"))
 	_check("and stays on", not "switched" in _off())
 	_check("nothing outside the mods folder", "can't be read" in await _ask("late2", "../late"))
@@ -84,6 +97,7 @@ func _ready() -> void:
 	se.reload_all_mods()
 	await get_tree().create_timer(0.6).timeout
 	_check("a reload keeps them, once each", ["plain", "late", "child", "lobbied", "switched"].all(func(id): return _runs(id) and _copies(id) == 1))
+	_check("what stayed behind is still known, the late order isn't", _noted().remains == ["rules", "messy"] and _noted().late == [])
 	_check("and what was asked before isn't done again", await _ask("child") == "It is already running.")
 	_done()
 
@@ -98,9 +112,9 @@ func _after_an_update() -> void:
 func _taking_out(rule) -> void:
 	_check("not one that another needs", "needs it" in await _ask("late", "late", "unload") and _runs("late"))
 	_check("one can be taken out", await _ask("child", "child", "unload") == "" and not se.mods.has("child") and _copies("child") == 0 and _left() == [])
-	_check("and is off until the manager has moved it", "child" in _off() and await _ask("child", "child", "release") == "" and not "child" in _off())
+	_check("and is off until the manager has moved it", "child" in _off() and await _ask("child", "child", "", ["child"]) == "" and not "child" in _off())
 	_check("and loaded again", await _ask("child") == "" and _runs("child") and _copies("child") == 1)
-	_check("one that brought files says so", await _ask("rules", "rules", "unload") == "" and _left().size() == 1 and "files" in _left()[0])
+	_check("one that brought files says so", await _ask("rules", "rules", "unload") == "" and _noted().remains == ["rules"] and _noted().partly == [] and _left().size() == 1 and "files" in _left()[0])
 	await _ask("rules")
 	_turn_on("messy")
 	var fps := Engine.max_fps
@@ -141,8 +155,14 @@ func _pack(id: String, file: String, text: String) -> void:
 		zip.close_file()
 	zip.close()
 
+func _where() -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string(mods.path_join("dmm_live/state.json")))
+
+func _noted() -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string(mods.path_join("dmm_live/late.json")))
+
 func _state() -> String:
-	return JSON.parse_string(FileAccess.get_file_as_string(mods.path_join("dmm_live/state.json"))).problem
+	return _where().problem
 
 func _off() -> Array:
 	return JSON.parse_string(FileAccess.get_file_as_string("user://defiladese_config.json")).disabled_mods
@@ -164,9 +184,9 @@ func _copies(id: String) -> int:
 func _turn_on(id: String) -> void:
 	DirAccess.rename_absolute(mods.path_join("../mods_disabled").path_join(id), mods.path_join(id))
 
-func _ask(id: String, folder := id, what := "load") -> String:
+func _ask(id: String, folder := id, what := "load", release := []) -> String:
 	number += 1
-	return await _send({"number": number, "do": what, "id": id, "folder": folder, "loaded": []}, "request.json", "answer.json")
+	return await _send({"number": number, "do": what, "id": id, "folder": folder, "loaded": [], "release": release}, "request.json", "answer.json")
 
 func _send(what: Dictionary, request: String, reply: String) -> String:
 	var file := mods.path_join("dmm_live").path_join(request)
@@ -178,7 +198,7 @@ func _send(what: Dictionary, request: String, reply: String) -> String:
 		await get_tree().create_timer(0.05).timeout
 		var answer := mods.path_join("dmm_live").path_join(reply)
 		var said = JSON.parse_string(FileAccess.get_file_as_string(answer)) if FileAccess.file_exists(answer) else null
-		if said is Dictionary and int(said.number) == what.number:
+		if said is Dictionary and int(said.number) == what.number and said.has("problem"):
 			return said.problem
 	return "no answer"
 
