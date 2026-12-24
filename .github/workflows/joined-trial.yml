@@ -25,7 +25,7 @@ jobs:
       - run: |
           B=https://github.com/godotengine/godot/releases/download/4.7.1-stable
           curl -sSfLo g.zip $B/Godot_v4.7.1-stable_win64.exe.zip; curl -sSfLo t.tpz $B/Godot_v4.7.1-stable_export_templates.tpz
-          mkdir -p /d/g; unzip -q g.zip -d /d/g; unzip -qj t.tpz templates/windows_release_x86_64.exe -d /d/g
+          T=/c/Windows/System32/tar.exe; mkdir -p /d/g; $T -xf g.zip -C D:/g; $T -xf t.tpz -C D:/g --strip-components 1 templates/windows_release_x86_64.exe
           python prototypes/guard/tests/run.py D:/g/Godot_v4.7.1-stable_win64_console.exe D:/g/windows_release_x86_64.exe D:/scratch ${{ matrix.part }}
   trial:
     strategy:

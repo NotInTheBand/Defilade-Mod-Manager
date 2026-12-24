@@ -14,8 +14,9 @@ ROUNDS (about 5 minutes each)
 Type a letter and press Enter. Play, close the game, then answer the questions.
    A  No protection. This shows what works in the copy without the fence.
    B  The fence. This is the important one.
-   C  The script guard, which only writes down what it would block.
-   D  Both together.
+   C  The script guard and the doors. They only write down what mods do: which files
+      they touch, whether they go online, use Steam, the clipboard or the microphone.
+   D  All of it together.
 For the multiplayer test with a friend, do C and then D.
 
 EXTRA WORDS
@@ -51,7 +52,10 @@ GOOD TO KNOW
 
 WHAT TO SEND BACK
 "Send this.txt", which appears beside the program. It has your answers and the game's
-logs. Your Windows name and Steam number are taken out, but have a quick look first.
+logs. Your Windows name, Steam numbers and internet addresses are taken out, but have a
+quick look first.
+"Only for you.txt" may appear, too. It says in full what mods connected to or opened.
+Please don't send that one, because it can name the people you played with.
 If something fails, also say which round, what you were doing and what you saw. A
 screenshot helps.
 If the game never opens, close it in Task Manager. The trial then asks its questions.
