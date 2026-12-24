@@ -153,7 +153,9 @@ addEventListener("DOMContentLoaded", () => {
     row.style.cssText = shown ? "display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 13px" : "";
     if (!shown) return;
     act.style.flex = "none";
-    act.classList.toggle("primary", Boolean(gone ? !left : restart && !canGet().length && !otherOn().length && !toLoad().length));
+    act.classList.toggle("primary", Boolean(gone ? !left && !["missing-next", "missing-found"].some((id) => $(id).matches(".primary:not([hidden])")) : restart && !canGet().length && !otherOn().length && !toLoad().length));
+    // It switches to the preset as well.
+    if (act.classList.contains("primary")) $("missing-use").classList.remove("primary");
     const come = where.own ? "Somebody else leads the lobby from then on, and you come back as a player." : "Your seat may be taken by then.";
     if (gone) {
       const back = where.back.open;
