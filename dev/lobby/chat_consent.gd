@@ -120,6 +120,36 @@ func test_words() -> void:
 		same(chat.read(w).says, "no", w)
 
 
+func test_questions_without_a_mark() -> void:
+	for t in ["do i agree", "do i consent to the mods", "is it ok", "is that fine", "is it ok with the mods", "am i ok"]:
+		same(chat.read(t).says, "yes?", t)
+	same(chat.read("do not agree").says, "no", "do not agree")
+
+
+# The files of this one can't be read, so it can't be told whether it holds back online. It would
+# get the same answer as the others, so a yes has to be about it, too.
+func test_names_all_that_a_yes_turns_on() -> void:
+	here([BOB])
+	chat.question("one", [MODS[0], {"id": "packed", "name": "Packed Sky", "version": "1", "kind": "visual", "asks": 2}, {"id": "hud", "name": "Clean Hud", "version": "1", "kind": "visual", "asks": 0}])
+	wait(15)
+	check("Packed Sky" in lines[0][1] and not "Clean Hud" in lines[0][1], "names every mod that waits for an answer: " + lines[0][1])
+
+
+# The host pressed Start, so nothing is asked any more. Until the match runs, a no still counts.
+func test_no_while_it_starts() -> void:
+	ask([BOB, ANN])
+	line(BOB, "yes")
+	line(ANN, "yes")
+	said.clear()
+	covered = ["one"]
+	chat.question("", [])
+	line(BOB, "no")
+	line(ANN, "yes")
+	same(said, [["Bob", "no", "one"]], "a no counts, and nothing else")
+	wait(5)
+	check(not lines.slice(-1)[0][1].begins_with("[Mods]"), "nothing is written then")
+
+
 func test_yes_and_no() -> void:
 	ask([BOB, ANN])
 	same(ours().size(), 3, "one question for both")
