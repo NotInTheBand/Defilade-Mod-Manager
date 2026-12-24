@@ -50,6 +50,7 @@ mod script;
 pub mod session;
 pub mod settings;
 pub mod share;
+mod signin;
 pub mod snapshots;
 pub mod starting;
 pub mod suggest;

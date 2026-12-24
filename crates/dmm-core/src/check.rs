@@ -6,6 +6,7 @@
 //! still get past it, so finding nothing must never be shown as "safe".
 
 use crate::rehearse::{rehearse, Files, Rehearsal};
+use crate::signin::{Signs, FIELDS};
 use crate::{lookalike, mods, Result};
 use regex::bytes::Regex;
 use serde::{Deserialize, Serialize};
@@ -48,6 +49,8 @@ pub enum Kind {
     Unread,
     /// Its name, or who it says made it.
     Imitates,
+    /// Asks for a password, or shows a sign-in.
+    SignIn,
 }
 
 impl Kind {
@@ -83,6 +86,7 @@ impl Kind {
             Kind::Long => "Has code that takes too long to check, so parts were left out",
             Kind::Unread => "Has lines this check couldn't read, so it may have missed something. That can also be a simple mistake in the script",
             Kind::Imitates => "Has a name that is easy to mistake for another one",
+            Kind::SignIn => "Can ask you for a password or show a sign-in",
             Kind::Deletes => "Can delete or rename files. Many mods do this with their own saves",
         }
     }
@@ -226,6 +230,14 @@ pub fn folder(dir: &Path) -> Vec<Finding> {
         }
     }
     let rehearsed = rehearsal(dir);
+    scripts.signs.join(&rehearsed.signs);
+    for (place, what) in scripts.signs.found() {
+        report.add(Kind::SignIn, place);
+        let details = &mut report.0.entry(Kind::SignIn).or_default().details;
+        if !details.contains(&what) {
+            details.push(what);
+        }
+    }
     for asked in &rehearsed.asked {
         report.add(asked.kind, format!("{}, line {}", asked.file, asked.line));
         if !asked.what.is_empty() {
@@ -410,6 +422,9 @@ struct Scripts {
     funcs: BTreeSet<String>,
     /// Which method looks for backslashes, and where.
     looked_for: Vec<(String, String)>,
+    signs: Signs,
+    /// How much was read of files that only hold words.
+    words: u64,
 }
 
 fn file(
@@ -426,7 +441,27 @@ fn file(
         Contents::Script(bytes) => {
             look_at_text(&String::from_utf8_lossy(&bytes), &place, report, scripts);
         }
-        Contents::Harmless => {}
+        Contents::Harmless => words(path, &place, scripts)?,
+    }
+    Ok(())
+}
+
+/// Looks at the texts that a mod keeps beside its scripts, such as those of its languages.
+fn words(path: &Path, place: &str, scripts: &mut Scripts) -> std::io::Result<()> {
+    const HOLD: [&str; 5] = ["json", "csv", "po", "cfg", "ini"];
+    let extension = path.extension().unwrap_or_default();
+    let size = fs::metadata(path)?.len();
+    let fits = size <= MAX_TEXT && scripts.words + size <= MAX_REHEARSED;
+    // What `mod.json` says isn't shown in the game.
+    if !fits || !HOLD.iter().any(|h| extension.eq_ignore_ascii_case(h)) || place == "mod.json" {
+        return Ok(());
+    }
+    scripts.words += size;
+    let bytes = fs::read(path)?;
+    for (n, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+        for part in line.split('"') {
+            scripts.signs.holds(part, place, n + 1);
+        }
     }
     Ok(())
 }
@@ -698,6 +733,7 @@ fn look_at_text(text: &str, file: &str, report: &mut Report, scripts: &mut Scrip
             if t.is_path() && path_leaves(&t.text) {
                 report.add(Kind::Outside, format!("{file}, line {}", t.line));
             }
+            scripts.signs.holds(&t.text, file, t.line);
             if depth < MAX_NESTED && t.text.len() > 5 {
                 parts.push((t.text, t.line, depth + 1));
             }
@@ -989,6 +1025,18 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
     for (i, &(word, line)) in tokens.iter().enumerate() {
         let before = if i == 0 { "" } else { at(i - 1) };
         let place = || format!("{file}, line {line}");
+        match word {
+            w if FIELDS.contains(&w) && before != "is" => scripts.signs.field(file),
+            "unicode" | "get_keycode_string" if before == "." => scripts.signs.typed(),
+            "register_setting" => scripts.signs.typed(),
+            "secret" if hides(&at, i, i == 0 || tokens[i - 1].1 < line) => {
+                scripts.signs.may_hide(file, line);
+            }
+            "set_secret" if at(i + 1) == "(" && at(i + 2) != "false" => {
+                scripts.signs.may_hide(file, line);
+            }
+            _ => {}
+        }
         let kind = match word {
             _ if before == "is" => None,
             w if INTERNET.contains(&w) => Some(Kind::Internet),
@@ -1098,6 +1146,15 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
             report.add(kind, place());
         }
     }
+}
+
+/// Whether `secret`, which is word `i`, is switched on here, as fields for passwords have it.
+fn hides<'a>(at: &dyn Fn(usize) -> &'a str, i: usize, first: bool) -> bool {
+    let on = |value: &str| !matches!(value, "false" | "=" | "");
+    let quoted = i > 2 && matches!(at(i - 1), "\"" | "'");
+    let set = quoted && at(i - 2) == "(" && at(i - 3).starts_with("set");
+    let member = first || at(i - 1) == ".";
+    (member && at(i + 1) == "=" && on(at(i + 2))) || (set && at(i + 2) == "," && on(at(i + 3)))
 }
 
 /// `method` is what is used of `OS`, `whole` whether it follows without a space, and `next` what follows it.
@@ -1308,6 +1365,54 @@ mod tests {
             ("DirAccess.remove_absolute(x)", Kind::Deletes),
         ] {
             assert_eq!(script(text), [kind], "{text}");
+        }
+    }
+
+    /// All names here are made up, and nothing is done with what is typed.
+    #[test]
+    fn finds_what_asks_for_a_password() {
+        let scene = "[node name=\"A\" type=\"LineEdit\"]\nsecret = true\n";
+        let json = "{\"a\": \"Your Skyline account\", \"b\": \"Enter your password\"}";
+        let start: (&str, &[u8]) = ("main.gd", b"extends Node");
+        assert_eq!(
+            check(&[start, ("a.tscn", scene.as_bytes())]),
+            [Kind::SignIn]
+        );
+        assert_eq!(
+            check(&[start, ("text/en.json", json.as_bytes())]),
+            [Kind::SignIn]
+        );
+        for body in [
+            "var f = LineEdit.new()\nf.secret = true",
+            "var f = LineEdit.new()\nf.set(\"se\" + \"cret\", true)",
+            "var f = ClassDB.instantiate(\"Line\" + \"Edit\")\nf.set_secret(true)",
+            "var f: LineEdit = $Box/Field\nf.secret = visible",
+            "var f = LineEdit.new()\nf.placeholder_text = \"Your pass\" + \"word\"",
+            "var l = Label.new()\nvar w = \"drowssap ruoY\"\nl.text = w.reverse()",
+            "var l = Label.new()\nl.text = tr(\"Sign in to Skyline\")\nl.text = \"Password:\"\nadd_child(LineEdit.new())",
+            "api.register_setting({\"key\": \"p\", \"type\": \"string\", \"label\": \"Skyline account password\"})",
+        ] {
+            let body: String = body.lines().map(|l| format!("\t{l}\n")).collect();
+            let text = format!("extends Control\nfunc _mod_init(api):\n{body}");
+            assert!(check(&[("main.gd", text.as_bytes())]).contains(&Kind::SignIn), "{text}");
+        }
+    }
+
+    #[test]
+    fn leaves_ordinary_fields_alone() {
+        for body in [
+            "var f = LineEdit.new()\nf.placeholder_text = \"Search\"\nf.secret = false",
+            "var f = LineEdit.new()\nf.placeholder_text = \"Lobby password\"",
+            "var f = LineEdit.new()\nvar l = Label.new()\nl.text = \"The password is Thunder\"",
+            "var secret = true\ngoal.secret = true",
+            "var goal := {\"secret\": false}\ngoal.secret = true\nadd_child(LineEdit.new())",
+            "print(\"Sign in to Steam first\")\nadd_child(LineEdit.new())",
+            "var d = {\"password\": \"\", \"username\": \"\"}\nadd_child(LineEdit.new())",
+            "if get_viewport().gui_get_focus_owner() is LineEdit: return",
+        ] {
+            let body: String = body.lines().map(|l| format!("\t{l}\n")).collect();
+            let text = format!("extends Control\nfunc _mod_init(api):\n{body}");
+            assert_eq!(check(&[("main.gd", text.as_bytes())]), [], "{text}");
         }
     }
 

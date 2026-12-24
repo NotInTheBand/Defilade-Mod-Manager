@@ -5,6 +5,7 @@ use super::read::{self, Class, Do, Expr, Func, Kind as Is, Stmt, GAP};
 use super::values::*;
 use super::{Asked, Files, Name, Rehearsal};
 use crate::check::Kind;
+use crate::signin::Signs;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::{Rc, Weak};
@@ -110,6 +111,7 @@ pub struct Stage<'a> {
     later: Vec<(Val, Vec<Val>)>,
     runs: HashMap<usize, Calls>,
     asked: BTreeMap<(Kind, String), (String, usize)>,
+    signs: Signs,
     /// Everything that was changed since the last fork, if both ways are tried.
     log: Option<Log>,
     /// How many of the ways we are on may not be taken.
@@ -154,6 +156,7 @@ impl Stage<'_> {
             later: Vec::new(),
             runs: HashMap::new(),
             asked: BTreeMap::new(),
+            signs: Signs::default(),
             log: None,
             forks: 0,
             written: HashMap::new(),
@@ -195,6 +198,7 @@ impl Stage<'_> {
             failed: false,
             steps: self.steps,
             unread: self.unread,
+            signs: self.signs,
         }
     }
 
@@ -204,6 +208,37 @@ impl Stage<'_> {
             let place = || (self.file.to_string(), self.line);
             self.asked.entry((kind, what)).or_insert_with(place);
         }
+    }
+
+    /// Notes a text that players get to see.
+    pub fn shows(&mut self, text: &Val) {
+        for text in text.each() {
+            let V::Text(t) = &text.v else { continue };
+            self.steps += 1 + t.len().min(4000) as u64 / 8;
+            // More than fits on a screen is cut, at a whole letter.
+            let end = (0..=t.len().min(4000))
+                .rev()
+                .find(|n| t.is_char_boundary(*n));
+            let shown = &t[..end.unwrap_or(0)];
+            self.signs.shows(shown, &self.file, self.line);
+        }
+    }
+
+    /// Notes that this object hides something, which is a password if it is a field.
+    pub fn hides(&mut self, object: &Val, value: &Val) {
+        let (file, line) = (&self.file, self.line);
+        match &object.v {
+            _ if value.truth() == Some(false) => {}
+            V::Object(o) if &*o.native == "LineEdit" => self.signs.hides(file, line),
+            // The script has a variable of that name.
+            V::Object(o) if o.get("secret").is_some() => self.signs.hides_other(file, line),
+            V::Dict(_) => self.signs.hides_other(file, line),
+            _ => self.signs.may_hide(file, line),
+        }
+    }
+
+    pub fn field(&mut self) {
+        self.signs.field(&self.file);
     }
 
     /// Whether to leave this function, or everything.
@@ -969,6 +1004,9 @@ impl Stage<'_> {
     }
 
     pub fn member_set(&mut self, object: &Val, name: &str, value: Val) {
+        if name == "secret" && !matches!(object.v, V::Any(_)) {
+            self.hides(object, &value);
+        }
         match &object.v {
             V::Object(o) => {
                 self.property_set(o, name, &value);
@@ -981,7 +1019,12 @@ impl Stage<'_> {
                     self.member_set(&o, name, value.clone());
                 }
             }
-            _ => self.call_later(&[value], object.from),
+            _ => {
+                if super::doors::SHOWN.contains(&name) {
+                    self.shows(&value);
+                }
+                self.call_later(&[value], object.from)
+            }
         }
     }
 

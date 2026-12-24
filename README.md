@@ -83,6 +83,7 @@ DefiladeSE runs mods inside the game without limits, so a mod could read your fi
 - changes other mods, or puts program files on your computer
 - changes how the game starts
 - has a name that is easy to mistake for Defilade or for a mod you have, such as "DefiIade" with a capital i
+- asks for a password or shows a sign-in
 - hides what it does
 - can't be checked, such as program files and most `.pck` files with scripts in them
 
@@ -91,6 +92,8 @@ It also goes through the mod's scripts step by step, with nothing behind them: w
 A mod with a warning isn't ticked in the list, so it is only added if you choose it. A warning doesn't mean that the mod is harmful. The author's page may explain it. Mods you put in the folder yourself are checked too: open one to see **What it can do**, and choose **I trust this mod** to stop the warning. You are asked again if an update can do something new or reaches another website, program or folder, and at every update of a mod that has parts the check can't read.
 
 A version of DefiladeSE that the manager doesn't know gives a warning as well, because it is program code. Check that you downloaded it from its [Nexus Mods page](https://www.nexusmods.com/defilade/mods/3).
+
+**Never type the password of an account into a window in the game.** Neither Defilade nor this app ever asks for one there, such as that of Steam or Discord. A mod can draw a window that looks like a real sign-in, and what you type goes to the mod. The password of a lobby is fine, because it is only for that lobby. The check warns about fields that hide what you type and about words of a sign-in, but it can't recognise a window that is only a picture.
 
 **No warning doesn't mean a mod is safe.** Someone who wants to hide something from the check can. It mostly helps against careless mods and simple malware, so keep your antivirus on and prefer mods whose authors you know.
 
