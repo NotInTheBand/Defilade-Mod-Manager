@@ -22,6 +22,8 @@ const SETTLE_MOST := 30.0
 const ROUND_GAP := 30.0
 const MOST_ROUNDS := 5              # questions to one player within ROUNDS_IN seconds, however often they come back
 const ROUNDS_IN := 600.0
+const PATIENT := 120.0              # after that many questions: only those who stay, and only so often
+const MOST_PAST := 50
 const REMIND := 60.0
 const TOO_SOON := 1.0               # nobody reads that fast, so it was meant for an older question
 const CONFIRM_GAP := 5.0
@@ -96,7 +98,7 @@ func people(list: Array) -> void:
 			_people[id].name = shown
 			continue
 		_people_at = _now
-		_people[id] = {"name": shown, "code": "", "asked_at": 0.0, "saw": [], "said": "", "since": 0, "reminded": false,
+		_people[id] = {"name": shown, "came": _now, "past": [], "code": "", "asked_at": 0.0, "saw": [], "said": "", "since": 0, "reminded": false,
 			"confirm": false, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hinted_at": -HINT_GAP}
 	for id in _people.keys():
 		if not here.has(id):
@@ -167,9 +169,19 @@ func tick(now: float) -> void:
 
 # --- What to say next --------------------------------------------------------------------------------
 
-# Whether what they were asked is still the question.
+# Whether what they were asked is still the question. If somebody left and came back, it can be an
+# older one again that they have answered.
 func _asked(p: Dictionary) -> bool:
-	return p.code != "" and still.call(p.code)
+	var now: bool = p.code != "" and still.call(p.code)
+	if now and p.said != "":
+		return true
+	for n in range(p.past.size() - 1, -1, -1):
+		if still.call(p.past[n].code):
+			p.code = p.past[n].code
+			p.said = p.past[n].said
+			p.confirm = false
+			return true
+	return now
 
 
 func _plan() -> void:
@@ -210,7 +222,10 @@ func _plan() -> void:
 
 func _may_ask(id: int) -> bool:
 	_rounds[id] = _rounds.get(id, []).filter(func(at: float) -> bool: return _now - at < ROUNDS_IN)
-	return _rounds[id].size() < MOST_ROUNDS
+	if _rounds[id].size() < MOST_ROUNDS:
+		return true
+	# Others come and go, and this one can't answer without being asked.
+	return _now - _people[id].came >= PATIENT and _now - _rounds[id][-1] >= PATIENT
 
 
 func _ask(ids: Array) -> void:
@@ -283,6 +298,9 @@ func _take(id: int, said: String) -> void:
 		return
 	p.said = said
 	p.confirm = true
+	# As in `consent.gd`: a no takes back every yes before it.
+	p.past = p.past.filter(func(a: Dictionary) -> bool: return a.code != p.code and (said == "yes" or a.said == "no")).slice(1 - MOST_PAST)
+	p.past.append({"code": p.code, "said": said})
 	answered.emit(id, said, p.code)
 
 
