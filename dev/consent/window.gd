@@ -51,6 +51,7 @@ class Line:                          # Ana's PC, on the same made-up Steam
 	func owner() -> int: return lb.owner_id
 	func next_host() -> int: return lb.owner_id
 	func host() -> int: return next_host()
+	func can_choose() -> bool: return true
 	func phase() -> String: return lb.state
 	func people() -> Array: return lb.members.keys().map(func(p): return {"id": p, "name": lb.members[p].name})
 	func mark_of(who: int, key: String) -> String: return link.data.get(who, {}).get(key, "")
@@ -185,7 +186,13 @@ func run() -> void:
 	await wait(0.5)
 	await click(page._chip)
 	await wait(1)
-	ok("it says that the match would run at somebody without the manager", page._where.visible and "Worf's PC" in page._where.text and "Ana can change that" in page._where.text)
+	ok("it says that the match would run at somebody without the manager", page._where.visible and "Worf's PC" in page._where.text and "Ana can choose" in page._where.text)
+	HOSTING.fixed = true
+	await wait(0.5)
+	page._fill()
+	ok("and not that Ana can change it where nobody can", "always runs on" in page._where.text)
+	HOSTING.fixed = false
+	page._fill()
 	await picture("10-runs-on-another-pc")
 	HOSTING.who = ME
 	await wait(0.5)
@@ -201,7 +208,7 @@ func run() -> void:
 	await wait(1.9)
 	await click(page._yes)
 	await wait(0.5)
-	ok("the host hears what START does now", page._chip.text.ends_with("START now leaves them off"))
+	ok("the host hears what START does now", page._chip.text.begins_with("No mods at START yet: "))
 	await picture("12-host-waits")
 
 	await click(page._chip)
@@ -275,7 +282,7 @@ func run() -> void:
 	lobby.members = {ME: {"name": "NotInTheBand"}, WORF: {"name": "Worf"}}
 	link.data.erase(WORF)
 	await wait(1)
-	ok("somebody just came in: START is too early", page._chip.text == "Mods: your answer is missing. START now leaves them off")
+	ok("somebody just came in: START is too early", page._chip.text == "No mods at START yet: your answer is missing")
 	lobby.members = {ME: {"name": "NotInTheBand"}, ANA: {"name": "Ana"}}
 	await wait(5)
 	ok("Ana is asked and so is the host", page.is_open() and not page._yes.disabled)
@@ -283,7 +290,7 @@ func run() -> void:
 	theirs.answer(true, theirs.question)
 	HOSTING.who = ANA
 	await wait(1)
-	ok("agreed, but not everything can be on", page._chip.text == "Mods: everyone agreed, but 1 of 2 can't be on yet")
+	ok("agreed, but not everything can be on", page._chip.text == "Mods: everyone agreed, 1 not on yet")
 	await picture("14-agreed-but")
 	HOSTING.who = 0
 	await wait(1)

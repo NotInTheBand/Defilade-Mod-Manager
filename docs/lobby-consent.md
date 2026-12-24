@@ -171,7 +171,8 @@ from the game. `rules.gd` puts several made-up PCs in one lobby, `crowd.gd` lets
 anybody who is left without a question or an answer, `matches.gd` plays whole evenings of matches with crashes, rematches and
 people who come late, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same with somebody who clicks twice, has another
-menu open or a tiny window: add whatever a player found to break. `monkey.tscn` clicks at random, with another `SEED` each time.
+menu open or a tiny window: add whatever a player found to break. `hosting.gd` plays whole matches at
+random, with the match on one PC or another, and START pressed too early or taken back. `monkey.tscn` clicks at random, with another `SEED` each time.
 
 ```
 godot --headless --script dev/lobby/chat_consent.gd
@@ -180,6 +181,7 @@ PICTURES=<folder> godot --path dev/consent --script "$PWD/dev/lobby/chat_picture
 godot --headless --path dev/consent --script rules.gd
 godot --headless --path dev/consent --script crowd.gd
 godot --headless --path dev/consent --script matches.gd [-- part of a test's name]
+godot --headless --path dev/consent --script hosting.gd
 PICTURES=<folder> godot --path dev/consent window.tscn
 godot --path dev/consent clumsy.tscn
 SEED=5 godot --path dev/consent monkey.tscn

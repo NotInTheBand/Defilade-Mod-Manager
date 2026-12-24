@@ -111,6 +111,10 @@ func busy() -> void:
 	await click(page._yes)
 	await wait(0.4)
 	ok("a long name doesn't stretch the small button over the page", page._chip.size.x < 340)
+	lobby.owner_id = ME
+	await wait(0.4)
+	ok("nor for the host, who also hears what START does", "START" in page._chip.text and page._chip.size.x < 350)
+	lobby.owner_id = ANA
 	lobby.members[ANA].name = "Ana"
 	var list := OptionButton.new()
 	for n in 5:

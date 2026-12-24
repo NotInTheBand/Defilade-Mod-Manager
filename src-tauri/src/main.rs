@@ -1920,6 +1920,10 @@ fn main() {
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_here,
             #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_wanted,
+            #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_opened,
+            #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_leave,
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_return,

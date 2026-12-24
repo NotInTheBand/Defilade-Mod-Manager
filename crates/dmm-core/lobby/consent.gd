@@ -158,17 +158,6 @@ func depends(m: Dictionary) -> bool:
 	return _waits(m) and (m.kind in ["visual", "host"] or not somebody_without())
 
 
-## Whether a row of `rows` can't be on in the next match although everybody agrees: somebody lacks
-## what every PC needs, or the PC that runs the match lacks what runs there.
-func is_stuck(row: Dictionary) -> bool:
-	if not depends(row):
-		return false
-	match row.kind:
-		"visual":
-			return false
-		"host":
-			return _people.has(_host) and _people[_host].mods != null and not row.versions.any(func(v): return _host in v.who)
-	return row.versions.size() > 1 or row.versions[0].who.size() < _people.size()
 ## Whether this row can't be on yet, although everybody could agree to it: somebody lacks it or has
 ## other files.
 func lacks(row: Dictionary) -> bool:
@@ -178,6 +167,13 @@ func lacks(row: Dictionary) -> bool:
 ## Who is known not to have it at all.
 func lacking(row: Dictionary) -> Array:
 	return _people.keys().filter(func(id): return _people[id].mods != null and not row.versions.any(func(v): return id in v.who))
+
+
+## The same, or the PC that runs the match lacks what runs there.
+func is_stuck(row: Dictionary) -> bool:
+	if row.kind == "host":
+		return depends(row) and _people.has(_host) and _people[_host].mods != null and not row.versions.any(func(v): return _host in v.who)
+	return lacks(row)
 
 
 func somebody_without() -> bool:
@@ -319,6 +315,10 @@ func kept_off() -> bool:
 
 func _host_cannot() -> bool:
 	return _people.has(_host) and _way(_host) == "chat"
+
+
+func can_choose_host() -> bool:
+	return _lobby != 0 and line.can_choose()
 
 
 ## Whether this player opened the lobby, presses START and can change where the match runs.

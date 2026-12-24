@@ -763,6 +763,7 @@ func _evening(number: int) -> void:
 						come(id, null if id == 5 else some.call() if not before_crash.has(id) or randi() % 3 == 0 else before_crash[id].mods)
 						# A crash in a match isn't leaving. Whether it counts right after the match is left open.
 						if before_crash.has(id) and before_crash[id].crashed:
+							before_crash[id].back = Clock.now
 							said_yes[id] = before_crash[id].yes
 							doubt = doubt or not in_match
 						if in_match and randi() % 4 > 0:
@@ -771,7 +772,10 @@ func _evening(number: int) -> void:
 			2, 3:
 				if steam.people.size() > 1 and (pcs.size() > 1 or not pcs.has(who)):
 					# One that hangs hasn't noticed the end of the match.
-					before_crash[who] = {"crashed": in_match or _stands_still(who), "yes": said_yes.get(who, []), "mods": pcs[who].mods if pcs.has(who) else null}
+					var again: Dictionary = before_crash.get(who, {})
+					if not (again.get("crashed", false) and Clock.now - again.get("back", 0.0) < 5.0): # or it crashes twice
+						again = {}
+					before_crash[who] = {"crashed": in_match or _stands_still(who) or not again.is_empty(), "yes": said_yes.get(who, again.get("yes", [])), "mods": pcs[who].mods if pcs.has(who) else null}
 					said_yes.erase(who)
 					var ran: bool = in_match and steam.host == who
 					go(who)

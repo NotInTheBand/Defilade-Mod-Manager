@@ -326,9 +326,9 @@ func _input(event: InputEvent) -> void:
 # --- What it shows -------------------------------------------------------------------------------
 
 # The small button may not grow over the game's page.
-func _short(name: String) -> String:
+func _short(name: String, wide := 130.0) -> String:
 	var out := name
-	while _font(620).get_string_size(out, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > 130.0 and out.length() > 1:
+	while _font(620).get_string_size(out, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > wide and out.length() > 1:
 		out = out.trim_suffix("…").left(-1).strip_edges() + "…"
 	return out
 
@@ -349,28 +349,25 @@ func _update_chip() -> void:
 		return
 	var text := "Mods in this lobby: %d" % rows.size()
 	var colour := SOFT
-	var start := ". START now leaves them off" if consent.i_lead() else ""
 	if people.size() == 1:
 		text = "Your mods: %d. Whoever joins is asked" % rows.size() if rows.any(consent.depends) else "Your mods: %d" % rows.size()
 	if consent.kept_off():
 		text = "Mods stay off: see why"
+		if consent.i_lead():         # They can do something about it.
+			colour = WARN
 	match consent.state():
 		"yes":
 			text = "Mods: everyone agreed"
 			colour = GOOD
 			# A yes doesn't bring a mod to those who lack it, and nobody else would tell them.
 			var lacking: int = consent.missing().size()
-			var late := rows.filter(consent.lacks).size()
-			var asked: Array = rows.filter(consent.depends)
-			var stuck: int = asked.filter(consent.is_stuck).size()
+			var late := rows.filter(consent.is_stuck).size()
 			if lacking > 0:
 				text += ", %d missing here" % lacking
 				colour = GOLD
-			elif stuck > late:
-				text += ", but %s can't be on yet" % ("they" if stuck == asked.size() else "%d of %d" % [stuck, asked.size()])
-				colour = WARN
 			elif late > 0:
 				text += ", %d not on yet" % late
+				colour = WARN
 		"no":
 			text = "Mods stay off in this match"
 		"wait":
@@ -378,10 +375,12 @@ func _update_chip() -> void:
 			if _blocked(people):
 				text = "Mods stay off: see why"
 			elif consent.mine() == null:
-				text = ("Mods: your answer is missing" if waiting.size() > 1 else "Mods: everyone waits for your answer") + start
+				text = "Mods: your answer is missing" if waiting.size() > 1 else "Mods: everyone waits for your answer"
 				colour = GOLD
 			else:
-				text = "Mods: waiting for %s" % (_short(waiting[0].name) if waiting.size() == 1 else "%d players" % waiting.size()) + start
+				text = "Mods: waiting for %s" % (_short(waiting[0].name, 70.0 if consent.i_lead() else 130.0) if waiting.size() == 1 else "%d players" % waiting.size())
+			if consent.i_lead() and not _blocked(people):
+				text = text.replace("Mods:", "No mods at START yet:")
 	_chip.text = text
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)
@@ -412,7 +411,7 @@ func _fill() -> void:
 	for p in people:
 		names[p.id] = "You" if p.me else p.name
 	var rows: Array = consent.rows()
-	var shows := JSON.stringify([rows, names, consent.somebody_without(), blocked, consent.kept_off(), consent.runs_on(), consent.i_lead()])
+	var shows := JSON.stringify([rows, names, consent.somebody_without(), blocked, consent.kept_off(), consent.runs_on(), consent.can_choose_host(), consent.i_lead()])
 	if shows != _listed:
 		_listed = shows
 		_fill_list(rows, names, blocked)
@@ -445,8 +444,9 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool) -> void:
 			on.append(row)
 		else:
 			off.append(row)
-	_section("Stay off for now" if blocked or consent.kept_off() else "If everyone agrees", "", on, names)
-	_section("Off until everyone has them", "" if blocked else "Your answer counts for these too, but they can only be on once everyone has them.", late, names)
+	var nobody_asked: bool = blocked or consent.kept_off()
+	_section("Stay off for now" if nobody_asked else "If everyone agrees", "", on, names)
+	_section("Off until everyone has them", "" if nobody_asked else "Your answer counts for these too, but they can only be on once everyone has them.", late, names)
 	_section("On whatever you answer", "These mods don't check whether a match is online, so your answer doesn't change them.", anyway, names)
 	_section("Off in this match", "", off, names)
 
@@ -456,11 +456,13 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool) -> void:
 func _in_the_way() -> String:
 	if not consent.kept_off():
 		return ""
-	return "The match is set to run on %s's PC, and they play without the mod manager. %s Then everyone is asked." % [consent.runs_on().name, _runs_on_advice()]
+	return "The match is set to run on %s's PC, and they play without the mod manager. %s" % [consent.runs_on().name, _runs_on_advice()]
 
 
 func _runs_on_advice() -> String:
-	return "%s can change that with \"Runs on\" in the lobby." % ("You" if consent.i_lead() else consent.leader())
+	if not consent.can_choose_host():
+		return "In this kind of lobby it always runs on the PC of the player who opened it."
+	return "%s can choose the PC of another player who has a seat, with \"Runs on\" in the lobby." % ("You" if consent.i_lead() else consent.leader())
 
 
 # What isn't the list keeps its size, and the list gets the rest. In every frame, because labels

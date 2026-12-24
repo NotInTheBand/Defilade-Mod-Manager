@@ -43,7 +43,7 @@ func find() -> bool:
 	_quick = load(QUICK) if ResourceLoader.exists(QUICK) else null
 	# Only for telling people beforehand, so nothing stops without it.
 	_hosting = load(HOSTING) if ResourceLoader.exists(HOSTING) else null
-	if _hosting != null and not _hosting.get_script_method_list().any(func(m): return m.name == "chosen"):
+	if _hosting != null and not ["chosen", "offered"].all(func(f): return _hosting.get_script_method_list().any(func(m): return m.name == f)):
 		_hosting = null
 	# Only to know whether the page shows the chat. Without it, it's taken to be there.
 	_defend = load(DEFEND) if lb.has_method("front_game") and ResourceLoader.exists(DEFEND) else null
@@ -113,6 +113,11 @@ func next_host() -> int:
 		return owner()
 	var said = _hosting.chosen(_lb)
 	return said if said is int and said != 0 else owner()
+
+
+## Whether this kind of lobby has "Runs on". If it hasn't, the match runs on the owner's PC.
+func can_choose() -> bool:
+	return _hosting != null and lobby() != 0 and _hosting.offered(_lb) == true
 
 
 func people() -> Array:
