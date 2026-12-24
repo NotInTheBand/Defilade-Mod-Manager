@@ -1,8 +1,8 @@
 //! What Godot and DefiladeSE offer to scripts. Whatever leads out of the game is only noted.
 
 use super::places::{self, Place, GAME, HOME, USER};
-use super::read::{escaped, GAP};
-use super::run::Stage;
+use super::read::{embedded, escaped, GAP};
+use super::run::{weight, Stage};
 use super::values::*;
 use super::Name;
 use crate::check::{self, Kind};
@@ -123,6 +123,7 @@ impl Stage<'_> {
         }
         let from = a.from | b.from;
         let unknown = Val::unknown(from);
+        self.steps_for(64 * (weight(a) + weight(b)) as usize);
         let value = match (sign, &a.v, &b.v) {
             ("==", ..) => return a.same(b).map_or(unknown, Val::bool),
             ("!=", ..) => return a.same(b).map_or(unknown, |s| Val::bool(!s)),
@@ -338,9 +339,11 @@ impl Stage<'_> {
             }
             "load" | "preload" => self.load(first?),
             "str_to_var" => match known(first?) {
-                Some(t) => self.expression(t, &[]),
+                Some(t) => self.read_value(t),
                 None => Val::unknown(first?.from),
             },
+            // It leads back to the object, see `get_instance_id`.
+            "instance_from_id" => first?.clone(),
             "bytes_to_var_with_objects" => Val::unknown(first?.all_from()),
             "Callable" => match args {
                 [object, name] if known(name).is_some() => {
@@ -439,6 +442,8 @@ impl Stage<'_> {
         match (&*object.native, name) {
             ("HTTPRequest", "download_file") => self.touch(value, Way::Write, NET),
             (_, "source_code") if object.native.contains("Script") => {}
+            // A click on it opens this like `OS.shell_open` does.
+            ("LinkButton", "uri") => self.opens(value),
             _ => self.call_later(std::slice::from_ref(value), 0),
         }
     }
@@ -447,6 +452,22 @@ impl Stage<'_> {
         match &v.v {
             V::Method(m) => Val::unknown(m.0.from | came_from(&m.0)),
             _ => v,
+        }
+    }
+
+    /// What Godot makes of a value written as text, which can be an object with a script.
+    fn read_value(&mut self, text: &str) -> Val {
+        let made = self.build_embedded(text);
+        match made.is_empty() {
+            true => self.expression(text, &[]),
+            false => join(made),
+        }
+    }
+
+    /// Reads a value that may hold objects, and so scripts, in a form nobody here can read.
+    fn with_objects(&mut self, allowed: Option<&Val>) {
+        if allowed.is_some_and(|a| a.truth() != Some(false)) {
+            self.ask(Kind::Hidden, String::new());
         }
     }
 
@@ -462,6 +483,11 @@ impl Stage<'_> {
                 continue;
             }
             if let Some(text) = text_of(&code) {
+                // A scene or a resource, which only holds scripts.
+                if !embedded(text).is_empty() {
+                    made.extend(self.build_embedded(text));
+                    continue;
+                }
                 if let Some(def) = self.build(text) {
                     made.push(Val::new(V::Script(def)));
                 }
@@ -565,6 +591,7 @@ impl Stage<'_> {
             all.push(match places::place(&p, &self.id) {
                 Place::Own(own) => {
                     let files = self.files;
+                    self.steps_for(files.len() * 8);
                     let file = files.iter().find(|(n, _)| n.eq_ignore_ascii_case(&own));
                     match file.and_then(|(_, text)| text.as_deref()) {
                         Some(t) if t.len() <= MAX_TEXT && self.room(t.len()) => Val::text(t),
@@ -594,6 +621,21 @@ impl Stage<'_> {
                 Kind::Programs,
                 if blank { String::new() } else { shown(&line) },
             );
+        }
+    }
+
+    /// Opens a web page, or anything else that this computer has a program for.
+    fn opens(&mut self, what: &Val) {
+        const WEB: [&str; 3] = ["http://", "https://", "steam://"];
+        for what in what.each() {
+            match text_of(&what) {
+                Some(t) if WEB.iter().any(|s| t.starts_with(s)) => {
+                    let host = places::host(t).map(|h| shown(&h)).unwrap_or_default();
+                    self.ask(Kind::Links, host);
+                    self.sends(std::slice::from_ref(&what), Some(what.clone()));
+                }
+                _ => self.starts(std::slice::from_ref(&what)),
+            }
         }
     }
 
@@ -678,6 +720,17 @@ impl Stage<'_> {
         );
         let rest = || args.iter().skip(1).cloned().collect::<Vec<_>>();
         Some(match name {
+            "get_object" | "get_object_id" if callable => match &object.v {
+                V::Method(m) => m.0.clone(),
+                V::Lambda(l) => match &l.this {
+                    Some(this) => Val::new(V::Object(this.clone())),
+                    None => Val::unknown(0),
+                },
+                V::Bound(b) => self.method(&b.0, name, vec![]),
+                _ => Val::unknown(0),
+            },
+            // The number stands for the object, which `instance_from_id` finds again.
+            "get_instance_id" if object_like => object.clone(),
             "call" | "call_deferred" | "rpc" if callable => self.call_value(object, args.to_vec()),
             "callv" if callable => match args.first().map(|a| &a.v) {
                 Some(V::Array(a)) => {
@@ -762,6 +815,26 @@ impl Stage<'_> {
                 None => a,
             }))
         };
+        // Somebody got hold of one of Godot's own objects in a way that can't be followed. What
+        // they are asked for gives them away.
+        let text = |i: usize| args.get(i).is_some_and(|a| matches!(a.v, V::Text(_)));
+        let list = args.get(1).is_some_and(|a| matches!(a.v, V::Array(_)));
+        match name {
+            "execute" | "create_process" | "execute_with_pipe" | "open_with_program"
+                if text(0) && list =>
+            {
+                self.starts(args);
+            }
+            "shell_open" if text(0) => self.opens(&args[0]),
+            "get_singleton" if text(0) => {
+                return Val::new(V::Native(text_of(&args[0]).unwrap_or_default().into()));
+            }
+            "instantiate" if known(args.first().unwrap_or(&Val::null())).is_some() => {
+                return self.native(known(&args[0]).unwrap_or_default());
+            }
+            "get_var" => self.with_objects(args.first()),
+            _ => {}
+        }
         match name {
             "resolve_path" => path(self),
             "load_script" | "compile_script_file" | "mount_pack" => {
@@ -864,19 +937,13 @@ impl Stage<'_> {
                 self.ask(Kind::Programs, String::new());
             }
             ("OS", "shell_show_in_file_manager") => self.ask(Kind::Programs, String::new()),
-            ("OS", "shell_open") => {
-                let web = |t: &str| {
-                    ["http://", "https://", "steam://"]
-                        .iter()
-                        .any(|s| t.starts_with(s))
-                };
-                match text_of(&first) {
-                    Some(t) if web(t) => {
-                        let host = places::host(t).map(|h| shown(&h)).unwrap_or_default();
-                        self.ask(Kind::Links, host);
-                        self.sends(args, Some(first.clone()));
-                    }
-                    _ => self.starts(&args[..args.len().min(1)]),
+            ("OS", "shell_open") => self.opens(&first),
+            ("JSON", "to_native") => self.with_objects(args.get(1)),
+            ("Marshalls", "base64_to_variant") => self.with_objects(args.get(1)),
+            (_, "get_var") => {
+                self.with_objects(args.first());
+                if is_net(class) {
+                    return Val::unknown(NET);
                 }
             }
             ("OS", "get_environment") => {
@@ -965,6 +1032,31 @@ impl Stage<'_> {
                     if let Some(o) = object {
                         self.set_field(o, "~made", made);
                     }
+                }
+            }
+            ("ConfigFile", "parse") => {
+                let mut made = Vec::new();
+                for text in first.each() {
+                    if let Some(t) = known(&text) {
+                        made.extend(self.build_embedded(t));
+                    }
+                }
+                self.keep_made(object, made);
+            }
+            ("ConfigFile", "load") => {
+                let text = self.content(&first);
+                let mut made = Vec::new();
+                for text in text.each() {
+                    if let Some(t) = known(&text) {
+                        made.extend(self.build_embedded(t));
+                    }
+                }
+                self.keep_made(object, made);
+                return Val::unknown(text.all_from());
+            }
+            ("ConfigFile", "get_value") => {
+                if let Some(made) = object.and_then(|o| o.get("~made")) {
+                    return made;
                 }
             }
             ("GDScript", "new") => {
@@ -1075,6 +1167,13 @@ impl Stage<'_> {
         Val::unknown(from)
     }
 
+    /// Remembers the scripts that came with a settings file.
+    fn keep_made(&mut self, object: Option<&Rc<Object>>, made: Vec<Val>) {
+        if let (Some(o), false) = (object, made.is_empty()) {
+            self.set_field(o, "~made", join(made));
+        }
+    }
+
     fn file_method(&mut self, object: Option<&Rc<Object>>, name: &str, args: &[Val]) -> Val {
         let path = args.first().cloned().unwrap_or(Val::unknown(0));
         let held = object
@@ -1113,6 +1212,11 @@ impl Stage<'_> {
                         self.written.insert(whole, content);
                     }
                 }
+            }
+            "get_var" => {
+                self.with_objects(args.first());
+                let from = self.content(&held).all_from();
+                return Val::unknown(from);
             }
             _ if name.starts_with("get_") && object.is_some() => {
                 let from = self.content(&held).all_from();
@@ -1199,6 +1303,7 @@ impl Stage<'_> {
         };
         let inside = inside.strip_suffix('x').unwrap_or_default().to_lowercase();
         let mut names: Vec<&str> = Vec::new();
+        self.steps_for(self.files.len() * 16);
         for path in self.files.keys() {
             let Some(rest) = path.get(inside.len()..) else {
                 continue;
@@ -1239,6 +1344,10 @@ impl Stage<'_> {
                 if let Some(p) = args.first() {
                     self.touch(p, Way::Write, NET);
                 }
+            }
+            "get_var" => {
+                self.with_objects(args.first());
+                return Val::unknown(NET);
             }
             _ if name.starts_with("get_") || name.starts_with("read_") => return Val::unknown(NET),
             _ => {

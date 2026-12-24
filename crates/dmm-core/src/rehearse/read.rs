@@ -61,10 +61,14 @@ pub enum Kind {
     Lambda(Rc<Func>),
 }
 
+type Params = Vec<(Name, Option<Expr>)>;
+
 #[derive(Debug)]
 pub struct Func {
     pub name: Name,
-    pub params: Vec<(Name, Option<Expr>)>,
+    pub params: Params,
+    /// The last one takes everything that is left, as in `...rest`.
+    pub rest: bool,
     pub body: Vec<Stmt>,
 }
 
@@ -321,6 +325,28 @@ pub fn script(text: &str) -> Class {
     r.members(&mut class, 0);
     class.unread = r.unread;
     class
+}
+
+/// The scripts inside a scene, a resource, a settings file or an object written as text. They
+/// stand there as a property with this name.
+pub fn embedded(text: &str) -> Vec<String> {
+    const NAME: &str = "script/source";
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(NAME) {
+        rest = &rest[at + NAME.len()..];
+        let value = rest.trim_start_matches('"').trim_start();
+        let Some(value) = value.strip_prefix([':', '=']) else {
+            continue;
+        };
+        let value = value.trim_start().trim_start_matches('&');
+        if value.starts_with('"') {
+            let (script, used) = quoted(value, '"', false);
+            out.push(script);
+            rest = &value[used..];
+        }
+    }
+    out
 }
 
 /// Reads a single expression, as Godot's `Expression` does.
@@ -652,14 +678,19 @@ impl Reader {
             if self.eat("=") {
                 self.name()?;
             } else {
-                let mut params = Vec::new();
+                let (mut params, mut rest) = (Vec::new(), false);
                 if self.eat("(") {
-                    params = self.with(true, |r| r.params())?;
+                    (params, rest) = self.with(true, |r| r.params())?;
                 }
                 self.want(":")?;
                 let body = self.block()?;
                 let name = format!("{var}.{which}").into();
-                class.funcs.push(Rc::new(Func { name, params, body }));
+                class.funcs.push(Rc::new(Func {
+                    name,
+                    params,
+                    rest,
+                    body,
+                }));
             }
             self.eat(",");
             if block.is_none() && self.peek().is_none() {
@@ -691,7 +722,7 @@ impl Reader {
 
     fn function(&mut self, name: Name) -> Read<Func> {
         self.want("(")?;
-        let params = self.with(true, |r| r.params())?;
+        let (params, rest) = self.with(true, |r| r.params())?;
         if self.eat("->") {
             self.kind_of()?;
         }
@@ -700,19 +731,24 @@ impl Reader {
             true => self.block()?,
             false => Vec::new(),
         };
-        Ok(Func { name, params, body })
+        Ok(Func {
+            name,
+            params,
+            rest,
+            body,
+        })
     }
 
-    fn params(&mut self) -> Read<Vec<(Name, Option<Expr>)>> {
-        let mut out = Vec::new();
+    fn params(&mut self) -> Read<(Params, bool)> {
+        let (mut out, mut rest) = (Vec::new(), false);
         while !self.eat(")") {
-            self.eat("...");
+            rest = self.eat("...");
             out.push(self.variable()?);
             if !self.eat(",") && !self.is(")") {
                 return Err(Lost);
             }
         }
-        Ok(out)
+        Ok((out, rest))
     }
 
     /// What follows a colon: the rest of the line, or the lines further in.
@@ -806,7 +842,7 @@ impl Reader {
                 Do::For(name, list, self.block()?)
             }
             // Also a name one may use.
-            "match" if !matches!(self.peek(), Some(Tok::Sign("." | "=" | ":=" | "["))) => {
+            "match" if !matches!(self.peek(), Some(Tok::Sign("." | "=" | ":="))) => {
                 let value = self.expr()?;
                 self.want(":")?;
                 Do::Match(value, self.arms()?)
@@ -1225,6 +1261,8 @@ func _ready() -> void:
 	var r = """a
 # b""" % [1]
 	match.x = 2
+	match [a, 1]:
+		[1, _]: pass
 
 class Inner extends Node:
 	var z = 1
@@ -1235,9 +1273,19 @@ func last(): pass
         assert_eq!(class.unread, [] as [usize; 0]);
         let names: Vec<_> = class.funcs.iter().map(|f| f.name.to_string()).collect();
         assert_eq!(names, ["p.set", "p.get", "s", "_ready", "last"]);
-        assert_eq!(class.funcs[3].body.len(), 15);
+        assert_eq!(class.funcs[3].body.len(), 16);
+        assert!(class.funcs[2].rest && !class.funcs[3].rest);
         assert_eq!(class.classes[0].funcs.len(), 1);
         assert_eq!(class.vars.len(), 9);
+    }
+
+    #[test]
+    fn finds_scripts_in_other_files() {
+        let scene = "[sub_resource type=\"GDScript\" id=\"1\"]\nscript/source = \"extends Node\nvar a = \\\"b\\\"\n\"\n";
+        let object = "Object(GDScript,\"script/source\": \"pass\",\"script\":null)";
+        assert_eq!(embedded(scene), ["extends Node\nvar a = \"b\"\n"]);
+        assert_eq!(embedded(object), ["pass"]);
+        assert_eq!(embedded("script/source, script/source ="), [""; 0]);
     }
 
     #[test]
