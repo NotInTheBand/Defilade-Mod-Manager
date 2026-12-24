@@ -271,6 +271,12 @@ func _window() -> void:
 	_check("without the mod that not everybody has", _answers().everywhere == true and _answers().looks == false)
 	await _heard("battle-good-2")
 	await _heard("pal-good-2")
+
+	# As on a full disk.
+	var blocked: String = _helper().word_file(NONCE) + ".tmp"
+	await _until(func(): return DirAccess.make_dir_absolute(blocked) == OK)
+	_check("off for everybody if the battle can't be told", await _until(func(): return _state() == "bad", 15.0) and _all(true))
+	DirAccess.remove_absolute(blocked)
 	_stop(Split)
 	await _until(func(): return _state() == "off")
 

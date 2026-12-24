@@ -37,6 +37,9 @@ const START_LIMIT := 900
 ## How old the window's word may get for the battle's process. A window that loads stands still.
 const OLD_WORD := 60
 const WORD_MS := 1000
+## How often the window tries to pass its word on, such as on a full disk, before mods stay off for
+## everybody. In the battle's process they would go off, and on the other PCs they would run.
+const WORD_TRIES := 5
 ## Beside every player in the lobby during a match: what was decided there. The host's word leads,
 ## and a "bad" of anybody counts for all, or a mod would run at some players and not at others.
 const OUTCOME := "dmm_match"
@@ -79,6 +82,7 @@ var _catchup: Node
 var _word := {}
 var _word_file := ""
 var _next_word := 0
+var _lost_words := 0
 
 var _state := "off"
 var _why := ""
@@ -509,7 +513,15 @@ func _hand_over(now: int) -> void:
 	_next_word = now + WORD_MS
 	word["at"] = Time.get_unix_time_from_system()
 	DirAccess.make_dir_recursive_absolute(folder())
-	_put(file, JSON.stringify(word))
+	if _put(file, JSON.stringify(word)):
+		_lost_words = 0
+		return
+	_lost_words += 1
+	if _lost_words >= WORD_TRIES and _state == "good":
+		_refused = true
+		_settle("bad", "The game can't write to this PC's disk. It may be full.")
+		# The last word there still says good.
+		_drop_word()
 
 func _drop_word() -> void:
 	if _word_file != "":
@@ -748,14 +760,16 @@ func _read(file: String) -> Dictionary:
 		return {}
 	return json.data
 
-# Put in place whole, because others can look at any moment.
-func _put(file: String, text: String) -> void:
+# Put in place whole, because others can look at any moment. What was there stays if that fails.
+func _put(file: String, text: String) -> bool:
 	var out := FileAccess.open(file + ".tmp", FileAccess.WRITE)
 	if out == null:
-		return
+		return false
 	out.store_string(text)
+	out.flush()
+	var whole := out.get_error() == OK
 	out.close()
-	DirAccess.rename_absolute(file + ".tmp", file)
+	return whole and DirAccess.rename_absolute(file + ".tmp", file) == OK
 
 # For whoever tries this: what was decided and why, one file for each copy of the game.
 func _write_state() -> void:

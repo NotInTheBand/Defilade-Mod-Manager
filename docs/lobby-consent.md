@@ -131,6 +131,7 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
   `<folder for temporary files>/dmm-lobby/<nonce>.battle`, named after the match, again every second. On Windows a file is gone for a
   moment while a newer one takes its place, so whoever reads it then takes the one that ends in `.tmp`. The battle hears the
   truth without that file, when it is older than 60 seconds, and when more players are connected than were in the lobby.
+  If the window can't write it for about 5 seconds, such as on a full disk, mods go off for everybody.
 - Where a mod runs: `host` only where the battle runs, `visual` and the others in every window that has them and in the battle.
 - If somebody comes in, mods go off. If they haven't gone again after 20 seconds, that holds for the rest of the match.
 
