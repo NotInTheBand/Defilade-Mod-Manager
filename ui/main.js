@@ -977,7 +977,7 @@ window.__TAURI__.webview.getCurrentWebview().onDragDropEvent(onDrag);
 // ---- Mod list ----
 
 const matches = (text) => text.toLowerCase().includes($("filter").value.trim().toLowerCase());
-const inList = (mod) => matches(`${mod.name} ${authorOf(mod)}`);
+const inList = (mod) => matches(`${mod.name} ${authorOf(mod)}`) || hasTag(mod, $("filter").value);
 // Only what is in view counts, so nothing the filter hides is changed by surprise.
 const listedMods = () => loadable().filter(inList);
 const chosenMods = () => listedMods().filter((m) => chosen.has(placeOf(m)));
@@ -1099,7 +1099,7 @@ function row(mod) {
   tr.append(
     cell("td", "c-on", el("label", "", toggle)),
     order,
-    cell("th", "c-name", el("div", "", name, markButton(mod))),
+    cell("th", "c-name", el("div", "", name, tagButtons(mod))),
     cell("td", "c-version", versionOf(mod) || "Unknown"),
     cell("td", "c-author", authorOf(mod) || "Unknown"),
     cell("td", "c-status", status(mod)),
@@ -1288,7 +1288,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, view.live_problem, view.live_busy, view.partly.includes(mod.id), whyFailed(mod), queued(mod), view.adding, clashesOf(mod), markOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, view.live_problem, view.live_busy, view.partly.includes(mod.id), whyFailed(mod), queued(mod), view.adding, clashesOf(mod), tagsOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -1339,7 +1339,7 @@ function drawDetails() {
   const unpublished = !mod.source && view.developer?.mods.includes(mod.id);
   if (!mod.problem && !unpublished) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
 
-  body.append(markSection(mod), checkSection(mod));
+  body.append(tagSection(mod), checkSection(mod));
 
   if (place >= 0) {
     const earlier = button("earlier", "", () => move(mod, place - 1), icon("up"), "Earlier");
@@ -2328,7 +2328,7 @@ async function refresh() {
   if (openTab === "scenarios") readScenes();
   if (openTab === "pages") loadPages();
   checkFiles();
-  checkMarks();
+  checkTags();
   if (!view.running) held.clear();
   // Reading every script takes a while, so while the game runs only if other mods are on.
   const on = view.mods.filter((m) => m.enabled).map(placeOf).join("\n");

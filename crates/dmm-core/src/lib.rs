@@ -53,6 +53,7 @@ pub mod share;
 pub mod snapshots;
 pub mod starting;
 pub mod suggest;
+pub mod tags;
 mod text;
 mod unpack;
 pub mod updates;

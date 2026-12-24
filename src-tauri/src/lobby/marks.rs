@@ -1,82 +1,52 @@
 //! dmm-lobby-mods-not-for-release
 //!
-//! What the list of mods says about each one that holds back online. The texts are here and not
-//! in `ui`, because they promise something that only development builds do.
+//! Adds to the tags in the list of mods what an agreed lobby can do about a limit. The texts are
+//! here and not in `tags.rs`, because they promise something that only development builds do.
 
-use crate::game;
 use dmm_core::{
+    game::Game,
     lobby::{self, Outlook},
-    online::{self, Answer, Record, Why},
+    mods::Mod,
+    online::{Answer, Record},
     order::Key,
-    Result,
+    tags::{About, More, Tagged},
 };
-use serde::Serialize;
-use tauri::AppHandle;
+use std::sync::Arc;
 
-#[derive(Serialize)]
-pub struct Mark {
-    #[serde(flatten)]
-    key: Key,
-    /// `single` or `unknown`.
-    look: &'static str,
-    label: &'static str,
-    text: String,
-}
-
-/// Mods without a mark never ask whether they are online. That doesn't mean they work there.
-#[tauri::command(async)]
-pub fn mod_marks(app: AppHandle) -> Result<Vec<Mark>> {
-    let game = game(&app)?;
-    let mark = |(m, record): (_, std::sync::Arc<Record>)| {
-        let (look, label, text) = match record.answer {
-            Answer::NotFound => return None,
-            Answer::Asks => {
-                let text = single(lobby::outlook(&game, &m, &record));
-                ("single", "Single player", text)
-            }
-            Answer::CantTell => ("unknown", "Single player?", unknown(&record)),
+pub fn add_agreed(game: &Game, found: &[(Mod, Arc<Record>)], tagged: &mut [Tagged]) {
+    for t in tagged {
+        let Some((m, record)) = found.iter().find(|(m, _)| Key::of(m) == t.key) else {
+            continue;
         };
-        let key = Key::of(&m);
-        Some(Mark {
-            key,
-            look,
-            label,
-            text,
-        })
-    };
-    Ok(online::all(&game).into_iter().filter_map(mark).collect())
-}
-
-/// Scripts don't tell how much of itself a mod holds back.
-fn single(outlook: Outlook) -> String {
-    let then = match outlook {
-        Outlook::Runs => "In lobbies the mod manager finds appropriate, it will allow hosting it in multiplayer.",
-        Outlook::Partly => "In lobbies the mod manager finds appropriate, it will allow hosting it in multiplayer, but parts of the mod may still hold back.",
-        Outlook::OutOfReach => "The mod manager can't allow it in multiplayer, because the mod looks at the connection itself.",
-        Outlook::LeftAlone => "The mod manager won't allow it in multiplayer, because its author or licence doesn't want that.",
-    };
-    format!("This mod holds back all or part of itself in online matches. {then}")
-}
-
-fn unknown(record: &Record) -> String {
-    let why = match record.unread.first() {
-        None => "its scripts ask in a way the manager can't follow".into(),
-        Some(first) => {
-            let more = match record.unread.len() - 1 {
-                0 => String::new(),
-                n => format!(", and {n} more"),
-            };
-            let why = match first.why {
-                Why::Packed => "is packed",
-                Why::Program => "is a program file",
-                Why::TooLarge => "is too large",
-                Why::Unreadable => "can't be read",
-            };
-            format!(
-                "the manager can't look inside all of its files: {} {why}{more}",
-                first.file
-            )
+        let outlook = lobby::outlook(game, m, record);
+        // Nothing to lift in a mod that never asks, unless its author wants it to stay out.
+        if record.answer != Answer::Asks && outlook != Outlook::LeftAlone {
+            continue;
         }
+        let online = t.tags.iter_mut().filter(|t| t.about == About::Online);
+        online.for_each(|t| t.more = Some(more(outlook)));
+    }
+}
+
+fn more(outlook: Outlook) -> More {
+    let (title, text) = match outlook {
+        Outlook::Runs => (
+            "Can be lifted if everyone agrees",
+            "In a lobby where every player says yes, the manager lets this mod run in full.",
+        ),
+        Outlook::Partly => (
+            "Can partly be lifted if everyone agrees",
+            "In a lobby where every player says yes, the manager lets this mod run, but parts of it may still hold back.",
+        ),
+        Outlook::OutOfReach => (
+            "Stays, even if everyone agrees",
+            "The mod looks at the connection itself, so the manager can't change what it does.",
+        ),
+        Outlook::LeftAlone => (
+            "Stays, even if everyone agrees",
+            "Its author or its licence doesn't want that.",
+        ),
     };
-    format!("The manager can't tell whether this mod is single player, because {why}.")
+    let open = matches!(outlook, Outlook::Runs | Outlook::Partly);
+    More { title, text, open }
 }

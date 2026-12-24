@@ -24,6 +24,12 @@ func _on_match_started(_game) -> void:
 # something that is already gone. Before using a soldier or vehicle you kept for later, ask
 # is_instance_valid(it).
 
+# Once you have tried it, tell players in mod.json how your mod is limited. The mod manager shows
+# it beside the name.
+#   "battle_process": "works"   also works when a solo battle has a process of its own
+#   "lobby_mods": "host"        who needs it online: "visual" (only looks), "host", "everyone",
+#                               or "never" if it has to stay out of online matches
+
 # Undo here what the mod changed in the game, so it can be reloaded while you play.
 func _mod_unload() -> void:
 	pass
