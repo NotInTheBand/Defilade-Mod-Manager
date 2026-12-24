@@ -255,7 +255,9 @@ const takeOutNow = (mod) => run(() => invoke("take_out", { key: keyOf(mod) }), (
 });
 
 async function trust(mod) {
-  await invoke("trust_mod", { key: keyOf(mod) });
+  // What the question named. The mod may have changed since.
+  const kinds = unasked(checkOf(mod)).map((f) => f.kind);
+  await invoke("trust_mod", { key: keyOf(mod), kinds });
   checks.asked = "";
 }
 
