@@ -6,7 +6,7 @@
 
 use crate::{
     extender,
-    game::Game,
+    game::{Build, Game},
     mods::{self, read_json, Mod},
     online::{Answer, Record, Why},
     order::Key,
@@ -171,7 +171,7 @@ impl Battles {
         Some(Battles {
             config,
             // Defilade itself always uses one process on Mac.
-            each_counts: auto && !cfg!(target_os = "macos"),
+            each_counts: auto && game.build != Build::Mac,
         })
     }
 
@@ -287,7 +287,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(target_os = "macos"))]
     fn says_which_mods_keep_battles_in_one_process() {
         let t = tempfile::tempdir().unwrap();
         let mut g = game(t.path());
@@ -296,8 +295,10 @@ mod tests {
         put(&g, "silent", "", json!({}));
         put(&g, "works", "", json!({BATTLE: " Works "}));
         put(&g, "one", "", json!({BATTLE: "one"}));
-        let is =
-            |id| tag(&g, id, About::Battle).map(|t| (t.label, t.sure, t.listed, t.more.is_some()));
+        let of = |g: &Game, id| {
+            tag(g, id, About::Battle).map(|t| (t.label, t.sure, t.listed, t.more.is_some()))
+        };
+        let is = |id| of(&g, id);
         // Older versions have no such choice.
         assert_eq!(is("silent"), None);
         extender(&g, "1.2.1");
@@ -323,5 +324,9 @@ mod tests {
             write_json(&config, &all, "x").unwrap();
             assert_eq!(is("silent"), Some(("One process", false, false, false)));
         }
+
+        fs::remove_file(&config).unwrap();
+        g.build = Build::Mac;
+        assert_eq!(of(&g, "silent"), Some(("One process", false, false, false)));
     }
 }
