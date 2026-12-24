@@ -2066,7 +2066,7 @@ $("paste-form").onsubmit = async (e) => {
   }
   picked = null;
   await run(async () => {}, () => (pasteSame && name === pasteSame ? `Switched to ${name}` : `Made the preset ${name}`));
-  if (gone().length) getForPreset();
+  if (gone().length || inOtherVersion().length) getForPreset();
   else if ($("missing").open) $("missing").close();
 };
 

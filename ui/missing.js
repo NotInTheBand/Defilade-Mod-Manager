@@ -63,9 +63,14 @@ for (const what of ["click", "keydown"]) $("missing").addEventListener(what, (e)
   e.stopPropagation();
 }, true);
 
+// Mods that are on in another version than the list of this preset had count too, because in a lobby
+// everybody needs the same one.
+const inOtherVersion = () => view.mods.filter((m) => m.enabled && !m.problem && otherVersion(m));
 function getForPreset() {
-  getMissing(`Get the mods for ${$("preset-name").textContent}`,
-    gone().map((g) => ({ id: g.id, name: g.name, version: g.version, page: g.mod_id })));
+  getMissing(`Get the mods for ${$("preset-name").textContent}`, [
+    ...gone().map((g) => ({ id: g.id, name: g.name, version: g.version, page: g.mod_id })),
+    ...inOtherVersion().map((m) => ({ id: m.id, name: m.name, version: otherVersion(m), page: m.source?.mod_id ?? null })),
+  ]);
 }
 
 // What a scenario or a lobby needs. A page number from a lobby can be wrong, so it says nothing

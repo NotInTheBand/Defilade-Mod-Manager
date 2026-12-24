@@ -28,6 +28,7 @@ const begins = {
   "lists of the same friend don't pile up": "none",
   "a preset that gets another name or goes": "lobby",
   "only the Enter key": "lobby",
+  "another version counts before the game starts, too": "none",
   "the way back follows a preset with another name": "lobbylacks",
 };
 
@@ -128,6 +129,16 @@ const tries = {
     await t.set("noMod", { name: "roads-readme.zip", saved: Date.now() / 1000 + 1 });
     await t.has("#missing-about", "There is no mod in roads-readme.zip, or it is damaged.");
     await t.picture("no-mod");
+  },
+  "another version counts before the game starts, too": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
+    await t.click("#paste-use:enabled", 450);
+    await t.has("#missing-list", "You have 1.2.0, the list has 1.1.0");
+    await t.click("#missing-next", 450);
+    await t.arrive("winter@1.1.0");
+    await t.click("#missing-found");
+    await t.confirmReview("winter", "1.1.0");
+    await t.has("#missing-about", "All of them are here and on.");
   },
   "only the Enter key": async (t) => {
     const enter = async () => { await t.page.waitForTimeout(500); await t.page.keyboard.press("Enter"); };
