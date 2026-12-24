@@ -60,6 +60,7 @@ const DIRECTLY := 3
 const DIRECT := "it looks at the connection itself"
 const NO_WAY := "Players can only be asked in a normal lobby, or between two copies of Defilade on one PC."
 const FOR_HOST := "Waiting for the host."
+const MISSING_HERE := "you don't have it, or it is off here"
 const ELSEWHERE := "it runs in the battle's own process"
 
 var _api
@@ -86,6 +87,8 @@ var _why := ""
 var _on := {}
 # id -> why not.
 var _left_out := {}
+# The names of those that only others have.
+var _lacking := {}
 # What the match looked like when it was found good. Anything else ends it at once.
 var _judged := ""
 var _checked_frame := -1
@@ -446,6 +449,12 @@ func _in_lobby(now: int) -> void:
 					_keep_out(verdict, "only runs at the host")
 				elif _runs_elsewhere():
 					_keep_out(verdict, ELSEWHERE)
+				# What others have and this player doesn't. Or it would only be missing without a word.
+				for m in consent.missing():
+					if m.asks > 0 and not _mods.has(m.id):
+						verdict["off"][m.id] = MISSING_HERE
+						# From another player, and it ends up in DefiladeSE's log view, which knows tags.
+						_lacking[m.id] = m.name.replace("[", "(").replace("]", ")")
 				_settle("good", "", verdict["on"], verdict["off"])
 			"off":
 				_settle("off", verdict["why"])
@@ -664,11 +673,11 @@ func _settle(state: String, why: String, on := {}, off := {}) -> void:
 		return
 	var text := ""
 	if state == "bad":
-		text = "Single player mods stay off in this match. " + why
+		text = "The mods that need everyone's yes stay off in this match. " + why
 	elif on.is_empty():
-		text = "Everyone agreed, but no single player mod can run in this match."
+		text = "Everyone agreed, but none of the mods can run in this match."
 	else:
-		text = "Single player mods on in this match: %s." % _names(on)
+		text = "On in this match, because everyone agreed: %s." % _names(on)
 	if state == "good":
 		for id in off:
 			text += " %s stays off: %s." % [_name_of(id), off[id]]
@@ -682,7 +691,7 @@ func _names(ids: Dictionary) -> String:
 	return ", ".join(ids.keys().map(_name_of))
 
 func _name_of(id: String) -> String:
-	return str(_mods.get(id, {}).get("name", id))
+	return str(_mods.get(id, {}).get("name", _lacking.get(id, id)))
 
 func _say(text: String) -> void:
 	_api.log_info(text)

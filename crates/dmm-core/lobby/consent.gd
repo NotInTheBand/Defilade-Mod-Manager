@@ -124,6 +124,10 @@ func others() -> Array:
 func answer(yes: bool, code: String) -> bool:
 	look()
 	if question == "" or not _covers(code):
+		if not yes and not _mine.is_empty():
+			# The mods changed at that very moment. Whoever says no doesn't want their old yes to count.
+			_mine = []
+			look()
 		return false
 	# What was in the list for a moment counts too, so that nobody is asked again once everybody has it.
 	var seen := {}
@@ -144,6 +148,17 @@ func depends(m: Dictionary) -> bool:
 ## Whether the others are told that this mod is on here. One that isn't can't be agreed on.
 func shows(id: String) -> bool:
 	return _mods.any(func(m): return m.id == id)
+
+
+## Whether this row can't be on yet, although everybody could agree to it: somebody lacks it or has
+## other files.
+func lacks(row: Dictionary) -> bool:
+	return depends(row) and row.kind in ["everyone", ""] and (row.versions.size() > 1 or not lacking(row).is_empty())
+
+
+## Who is known not to have it at all.
+func lacking(row: Dictionary) -> Array:
+	return _people.keys().filter(func(id): return _people[id].mods != null and not row.versions.any(func(v): return id in v.who))
 
 
 func somebody_without() -> bool:
@@ -400,6 +415,8 @@ func _look_at_people() -> void:
 			one.mods = _mods if _packed != "!" else null
 			continue
 		var mark: String = line.mark_of(id, HAS)
+		if mark == "" and one.has:
+			one.since = _now         # their mods are being reloaded, so it's too early to ask them in chat
 		one.has = mark == RULES
 		one.other = mark != "" and mark != RULES
 		var raw: String = line.mark_of(id, MODS) if one.has else ""
@@ -626,17 +643,17 @@ func _more(id: int) -> int:
 	return left_out(_people[id].raw) if _people[id].has and _people[id].mods != null else 0
 
 
-# Not before it is known who has the companion and which mods they bring.
-func _somebody_unknown() -> bool:
-	return _people.keys().any(func(id): return _way(id) == "unknown")
-
-
 func _why_unreadable(id: int) -> String:
 	if _way(id) != "unreadable":
 		return ""
 	if _people[id].get("other", false):
 		return "newer" if int(line.mark_of(id, HAS)) > int(RULES) else "older"
 	return "many" if id == line.me() or _people[id].raw == "!" else "broken"
+
+
+# Not before it is known who has the companion and which mods they bring.
+func _somebody_unknown() -> bool:
+	return _people.keys().any(func(id): return _way(id) == "unknown")
 
 
 ## As long as somebody's mods can't be read, nobody can say yes to them.
