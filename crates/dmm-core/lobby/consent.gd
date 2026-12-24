@@ -232,11 +232,11 @@ func _find_rows() -> Array:
 
 
 ## For the pop-up: [{id, name, me, way, said}]. `way`: "popup", "chat", "unknown" (just came in),
-## "unreadable" (too many mods, or another version of these rules).
+## "unreadable", and then `why`: "many" mods, another "version" of these rules, or "broken".
 func people() -> Array:
 	var out := []
 	for id in _owner_first():
-		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id)})
+		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id), "why": _why_unreadable(id)})
 	return out
 
 
@@ -532,6 +532,14 @@ func _find_way(id: int) -> String:
 # Not before it is known who has the companion and which mods they bring.
 func _somebody_unknown() -> bool:
 	return _people.keys().any(func(id): return _way(id) == "unknown")
+
+
+func _why_unreadable(id: int) -> String:
+	if _way(id) != "unreadable":
+		return ""
+	if _people[id].get("other", false):
+		return "version"
+	return "many" if id == line.me() or _people[id].raw == "!" else "broken"
 
 
 # As long as somebody's mods can't be read, nobody can say yes to them.

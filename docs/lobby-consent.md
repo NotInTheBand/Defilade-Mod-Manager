@@ -139,12 +139,14 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 `dev/lobby/run.sh` plays whole matches with DefiladeSE and made-up copies of the game, also one from a lobby. The others need nothing
 from the game. `rules.gd` puts several made-up PCs in one lobby, `crowd.gd` lets people come and go at random and looks for
 anybody who is left without a question or an answer, and `window.tscn` runs the pop-up with a
-made-up lobby, mouse and keys, and saves pictures.
+made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same with somebody who clicks twice, has another
+menu open or a tiny window: add whatever a player found to break.
 
 ```
 godot --headless --path dev/consent --script rules.gd
 godot --headless --path dev/consent --script crowd.gd
 PICTURES=<folder> godot --path dev/consent window.tscn
+godot --path dev/consent clumsy.tscn
 ```
 
 ## Not tried yet
