@@ -155,7 +155,7 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 from the game. `rules.gd` puts several made-up PCs in one lobby, `crowd.gd` lets people come and go at random and looks for
 anybody who is left without a question or an answer, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same with somebody who clicks twice, has another
-menu open or a tiny window: add whatever a player found to break.
+menu open or a tiny window: add whatever a player found to break. `monkey.tscn` clicks at random, with another `SEED` each time.
 
 ```
 godot --headless --script dev/lobby/chat_consent.gd
@@ -165,9 +165,11 @@ godot --headless --path dev/consent --script rules.gd
 godot --headless --path dev/consent --script crowd.gd
 PICTURES=<folder> godot --path dev/consent window.tscn
 godot --path dev/consent clumsy.tscn
+SEED=5 godot --path dev/consent monkey.tscn
 ```
 
 ## Not tried yet
 
-The real game and Steam. To look at first: whether the small button lies over something of the game's lobby page, whether a
-quick match really stays without a question, and how fast Steam passes the marks on.
+Tried in the real game (24 December 2026) with one player and a made-up second one: the pop-up, its answers and the small
+button, which covers nothing of the game's page at 1600x900. Not tried: a second real player, other sizes of the window,
+whether a quick match really stays without a question, and how fast Steam passes the marks on.

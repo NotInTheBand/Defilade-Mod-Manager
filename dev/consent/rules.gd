@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 90
+const ALL := 94
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -45,6 +45,8 @@ func _init() -> void:
 	coming_back_with_chat()
 	many_come_in()
 	another_lobby()
+	no_at_the_wrong_moment()
+	mods_reloaded()
 	at_random()
 	a_mod_goes_and_comes_back()
 	# A mistake in here ends a test early without a word.
@@ -480,6 +482,34 @@ func another_lobby() -> void:
 	steam.data = {}
 	run(8)
 	ok("and in the next lobby that there is none", told.size() == 2 and told[1] == "")
+
+# They had agreed to both mods, one goes, they look again and say no, and at that moment it's back.
+func no_at_the_wrong_moment() -> void:
+	start([5, 3], {5: [mod("tanks"), mod("rain")], 3: []})
+	run(2)
+	says(3, true)
+	pcs[5].set_mods([mod("tanks")])
+	run(2)
+	var seen: String = pcs[3].question
+	pcs[5].set_mods([mod("tanks"), mod("rain")])
+	pcs[5].tick(now + 1)
+	ok("a no to a question that just changed isn't heard as a no to the new one", not pcs[3].answer(false, seen))
+	run(1)
+	ok("but it ends the yes from before", pcs[3].mine() != true)
+
+# "Reload mods" takes the companion away for a moment, with all it wrote.
+func mods_reloaded() -> void:
+	start([5, 3], {5: [mod("tanks")], 3: []})
+	run(20)
+	says(5, true)
+	says(3, true)
+	pcs.erase(3)
+	steam.data.erase(3)
+	run(2)
+	ok("somebody whose mods are being reloaded isn't asked in chat", pcs[5].chat_people().is_empty() and pcs[5].state() != "yes")
+	come(3, [])
+	run(2)
+	ok("they get the pop-up again, and nobody else does", pcs[3].asks_me() and pcs[5].mine() == true)
 
 # People come, go, change mods and answer. "yes" may only ever be there if everybody who is in said
 # yes to at least these mods, together in one question, since the last match and
