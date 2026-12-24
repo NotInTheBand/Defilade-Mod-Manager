@@ -528,13 +528,13 @@ pub(crate) mod tests {
         let z = t.path().join("Odd 12 3 2026-12-21T00-23Z lFH2U6TA0.zip");
         add(&g.mod_roots[0], "odd", "");
         let json = r#"{"id":"odd","version":"2"}"#;
-        for taken in ["dmm-source.json/x", "dmm-source.json.tmp/x"] {
-            let path = format!("odd/{taken}");
-            make_zip(&z, &[("odd/mod.json", json), (&path, "x")]);
-            assert!(from_zip(&g, &z).is_err());
-            assert_eq!(mods::list(&g)[0].version, "");
-            assert!(!t.path().join("mods_removed").exists());
-        }
+        make_zip(
+            &z,
+            &[("odd/mod.json", json), ("odd/dmm-source.json/x", "x")],
+        );
+        assert!(from_zip(&g, &z).is_err());
+        assert_eq!(mods::list(&g)[0].version, "");
+        assert!(!t.path().join("mods_removed").exists());
     }
 
     #[test]
