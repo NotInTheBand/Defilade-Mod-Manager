@@ -73,7 +73,7 @@ pub(crate) fn ctx<T>(r: std::io::Result<T>, what: impl std::fmt::Display) -> Res
             ErrorKind::ReadOnlyFilesystem => "nothing can be written to that drive.",
             // Windows also says this about a folder that something is using.
             ErrorKind::PermissionDenied => {
-                "the system didn't allow it. Close Defilade and any window that shows this folder, \
+                "the system didn't allow it. Close Defilade and any window that shows its folder, \
                  then try again. If it goes on, a virus scanner may be blocking the manager."
             }
             ErrorKind::ResourceBusy | ErrorKind::ExecutableFileBusy => IN_USE,
@@ -87,7 +87,7 @@ pub(crate) fn ctx<T>(r: std::io::Result<T>, what: impl std::fmt::Display) -> Res
     })
 }
 
-const IN_USE: &str = "another program is using it. Close Defilade and any window that shows this \
+const IN_USE: &str = "another program is using it. Close Defilade and any window that shows its \
                       folder, then try again.";
 
 #[test]
