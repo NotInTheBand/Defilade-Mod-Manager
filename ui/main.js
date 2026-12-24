@@ -508,6 +508,7 @@ function acceptedIn(name, what, yes) {
 }
 
 async function accepted(mods, what, yes) {
+  await waitForCheck();
   const risky = mods.filter((m) => unasked(checkOf(m)).length);
   if (!risky.length) return risky;
   const can = risky.map((m) => `${m.name}: The check found that ${unasked(checkOf(m)).map((f) => `it ${lowerFirst(canDo(f))}`).join("; ")}.`);

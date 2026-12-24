@@ -544,7 +544,8 @@ const tries = {
   },
   "a list doesn't turn on a mod with warnings unasked": async (t) => {
     await t.page.evaluate(() => closeGame());
-    await t.page.waitForFunction(() => checkOf(view.mods.find((m) => m.id === "night")));
+    // As right after the window opened.
+    await t.page.evaluate(() => { checks.mods = new Map(); checks.asked = ""; });
     await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT));
     await t.click("#paste-use");
     await t.has("#confirm-text", "Night Battles: The check found");
