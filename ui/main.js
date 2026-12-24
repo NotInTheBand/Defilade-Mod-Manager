@@ -257,7 +257,9 @@ const takeOutNow = (mod) => run(() => invoke("take_out", { key: keyOf(mod) }), (
 async function trust(mod) {
   // Looked at again either way, because it refuses a mod that changed since it was checked.
   checks.asked = "";
-  await invoke("trust_mod", { key: keyOf(mod), accepted: { [mod.id]: unasked(checkOf(mod)).map((f) => f.kind) } });
+  const found = checkOf(mod);
+  await invoke("trust_mod", { key: keyOf(mod), accepted: { [mod.id]: unasked(found).map((f) => f.kind) } });
+  if (found) found.trusted = true; // The new check takes a moment, and nobody should be asked twice.
 }
 
 async function removeMod(mod) {
@@ -289,16 +291,36 @@ async function switchPreset(name) {
     save = name !== current.name && answer !== "other";
   }
   closeMenus();
+  const risky = await acceptedIn(name, `Switch to ${name}`, "Switch");
+  if (!risky) return;
   await run(async () => {
+    for (const mod of risky) await trust(mod);
     if (save) await invoke("preset_save");
     await invoke("preset_switch", { name });
   });
 }
 
+// Asks once about all mods in a preset whose warnings weren't accepted yet, before a switch turns
+// them on. Returns those mods, or nothing if the person doesn't want to go on.
+async function acceptedIn(name, what, yes) {
+  const { mods } = view.presets.list.find((p) => p.name === name);
+  const risky = view.mods.filter((m) => mods.some((key) => sameKey(m, key)) && unasked(checkOf(m)).length);
+  if (!risky.length) return risky;
+  const can = risky.map((m) => `${m.name}: The check found that ${unasked(checkOf(m)).map((f) => `it ${lowerFirst(canDo(f))}`).join("; ")}.`);
+  const question = `${what}? ${risky.length === 1 ? "One mod in it needs" : `${risky.length} mods in it need`} a closer look:\n\n${can.join("\n")}\n\nOnly go on if you trust whoever made ${risky.length === 1 ? "it" : "them"}.`;
+  return (await ask(question, yes)) ? risky : null;
+}
+
 async function deletePreset(preset) {
   const next = view.presets.list.find((p) => p !== preset);
   const question = `Delete the preset ${preset.name}? Your mods stay installed.${preset.current ? ` This switches to ${next.name}.` : ""}`;
-  if (await ask(question, "Delete")) run(() => invoke("preset_delete", { name: preset.name }));
+  if (!(await ask(question, "Delete"))) return;
+  const risky = preset.current ? await acceptedIn(next.name, `Delete ${preset.name} and switch to ${next.name}`, "Delete and switch") : [];
+  if (!risky) return;
+  run(async () => {
+    for (const mod of risky) await trust(mod);
+    await invoke("preset_delete", { name: preset.name });
+  });
 }
 
 // ---- Saves ----
