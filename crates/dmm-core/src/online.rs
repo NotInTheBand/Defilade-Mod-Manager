@@ -12,6 +12,7 @@ use crate::{
     check::{self, Contents},
     game::Game,
     mods::{self, Mod},
+    notes,
 };
 use regex::Regex;
 use serde::Serialize;
@@ -182,6 +183,13 @@ pub fn look(dir: &Path) -> Record {
         let name = check::shown(dir, &path);
         // A link can point anywhere.
         let plain = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
+        if plain
+            && (is_from_a_mac(&path)
+                || is_from_git(&name, &path)
+                || path.parent() == Some(dir) && notes::is_ours(&name, &path))
+        {
+            continue;
+        }
         let Some(contents) = plain
             .then(|| check::contents(&path, path == entry).ok())
             .flatten()
@@ -192,7 +200,7 @@ pub fn look(dir: &Path) -> Record {
         };
         let why = match contents {
             Contents::Script(bytes) => {
-                part(&name, &Sha256::digest(&bytes));
+                part(&name, &without_returns(&bytes));
                 scripts.push((name, bytes));
                 continue;
             }
@@ -232,6 +240,42 @@ pub fn look(dir: &Path) -> Record {
         uses,
         unread,
     }
+}
+
+/// What a Mac leaves behind in folders, such as `._main.gd` on a USB stick. Known by how it starts and
+/// not only by its name, because a script can be called anything. Godot can't run one that starts so.
+fn is_from_a_mac(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let start: &[u8] = match &*name {
+        ".DS_Store" => b"\0\0\0\x01Bud1",
+        _ if name.starts_with("._") => b"\0\x05\x16\x07",
+        _ => return false,
+    };
+    let mut found = vec![0; start.len()];
+    fs::File::open(path).is_ok_and(|mut f| f.read_exact(&mut found).is_ok()) && found == start
+}
+
+/// The examples that git puts into every clone. One that holds something Godot could run counts.
+fn is_from_git(name: &str, path: &Path) -> bool {
+    name.starts_with(".git/hooks/")
+        && name.ends_with(".sample")
+        && fs::File::open(path).is_ok_and(|mut f| check::holds_code(&mut f).is_ok_and(|c| !c))
+}
+
+/// The fingerprint of a script, whether its lines end as on Windows or as everywhere else. The same
+/// mod comes with either, from Nexus Mods and from GitHub, and Godot reads both alike.
+fn without_returns(script: &[u8]) -> Vec<u8> {
+    let mut hash = Sha256::new();
+    for line in script.split_inclusive(|b| *b == b'\n') {
+        match line.strip_suffix(b"\r\n") {
+            Some(line) => {
+                hash.update(line);
+                hash.update(b"\n");
+            }
+            None => hash.update(line),
+        }
+    }
+    hash.finalize().to_vec()
 }
 
 /// The fingerprint of a file of any size.
@@ -1202,6 +1246,52 @@ func _begin():
         }
         write(t.path(), &start);
         assert_eq!(print(), first);
+    }
+
+    /// What computers leave behind in folders isn't a difference between two players.
+    #[test]
+    fn the_print_is_the_same_on_every_system() {
+        let t = tempfile::tempdir().unwrap();
+        write(
+            t.path(),
+            &[("mod.json", r#"{"id":"a"}"#), ("main.gd", "extends Node\n")],
+        );
+        let first = look(t.path());
+        // How a Mac keeps what a USB stick or a Windows drive has no place for.
+        let fork = "\0\x05\x16\x07\0\x02\0\0Mac OS X        \0\x02var x = 1";
+        write(
+            t.path(),
+            &[
+                ("._main.gd", fork),
+                ("._mod.json", fork),
+                (".DS_Store", "\0\0\0\x01Bud1var a = 1"),
+                ("desktop.ini", "[.ShellClassInfo]"),
+            ],
+        );
+        assert_eq!(look(t.path()), first);
+        // Our notes for whoever makes this mod. Packing leaves them out, so nobody else has them.
+        write(t.path(), &[("DEFILADE.md", notes::GUIDE)]);
+        assert_eq!(look(t.path()), first);
+        // From GitHub, with a clone's own files and the line ends of Windows.
+        let hook = "#!/bin/sh\nexec true\n";
+        write(
+            t.path(),
+            &[
+                ("main.gd", "extends Node\r\n"),
+                (".git/hooks/pre-push.sample", hook),
+            ],
+        );
+        assert_eq!(look(t.path()), first);
+        // A script that only has such a name is one.
+        for name in ["._main.gd", ".git/hooks/pre-push.sample"] {
+            write(t.path(), &[(name, "func a():\n\tpass\n")]);
+            assert_ne!(look(t.path()).print, first.print, "{name}");
+            fs::remove_file(t.path().join(name)).unwrap();
+            assert_eq!(look(t.path()).print, first.print);
+        }
+        // Only the end of a line. In the middle of one, it is part of the script.
+        write(t.path(), &[("main.gd", "extends\r Node\n")]);
+        assert_ne!(look(t.path()).print, first.print);
     }
 
     #[test]
