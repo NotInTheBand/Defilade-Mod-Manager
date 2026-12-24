@@ -9,6 +9,7 @@ const nothingToGet = () => ({ title: "", list: [], shown: [], opened: new Set(),
   otherFiles: new Set(), // Ids of mods whose version is right and files aren't, if the game says so.
   stuck: new Set(), // Ids of mods that the game didn't let go.
   tried: new Set(), // Files that were added already.
+  misled: new Set(), // Ids of mods whose page gave another mod.
   closed: new Map(), // Page numbers to why Nexus Mods doesn't offer them any more.
   waiting: [], unfinished: 0, mark: "" }); // What was found in the downloads folder.
 let getting = nothingToGet();
@@ -127,12 +128,12 @@ const waitingFor = (item) => {
 const waitingFiles = () => (canAddNow() ? [...new Set(getting.list.map(waitingFor).filter(Boolean).map((f) => f.path))] : []);
 
 let opening = 0;
-async function openToGet(item) {
+async function openToGet(item, byName = false) {
   // A second click of an impatient double click would open the next page.
   if (Date.now() - opening < 700) return;
   opening = Date.now();
   getting.note = "";
-  const search = !item.page || getting.closed.has(item.page);
+  const search = byName || !item.page || getting.closed.has(item.page);
   try {
     await (search ? invoke("find_on_nexus", { name: item.name }) : invoke("open_need_page", { page: item.page, files: true }));
     getting.opened.add(item.id);
@@ -148,7 +149,10 @@ function openButton(item) {
   const search = !item.page || getting.closed.has(item.page);
   const open = button(`get ${item.id}`, "", () => openToGet(item), search ? "Search Nexus Mods" : "Open its page");
   open.setAttribute("aria-label", `${open.textContent}: ${item.name}`);
-  return open;
+  if (search || !getting.misled.has(item.id)) return [open];
+  const find = button(`find ${item.id}`, "", () => openToGet(item, true), "Search");
+  find.setAttribute("aria-label", `Search Nexus Mods: ${item.name}`);
+  return [find, open];
 }
 
 function missingRow(item) {
@@ -159,7 +163,7 @@ function missingRow(item) {
     file ? (item.version && plainVersion(file.version) !== plainVersion(item.version) ? `${file.version || "another version"} is downloaded` : "downloaded")
       : getting.opened.has(item.id) && "page opened"].filter(Boolean).join(", ");
   return el("li", "", icon(getting.closed.has(item.page) ? "warn" : "get"),
-    el("span", "", item.name, about && el("small", "", about)), openButton(item));
+    el("span", "", item.name, about && el("small", "", about)), ...openButton(item));
 }
 
 function hereRow(item, mod) {
@@ -175,7 +179,7 @@ function hereRow(item, mod) {
     : view.live_problem ? "Needs a restart"
     : other ? "Off" : "Ready to load";
   return el("li", other ? "" : "got", icon(other ? "warn" : "tick"),
-    el("span", "", mod.name, about && el("small", "", about)), el("span", "muted", state), other && openButton(item));
+    el("span", "", mod.name, about && el("small", "", about)), el("span", "muted", state), ...(other ? openButton(item) : []));
 }
 
 // Several names in one sentence.
@@ -296,7 +300,7 @@ function drawMissing() {
   $("missing-out").textContent = `Take out ${count(notListed().length, "mod")} not on the list`;
   const next = nextToGet();
   $("missing-next").hidden = !next;
-  if (next) $("missing-next").textContent = !next.page ? "Search Nexus Mods" : getting.opened.size ? "Open next page" : "Open first page";
+  if (next) $("missing-next").textContent = !next.page ? "Search Nexus Mods" : getting.opened.has(next.id) ? "Open the page again" : getting.opened.size ? "Open next page" : "Open first page";
   $("missing-next").classList.toggle("primary", !files.length && !$("missing-on").matches(".primary:not([hidden])") && !$("missing-use").matches(".primary:not([hidden])"));
   $("missing-close").textContent = left ? "Later" : "Close";
   drawResume();
@@ -323,6 +327,10 @@ async function addToMissing(getPaths) {
     getting.tried.add(m.path);
   }
   const extra = added.filter((m) => !getting.list.some((i) => i.id === m.id)).map((m) => m.name);
+  // The link in a list can be wrong, and a page can have files of several mods.
+  const from = (name) => view.mods.find((m) => m.name === name)?.source?.mod_id;
+  const misled = toGet().filter((i) => i.page && extra.some((name) => from(name) === i.page));
+  for (const i of misled) getting.misled.add(i.id);
   // What the usual way says about turning mods on doesn't fit here, but its problems do.
   const failed = $("message").classList.contains("error") && $("message-text").textContent;
   // Also the old one, if the new one couldn't be added.
@@ -331,6 +339,7 @@ async function addToMissing(getPaths) {
     failed, ...stays,
     !failed && added.length && `Added ${someOf(added.map((m) => m.name))}.`,
     extra.length && `${areFew(extra, "isn't", "aren't")} on the list, so ${extra.length === 1 ? "it stays" : "they stay"} off.`,
+    misled.length && `The page for ${named(misled.map((i) => i.name))} gave another mod. Look for another file there, or search for the name.`,
   ].filter(Boolean).join(" ");
   say("");
   getting.mark = ""; // Some files may not count any more.

@@ -49,6 +49,26 @@ const tries = {
     await t.click("#missing-close");
     await t.hidden("#get-link");
   },
+  "a list without its first line still counts": async (t) => {
+    await t.paste(listOf("Lobby of Ann", ROADS, SMOKE).split("\n").slice(2, 4).join("\n"));
+    await t.has("#paste-summary", "need to download");
+  },
+  "a page that gives another mod isn't the end": async (t) => {
+    await t.paste(listOf("Lobby of Ann", ROADS));
+    await t.use();
+    await t.click("#missing-next");
+    await t.page.evaluate(() => { window.pageOf = { fog: 57 }; });
+    await t.drop("fog@1.3");
+    await t.confirmReview();
+    await t.has("#missing-note", "isn't on the list");
+    await t.has("#missing-note", "gave another mod");
+    await t.has("#missing-next", "Open the page again");
+    await t.page.waitForTimeout(700); // For a double click.
+    await t.picture("another-mod");
+    await t.click("[data-focus='find roads']");
+    await t.page.waitForTimeout(100);
+    t.is((await t.calls("find_on_nexus")).length, 1);
+  },
   "a double click opens one page": async (t) => {
     await t.paste(listOf("Lobby of Ann", ROADS, SMOKE));
     await t.use();

@@ -333,7 +333,7 @@ const commands = {
       if (!version) continue;
       if (now && running && now.active_folder) throw `Close Defilade to update "${now.name}". The game may be using it.`;
       if (now) now.version = version;
-      else mods.push(mod(id, listed[id]?.name ?? id, version, "Osprey9", "", [], { active_folder: false }));
+      else mods.push(mod(id, listed[id]?.name ?? id, version, "Osprey9", "", [], { active_folder: false, ...(window.pageOf?.[id] && { source: { mod_id: window.pageOf[id], size: 1 } }) }));
     }
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);

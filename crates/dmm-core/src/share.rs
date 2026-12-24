@@ -126,7 +126,10 @@ pub fn read(text: &str) -> Result<List> {
         // Quoted messages start with ">".
         let line = line.trim_start_matches(|c: char| c == '>' || c == '`' || c.is_whitespace());
         if let Some(rest) = line.strip_prefix(TITLE) {
-            title = title.or_else(|| read_title(rest));
+            // Somebody who copies a whole chat means the last list in it.
+            title = read_title(rest);
+            items.clear();
+            lines = 0;
         } else if let Some(item) = read_item(line) {
             lines += 1;
             let known = items.iter().any(|i| i.id == item.id);
@@ -207,6 +210,24 @@ pub(crate) fn same_version(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_list_of_a_chat_counts() {
+        let list = |name: &str, version: &str| {
+            format!("```\nDefilade mod list \"{name}\": 2 mods, in load order\n1. Rain | {version} | rain | no link\n2. Fog | 1 | fog{version} | no link\n```\n")
+        };
+        let chat = format!(
+            "Ann: here\n{}Bo: no, this\n{}thanks",
+            list("Old", "1"),
+            list("New", "2")
+        );
+        let read = read(&chat).unwrap();
+        assert_eq!(
+            (read.name.as_str(), read.items.len(), read.lost),
+            ("New", 2, 0)
+        );
+        assert_eq!(read.items[0].version, "2");
+    }
 
     fn item(id: &str, name: &str, version: &str, mod_id: Option<u32>) -> Item {
         Item {

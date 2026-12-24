@@ -1659,7 +1659,7 @@ document.addEventListener("paste", (e) => {
     getting.note = what;
     keepFocus(drawMissing);
   };
-  if (!text.includes("Defilade mod list")) {
+  if (!text.includes("Defilade mod list") && !/^\D{0,3}\d+\. .+ \| .* \| .+ \| (no link|#\d|(https:\/\/)?(www\.)?nexusmods\.com)/m.test(text)) {
     if (field || open.includes("paste")) return;
     if (e.clipboardData?.files.length) tell("To add a mod, drag its file onto this window.");
     else if (text.trim()) tell("What you copied isn't a mod list. Copy the list again, then come straight back and paste it.");
