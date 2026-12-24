@@ -26,7 +26,7 @@ const MOST_KNOWN := 200
 const MOST_ANSWERS := 50
 const FILLING := 5.0                  # after somebody came in, others may be right behind them
 const FILLING_MOST := 15.0
-const FOR_ROUND := 2.0                # so long whoever comes in as the asker waits for the round of the one before
+const FOR_ROUND := 1.5                # so long whoever comes in as the asker waits for the round of the one before
 
 var line                             # lobby_line.gd
 var question := ""                   # code of what is asked now, "" if there is nothing to ask

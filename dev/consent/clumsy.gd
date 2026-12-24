@@ -26,6 +26,7 @@ func run() -> void:
 func enter(number: int) -> void:
 	lobby.lobby = 0
 	await wait(0.6)
+	lobby.link.data.clear()          # Steam keeps them for one lobby only.
 	lobby.lobby = number
 	theirs.look()
 	await until(func(): return page.is_open(), 4.0)
