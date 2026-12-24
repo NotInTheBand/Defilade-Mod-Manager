@@ -1103,6 +1103,82 @@ mod tests {
         assert!(!view.edited && view.gone.is_empty());
     }
 
+    /// Lists of friends come and go, and mods are switched in between, in any order.
+    #[test]
+    fn no_order_of_lists_changes_a_preset_of_the_player() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b", "c", "d"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        let file = t.path().join("presets.json");
+        let ids = |p: &Preset| -> Vec<(String, bool)> {
+            p.mods.iter().map(|m| (m.id.clone(), m.on)).collect()
+        };
+        let mut seed = 5u32;
+        let mut pick = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize % n
+        };
+        let mut p = Presets::read(&file, &mods::list(&g)).unwrap();
+        let mut mine = ids(&p.list[0]);
+        let mut kept = None;
+        for step in 0..400 {
+            let on: Vec<&str> = ["a", "b", "c", "d", "x"]
+                .into_iter()
+                .filter(|_| pick(2) == 0)
+                .collect();
+            let lines: Vec<String> = (on.iter().enumerate())
+                .map(|(i, id)| format!("{}. {id} | 1 | {id} | #7", i + 1))
+                .collect();
+            let list = share::read(&lines.join("\n"));
+            let any = p.list[pick(p.list.len())].name.clone();
+            let now = mods::list(&g);
+            match pick(7) {
+                0 | 1 if list.is_ok() => {
+                    let list = list.unwrap();
+                    let name = p.preview(list.clone(), &now).name;
+                    kept = p
+                        .keep_list(&name, list, kept.as_deref())
+                        .ok()
+                        .map(|k| k.name);
+                }
+                2 if list.is_ok() => {
+                    let shown = p.preview(list.clone().unwrap(), &now);
+                    let instead = shown.earlier.filter(|_| pick(2) == 0);
+                    let _ = p.add_list(&shown.name, list.unwrap(), instead.as_deref(), &g);
+                }
+                3 => p.switch(&any, &g).unwrap(),
+                4 if any != "Default" => p.delete(&any, &g).unwrap(),
+                5 => {
+                    let m = &now[pick(now.len())];
+                    mods::set_enabled(&g, m.root, &m.entry, m.active_folder, !m.enabled).unwrap();
+                }
+                6 if any != "Default" => {
+                    let _ = p.rename(&any, &format!("Mine {}", pick(5)));
+                }
+                _ => {
+                    p.save(&g).unwrap();
+                    if p.list[p.current].name == "Default" {
+                        mine = ids(&p.list[p.current]);
+                    }
+                }
+            }
+            p.write(&file, &g).unwrap();
+            p = Presets::read(&file, &mods::list(&g)).unwrap();
+            let own = p.list.iter().find(|p| p.name == "Default").unwrap();
+            assert_eq!(ids(own), mine, "step {step}");
+            let mut names: Vec<_> = p.list.iter().map(|p| p.name.to_lowercase()).collect();
+            names.sort();
+            names.dedup();
+            assert_eq!(names.len(), p.list.len(), "step {step}");
+            assert!(p.current < p.list.len());
+            assert_eq!(mods::list(&g).len(), 4, "step {step}");
+        }
+    }
+
     #[test]
     fn a_newer_list_of_the_same_lobby_replaces_the_one_before() {
         let t = tempfile::tempdir().unwrap();
