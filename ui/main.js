@@ -1982,6 +1982,7 @@ function withoutMods() {
   return { missing: " without mods, because DefiladeSE isn't installed", needs_reinstall: " without mods, because part of DefiladeSE is missing" }[view.extender] ?? "";
 }
 
+const askWithoutCopy = (problem) => ask(`${problem.replace(/\.?$/, ".")} If a mod spoils them while you play, the manager can't put them back as they are now.`, "Start without a copy");
 // The same as in session.rs.
 const NOT_COPIED = "Your saves weren't copied.";
 async function start(first = async () => {}) {
@@ -2011,7 +2012,7 @@ async function start(first = async () => {}) {
   });
   await play(true);
   if (!notCopied) return;
-  if (await ask(`${notCopied.replace(/\.?$/, ".")} If a mod spoils them while you play, the manager can't put them back as they are now.`, "Start without a copy")) await play(false);
+  if (await askWithoutCopy(notCopied)) await play(false);
   else say(notCopied, true);
 }
 $("play").onclick = () => start();
