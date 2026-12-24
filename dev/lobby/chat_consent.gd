@@ -896,3 +896,14 @@ func test_says_hello_and_asks() -> void:
 	line(BOB, "what")
 	wait(8)
 	same(ours().size(), 3, "that was for Ann")
+
+
+func test_back_to_english() -> void:
+	ask()
+	line(BOB, "qué?")
+	wait(25)
+	check("¿Aceptas" in ours()[-1], ours()[-1])
+	line(BOB, "just kidding, what is this")
+	line(BOB, "what mods?")
+	wait(10)
+	check(ours()[-1].begins_with("[Mods] Bob: [Y] they"), ours()[-1])

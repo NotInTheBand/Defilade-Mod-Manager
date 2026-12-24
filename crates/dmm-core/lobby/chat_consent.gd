@@ -129,6 +129,7 @@ const ANSWERING := ["if", "say", "type", "pres", "mean", "means"]
 const HOW := ["type", "answer", "pres"]
 const MARKS := ".,!()[]{}<>*\"“”„«»:;-_/\\~|+=…！。、，「」【】"
 
+const ENGLISH := ["the", "what", "whats", "is", "you", "i", "im", "to", "dont", "please", "this", "are", "do", "why", "yes", "how", "who", "with", "lets", "need", "we"]
 # The question in the language somebody writes in, for whoever hasn't answered the English one clearly.
 const LANGUAGES := {
 	"de": ["ist,das,aber,und,wir,auch,nein,klar,einverstanden,welche,nicht,ich,bitte,danke,kein,keine,warum,ohne", "Dürfen diese Mods an sein: %s? Tippe [Y] für ja, [N] für nein."],
@@ -253,6 +254,8 @@ func heard(id: int, text: String) -> void:
 		return
 	if line.lang != "":
 		p.lang = line.lang
+	elif Array(clean(text, LONGEST).to_lower().replace("?", " ").replace("'", "").replace(",", " ").split(" ", false)).any(func(w: String) -> bool: return w in ENGLISH):
+		p.lang = ""                  # one "que?" was a joke
 	if _code != "" and _asked(p):
 		if not line.says in ["yes", "no"] and p.said == "" and _mods.size() > 1 and _is_part(text):
 			p.part = true
