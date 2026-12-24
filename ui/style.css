@@ -116,6 +116,8 @@ thead th { position: sticky; top: 0; z-index: 1; height: 28px; font-size: 12px; 
 .c-version { width: 12%; } .c-author { width: 16%; } .c-status { width: 18%; }
 .narrow .c-version, .narrow .c-author { display: none; }
 .narrow .c-on { width: 13%; } .narrow .c-order { width: 15%; } .narrow .c-status { width: 27%; }
+/* Room for the box and the word On, however small the window is. */
+@media (max-width: 880px) { .c-on, .narrow .c-on { width: 62px; } }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: #1f2227; }
 tbody tr.off { color: var(--off); }
@@ -498,14 +500,12 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .tag:hover:enabled { background: var(--tag-bg); border-color: var(--tag-icon); }
 .tag svg { width: 12px; height: 12px; stroke-width: 2.2; }
 .tag:focus-visible { outline-offset: 1px; }
-/* Only the picture where nobody has said, because that is most mods, and where there is no room. */
 .tag.unsure { color: var(--tag-icon); background: none; border-style: dashed; }
-.tag.unsure, .narrow .tag { width: 24px; padding: 0; }
-.tag.unsure span, .narrow .tag span { display: none; }
-/* The mod's name goes first. */
-@container (max-width: 420px) {
-  .tag:not(.unsure) ~ .tag { width: 24px; padding: 0; }
-  .tag:not(.unsure) ~ .tag span { display: none; }
+/* Words where there is room, because an icon alone has to be learned. The mod's name goes first,
+   and what somebody has said goes before what nobody has, because that is most mods. */
+@container (max-width: 440px) {
+  .tag.unsure, .tag:not(.unsure) ~ .tag { width: 24px; padding: 0; }
+  .tag.unsure span, .tag:not(.unsure) ~ .tag span { display: none; }
 }
 @container (max-width: 290px) {
   .tag { width: 24px; padding: 0; }
