@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 65
+const ALL := 70
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -11,6 +11,7 @@ class Line:                          # what lobby_line.gd is for one PC
 	func lobby() -> int: return steam.lobby if steam.people.has(id) else 0
 	func me() -> int: return id
 	func owner() -> int: return steam.owner
+	func next_host() -> int: return steam.get("host", steam.owner)
 	func phase() -> String: return steam.phase
 	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": steam.people[p]})
 	func mark_of(who: int, key: String) -> String: return steam.data.get(who, {}).get(key, "")
@@ -41,6 +42,7 @@ func _init() -> void:
 	asker_comes_back()
 	match_is_over()
 	a_file_changes()
+	runs_elsewhere()
 	at_random()
 	# A mistake in here ends a test early without a word.
 	if done != ALL:
@@ -271,6 +273,28 @@ func different_labels() -> void:
 	says(5, true)
 	says(3, true)
 	ok("needed by everyone and nobody said are treated alike", runs.call(5) == ["maps"] and runs.call(3) == ["maps"])
+
+# The game may run the match on another player's PC than the owner's.
+func runs_elsewhere() -> void:
+	start([5, 3, 8], {5: [mod("tanks")], 3: []})
+	run(8)
+	ok("the owner's PC runs the match", pcs[5].runs_on() == {"id": 5, "name": "Player 5", "me": true, "can": true} and pcs[5].i_lead() and not pcs[3].i_lead())
+	for p in [5, 3]:
+		says(p, true)
+	var heard := []
+	pcs[5].changed.connect(func(): heard.append(1))
+	steam.host = 3
+	run(1)
+	ok("another PC is news, but no reason to ask again", heard.size() == 1 and pcs[5].runs_on().id == 3 and pcs[5].mine() == true)
+	steam.host = 8
+	run(1)
+	ok("somebody without the companion can't run mods", pcs[5].runs_on().can == false and pcs[3].runs_on().can == false)
+	go(8)
+	run(1)
+	ok("somebody who left runs nothing", pcs[5].runs_on() == null)
+	steam.erase("host")
+	run(1)
+	ok("back to the owner", pcs[3].runs_on().id == 5)
 
 func asker_comes_back() -> void:
 	start([5, 3, 8], {5: [mod("tanks")], 3: []})

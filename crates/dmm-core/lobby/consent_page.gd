@@ -40,6 +40,7 @@ var _list: VBoxContainer
 var _scroll: ScrollContainer
 var _who: VBoxContainer
 var _news: Label
+var _where: Label                    # what is in the way on the PC that runs the match
 var _catch_up: Button
 var _yes: Button
 var _no: Button
@@ -181,6 +182,9 @@ func _update_chip() -> void:
 		"yes":
 			text = "Mods: everyone agreed"
 			colour = GOOD
+			if _in_the_way() != "":
+				text = "Mods: everyone agreed, but they can't be on yet"
+				colour = WARN
 		"no":
 			text = "Mods stay off in this match"
 		"wait":
@@ -190,6 +194,8 @@ func _update_chip() -> void:
 			else:
 				var waiting := people.filter(func(p): return p.said == null).size()
 				text = "Mods: waiting for %s" % ("1 player" if waiting == 1 else "%d players" % waiting)
+				if consent.i_lead():
+					text += ". START now leaves them off"
 	_chip.text = text
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)
@@ -204,6 +210,8 @@ func _fill() -> void:
 		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play."
 	else:
 		_about.text = "There is nothing to decide right now."
+	_where.text = _in_the_way()
+	_where.visible = _where.text != ""
 	_clear(_list)
 	var people: Array = consent.people()
 	var names := {}
@@ -230,6 +238,19 @@ func _fill() -> void:
 	_no.visible = asks and said != false
 	_later.text = "DECIDE LATER" if asks and said == null else "CLOSE"
 	_fit.call_deferred()
+
+
+# The match may run on another PC than that of the player who opened the lobby. Without the
+# companion there, nothing comes on, and nobody would know why.
+func _in_the_way() -> String:
+	var on = consent.runs_on()
+	if consent.question == "" or on == null or on.can:
+		return ""
+	return "The match is set to run on %s's PC. They play without the mod manager, so the mods would stay off. %s" % [on.name, _runs_on_advice()]
+
+
+func _runs_on_advice() -> String:
+	return "%s can change that with \"Runs on\" in the lobby." % ("You" if consent.i_lead() else consent.leader())
 
 
 func _fit() -> void:
@@ -277,6 +298,9 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 	for v in row.versions:
 		have.append(_who_has(v.who, names) + (" version " + v.version if v.version != "" else " it"))
 	out.add_child(_wrapped("; ".join(have) + ".", 13, FAINT))
+	var on = consent.runs_on()
+	if row.kind == "host" and row.asks > 0 and on != null and on.can and not row.versions.any(func(v): return on.id in v.who):
+		out.add_child(_wrapped("The match is set to run on %s, which doesn't have it, so it won't run. %s" % ["your PC" if on.me else on.name + "'s PC", _runs_on_advice()], 13, WARN))
 	if row.versions.size() > 1:
 		out.add_child(_wrapped("The files differ between players." + (" It stays off until they are the same." if row.kind in ["", "everyone"] else ""), 13, WARN))
 	elif not row.here and row.kind in ["", "everyone"] and row.asks > 0:
@@ -355,6 +379,8 @@ func _build() -> void:
 	all.add_child(_about)
 	_news = _wrapped("", 14, GOLD)
 	all.add_child(_news)
+	_where = _wrapped("", 14, WARN)
+	all.add_child(_where)
 	all.add_child(_rule())
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

@@ -8,7 +8,8 @@ extends RefCounted
 const LOBBY := "res://scripts/core/net_lobby.gd"
 const DOOR := "res://scripts/core/lobby_door.gd"
 const QUICK := "res://scripts/core/quick_match.gd"
-const NEEDS := ["link", "lobby", "owner_id", "members", "state", "lines"]
+const HOSTING := "res://scripts/core/lobby_host.gd"
+const NEEDS := ["link", "lobby", "owner_id", "host_id", "members", "state", "lines"]
 const LINK_NEEDS := ["my_id"]
 const LINK_CALLS := ["member_data", "set_member_data", "lobby_data"]
 const SIGN := "[Mods] "              # what the companion's lines in chat begin with
@@ -21,6 +22,7 @@ var _lb: Node
 var _link: Node
 var _door: Script
 var _quick: Script
+var _hosting: Script
 var _hiding := false
 
 
@@ -37,6 +39,10 @@ func find() -> bool:
 		return false                 # not there yet, or no Steam
 	_door = load(DOOR) if ResourceLoader.exists(DOOR) else null
 	_quick = load(QUICK) if ResourceLoader.exists(QUICK) else null
+	# Only for telling people beforehand, so nothing stops without it.
+	_hosting = load(HOSTING) if ResourceLoader.exists(HOSTING) else null
+	if _hosting != null and not _hosting.get_script_method_list().any(func(m): return m.name == "chosen"):
+		_hosting = null
 	for name in NEEDS:
 		if not name in lb:
 			problem = "net_lobby.gd: " + name
@@ -84,6 +90,23 @@ func me() -> int:
 
 func owner() -> int:
 	return int(_lb.owner_id) if is_instance_valid(_lb) else 0
+
+
+## On whose PC the match runs, or ran last. The owner opened the lobby and presses START, but the
+## game may run the match on another player's PC: the one the owner chose with "Runs on", or by
+## itself a clearly faster one.
+func host() -> int:
+	if not is_instance_valid(_lb):
+		return 0
+	return int(_lb.host_id) if int(_lb.host_id) != 0 else owner()
+
+
+## The same for the next match, as the lobby is set now.
+func next_host() -> int:
+	if _hosting == null or lobby() == 0:
+		return owner()
+	var said = _hosting.chosen(_lb)
+	return said if said is int and said != 0 else owner()
 
 
 func people() -> Array:

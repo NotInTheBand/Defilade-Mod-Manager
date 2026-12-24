@@ -8,6 +8,7 @@ static var i = null
 var link: Node
 var lobby := 0
 var owner_id := 0
+var host_id := 0
 var members := {}
 var state := "open"
 var lines := []

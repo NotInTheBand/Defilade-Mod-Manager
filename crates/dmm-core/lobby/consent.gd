@@ -33,6 +33,7 @@ var _now := 0.0
 var _next := 0.0
 var _people := {}                    # id -> {name, since, has, raw, mods: Array or null}
 var _asker := 0
+var _host := 0                       # on whose PC the next match runs, as the lobby is set now
 var _round := ""
 var _ran := false                    # a match really began in this round
 var _known := {}                     # code -> {round, people: {id: true}, mods: {key: true}}
@@ -183,6 +184,24 @@ func people() -> Array:
 	return out
 
 
+## On whose PC the next match runs, as the lobby is set now: {id, name, me, can}. `can` is false if
+## that player has no companion: then nobody's mods come on, whatever everybody said. Null if unknown.
+func runs_on() -> Variant:
+	if not _people.has(_host):
+		return null
+	return {"id": _host, "name": _people[_host].name, "me": _host == line.me(), "can": _way(_host) != "chat"}
+
+
+## Whether this player opened the lobby, presses START and can change where the match runs.
+func i_lead() -> bool:
+	return _lobby != 0 and line.owner() == line.me()
+
+
+## Who does.
+func leader() -> String:
+	return _people[line.owner()].name if _people.has(line.owner()) else ""
+
+
 # --- For the chat -------------------------------------------------------------------------------
 
 func i_am_asker() -> bool:
@@ -228,6 +247,7 @@ func look() -> void:
 	line.set_mark(HAS, RULES)
 	line.set_mark(MODS, pack(_mods))
 	_look_at_people()
+	_host = line.next_host()
 	_find_asker()
 	if _asker != line.me():
 		_chat = {}                   # whoever asks now hears the answers, also when somebody changes their mind
@@ -385,7 +405,7 @@ func _write() -> void:
 
 
 func _tell() -> void:
-	var now := JSON.stringify([_lobby, question, _asker, line.phase() if _lobby != 0 else "", rows(), people()] if _lobby != 0 else [])
+	var now := JSON.stringify([_lobby, question, _asker, _host, line.owner(), line.phase() if _lobby != 0 else "", rows(), people()] if _lobby != 0 else [])
 	if now != _seen:
 		_seen = now
 		changed.emit()

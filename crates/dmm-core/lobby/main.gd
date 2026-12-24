@@ -249,7 +249,8 @@ func _where() -> String:
 	if lobby.get("lobby") != 0:
 		if _asking == null or _asking.line.lobby() == 0:
 			return "far"
-		var leads: bool = _asking.line.owner() == _asking.line.me()
+		# Not the lobby's owner: the game may run the match on another player's PC.
+		var leads: bool = _asking.line.host() == _asking.line.me()
 		if role == HOST:
 			return "window" if leads and session.get("clients") is Dictionary else "far"
 		if role != CLIENT:
@@ -423,7 +424,7 @@ func _in_lobby(now: int) -> void:
 			verdict = {"said": "wait", "why": "Somebody came in who wasn't asked." if _was_good else "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _mods, others)
 			if shape.ends_with("true"):
 				verdict = {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
-			if verdict["said"] == "good" and others.any(func(o): return o["number"] != _asking.line.owner() and _asking.line.mark_of(o["number"], OUTCOME) == "bad"):
+			if verdict["said"] == "good" and others.any(func(o): return o["number"] != _asking.line.host() and _asking.line.mark_of(o["number"], OUTCOME) == "bad"):
 				verdict = {"said": "bad", "why": "They stay off in another player's game."}
 			if not leads and verdict["said"] == "good":
 				verdict = _as_host_says(others, verdict)
@@ -460,9 +461,9 @@ func _keep_out(verdict: Dictionary, why: String) -> void:
 
 # The host's word counts too, so that a mod never runs at one player and not at the other.
 func _as_host_says(others: Array, verdict: Dictionary) -> Dictionary:
-	var host: int = _asking.line.owner()
+	var host: int = _asking.line.host()
 	if not others.any(func(o): return o["number"] == host and o["mods"] is Dictionary):
-		return {"said": "bad", "why": "The host doesn't have \"Allow Multiplayer Mods\" on."}
+		return {"said": "bad", "why": "The match runs on the PC of a player who doesn't have \"Allow Multiplayer Mods\" on."}
 	match _asking.line.mark_of(host, OUTCOME):
 		"good":
 			return verdict

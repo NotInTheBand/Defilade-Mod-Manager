@@ -26,6 +26,7 @@ class Line: # The host's PC.
 	func lobby() -> int: return lb.lobby
 	func me() -> int: return HOST
 	func owner() -> int: return lb.owner_id
+	func next_host() -> int: return lb.owner_id
 	func phase() -> String: return lb.state
 	func people() -> Array: return lb.members.keys().map(func(p): return {"id": p, "name": lb.members[p].name})
 	func mark_of(who: int, key: String) -> String: return link.data.get(who, {}).get(key, "")

@@ -21,6 +21,7 @@ const WORF := 30
 const LINK := preload("res://scripts/core/steam_link.gd")
 const LOBBY := preload("res://scripts/core/net_lobby.gd")
 const DOOR := preload("res://scripts/core/lobby_door.gd")
+const HOSTING := preload("res://scripts/core/lobby_host.gd")
 const QUICK := preload("res://scripts/core/quick_match.gd")
 
 var api := Api.new()
@@ -43,6 +44,7 @@ class Line:                          # Ana's PC, on the same made-up Steam
 	func lobby() -> int: return lb.lobby
 	func me() -> int: return id
 	func owner() -> int: return lb.owner_id
+	func next_host() -> int: return lb.owner_id
 	func phase() -> String: return lb.state
 	func people() -> Array: return lb.members.keys().map(func(p): return {"id": p, "name": lb.members[p].name})
 	func mark_of(who: int, key: String) -> String: return link.data.get(who, {}).get(key, "")
@@ -145,6 +147,30 @@ func _ready() -> void:
 	await wait(0.3)
 	ok("with keys alone", asking.consent.mine() == true)
 
+	# The game may run the match on another player's PC than the owner's.
+	HOSTING.who = WORF
+	await wait(0.5)
+	await click(page._chip)
+	await wait(1)
+	ok("it says that the match would run at somebody without the manager", page._where.visible and "Worf's PC" in page._where.text and "Ana can change that" in page._where.text)
+	await picture("10-runs-on-another-pc")
+	HOSTING.who = ME
+	await wait(0.5)
+	ok("and stops saying it", not page._where.visible)
+	theirs.set_mods([mod("cheats", "More Supplies", "1", "host", 1), mod("tanks", "More Tanks", "1.4", "host", 1)])
+	await wait(1)
+	await picture("11-host-only-elsewhere")
+	ok("a mod for the host that the running PC lacks is marked", _says("run on your PC, which doesn't have it"))
+	HOSTING.who = 0
+	await wait(1)
+	ok("and not where it is", not _says("which doesn't have it"))
+	lobby.owner_id = ME
+	await wait(1.9)
+	await click(page._yes)
+	await wait(0.5)
+	ok("the host hears what START does now", page._chip.text.ends_with("START now leaves them off"))
+	await picture("12-host-waits")
+
 	await click(page._chip)
 	lobby.state = "starting"
 	await wait(0.4)
@@ -198,6 +224,9 @@ func ok(what: String, good: bool) -> void:
 	if not good:
 		failed += 1
 	print(("ok      " if good else "FAILED  ") + what)
+
+func _says(text: String) -> bool:
+	return page._list.find_children("*", "Label", true, false).any(func(l): return text in l.text)
 
 func wait(seconds: float) -> void:
 	await get_tree().create_timer(seconds).timeout
