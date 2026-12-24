@@ -202,7 +202,7 @@ func run(seconds: float) -> void:
 			for id in pcs:
 				if pcs[id].consent.i_am_asker() and pcs[id].consent.line.phase() in ["open", "starting"]:
 					pcs[id].chat.heard(l[0], l[1])
-				elif pcs[id].consent.line.phase() in ["open", "starting"] and pcs[id].chat.read(l[1]).says == "no":
+				elif pcs[id].chat.read(l[1]).says == "no":
 					pcs[id].consent.overheard_no(l[0])
 			if "[Y]" in l[1]:
 				for id in plain:

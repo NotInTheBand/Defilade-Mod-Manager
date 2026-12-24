@@ -30,10 +30,11 @@ func setup(api) -> void:
 	consent.changed.connect(_on_changed)
 	consent.asks_in_chat.connect(_on_asks_in_chat)
 	line.heard.connect(func(id: int, text: String) -> void:
-		# Once the match runs, a "no" in chat is about something else.
-		if _chat == null or not line.phase() in ["open", "starting"]:
+		if _chat == null:
 			return
-		if consent.i_am_asker():
+		# Once the match runs, a "no" in chat is about something else. But that a match is over isn't known
+		# everywhere in the same moment, so it's kept in case the asker leaves right then.
+		if consent.i_am_asker() and line.phase() in ["open", "starting"]:
 			_chat.heard(id, text)
 		elif _chat.read(text).says == "no":
 			consent.overheard_no(id))
