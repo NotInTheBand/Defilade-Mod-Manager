@@ -20,6 +20,8 @@ extends Node
 # card there, so a match with them never counts as agreed.
 
 const KEEP := "dmm_lobby"
+## What goes from us to the next one when all mods are loaded again.
+const HANDED := "dmm_lobby_handed"
 const CONFIG := "lobby.json"
 const FORMAT := 1
 const HERE := "127.0.0.1"
@@ -32,6 +34,7 @@ const PATIENCE_MS := 20000
 const OLD := 300
 const MAX_CARD := 512 * 1024
 const MAX_CARDS := 16
+const MOST_SCRIPTS := 2000
 ## The manager writes the list just before it starts the game. An older one was left behind.
 const START_LIMIT := 900
 ## How old the window's word may get for the battle's process. A window that loads stands still.
@@ -56,9 +59,11 @@ const OFF := 0
 const HOST := 1
 const CLIENT := 2
 
+const DIRECTLY := 3
 const DIRECT := "it looks at the connection itself"
 const NO_WAY := "Players can only be asked in a normal lobby, or between two copies of Defilade on one PC."
 const FOR_HOST := "Waiting for the host."
+const RELOAD := "a player has to choose Reload Mods in the F9 menu first"
 const MISSING_HERE := "you don't have it, or it is off here"
 const ELSEWHERE := "it runs in the battle's own process"
 
@@ -66,10 +71,20 @@ var _api
 var _se: Node
 var _plain: GDScript
 var _swapped: GDScript
-# id -> {name, version, print, kind, asks, reached, page}, from the manager. Every mod that is on.
+# id -> {name, version, print, kind, asks, reached, page} of every mod that runs here now.
 var _mods := {}
+# The same from the manager, for everything that is in `mods`. `scripts` tells which files it is
+# about, and `left` that the mod was taken out but left something behind.
+var _listed := {}
+# id -> {run, scripts, about, word, is_old, is_past}: what was found out about each mod when it was loaded.
+var _looked := {}
 var _agree := false
 var _scripts := {}
+# id -> print of what came in during this match and waits for the next one.
+var _agreed := {}                   # our mods when everybody had last said yes
+var _agreed_in := 0                 # the lobby that was in
+var _was_open := false
+var _held := {}
 var _broken := ""
 # asking.gd. Not in the battle's process, where there is nobody to ask.
 var _asking: Node
@@ -118,43 +133,94 @@ func _mod_init(api) -> void:
 	if int(config.get("format", 0)) != FORMAT or not fresh or not config.get("mods") is Dictionary:
 		_say("Not in use: the manager didn't start this game with \"Allow Multiplayer Mods\" on.")
 		set_process(false)
+		_take_over(false)
 		return
 	_se.set_meta(KEEP, true)
+	if _se.has_signal("mods_changed"):
+		_se.connect("mods_changed", _look_at_mods)
 	_agree = config.get("agree") == true
-	_mods = config["mods"]
+	_listed = config["mods"]
 	_list_time = FileAccess.get_modified_time(_api.resolve_path(CONFIG))
 	_broken = _missing()
 	if _broken == "" and not _redirect():
 		_broken = "This version of DefiladeSE asks in another way."
 	if _broken != "":
+		_take_over(false)
 		_say("Not in use: %s Mods get the truth, as always." % _broken)
-	elif _value(SOLO_SPLIT, "is_child") != true:
+		if _value(SOLO_SPLIT, "is_child") != true:
+			_api.load_script("asking.gd").say_out_of_step(_api)
+	elif _value(SOLO_SPLIT, "is_child") != true and not _take_over(true):
 		_asking = _api.load_script("asking.gd").new()
 		_asking.setup(_api)
 		add_child(_asking)
 		_catchup = _api.load_script("catchup.gd").new()
 		_catchup.setup(_api, _asking)
 		add_child(_catchup)
-		_tell_mods()
 	_write_state()
 
 func _exit_tree() -> void:
 	_give_back()
 
-# DefiladeSE calls this before a reload. It deletes us only once the next helper is there, which
-# has to find everything as it was.
+# DefiladeSE calls this when all mods are loaded again and when we are switched off under F9. It
+# deletes us only once the next helper is there, which has to find everything as it was.
 func _mod_unload() -> void:
 	set_process(false)
-	# At once, or it would clear what the next one writes beside this player.
+	if _se.has_signal("mods_changed") and _se.is_connected("mods_changed", _look_at_mods):
+		_se.disconnect("mods_changed", _look_at_mods)
 	if _asking != null:
-		_say_outcome("")
-		remove_child(_catchup)
-		_catchup.queue_free()
+		var off = _se.config.get("disabled_mods") if _se.get("config") is Dictionary else null
+		if off is Array and KEEP in off:
+			# At once, or it would clear what the next one writes beside this player.
+			_say_outcome("")
+			for node in [_catchup, _asking]:
+				remove_child(node)
+				node.queue_free()
+		else:
+			_hand_on()
 		_catchup = null
-		remove_child(_asking)
-		_asking.queue_free()
 		_asking = null
 	_give_back()
+
+# Loading all mods again changes nothing for the others in the lobby, so nobody is asked again and
+# a match goes on as it was. The next one gets the question with all answers, and what was decided.
+func _hand_on() -> void:
+	_asking.waits = true
+	remove_child(_catchup)
+	remove_child(_asking)
+	_se.set_meta(HANDED, {"asking": _asking, "catchup": _catchup, "match": _match, "refused": _refused, "why": _why, "told": _told, "waiting_since": _waiting_since, "was_good": _was_good, "word_file": _word_file, "mods": _mods, "held": _held,
+		"agreed": _agreed, "agreed_in": _agreed_in, "was_open": _was_open})
+	_word_file = ""
+	# If nobody comes, they go too, and the others in the lobby see it.
+	get_tree().create_timer(1.0).timeout.connect(_asking.nobody_came.bind(_catchup))
+
+func _take_over(wanted: bool) -> bool:
+	var handed = _se.get_meta(HANDED) if _se.has_meta(HANDED) else null
+	if not handed is Dictionary:
+		return false
+	_se.remove_meta(HANDED)
+	if not is_instance_valid(handed["asking"]) or not is_instance_valid(handed["catchup"]):
+		return false
+	if not wanted:
+		handed["asking"].nobody_came(handed["catchup"])
+		return false
+	_asking = handed["asking"]
+	_catchup = handed["catchup"]
+	add_child(_asking)
+	add_child(_catchup)
+	_match = handed["match"]
+	_refused = handed["refused"]
+	_told = handed["told"]
+	_waiting_since = handed["waiting_since"]
+	_was_good = handed["was_good"]
+	_word_file = handed["word_file"]
+	_mods = handed["mods"]
+	_held = handed["held"]
+	_agreed = handed["agreed"]
+	_agreed_in = handed["agreed_in"]
+	_was_open = handed["was_open"]
+	if _refused:
+		_settle("bad", handed["why"])
+	return true
 
 func _give_back() -> void:
 	_on = {}
@@ -333,24 +399,185 @@ func _process(_delta: float) -> void:
 		"guest":
 			_as_guest(now)
 
-# The manager can add a mod while the game runs. Then everybody has to agree again.
+# The manager writes what it knows about the mods, also while the game runs.
 func _look_at_list() -> void:
 	var time := FileAccess.get_modified_time(_api.resolve_path(CONFIG))
-	if time == _list_time:
+	# The time has whole seconds, and the manager can write it twice in one.
+	if time != _list_time or absf(Time.get_unix_time_from_system() - time) < 3.0:
+		var config := _read(_api.resolve_path(CONFIG))
+		if int(config.get("format", 0)) == FORMAT and config.get("mods") is Dictionary: # Or it is being written right now.
+			_list_time = time
+			_agree = config.get("agree") == true
+			_listed = config["mods"]
+	_look_at_mods()
+
+# What counts is what DefiladeSE really runs. Its F9 menu can switch a mod on or off at any time,
+# and a mod can fail to load. If that changes anything, everybody has to agree again.
+func _look_at_mods() -> void:
+	_remember_agreed()
+	var now := _running()
+	if not _has_begun():
+		_held = {}
+	else:
+		# Nobody can be asked now. What came in since hears the truth until the match is over,
+		# and what everybody agreed to goes on.
+		var new := {}
+		for id in now.keys():
+			if not _mods.has(id) or _mods[id].get("print") != now[id].get("print"):
+				new[id] = now[id]
+				now.erase(id)
+		_hold(new)
+	_tell_off(now)
+	if now == _mods and now.keys() == _mods.keys():
 		return
-	var config := _read(_api.resolve_path(CONFIG))
-	if int(config.get("format", 0)) != FORMAT or not config.get("mods") is Dictionary:
-		return # Being written right now.
-	_list_time = time
-	_agree = config.get("agree") == true
-	_mods = config["mods"]
+	_mods = now
 	_tell_mods()
-	_forget()
-	_settle("off", "")
+	if _match != "" and _match != "lobby":
+		_forget()
+		_settle("off", "")
+
+# The host can start just as somebody turns on one more mod. Nobody has answered about that one, but it
+# doesn't take back what they said about the others. So whoever has it lets it wait for the next match,
+# as if it had been turned on a moment later.
+func _remember_agreed() -> void:
+	var lobby: int = _asking.line.lobby() if _asking != null else 0
+	if lobby != _agreed_in:
+		_agreed_in = lobby
+		_agreed = {}
+	if lobby == 0:
+		return
+	var state: String = _asking.consent.state()
+	if not _has_begun():
+		_was_open = true
+		if state in ["yes", "none"]:
+			_agreed = _mods
+	elif _was_open:
+		_was_open = false
+		if state != "wait" or _agreed.is_empty():
+			return
+		var kept := {}
+		for id in _mods:
+			if _agreed.has(id) and _agreed[id].get("print") == _mods[id].get("print"):
+				kept[id] = _mods[id]
+		if kept.size() < _mods.size():
+			_mods = kept
+			_tell_mods()
+
+# F9 says that they are on, so without a word nobody would know why they do nothing.
+func _hold(new: Dictionary) -> void:
+	var names := []
+	for id in new:
+		if asks(new[id]) and _held.get(id) != new[id].get("print"):
+			names.append(str(new[id].get("name", id)))
+		_held[id] = new[id].get("print")
+	if names.is_empty():
+		return
+	var who: String = names[0] if names.size() == 1 else ", ".join(names.slice(0, 3)) + (" and %d more" % (names.size() - 3) if names.size() > 3 else "")
+	_show("%s %s for the next match. In this one only the mods run that everyone was asked about when it began." % [who, "waits" if names.size() == 1 else "wait"])
+
+# From the moment the host starts it. The battle's own process gets its mods before that.
+func _has_begun() -> bool:
+	return _asking != null and _asking.line.lobby() != 0 and _asking.line.phase() != "open"
+
+func _leads_lobby() -> bool:
+	return _asking != null and _asking.line.lobby() != 0 and _asking.line.owner() == _asking.line.me()
+
+func _running() -> Dictionary:
+	var known = _se.get("mods")
+	var order = _se.get("mod_order")
+	if not known is Dictionary or not order is Array:
+		return _listed
+	var out := {}
+	for id in order:
+		var record = known.get(id)
+		# Our other helpers aren't in the manager's list. Something else with such a name is.
+		if record is Dictionary and record.get("status") == "loaded" and (_listed.has(id) or not str(id).begins_with("dmm_")):
+			out[id] = _about(id, record)
+	for id in _listed:
+		if _listed[id].get("left") == true and not out.has(id):
+			out[id] = _listed[id]
+	for id in _looked.keys():
+		if not out.has(id):
+			_looked.erase(id)
+	return out
+
+# Its files can change while it runs, or before it is loaded again. So the manager's word only
+# counts if it is about the scripts that were there when the mod was loaded. Until such a word
+# comes, the mod is one that nobody knows anything about.
+func _about(id: String, record: Dictionary) -> Dictionary:
+	# DefiladeSE makes this anew each time it loads a mod.
+	var run: int = record["api"].get_instance_id() if _alive(record.get("api")) else 0
+	if not _looked.has(id) or _looked[id]["run"] != run:
+		_looked[id] = {"run": run, "scripts": scripts_in(str(record.get("dir"))), "about": {}, "word": null, "is_old": false, "is_gone": false, "is_past": false}
+	var found: Dictionary = _looked[id]
+	if _listed.has(id) and found["word"] != _listed[id]:
+		var word: Dictionary = _listed[id]
+		found["word"] = word
+		# Not what else is there: some mods write scripts of their own while they run.
+		if word.get("files") is Array and word.get("scripts") == print_of(found["scripts"], word["files"]):
+			found["about"] = word
+		found["is_old"] = not found["about"].is_empty() and found["about"] != word
+		if found["is_old"] and asks(found["about"]):
+			# The battle's own process would load the new files, which nobody in the lobby knows of.
+			_show("The files of %s changed while Defilade runs. Choose Reload Mods in the F9 menu. Until then it stays off in lobbies that you host." % found["about"].get("name", id))
+	if found["about"].is_empty():
+		var manifest: Dictionary = record["manifest"] if record.get("manifest") is Dictionary else {}
+		var kind = _listed[id].get("kind") if _listed.has(id) else manifest.get("lobby_mods", "")
+		found["about"] = {"name": str(manifest.get("name", id)), "version": str(manifest.get("version", "")), "print": print_of(found["scripts"], found["scripts"].keys()).left(12),
+			"kind": kind if kind in ["", "visual", "host", "everyone"] else "never", "hint": "", "asks": 2, "reached": true, "page": 0}
+	if not asks(found["about"]):
+		return found["about"]
+	var is_gone := not FileAccess.file_exists(str(record.get("dir")).path_join("mod.json"))
+	if is_gone and not found["is_gone"]:
+		_show("The folder of %s is gone, so it stays off in lobbies that you host. Put it back, or turn it off in the F9 menu." % found["about"].get("name", id))
+	found["is_gone"] = is_gone
+	if _plain == null or not _alive(record.get("api")) or record["api"].get_script() != _plain:
+		# What everybody was asked about holds until the match is over, whatever happens to the files.
+		if _has_begun() and _mods.has(id) and _mods[id].get("print") == found["about"].get("print"):
+			return _mods[id]
+		# The battle's own process wouldn't have it. So it would run at the others and not where the battle is.
+		if (is_gone or found["is_old"]) and found["about"].get("kind") != "visual" and _leads_lobby():
+			return found["about"].merged({"kind": "reload"}, true)
+		return found["about"]
+	# It was turned on while this was switched off under F9, so it asks past us. It would hold back
+	# here and run at the others, so it has to stay off at everybody.
+	if not found["is_past"]:
+		found["is_past"] = true
+		_show("%s was turned on while \"Mods in agreed lobbies\" was off, so it stays off in matches. Choose Reload Mods in the F9 menu." % found["about"].get("name", id))
+	return found["about"].merged({"kind": "reload", "reached": false}, true)
+
+## The same as `print_of` in lobby.rs: a fingerprint of these files, whatever else is there.
+static func print_of(scripts: Dictionary, files: Array) -> String:
+	return "\n".join(PackedStringArray(files.map(func(f): return "%s %s" % [scripts.get(f, ""), f]))).sha256_text()
+
+## Every script in there: its name -> its fingerprint.
+static func scripts_in(dir: String, inside := "", found := {}) -> Dictionary:
+	var at := DirAccess.open(dir)
+	if at == null:
+		return found
+	# Godot and Windows call other files hidden than the manager does, such as those from a Mac.
+	at.include_hidden = true
+	for file in at.get_files():
+		if file.to_lower().ends_with(".gd") and not file.begins_with(".") and found.size() < MOST_SCRIPTS:
+			found[inside + file] = FileAccess.get_sha256(dir.path_join(file))
+	for folder_in in at.get_directories():
+		if found.size() < MOST_SCRIPTS and not folder_in.begins_with(".") and not at.is_link(folder_in):
+			scripts_in(dir.path_join(folder_in), inside + folder_in + "/", found)
+	return found
+
+# What is in the mods folder but switched off under F9: there it takes one click, and no download.
+func _tell_off(running: Dictionary) -> void:
+	if _asking == null:
+		return
+	var off := {}
+	for id in _listed:
+		if not running.has(id) and _se.get("mods") is Dictionary and _se.get("mods").get(id) is Dictionary and _se.get("mods")[id].get("status") == "disabled":
+			off[id] = _listed[id].get("print", "")
+	_asking.consent.off_here = off
 
 func _tell_mods() -> void:
 	if _asking != null:
-		_asking.set_mods(_mods.keys().map(func(id): return _mods[id].merged({"id": id})))
+		_asking.set_mods(_mods.keys().map(func(id): return _mods[id].merged({"id": id, "asks": asks_for_all(id, _mods[id], [])}, true)))
 
 func _forget() -> void:
 	_drop_card()
@@ -423,9 +650,11 @@ func _in_lobby(now: int) -> void:
 		var others: Array = consent.others()
 		var verdict := {"said": "off", "why": "There is nothing to ask."}
 		if consent.state() != "none":
-			verdict = {"said": "wait", "why": "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _mods, others)
+			verdict = {"said": "wait", "why": "You haven't answered."} if consent.mine() == null else _judge_shown(consent, others)
 			if verdict["said"] == "wait" and _was_good:
 				verdict["why"] = "Somebody came in who wasn't asked."
+			elif verdict["said"] == "wait" and not consent.can_agree():
+				verdict = {"said": "bad", "why": "Not everybody's mods could be shown, so nobody could be asked."}
 			if shape.ends_with("true"):
 				verdict = {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
 			if verdict["said"] == "good" and others.any(func(o): return o["number"] != _asking.line.owner() and _asking.line.mark_of(o["number"], OUTCOME) == "bad"):
@@ -463,6 +692,18 @@ func _in_lobby(now: int) -> void:
 	if leads and _runs_elsewhere():
 		_hand_over(now)
 
+# Nobody can have agreed to what they weren't shown.
+func _judge_shown(consent, others: Array) -> Dictionary:
+	var shown := {}
+	for id in _mods:
+		if consent.shows(id):
+			shown[id] = _mods[id]
+	var verdict := judge(consent.mine(), shown, others)
+	for id in _mods if verdict["said"] == "good" else {}:
+		if not shown.has(id) and asks_for_all(id, _mods[id], []) in [1, 2] and not _mods[id].get("kind") in ["never", "reload"]:
+			verdict["off"][id] = "its id can't be shown to the others"
+	return verdict
+
 func _keep_out(verdict: Dictionary, why: String) -> void:
 	for id in verdict["on"].keys():
 		if id in verdict["at_host"]:
@@ -495,11 +736,11 @@ func _hand_over(now: int) -> void:
 	var file := word_file(str(split.get("nonce"))) if _alive(split) else ""
 	if file == "":
 		return
-	var word := {"format": FORMAT, "state": _state, "why": _why, "people": _asking.line.people().size(), "on": _on.keys()}
+	var word := {"format": FORMAT, "state": _state, "why": _why, "people": _asking.line.people().size(), "on": _on.duplicate()}
 	if _state == "good":
 		for id in _left_out:
 			if _left_out[id] == ELSEWHERE:
-				word["on"].append(id)
+				word["on"][id] = str(_mods[id].get("print"))
 	if file != _word_file:
 		_drop_word()
 	elif word == _word and now < _next_word:
@@ -522,7 +763,7 @@ func _as_battle() -> void:
 	var file := word_file(str(solo.get("nonce"))) if _alive(solo) else ""
 	var word := _read(file) if file != "" else {}
 	var at = word.get("at")
-	if word.get("format") != float(FORMAT) or not at is float or absf(Time.get_unix_time_from_system() - at) > OLD_WORD or not word.get("on") is Array or not word.get("people") is float:
+	if word.get("format") != float(FORMAT) or not at is float or absf(Time.get_unix_time_from_system() - at) > OLD_WORD or not word.get("on") is Dictionary or not word.get("people") is float:
 		_word = {}
 		_settle("wait", "Waiting for this battle's window.")
 		return
@@ -533,9 +774,9 @@ func _as_battle() -> void:
 	_judged = "battle true"
 	var on := {}
 	for id in word["on"]:
-		# The same folder of mods, but what may never run is looked at here once more.
-		if id is String and _mods.has(id) and asks(_mods[id]) and _mods[id].get("reached") != false:
-			on[id] = str(_mods[id].get("print"))
+		# The same folder of mods, but a file can have changed since the window loaded it, and what may never run is looked at here once more.
+		if id is String and _mods.has(id) and not _mods[id].get("kind") in ["never", "reload"] and _mods[id].get("reached") != false and _mods[id].get("print") == word["on"][id]:
+			on[id] = word["on"][id]
 	_settle("good", "", on)
 
 ## What each player said, from their cards: {number, agree, mods}. `agree` is null as long as
@@ -568,12 +809,15 @@ static func judge(agree: bool, mods: Dictionary, others: Array) -> Dictionary:
 	var at_host := []
 	for id in mods:
 		var mine: Dictionary = mods[id]
-		if not asks(mine):
+		var question := asks_for_all(id, mine, others)
+		if question == 0 or mine.get("kind") in ["never", "reload"]:
 			continue
 		var why := ""
 		var kind := kind_for_all(id, mine, others)
 		if kind == "never":
 			why = "another player's copy of it is not for online"
+		elif kind == "reload":
+			why = RELOAD
 		elif kind == "host":
 			at_host.append(id)
 		elif kind != "visual":
@@ -583,7 +827,7 @@ static func judge(agree: bool, mods: Dictionary, others: Array) -> Dictionary:
 					why = "not everyone has it"
 				elif theirs.get("print") != mine.get("print"):
 					why = "not everyone has the same version"
-		if mine.get("reached") == false:
+		if question == DIRECTLY:
 			why = DIRECT
 		if why == "":
 			on[id] = str(mine.get("print"))
@@ -599,22 +843,38 @@ static func kind_for_all(id: String, mine: Dictionary, others: Array) -> String:
 	for other in others:
 		var theirs = other["mods"].get(id) if other["mods"] is Dictionary else null
 		if theirs is Dictionary and theirs.get("kind") != kind:
-			kind = "never" if "never" in [kind, theirs.get("kind")] else ""
+			var both := [kind, theirs.get("kind")]
+			kind = "never" if "never" in both else "reload" if "reload" in both else ""
 	return kind
+
+## Whether a mod asks if it is online: 0 no, 1 yes, 2 can't be told, DIRECTLY if it looks at the
+## connection itself, where our answer doesn't reach it. Players can have different versions of the
+## manager, and a newer one may see more in the same files. Everybody goes by the one that saw most, or
+## a mod would run at some and hold back at others.
+static func asks_for_all(id: String, mine: Dictionary, others: Array) -> int:
+	var most := DIRECTLY if mine.get("reached") == false else int(mine.get("asks", 0))
+	for other in others:
+		var theirs = other["mods"].get(id) if other["mods"] is Dictionary else null
+		if theirs is Dictionary and theirs.get("print") == mine.get("print"):
+			most = maxi(most, DIRECTLY if theirs.get("reached") == false else int(theirs.get("asks", 0)))
+	return most
 
 ## Which mods run at a player who joined. `agreed` is what the host found: id -> fingerprint.
 static func for_guest(mods: Dictionary, agreed, host: Dictionary) -> Dictionary:
 	var on := {}
 	var off := {}
 	for id in mods:
-		if not asks(mods[id]):
+		var question := asks_for_all(id, mods[id], [host])
+		if question == 0 or mods[id].get("kind") in ["never", "reload"]:
 			continue
-		if mods[id].get("reached") == false:
+		if question == DIRECTLY:
 			off[id] = DIRECT
 			continue
 		match kind_for_all(id, mods[id], [host]):
 			"never":
 				off[id] = "another player's copy of it is not for online"
+			"reload":
+				off[id] = RELOAD
 			"visual":
 				on[id] = str(mods[id].get("print"))
 			"host":
@@ -626,9 +886,10 @@ static func for_guest(mods: Dictionary, agreed, host: Dictionary) -> Dictionary:
 					off[id] = "the host doesn't have the same version on"
 	return {"on": on, "off": off}
 
-## Only these wait for an answer. The others run in any match, and "never" is the author's no.
+## Whether a mod would wait for an answer, going by what this PC knows. "never" is the author's no, and
+## "reload" one whose files changed since it was loaded.
 static func asks(about: Dictionary) -> bool:
-	return float(about.get("asks", 0)) > 0 and about.get("kind") != "never"
+	return float(about.get("asks", 0)) > 0 and not about.get("kind") in ["never", "reload"]
 
 # Not `_set`: Godot calls a function of that name by itself.
 func _settle(state: String, why: String, on := {}, off := {}) -> void:
@@ -656,9 +917,12 @@ func _settle(state: String, why: String, on := {}, off := {}) -> void:
 			text += " %s stays off: %s." % [_name_of(id), off[id]]
 	if text != _told:
 		_told = text
-		_say(text)
-		if DisplayServer.get_name() != "headless":
-			_api.notify(text, "info", 8.0)
+		_show(text)
+
+func _show(text: String) -> void:
+	_say(text)
+	if DisplayServer.get_name() != "headless":
+		_api.notify(text, "info", 8.0)
 
 func _names(ids: Dictionary) -> String:
 	return ", ".join(ids.keys().map(_name_of))

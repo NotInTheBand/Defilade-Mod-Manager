@@ -491,7 +491,7 @@ pub(crate) fn contents(path: &Path, is_entry: bool) -> std::io::Result<Contents>
 
 /// Whether there is something in here that Godot could run: a function, a variable, which can
 /// call one as it is made, or an object in a settings file, which can carry a script.
-fn holds_code(mut file: &mut dyn Read) -> std::io::Result<bool> {
+pub(crate) fn holds_code(mut file: &mut dyn Read) -> std::io::Result<bool> {
     static CODE: LazyLock<Regex> = LazyLock::new(|| {
         let name = r"[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]{0,99}";
         let gap = r"[ \t\r\n\\]{1,20}";
@@ -1222,6 +1222,13 @@ impl Trusted {
         self.covers(id, findings) && !findings.iter().any(|f| f.kind.unreadable())
     }
 
+    /// What to accept for one mod, if this covers everything found in it now.
+    pub fn for_mod(&self, id: &str, findings: &[Finding]) -> Option<Trusted> {
+        let mut only = Trusted::default();
+        only.trust(id, findings);
+        self.covers(id, findings).then_some(only)
+    }
+
     pub fn trust(&mut self, id: &str, findings: &[Finding]) {
         let kinds = findings.iter().filter(|f| f.asks).map(|f| f.kind);
         self.0.entry(id.into()).or_default().extend(kinds);
@@ -1601,6 +1608,12 @@ mod tests {
         assert!(trusted.covers("a", &found(Kind::Packed)));
         assert!(!trusted.covers_update("a", &found(Kind::Packed)));
         assert!(!trusted.covers("b", &found(Kind::Internet)));
+        // Accepting what was shown says nothing about what came into the files since.
+        let shown = Trusted::read(&file);
+        assert!(shown.for_mod("a", &found(Kind::Programs)).is_none());
+        assert!(shown.for_mod("b", &found(Kind::Internet)).is_none());
+        let only = shown.for_mod("a", &found(Kind::Internet)).unwrap();
+        assert!(only.covers("a", &found(Kind::Internet)));
         assert!(trusted.forget("a") && !trusted.covers("a", &found(Kind::Internet)));
     }
 }

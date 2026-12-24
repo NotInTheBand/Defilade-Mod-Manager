@@ -15,6 +15,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   taking a seat, having agreed yesterday or having the manager isn't one.
 - **A no** leaves the mods off. Everybody can still play, and the pop-up has a calm line for it, no reproach.
 - **No answer** is never a yes. There is no time limit, the host can start whenever they like, and then the mods stay off.
+  If everybody had agreed and somebody turns on one more mod just before the start, only that one stays off (`_remember_agreed`
+  in `main.gd`): whoever has it lets it wait for the next match, so the question is again the one that everybody answered.
 - Everybody can change their answer as long as they are in the lobby.
 - **Everybody in the lobby** has to agree. Whoever comes in is asked, and until they have answered the mods stay off.
 - **Only whoever came in** is asked then, not the others (the user's choice, December 2026): their yes goes on counting as
@@ -34,6 +36,10 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
 - **Two labels for one mod**: the label isn't one of the files in `print`, so players can have the same files and different
   labels. A `never` then keeps the mod off for everybody, and any other difference counts as `""`. Pop-up, question and `judge`
   in `main.gd` have to agree on this, or a mod would run at one player and not at the other.
+- **What counts as on** is what DefiladeSE runs at this moment, not what was on at Play. Its F9 menu can switch a mod on or off,
+  and somebody can put a mod into the folder by hand. "Reload Mods" there asks nobody again.
+- A mod that is switched on during a match isn't part of what everybody agreed to. It hears the truth until the match is over,
+  and the others' mods go on. One that is switched off is off at once.
 - During a match nobody is asked. Whoever comes in then has no answer, so nothing is agreed while they are there.
 - Whoever stands at the game's password door isn't in the lobby yet: not counted, not asked, not shown a list.
 - Someone with a changed companion can lie. This helps honest people agree. It is no protection against cheating.
@@ -48,7 +54,7 @@ player mods stay off.
 | Key | Value |
 | --- | --- |
 | `dmm` | `2`: the version of these rules. Whoever has it gets the pop-up |
-| `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if there are too many: then nobody can agree |
+| `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if those that an answer changes don't fit (about 50): then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n,<id>=a`, what people without the companion said in chat. `a`: asked, no answer yet |
@@ -75,11 +81,28 @@ player mods stay off.
 - Lines that the companion writes in chat begin with `[Mods] `. For people with the companion they are taken out of the
   chat box on their own PC, but only if they come from the asker.
 
+What is known about each mod comes from the manager, in `lobby.json`: at Play for everything in `mods`, and again whenever the
+manager's window looks and something there has changed. `scripts` in it says which files it is about. `main.gd` compares that
+with the scripts at the moment DefiladeSE loaded the mod. Without a match, the mod counts as one that can't be told (`asks` 2) with
+a fingerprint of its own, until the manager has looked. So a file that changes under a running mod means nothing until the mod is loaded again.
+Only at the lobby's owner the mod then is `reload` and stays off at everybody, also if its folder is gone: the battle's own process
+would load other files than the others have agreed to, or none.
+
 `dmm_mods` is JSON: `[[id, name, version, print, kind, asks, page, hint], ...]`. `print`: the first 12 letters of
-the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never` or `""` (nobody said: shown as "Not tested online", treated like
-`everyone`). `asks`: 1 asks whether it is online, 0 doesn't, 2 can't tell. `page`: number on Nexus Mods or 0. `hint`: `host`,
+the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never`, `reload` (its owner has to choose Reload Mods first) or `""` (nobody said: shown as "Not tested online", treated like
+`everyone`). `asks`: 1 asks whether it is online, 0 doesn't, 2 can't tell, 3 looks at the connection itself, so that no answer changes it. `page`: number on Nexus Mods or 0. `hint`: `host`,
 `everyone` or `""`, what the manager guesses when nobody gave a label. It is shown as a guess and never counts. If it gets
-too long, the names go first, then the versions.
+too long, the names go first, then the versions, each time first of those that no answer changes. After that these mods
+go, and a number at the end of the list says how many. Mods whose id can't be shown (invisible letters, over 100 letters)
+count there, too, and stay off.
+
+Two players can have different versions of the manager, and then see different things in the same files. For `asks` the
+higher number counts at both. What a Mac leaves in folders (`._main.gd`, `.DS_Store`), our notes for people who make a mod, git's examples and
+how lines end (Windows or not) aren't in `print`.
+
+The list is in load order. Where two mods change the same thing, the order can decide who wins, so the pop-up tells the
+owner and a player who load such mods the other way round (`other_order`). Which mods those are is worked out by the
+manager at Play (`clashes` in `lobby.json`) and isn't sent. It only advises: everybody can still agree.
 
 `code`: 12 letters of a SHA-256 over the lobby's number and the mods that the question is about (id, print, kind), sorted. Everybody
 works it out from what they see. Each companion remembers what every code of this lobby stood for. An answer counts if its
@@ -146,13 +169,16 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
   `<folder for temporary files>/dmm-lobby/<nonce>.battle`, named after the match, again every second. On Windows a file is gone for a
   moment while a newer one takes its place, so whoever reads it then takes the one that ends in `.tmp`. The battle hears the
   truth without that file, when it is older than 60 seconds, and when more players are connected than were in the lobby.
+- The file names each mod with its fingerprint. The battle's process loads the mods from the disk again, and one whose files have
+  changed since the window loaded it hears the truth there.
 - Where a mod runs: `host` only where the battle runs, `visual` and the others in every window that has them and in the battle.
 - If somebody comes in, mods go off. If they haven't gone again after 20 seconds, that holds for the rest of the match.
 
 ## Trying it
 
 `dev/lobby/run.sh` plays whole matches with DefiladeSE and made-up copies of the game, also one from a lobby. The others need nothing
-from the game. `rules.gd` puts several made-up PCs in one lobby, `crowd.gd` lets people come and go at random and looks for
+from the game. `rules.gd` puts several made-up PCs in one lobby, `setups.gd` tries players whose set-ups differ (`setups_window.tscn` what they see, also on other screens),
+`crowd.gd` lets people come and go at random and looks for
 anybody who is left without a question or an answer, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same with somebody who clicks twice, has another
 menu open or a tiny window: add whatever a player found to break. `monkey.tscn` clicks at random, with another `SEED` each time.
@@ -162,9 +188,11 @@ godot --headless --script dev/lobby/chat_consent.gd
 godot --headless --script dev/lobby/whole_chat.gd -- 60
 PICTURES=<folder> godot --path dev/consent --script "$PWD/dev/lobby/chat_pictures.gd"
 godot --headless --path dev/consent --script rules.gd
+godot --headless --path dev/consent --script setups.gd
 godot --headless --path dev/consent --script crowd.gd
 PICTURES=<folder> godot --path dev/consent window.tscn
 godot --path dev/consent clumsy.tscn
+godot --path dev/consent setups_window.tscn
 SEED=5 godot --path dev/consent monkey.tscn
 ```
 

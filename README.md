@@ -144,6 +144,8 @@ To use a list, copy the whole message, open the preset menu and choose **Paste a
 
 You can also paste a list while Defilade runs, if you started it with **Play**. Nothing is switched then. The list is kept as a preset for later, and the same window shows which of its mods are on, which can be loaded into the running game, and which need a restart. Pasting a newer list of the same lobby replaces the one before. If you have a mod in another version than the list, it says so: to play with others you need the same one. Nobody has tried this with the real game yet.
 
+The same window opens when you choose another preset while Defilade runs. You can load what is missing and take out what isn't in it. Once exactly its mods are on, it is the preset in use. Its load order, and settings of its own, count once you close the game and switch to it.
+
 A list holds only names, versions and Nexus page numbers. It can't install anything, and its links only ever open Defilade pages on Nexus Mods. Anyone can write a list though, so look at a mod's page before you download it.
 
 ### Scenarios and open lobbies

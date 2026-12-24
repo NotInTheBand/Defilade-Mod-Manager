@@ -351,6 +351,11 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         let _ = names::collect(g, &dir.join(NAMES));
         look_early(&app);
     }
+    #[cfg(feature = "lobby-mods")]
+    if let Some(g) = game.as_ref().filter(|_| running && guarded) {
+        // Only a more exact list, so a failure isn't worth a message.
+        let _ = dmm_core::lobby::refresh(g);
+    }
     let helper = running && guarded && game.as_ref().is_some_and(live::is_there);
     let live_problem = game.as_ref().filter(|_| helper).and_then(live::problem);
     let mods = game.as_ref().map(mods::list).unwrap_or_default();
@@ -891,16 +896,19 @@ fn check_files(app: AppHandle) -> Result<Vec<Checked>> {
     Ok(checked.collect())
 }
 
-/// The person accepts what was found in a mod. `kinds` is what they were told. If the mod has
-/// changed since, the rest is asked about again.
+/// The person accepts what was found in a mod. `accepted` is what they were shown, because the
+/// files can have changed since.
 #[tauri::command(async)]
-fn trust_mod(app: AppHandle, busy: State<Busy>, key: Key, kinds: Vec<check::Kind>) -> Result<()> {
+fn trust_mod(app: AppHandle, busy: State<Busy>, key: Key, accepted: Trusted) -> Result<()> {
     change_or_add(&app, &busy, |game, running| {
         let m = find_mod(game, &key)?;
-        let mut more = Trusted::default();
-        let mut findings = check::folder(&mods::path_of(game, &m));
-        findings.retain(|f| kinds.contains(&f.kind));
-        more.trust(&m.id, &findings);
+        let more = accepted.for_mod(&m.id, &check::folder(&mods::path_of(game, &m)));
+        let more = more.ok_or_else(|| {
+            format!(
+                "{} has changed since it was checked. Look at \"What it can do\" in its details again.",
+                m.name
+            )
+        })?;
         accept(&app, more, running)
     })
 }
@@ -1375,6 +1383,29 @@ fn preset_add_list(app: AppHandle, busy: State<Busy>, text: String, name: String
     change(&app, &busy, |game| {
         change_presets(&app, game, |p, _| p.add_list(&name, list, game))
     })
+}
+
+/// What a preset turns on, for loading it into the running game.
+#[tauri::command(async)]
+fn preset_mods(app: AppHandle, busy: State<Busy>, name: String) -> Result<Vec<share::Item>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let file = config_dir(&app)?.join(PRESETS);
+    let presets = Presets::read(&file, &mods::list(&game(&app)?))?;
+    presets
+        .items(&name)
+        .ok_or_else(|| "That preset is gone".into())
+}
+
+/// Takes a preset as the current one once exactly its mods run. Changes no mods.
+#[tauri::command(async)]
+fn preset_adopt(app: AppHandle, busy: State<Busy>, name: String) -> Result<bool> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut done = false;
+    change_presets(&app, &game(&app)?, |p, mods| {
+        done = p.adopt(&name, mods)?;
+        Ok(())
+    })?;
+    Ok(done)
 }
 
 /// Keeps a list as a preset without switching to it, so also while the game runs. Returns its name.
@@ -1920,6 +1951,10 @@ fn main() {
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_here,
             #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_wanted,
+            #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_opened,
+            #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_leave,
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_return,
@@ -1995,6 +2030,8 @@ fn main() {
             restore_saves,
             preset_add_list,
             preset_keep_list,
+            preset_mods,
+            preset_adopt,
             preset_forget,
             start_over,
             share_list,

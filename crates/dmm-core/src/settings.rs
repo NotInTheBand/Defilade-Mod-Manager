@@ -9,11 +9,13 @@ use crate::{
     game::Game,
     mods::{self, read_json, Mod},
     order::Key,
+    text::{one_line, paragraphs},
     write_json, Result,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +23,15 @@ const MAX_SCRIPT: u64 = 1024 * 1024;
 const MAX_SCRIPTS: usize = 500;
 /// Each one can mean a search through the whole script.
 const MAX_CALLS: usize = 1000;
+/// Of one call or constant, in bytes. A mod decides how many there are and how often each is
+/// used, so without a limit a small script could take minutes and gigabytes.
+const MAX_LITERAL: usize = 64 * 1024;
+/// Constants with the same name, in different classes of a script.
+const MAX_SAME_NAME: usize = 10;
+const MAX_KEY: usize = 200;
+const MAX_LABEL: usize = 200;
+const MAX_DESCRIPTION: usize = 4000;
+const MAX_OPTIONS: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -364,7 +375,8 @@ fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
     let mut unclear = false;
     let mut left = MAX_CALLS;
     for text in scripts {
-        let calls = calls(text, left);
+        let constants = Constants::of(text);
+        let calls = calls(text, &constants, left);
         left -= calls.len();
         for call in calls {
             let Some((key, spec)) = call else {
@@ -374,7 +386,7 @@ fn describe(scripts: &[String], saved: &Value) -> Vec<Setting> {
             if found.iter().any(|s| s.key == key) {
                 continue;
             }
-            found.push(setting(text, &key, &spec, saved.get(&key)));
+            found.push(setting(&constants, &key, &spec, saved.get(&key)));
         }
     }
     // Anything registered in a way that can't be read still shows up once it has a value.
@@ -416,11 +428,16 @@ fn readable(key: &str) -> String {
     first.unwrap_or_default() + chars.as_str()
 }
 
-fn setting(text: &str, key: &str, spec: &[(String, Lit)], saved: Option<&Value>) -> Setting {
+fn setting(
+    constants: &Constants,
+    key: &str,
+    spec: &[(String, Lit)],
+    saved: Option<&Value>,
+) -> Setting {
     let get = |name: &str| {
         let value = spec.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
         match value {
-            Some(Lit::Name(n)) => constant(text, &n),
+            Some(Lit::Name(n)) => constants.get(&n),
             other => other,
         }
     };
@@ -433,9 +450,10 @@ fn setting(text: &str, key: &str, spec: &[(String, Lit)], saved: Option<&Value>)
         _ => None,
     };
     let options: Vec<String> = match get("options") {
-        Some(Lit::List(l)) => {
+        // Nobody picks from more, and one that is cut could be saved wrongly.
+        Some(Lit::List(l)) if l.len() <= MAX_OPTIONS => {
             let names = l.iter().map(|o| match o {
-                Lit::Str(s) => Some(s.clone()),
+                Lit::Str(s) if s.len() <= MAX_LABEL => Some(s.clone()),
                 _ => None,
             });
             names.collect::<Option<_>>().unwrap_or_default()
@@ -452,7 +470,7 @@ fn setting(text: &str, key: &str, spec: &[(String, Lit)], saved: Option<&Value>)
         _ => Kind::InGame,
     };
     let default = match get("default") {
-        Some(Lit::Str(s)) => Some(json!(s)),
+        Some(Lit::Str(s)) if s.len() <= MAX_DESCRIPTION => Some(json!(s)),
         Some(Lit::Num(n)) => Some(json!(n)),
         Some(Lit::Bool(b)) => Some(json!(b)),
         // What DefiladeSE uses when a mod names none.
@@ -474,8 +492,8 @@ fn setting(text: &str, key: &str, spec: &[(String, Lit)], saved: Option<&Value>)
     Setting {
         key: key.into(),
         kind,
-        label: words("label").unwrap_or_else(|| readable(key)),
-        description: words("description").unwrap_or_default(),
+        label: words("label").map_or_else(|| readable(key), |l| one_line(&l, MAX_LABEL)),
+        description: paragraphs(&words("description").unwrap_or_default(), MAX_DESCRIPTION),
         value,
         min: number("min"),
         max: number("max"),
@@ -492,7 +510,7 @@ type Call = Option<(String, Vec<(String, Lit)>)>;
 
 /// Every `register_setting(...)` in a script. None for one whose key or details are not
 /// written out in place.
-fn calls(text: &str, most: usize) -> Vec<Call> {
+fn calls(text: &str, constants: &Constants, most: usize) -> Vec<Call> {
     let mut out = Vec::new();
     for (at, name) in text.match_indices("register_setting").take(most) {
         let line = text[..at].rsplit('\n').next().unwrap_or_default();
@@ -503,17 +521,19 @@ fn calls(text: &str, most: usize) -> Vec<Call> {
         {
             continue;
         }
-        let Lit::List(args) = Parser::new(after).list(b')') else {
+        let Lit::List(args) = Parser::new(start_of(after)).list(b')') else {
             continue;
         };
         let named = |arg| match arg {
-            Lit::Name(name) => constant(text, &name).unwrap_or(Lit::Name(name)),
+            Lit::Name(name) => constants.get(&name).unwrap_or(Lit::Name(name)),
             other => other,
         };
         let args: Vec<Lit> = args.into_iter().map(named).collect();
         // Mods call the API as (key, details). DefiladeSE itself takes the mod's id first.
         out.push(match args.as_slice() {
-            [Lit::Str(key), Lit::Dict(d)] | [_, Lit::Str(key), Lit::Dict(d)] => {
+            [Lit::Str(key), Lit::Dict(d)] | [_, Lit::Str(key), Lit::Dict(d)]
+                if key.len() <= MAX_KEY =>
+            {
                 Some((key.clone(), d.clone()))
             }
             _ => None,
@@ -522,27 +542,65 @@ fn calls(text: &str, most: usize) -> Vec<Call> {
     out
 }
 
-/// The value of `const NAME := ...` in the same script.
-fn constant(text: &str, name: &str) -> Option<Lit> {
-    text.lines().find_map(|line| {
-        let rest = line
-            .trim_start()
-            .strip_prefix("const ")?
-            .trim_start()
-            .strip_prefix(name)?;
-        if rest.starts_with(|c: char| c.is_alphanumeric() || c == '_') {
-            return None;
+fn start_of(text: &str) -> &str {
+    let mut end = text.len().min(MAX_LITERAL);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// The values of every `const NAME := ...` in a script, each read once and only if it is used.
+struct Constants<'a> {
+    text: &'a str,
+    /// Where the values begin, by name.
+    places: HashMap<&'a str, Vec<usize>>,
+    known: RefCell<HashMap<String, Option<Lit>>>,
+}
+
+impl<'a> Constants<'a> {
+    fn of(text: &'a str) -> Self {
+        let mut places = HashMap::<_, Vec<_>>::new();
+        for line in text.lines() {
+            let Some(rest) = line.trim_start().strip_prefix("const ") else {
+                continue;
+            };
+            let rest = rest.trim_start();
+            let end = rest.find(|c: char| !c.is_alphanumeric() && c != '_');
+            let name = &rest[..end.unwrap_or(rest.len())];
+            let Some(equals) = rest.find('=') else {
+                continue;
+            };
+            let same = places.entry(name).or_default();
+            if same.len() < MAX_SAME_NAME {
+                same.push(rest.as_ptr() as usize - text.as_ptr() as usize + equals + 1);
+            }
         }
-        let from = rest.as_ptr() as usize - text.as_ptr() as usize + rest.find('=')? + 1;
-        let mut p = Parser::new(&text[from..]);
+        Constants {
+            text,
+            places,
+            known: RefCell::default(),
+        }
+    }
+
+    fn get(&self, name: &str) -> Option<Lit> {
+        if let Some(known) = self.known.borrow().get(name) {
+            return known.clone();
+        }
+        let places = self.places.get(name).into_iter().flatten();
+        let found = places.copied().find_map(|from| self.read(from));
+        self.known.borrow_mut().insert(name.into(), found.clone());
+        found
+    }
+
+    fn read(&self, from: usize) -> Option<Lit> {
+        let text = start_of(&self.text[from..]);
+        let mut p = Parser::new(text);
         let value = p.primary();
-        let left = text[from + p.at..]
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .trim();
-        (left.is_empty() || left.starts_with('#')).then_some(value)
-    })
+        let cut = p.at >= text.len() && from + text.len() < self.text.len();
+        let left = text[p.at..].lines().next().unwrap_or_default().trim();
+        (!cut && (left.is_empty() || left.starts_with('#'))).then_some(value)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -791,6 +849,33 @@ func register_setting(key, spec): pass
 	se.register_setting("me", "count", { "type": "int", "default": BASE + 1, "max": 9, })
 	_api.register_setting(FLAG, {})
 "##;
+
+    #[test]
+    fn a_hostile_script_cannot_hold_up_the_window() {
+        let details = ["type", "label", "description", "options", "default"]
+            .map(|d| format!("\"{d}\": LAST"))
+            .join(", ");
+        let mut script: String = (0..MAX_CALLS)
+            .map(|i| format!("register_setting(\"k{i}\", {{{details}}})\n"))
+            .collect();
+        script += &"const A = [\n".repeat(50_000);
+        script += &format!("const LAST = \"{}\"\n", "x".repeat(200_000));
+        let begun = std::time::Instant::now();
+        let list = describe(&[script], &Value::Null);
+        assert_eq!(list.len(), MAX_CALLS);
+        assert!(list.iter().all(|s| s.description.is_empty()));
+        // Reading everything anew for each setting takes far longer.
+        assert!(begun.elapsed().as_secs() < 20, "{:?}", begun.elapsed());
+
+        let long = "y".repeat(10_000);
+        let script = format!(
+            "const L = \"{long}\"\nregister_setting(\"a\", {{\"label\": L, \"description\": L}})\nregister_setting(\"b\", {{\"type\": \"choice\", \"options\": [L]}})"
+        );
+        let list = describe(&[script], &Value::Null);
+        assert_eq!(list[0].label.len(), MAX_LABEL);
+        assert_eq!(list[0].description.len(), MAX_DESCRIPTION);
+        assert_eq!(list[1].kind, Kind::InGame);
+    }
 
     #[test]
     fn reads_settings_from_a_script() {

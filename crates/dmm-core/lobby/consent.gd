@@ -14,7 +14,7 @@ const HAS := "dmm"                   # whoever has this gets the pop-up
 const MODS := "dmm_mods"
 const SAID := "dmm_said"
 const CHAT := "dmm_chat"
-const KINDS := ["visual", "host", "everyone", "never", ""]
+const KINDS := ["visual", "host", "everyone", "never", "reload", ""]
 
 const LATE := 6.0                    # seconds after which somebody without the mark has no companion
 const CALM := 1.0                    # so long nothing may change before anybody is asked
@@ -26,12 +26,14 @@ const MOST_ANSWERS := 50
 const JUST_NOW := 10.0               # a no this fresh may not have reached the asker before they left
 const FILLING := 5.0                  # after somebody came in, others may be right behind them
 const FILLING_MOST := 15.0
+const ONE_BY_ONE := 4.0               # the same after somebody turned on a mod: they may turn on another
 
 var line                             # lobby_line.gd
+var off_here := {}                   # id -> print of the mods that are only switched off under F9 on this PC
 var question := ""                   # code of what is asked now, "" if there is nothing to ask
 
-var _mods := []                      # this PC's
-var _packed := "[]"                  # the same as the text for others
+var _mods := []                      # this PC's, those that fit into `_packed`
+var _packed := "[]"                  # what the others get to read
 var _lobby := 0
 var _now := 0.0
 var _next := 0.0
@@ -47,6 +49,7 @@ var _last_look := []
 var _filling_since := 0.0
 var _came := 0.0                     # when somebody last came in
 var _calm_since := 0.0
+var _changing_since := 0.0           # when mods first changed after this player's last answer
 var _unknown_since := -1.0           # since when somebody or other has been unknown, -1 for nobody
 var _seen := ""                      # what the last `changed` was about
 var _told_chat := ""
@@ -61,15 +64,22 @@ var _nos := {}                       # id -> when somebody in chat said no while
 func set_mods(list: Array) -> void:
 	_mods = []
 	var ids := {}
-	for m in list.slice(0, MOST_MODS + 1):
+	for m in list:
 		var kind := str(m.get("kind", ""))
 		var mod := {"id": str(m.id), "name": plain(m.get("name", ""), 60), "version": plain(m.get("version", ""), 24), "print": str(m.get("print", "")).left(12),
-			"kind": kind if kind in KINDS else "", "asks": clampi(int(m.get("asks", 2)), 0, 2), "page": maxi(int(m.get("page", 0)), 0), "hint": _hint(m.get("hint", ""))}
+			"kind": kind if kind in KINDS else "", "asks": clampi(int(m.get("asks", 2)), 0, 3), "page": maxi(int(m.get("page", 0)), 0), "hint": _hint(m.get("hint", ""))}
+		if m.get("clashes") is Array:
+			mod.clashes = m.clashes  # for `other_order`. The others aren't told
 		if ids.has(mod.id):
 			continue
 		ids[mod.id] = true
 		_mods.append(mod)
+	# Players see the same list everywhere, so this PC goes by what fits as well.
 	_packed = pack(_mods)
+	var shown := {}
+	for m in unpack(_packed) if _packed != "!" else []:
+		shown[m.id] = true
+	_mods = _mods.filter(func(m): return _packed == "!" or shown.has(m.id))
 	_next = 0.0
 
 
@@ -110,7 +120,7 @@ func others() -> Array:
 				mods = {}
 				for m in theirs:
 					mods[m.id] = m
-			out.append({"number": id, "name": _people[id].name, "agree": answer_of(id), "mods": mods})
+			out.append({"number": id, "name": _people[id].name, "agree": answer_of(id), "mods": mods, "more": _more(id)})
 	return out
 
 
@@ -140,6 +150,11 @@ func depends(m: Dictionary) -> bool:
 	return _waits(m) and (m.kind in ["visual", "host"] or not somebody_without())
 
 
+## Whether the others are told that this mod is on here. One that isn't can't be agreed on.
+func shows(id: String) -> bool:
+	return _mods.any(func(m): return m.id == id)
+
+
 ## Whether this row can't be on yet, although everybody could agree to it: somebody lacks it or has
 ## other files.
 func lacks(row: Dictionary) -> bool:
@@ -162,7 +177,7 @@ func still(code: String) -> bool:
 
 ## Whether the pop-up should ask this player now.
 func asks_me() -> bool:
-	return question != "" and line.phase() == "open" and not _waits_for_unknown() and (mine() == null or no_was_for_more()) and is_calm() and _can_agree()
+	return question != "" and line.phase() == "open" and not _waits_for_unknown() and (mine() == null or no_was_for_more()) and is_calm() and can_agree()
 
 
 ## Whether this player said no when there were more mods than now. That no still counts, but it may
@@ -207,10 +222,11 @@ func is_calm() -> bool:
 	return _now - _calm_since >= CALM
 
 
-## Whether this player had answered already, and more people may be about to come in. Then one
-## question after the last of them is better than one for each.
+## Whether this player had answered already, and more people may be about to come in, or somebody is
+## turning on one mod after the other. Then one question after the last of them is better than one for each.
 func still_filling() -> bool:
-	return not _mine.is_empty() and _now - _came < FILLING and _now - _filling_since < FILLING_MOST
+	return not _mine.is_empty() and (_now - _came < FILLING and _now - _filling_since < FILLING_MOST
+			or _now - _calm_since < ONE_BY_ONE and _now - _changing_since < FILLING_MOST)
 
 
 func has_answered() -> bool:
@@ -249,27 +265,76 @@ func _find_rows() -> Array:
 			var row: Dictionary = out[m.id]
 			# Two people who say different things about one mod: the more careful one counts.
 			if m.kind != row.kind:
-				row.kind = "never" if "never" in [m.kind, row.kind] else ""
-			if m.asks != row.asks:
-				row.asks = 2
+				row.kind = more_careful(m.kind, row.kind)
+			if row.name == row.id and m.name != "":
+				row.name = m.name        # left out where a list was long
 			if m.hint != row.hint:
 				row.hint = ""
 			row.here = row.here or id == line.me()
 			var same: Array = row.versions.filter(func(v): return v.print == m.print)
 			if same.is_empty():
-				row.versions.append({"version": m.version, "print": m.print, "who": [id]})
+				row.versions.append({"version": m.version, "print": m.print, "who": [id], "asks": m.asks})
 			else:
 				same[0].who.append(id)
+				# Another version of the manager can see more in the same files.
+				same[0].asks = maxi(same[0].asks, m.asks)
+	for row in out.values():
+		row.asks = row.versions[0].asks
+		if row.versions.any(func(v): return v.asks != row.asks):
+			row.asks = 2
 	return out.values()
 
 
+## Two people say different things about one mod. "reload" is one that has to be loaded again first,
+## because its files changed.
+static func more_careful(a: String, b: String) -> String:
+	for kind in ["never", "reload"]:
+		if kind in [a, b]:
+			return kind
+	return a if a == b else ""
+
+
+## Mods that change the same thing, where the one that loads last wins, and that load the other way round
+## at somebody else: [{who: id, mods: [id, id]}]. Players are compared with the lobby's owner, so whoever
+## isn't the owner only hears about those two. Only mods that run on every PC, with the same files.
+func other_order() -> Array:
+	return _once("order", _find_other_order)
+
+
+func _find_other_order() -> Array:
+	var out := []
+	var here := {}
+	for n in _mods.size():
+		if _mods[n].kind in ["", "everyone"]:
+			here[_mods[n].id] = n
+	for id in _people if line.me() == line.owner() else [line.owner()]:
+		if id == line.me() or not _people.has(id) or _people[id].mods == null:
+			continue
+		var there := {}
+		var theirs: Array = _people[id].mods
+		for n in theirs.size():
+			var m: Dictionary = theirs[n]
+			if here.has(m.id) and m.kind in ["", "everyone"] and m.print == _mods[here[m.id]].print:
+				there[m.id] = n
+		for a in there:
+			for b in _mods[here[a]].get("clashes", []):
+				if there.has(b) and here[a] < here[b] and there[a] > there[b]:
+					out.append({"who": id, "mods": [a, b]})
+	return out
+
+
 ## For the pop-up: [{id, name, me, way, said}]. `way`: "popup", "chat", "unknown" (just came in),
-## "unreadable", and then `why`: "many" mods, another "version" of these rules, or "broken".
+## "unreadable", and then `why`: "many" mods, an "older" or "newer" version of these rules, or "broken".
 func people() -> Array:
 	var out := []
 	for id in _owner_first():
-		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id), "why": _why_unreadable(id)})
+		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id), "more": _more(id), "why": _why_unreadable(id)})
 	return out
+
+
+## Whether that mod is on this PC with the same files as somebody's in the lobby, only switched off.
+func is_off_here(row: Dictionary) -> bool:
+	return not row.here and off_here.has(row.id) and row.versions.any(func(v): return v.print == off_here[row.id])
 
 
 # --- For the chat -------------------------------------------------------------------------------
@@ -404,6 +469,9 @@ func _look_at_people() -> void:
 			_came = _now
 		var one: Dictionary = _people[id]
 		one.name = plain(p.name, 32)
+		# Steam can be late with a name, and anybody can call themselves what we call this player.
+		if one.name == "" or one.name.to_lower() == "you":
+			one.name = "\"%s\"" % one.name if one.name != "" else "A player"
 		if id == line.me():
 			one.has = true
 			one.raw = _packed
@@ -455,7 +523,7 @@ func _find_asker() -> void:
 
 # Whether an answer can ever turn it on. A new one of the others is no reason to ask again.
 static func _waits(m: Dictionary) -> bool:
-	return m.asks > 0 and m.kind != "never"
+	return m.asks in [1, 2] and not m.kind in ["never", "reload"]
 
 
 # Which mods the question is about: those that would be on if everybody said yes. One that every PC
@@ -501,6 +569,8 @@ func _find_question() -> void:
 			_known.erase(_known.keys()[0])
 		_known[question] = {"mods": ids}
 	if question != was:
+		if _now - _calm_since >= ONE_BY_ONE:
+			_changing_since = _now
 		_calm_since = _now
 
 
@@ -551,26 +621,38 @@ func answer_of(id: int) -> Variant:
 		return _said(_mine)
 	match _way(id):
 		"popup":
-			return _read_answer(line.mark_of(id, SAID))
+			return _read_answer(id, line.mark_of(id, SAID))
 		"chat":
 			if _asker == line.me():
 				return _said(_chat.get(id, []))
 			var text: String = line.mark_of(_asker, CHAT)
 			var code := text.get_slice(";", 0)
-			if text.length() > 2000 or not ";" in text or not _covers(code):
-				return null
+			if text.length() > 2000:
+				text = ""
 			for part in text.get_slice(";", 1).split(","):
 				if part == "%d=y" % id:
-					return true
+					return _heard(id, true, code)
 				if part == "%d=n" % id:
-					return false
+					return _heard(id, false, code)
+			_people[id].erase("said")
 	return null
 
 
-func _read_answer(text: String) -> Variant:
-	if text.length() != 14 or not text.substr(0, 2) in ["y.", "n."] or not _covers(text.substr(2)):
+func _read_answer(id: int, text: String) -> Variant:
+	if text.length() != 14 or not text.substr(0, 2) in ["y.", "n."]:
+		_people[id].erase("said")
 		return null
-	return text[0] == "y"
+	return _heard(id, text[0] == "y", text.substr(2))
+
+
+# Everybody puts their answer under the question they see, and not everybody sees a change in the same
+# moment. So what somebody said before counts as well, as long as they go on saying the same without
+# a break. Otherwise a mod that is turned off during a match would turn off everybody's for a moment.
+func _heard(id: int, yes: bool, code: String) -> Variant:
+	var said: Array = _people[id].get_or_add("said", [])
+	if _known.has(code) and (said.is_empty() or said[-1].code != code or said[-1].said != yes):
+		_remember(said, yes, code, {})
+	return yes if _said(said) == yes else null
 
 
 # Always under the newest code, so that people who never saw the older question can read it.
@@ -599,7 +681,7 @@ func _tell() -> void:
 	if now != _seen:
 		_seen = now
 		changed.emit()
-	var ask := question if i_am_asker() and line.phase() == "open" else ""
+	var ask := question if i_am_asker() and line.phase() == "open" and can_agree() else ""
 	if ask != _told_chat:
 		_told_chat = ask
 		asks_in_chat.emit(ask)
@@ -628,16 +710,21 @@ func _waits_for_unknown() -> bool:
 	return _unknown_since >= 0.0 and _now - _unknown_since < FILLING_MOST
 
 
+# How many mods are on there that the list had no room for. None of them waits for an answer.
+func _more(id: int) -> int:
+	return left_out(_people[id].raw) if _people[id].has and _people[id].mods != null else 0
+
+
 func _why_unreadable(id: int) -> String:
 	if _way(id) != "unreadable":
 		return ""
 	if _people[id].get("other", false):
-		return "version"
+		return "newer" if int(line.mark_of(id, HAS)) > int(RULES) else "older"
 	return "many" if id == line.me() or _people[id].raw == "!" else "broken"
 
 
-# As long as somebody's mods can't be read, nobody can say yes to them.
-func _can_agree() -> bool:
+## As long as somebody's mods can't be read, nobody can say yes to them.
+func can_agree() -> bool:
 	return not _people.keys().any(func(id): return _way(id) == "unreadable")
 
 
@@ -662,27 +749,65 @@ static func _key(m: Dictionary) -> String:
 	return JSON.stringify([m.id, m.print, m.kind]).sha256_text().left(16)
 
 
-## This PC's mods as the text for others. Names go first if it gets too long, then versions.
+## This PC's mods as the text for others. If it gets too long, names go first and then versions,
+## each time from mods first that no answer changes. Then those mods go as well, the last ones first, and
+## a number at the end says how many. "!" if what the answers are about doesn't fit.
 static func pack(mods: Array) -> String:
-	if mods.size() <= MOST_MODS and not mods.any(func(m): return not _is_good(m)):
-		for less in 3:
-			var text := JSON.stringify(mods.map(func(m): return [m.id, m.name if less < 1 else "", m.version if less < 2 else "", m.print, m.kind, m.asks, m.page, m.hint]))
-			if text.to_utf8_buffer().size() <= MOST_BYTES:
-				return text
-	return "!"
+	var good := mods.filter(can_show)
+	for less in 5:
+		var text := _packed_as(good, less, mods.size() - good.size())
+		if good.size() <= MOST_MODS and text.to_utf8_buffer().size() <= MOST_BYTES:
+			return text
+	var counts := good.filter(_waits).size()
+	# How many of the others fit: by halves, because a list can be very long.
+	var fits := -1
+	var too_many := good.size() - counts + 1
+	while too_many - fits > 1:
+		var middle := (fits + too_many) >> 1
+		if middle < 0 or _packed_with(good, middle, mods.size()) != "!":
+			fits = middle
+		else:
+			too_many = middle
+	return _packed_with(good, fits, mods.size()) if fits >= 0 else "!"
+
+
+static func _packed_with(good: Array, others: int, all: int) -> String:
+	var left := [others]
+	var some := good.filter(func(m):
+		if _waits(m):
+			return true
+		left[0] -= 1
+		return left[0] >= 0)
+	var text := _packed_as(some, 4, all - some.size())
+	return text if some.size() <= MOST_MODS and text.to_utf8_buffer().size() <= MOST_BYTES else "!"
+
+
+static func _packed_as(mods: Array, less: int, left_out: int) -> String:
+	var out := mods.map(func(m):
+		var counts := _waits(m)
+		return [m.id, m.name if less < (2 if counts else 1) else "", m.version if less < (4 if counts else 3) else "", m.print, m.kind, m.asks, m.page, m.hint])
+	return JSON.stringify(out + [left_out] if left_out > 0 else out)
+
+
+## Whether others can be told about this mod. An id can be anything, and one that would look like
+## another one, or has no end, isn't shown. `main.gd` keeps such a mod off.
+static func can_show(m: Dictionary) -> bool:
+	return _is_good(m)
 
 
 ## A list from another player, or null if anything in it is wrong.
 static func unpack(text: String) -> Variant:
 	var json := JSON.new()
-	if text.length() > 8192 or not text.begins_with("[") or json.parse(text) != OK or not json.data is Array or json.data.size() > MOST_MODS:
+	if text.length() > 8192 or not text.begins_with("[") or json.parse(text) != OK or not json.data is Array or json.data.size() > MOST_MODS + 1:
 		return null
+	if not json.data.is_empty() and json.data.back() is float:
+		json.data.pop_back()         # see `left_out`
 	var out := []
 	var ids := {}
 	for x in json.data:
 		if not x is Array or x.size() != 8 or not range(5).all(func(i): return x[i] is String) or not x[5] is float or not x[6] is float or not x[7] is String:
 			return null
-		var m := {"id": x[0], "name": plain(x[1], 60), "version": plain(x[2], 24), "print": x[3], "kind": x[4], "asks": int(clampf(x[5], 0, 2)), "page": int(clampf(x[6], 0, 1e7)), "hint": _hint(x[7])}
+		var m := {"id": x[0], "name": plain(x[1], 60), "version": plain(x[2], 24), "print": x[3], "kind": x[4], "asks": int(clampf(x[5], 0, 3)), "page": int(clampf(x[6], 0, 1e7)), "hint": _hint(x[7])}
 		if not _is_good(m) or ids.has(m.id):
 			return null
 		ids[m.id] = true
@@ -692,6 +817,12 @@ static func unpack(text: String) -> Variant:
 
 static func _is_good(m: Dictionary) -> bool:
 	return m.id != "" and plain(m.id, 100) == m.id and m.print.length() == 12 and m.print.is_valid_hex_number() and m.kind in KINDS
+
+
+## How many mods a list doesn't name, because it was too long or because of their ids.
+static func left_out(text: String) -> int:
+	var number := text.get_slice(",", text.get_slice_count(",") - 1).trim_prefix("[").trim_suffix("]")
+	return clampi(int(number), 0, 9999) if text.ends_with("]") and number.is_valid_int() else 0
 
 
 ## One line without characters that are invisible or turn text around. It only ever goes into labels.

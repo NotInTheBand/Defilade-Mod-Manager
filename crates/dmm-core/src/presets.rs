@@ -542,6 +542,20 @@ impl Presets {
         Ok(KeptList { name, made: true })
     }
 
+    /// Takes another preset as the current one if exactly its mods are on, such as after loading
+    /// them into the running game. Otherwise the next Save would put them into the one before.
+    /// Not if one of the two has settings of its own, which can't be switched during a game.
+    pub fn adopt(&mut self, name: &str, mods: &[Mod]) -> Result<bool> {
+        let to = self.find(name)?;
+        let on = |id: &str| self.list[to].mods.iter().any(|e| e.on && e.id == id);
+        let same = snapshot(mods).iter().all(|e| e.on == on(&e.id));
+        let settings = [to, self.current].map(|i| self.list[i].settings.is_some());
+        if same && settings == [false, false] {
+            self.current = to;
+        }
+        Ok(self.current == to)
+    }
+
     /// Gives mods the current preset was waiting for their place, now that they are installed.
     /// `before` is what was there until then. Leaves an order that was changed by hand alone.
     pub fn place_new(&self, before: &[Mod], game: &Game) -> Result<()> {
@@ -609,7 +623,6 @@ impl Presets {
     }
 
     /// What a preset turns on, in load order. Nothing if there is no such preset.
-    #[cfg(feature = "lobby-mods")]
     pub fn items(&self, name: &str) -> Option<Vec<Item>> {
         let on = self.list[self.find(name).ok()?]
             .mods
@@ -779,6 +792,32 @@ mod tests {
         assert_eq!(state(&g), "a+ b- c+");
         assert_eq!(p.items("Ann").unwrap()[0].id, "b");
         assert!(p.items("nobody").is_none());
+    }
+
+    #[test]
+    fn takes_the_preset_whose_mods_are_on() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        let off = || {
+            let m = mods::list(&g).remove(0);
+            mods::set_enabled(&g, m.root, &m.entry, m.active_folder, false).unwrap();
+        };
+        let mut p = Presets::read(&t.path().join("p.json"), &mods::list(&g)).unwrap();
+        p.add("Other", false, &g).unwrap();
+        off();
+        p.save(&g).unwrap();
+        p.switch("Default", &g).unwrap();
+        assert!(!p.adopt("Other", &mods::list(&g)).unwrap());
+        off();
+        assert!(p.adopt("Other", &mods::list(&g)).unwrap());
+        assert!(!p.view(&mods::list(&g)).edited);
+        p.switch("Default", &g).unwrap();
+        assert!(mods::list(&g).iter().all(|m| m.enabled));
+        p.add("Own", true, &g).unwrap();
+        assert!(!p.adopt("Default", &mods::list(&g)).unwrap());
     }
 
     #[test]

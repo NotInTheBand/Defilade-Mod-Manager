@@ -10,6 +10,7 @@ signal get_missing(list: Array)
 
 var consent
 var line
+var waits := false                   # taken out of the game for a moment, for the next `main.gd`
 
 var _api
 var _page
@@ -73,6 +74,7 @@ func _process(_seconds: float) -> void:
 		if line.problem != "" and _told == "":
 			_told = line.problem
 			_api.log_warn("Can't ask about mods in lobbies: this version of the game has no " + _told)
+			say_out_of_step(_api)
 		if _page != null:
 			_page.look(false)
 		return
@@ -104,6 +106,10 @@ func _process(_seconds: float) -> void:
 		line.hide_lines(consent.asker())
 
 
+func _enter_tree() -> void:
+	waits = false
+
+
 # DefiladeSE's own menu lies over the pop-up, and people type in it.
 func _is_covered() -> bool:
 	var se = _api.get_se()
@@ -117,8 +123,26 @@ func _menu_key() -> int:
 	return int(config.get("menu_hotkey", KEY_F9)) if config is Dictionary else KEY_F9
 
 
+## An update of the game or of DefiladeSE took away something that the question in lobbies needs. The
+## others only see a player without the manager then, so this player has to hear why. Not at once,
+## because the game is still showing its first pictures.
+static func say_out_of_step(api, after := 6.0) -> void:
+	if DisplayServer.get_name() != "headless":
+		Engine.get_main_loop().create_timer(after).timeout.connect(func() -> void:
+			api.notify("Your mods can't be agreed on in lobbies with this version of Defilade or DefiladeSE. Look for updates of DefiladeSE and the mod manager. Until then, mods hold back online as always.", "warn", 14.0))
+
+
 func _exit_tree() -> void:
-	line.let_go()
+	if not waits:
+		line.let_go()
+
+
+## All mods were loaded again, but there was no `main.gd` that took this over.
+func nobody_came(catchup) -> void:
+	if waits:
+		line.let_go()
+		catchup.queue_free()
+		queue_free()
 
 
 func _on_changed() -> void:

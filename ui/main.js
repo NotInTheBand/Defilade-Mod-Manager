@@ -255,10 +255,9 @@ const takeOutNow = (mod) => run(() => invoke("take_out", { key: keyOf(mod) }), (
 });
 
 async function trust(mod) {
-  // What the question named. The mod may have changed since.
-  const kinds = unasked(checkOf(mod)).map((f) => f.kind);
-  await invoke("trust_mod", { key: keyOf(mod), kinds });
+  // Looked at again either way, because it refuses a mod that changed since it was checked.
   checks.asked = "";
+  await invoke("trust_mod", { key: keyOf(mod), accepted: { [mod.id]: unasked(checkOf(mod)).map((f) => f.kind) } });
 }
 
 async function removeMod(mod) {
@@ -1757,11 +1756,12 @@ function drawPresets() {
       li.append(input, button("done", "", done, "Done"));
       return li;
     }
-    const use = button(`use ${preset.name}`, "row", () => switchPreset(preset.name),
+    const use = button(`use ${preset.name}`, "row", () => (view.running ? presetInGame(preset) : switchPreset(preset.name)),
       el("span", "", preset.name), el("span", "", `${count(preset.on, "mod")}${preset.own_settings ? ", own settings" : ""}`));
     if (preset.current) use.setAttribute("aria-current", "true");
     const bin = iconButton(`delete ${preset.name}`, "bin", `Delete ${preset.name}`, () => deletePreset(preset));
-    use.disabled = running;
+    use.disabled = running && !view.live;
+    if (running) use.title = view.live ? "See what of it can be loaded into the running game" : "Close Defilade to switch presets";
     bin.disabled = running || presets.list.length === 1;
     li.append(use, iconButton(`rename ${preset.name}`, "pen", `Rename ${preset.name}`, () => {
       renaming = preset.name;
@@ -1893,6 +1893,8 @@ async function refresh() {
   const turn = ++loads;
   const next = await invoke("load");
   if (turn !== loads) return; // A newer refresh has started.
+  // A mod can change any other while the game runs, so all of them are looked at again.
+  if ((view.running || view.guarded) && !next.running && !next.guarded) checks.asked = "";
   view = next;
   // Once the game is there, or closed again, this is old news.
   if (startNote.text && (view.running || Date.now() - startNote.at > 180000)) {

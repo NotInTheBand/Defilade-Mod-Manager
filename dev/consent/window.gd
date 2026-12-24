@@ -7,10 +7,12 @@ class Api:                           # what DefiladeSE gives a mod, as far as as
 	var in_match := false
 	var se: Node                     # DefiladeSE itself
 	var warned := []
+	var told := []
 	func resolve_path(name: String) -> String: return (OS.get_user_data_dir() if name.get_extension() == "json" else parts).path_join(name)
 	func is_online_mp() -> bool: return in_match
 	func is_in_match() -> bool: return in_match
 	func log_warn(text: String) -> void: warned.append(text)
+	func notify(text: String, _kind: String, _seconds: float) -> void: told.append(text)
 	func get_se() -> Node: return se
 	func load_script(name: String) -> GDScript:
 		var made := GDScript.new()
@@ -137,7 +139,7 @@ func run() -> void:
 	await wait(8.0)
 	ok("somebody without the manager comes in: what was answered holds", not page.is_open() and asking.consent.mine() == false and asking.consent.others().any(func(o): return o.number == WORF and o.mods == null))
 	theirs.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1), mod("winter", "Winter Uniforms", "3.1", "everyone", 1), mod("snow", "More Snow", "1", "visual", 1)])
-	await wait(2.5)
+	await wait(5.5)
 	ok("another mod: asked again, and it says which", page.is_open() and page._news.text == "New: More Snow.")
 	ok("no button for mods that can't be on with them", not page._catch_up.visible)
 	await picture("7-with-a-chat-player")
@@ -189,7 +191,7 @@ func run() -> void:
 	await wait(2)
 	ok("not asked again after a match", not page.is_open() and asking.consent.mine() == true)
 	theirs.set_mods(range(24).map(func(n): return mod("m%d" % n, "A mod with quite a long name, as some of them have, number %d" % n, "1.%d" % n, ["host", "visual", "", "everyone"][n % 4], 1)))
-	await wait(3)
+	await wait(5.5)
 	ok("but for other mods", page.is_open())
 	await picture("8-many-mods")
 	get_window().size = Vector2i(1280, 720)
@@ -246,6 +248,16 @@ func run() -> void:
 	ok("marks are there", link.data[ME].dmm == "2")
 	asking.free()
 	ok("and taken away when the mod is unloaded", link.data[ME].values().all(func(t): return t == ""))
+
+	var late: Node = api.load_script("asking.gd").new()
+	late.setup(api)
+	late.line.problem = "steam_link.gd: member_data"
+	add_child(late)
+	await wait(0.2)
+	ok("an update of the game broke it: the log says what", api.warned.size() == 1 and "member_data" in api.warned[0])
+	await wait(6.0)
+	ok("and the player hears once what to do", api.told.size() == 1 and "Look for updates" in api.told[0])
+	late.free()
 
 func _process(_seconds: float) -> void:
 	if theirs != null:
