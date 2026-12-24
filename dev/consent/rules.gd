@@ -238,7 +238,7 @@ func strangers() -> void:
 		if pcs[5].state() != "wait":
 			ok("not a yes: " + bad.left(20), false)
 	var good := '["a","A","1","0123456789ab","host",1,0,""]'
-	for bad in ["x", "{}", "[1]", "[[]]", "[%s,%s]" % [good, good], "[%s]" % good.replace("ab", "xy"), "[%s]" % good.replace("host", "boss"), "[%s]" % good.replace('"a"', '"a\\u202eb"'),
+	for bad in ["x", "{}", "[[1]]", "[1, 2]", "[[]]", "[%s,%s]" % [good, good], "[%s]" % good.replace("ab", "xy"), "[%s]" % good.replace("host", "boss"), "[%s]" % good.replace('"a"', '"a\\u202eb"'),
 			"[%s]" % good.replace("1,0,", "null,0,"), "[".repeat(8000), "!"]:
 		if Consent.unpack(bad) != null:
 			ok("read a broken list: " + bad.left(40), false)
