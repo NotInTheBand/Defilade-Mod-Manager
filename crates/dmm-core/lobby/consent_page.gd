@@ -65,6 +65,8 @@ var _hold := 0.0
 var _by_key := false                 # a button was chosen with the keyboard, so Enter presses it
 var _by_hand := false                # opened with the small button
 var _put_off := ""                   # "Decide later" for this question
+var _compared := []                  # what `_is_same` is about
+var _is_same := false                # nothing new since "Decide later"
 var _shown := ""                     # the question that was on the screen last, or was answered
 var _fonts := {}
 var _is_open := false
@@ -245,8 +247,12 @@ func _shut() -> void:
 func _is_put_off() -> bool:
 	if _put_off == "":
 		return false
-	var new: Dictionary = consent.news(_put_off)
-	return not new.is_empty() and new.mods.is_empty() and new.changed.is_empty()
+	# Asked in every frame, and going through long lists takes a while.
+	if _compared != [_put_off, consent.question]:
+		_compared = [_put_off, consent.question]
+		var new: Dictionary = consent.news(_put_off)
+		_is_same = not new.is_empty() and new.mods.is_empty() and new.changed.is_empty()
+	return _is_same
 
 
 # Why it is asked again, or what has changed under the player's eyes.
