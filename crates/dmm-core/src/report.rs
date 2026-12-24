@@ -254,7 +254,7 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
         started,
         build,
         exits,
-        played,
+        mut played,
         stopped,
         changed,
         beside,
@@ -266,6 +266,10 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
     let ended = now();
     let length = ended.saturating_sub(started);
     let mods = mods::list(game);
+    let late = mods.iter().filter(|m| loaded.contains(&m.entry));
+    let late: Vec<_> = late.cloned().collect();
+    // These can have crashed it like any other.
+    played.extend(newest::lineup(game, &late));
     let logs = Logs::read(game, started);
     let mut problems = logs.problems(&mods, length, &exits);
     let mut meddling = tampering(&changed, beside);
@@ -290,8 +294,7 @@ pub(crate) fn record(game: &Game, seen: Seen) -> Result<()> {
     if stopped {
         notes.push_str("Ended with the manager's Stop button.\n");
     }
-    let loaded = mods.iter().filter(|m| loaded.contains(&m.entry));
-    let loaded: Vec<_> = loaded.map(|m| m.name.as_str()).collect();
+    let loaded: Vec<_> = late.iter().map(|m| m.name.as_str()).collect();
     if !loaded.is_empty() {
         notes.push_str(&format!(
             "Loaded while you played: {}.\n",
@@ -1078,6 +1081,34 @@ mod tests {
             .iter()
             .all(|t| !t.contains("New program files")));
         assert_eq!(titles(&g, true).len(), 2);
+    }
+
+    #[test]
+    fn a_mod_loaded_during_the_game_counts_as_new() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        let start = newest::lineup(&g, &mods::list(&g));
+        let long = now() - GOOD_TIME;
+        let seen = |started, stopped, loaded: &[&str]| Seen {
+            played: start.clone(),
+            started,
+            stopped,
+            loaded: loaded.iter().map(|l| l.to_string()).collect(),
+            ..Seen::default()
+        };
+        let new = |g: &Game| -> Vec<_> {
+            let newest = report(g).newest.into_iter();
+            newest.map(|n| n.key.entry).collect()
+        };
+        record(&g, seen(long, false, &[])).unwrap();
+        add(&g.mod_roots[0], "fresh", "");
+        record(&g, seen(now(), true, &["fresh"])).unwrap();
+        assert_eq!(new(&g), ["fresh"]);
+        assert!(report(&g).text.contains("went well: fresh"));
+        // And one that ran well is known from then on.
+        record(&g, seen(long, false, &["fresh"])).unwrap();
+        record(&g, seen(now(), true, &["fresh"])).unwrap();
+        assert!(new(&g).is_empty());
     }
 
     #[test]
