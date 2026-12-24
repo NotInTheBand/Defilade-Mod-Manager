@@ -193,7 +193,7 @@ addEventListener("DOMContentLoaded", () => {
     const others = new Set(where.open ? where.other_files : []);
     if ([...others].join() !== [...getting.otherFiles].join()) {
       getting.otherFiles = others;
-      if ($("missing").open) keepFocus(drawMissing); // This looks again.
+      if ($("missing").open) redrawMissing(); // This looks again.
     }
     if (came && next.back.open) say("You're back in the lobby.");
     drawBar();

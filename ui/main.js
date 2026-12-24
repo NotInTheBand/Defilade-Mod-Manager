@@ -1948,7 +1948,8 @@ function pasteList(text = "") {
   if ($("paste").open) $("paste").close();
   $("paste-form").reset();
   $("paste-text").value = text;
-  readList();
+  // Enter goes on, once there is something to go on with.
+  readList().then(() => { if (text && !$("paste-use").disabled && document.activeElement === $("paste-text")) $("paste-use").focus(); });
   $("paste").showModal();
   $("paste-text").focus();
   // Whoever comes from the game and pastes at once is faster than the look at whether it runs.
@@ -1969,7 +1970,7 @@ document.addEventListener("paste", (e) => {
   const tell = (what) => {
     if (!open.includes("missing")) return say(what, true);
     getting.note = what;
-    keepFocus(drawMissing);
+    redrawMissing();
   };
   if (!text.includes("Defilade mod list") && !/^\D{0,3}\d+\. .+ \| .* \| .+ \| (no link|#\d|(https:\/\/)?(www\.)?nexusmods\.com)/m.test(text)) {
     if (field || open.includes("paste")) return;
@@ -2223,7 +2224,7 @@ async function refresh() {
     startNote.text = "";
   }
   draw();
-  if ($("missing").open) keepFocus(drawMissing);
+  if ($("missing").open) redrawMissing();
   else drawResume();
   if ($("paste").open && !$("paste-found").hidden && !$("paste-use").disabled && pasteLater !== view.running) readList({ sameList: true });
   if (openTab === "scenarios") readScenes();

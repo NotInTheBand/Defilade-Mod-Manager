@@ -39,7 +39,7 @@ function getMissing(title, list, preset = "", made = false, unnamed = 0) {
 // anything here.
 let begun = 0;
 for (const what of ["click", "keydown"]) $("missing").addEventListener(what, (e) => {
-  if (!e.repeat && Date.now() - begun > 400) return;
+  if (!e.repeat && Date.now() - (what === "click" ? begun : Math.max(begun, moved)) > 400) return;
   if (what === "keydown" && !["Enter", " "].includes(e.key)) return;
   e.preventDefault();
   e.stopPropagation();
@@ -112,7 +112,7 @@ async function lookAtPages() {
   const closed = await invoke("closed_pages", { pages }).catch(() => ({}));
   if (mine !== getting) return;
   for (const [page, trouble] of Object.entries(closed)) mine.closed.set(Number(page), trouble);
-  if ($("missing").open) keepFocus(drawMissing);
+  if ($("missing").open) redrawMissing();
 }
 
 // Downloads show up by themselves, ready to be added with one press.
@@ -130,7 +130,7 @@ async function lookForDownloads() {
     Object.assign(mine, { mark, unfinished, waiting: files ?? mine.waiting });
     const hint = mine === getting && mayAsk() !== mine.asked;
     mine.asked = mayAsk();
-    if (mine === getting && (!same || hint) && $("missing").open) keepFocus(drawMissing);
+    if (mine === getting && (!same || hint) && $("missing").open) redrawMissing();
   } catch {
     // Nobody asked for this, and files can still be dropped on the window.
   }
@@ -161,7 +161,7 @@ async function openToGet(item, byName = false) {
   } catch (e) {
     getting.note = String(e);
   }
-  keepFocus(drawMissing);
+  redrawMissing();
 }
 
 const CLOSED = { staff: "Nexus Mods staff removed its page", review: "Nexus Mods staff closed its page while they look into it", gone: "its author closed its page" };
@@ -326,6 +326,18 @@ function drawMissing() {
   $("missing-close").textContent = left ? "Later" : "Close";
   drawResume();
   dispatchEvent(new Event("missing-drawn"));
+}
+
+// Whoever uses only Enter gets to the button that comes next, instead of staying on one that has done
+// its part. Never to the restart, which isn't among these.
+let moved = 0;
+function redrawMissing() {
+  keepFocus(drawMissing);
+  const at = document.activeElement;
+  const next = document.querySelector("#missing .actions .primary:not([hidden])");
+  if (!next || !["missing-next", "missing-found", "missing-on"].includes(at?.id) || at.matches(".primary")) return;
+  next.focus();
+  moved = Date.now();
 }
 
 // The way back into the window after Later, Escape or a wrong click.
