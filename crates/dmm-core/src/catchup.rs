@@ -276,6 +276,8 @@ impl Back {
         self.sent = now.max(self.sent + 1);
         // Nobody may have looked between the end of the last game and this start.
         self.closed = true;
+        // They may have been in it before, with a game that has closed since.
+        (self.arrived, self.still) = (false, false);
         if let Some(dir) = folder(game) {
             let wish = json!({"number": self.sent, "lobby": self.lobby, "seat": self.seat});
             let _ = write_json(&dir.join(BACK), &wish, "");
@@ -493,6 +495,13 @@ mod tests {
         // It crashed there, or was closed.
         assert_eq!(b.look(&closed, 9000), Some(Step::After));
         assert!(b.open());
+        // The second time it can go wrong as well.
+        let mut second = b.clone();
+        second.send(&g, 9001);
+        menu.came = None;
+        assert_eq!(second.look(&menu, 9002), Some(Step::Coming));
+        menu.came = Some((9001, "It is full.".into()));
+        assert_eq!(second.look(&menu, 9003), Some(Step::Missed));
         // They left the lobby and then closed the game.
         b.look(&there, 9010);
         b.look(&seen(true, true, None), 9020);

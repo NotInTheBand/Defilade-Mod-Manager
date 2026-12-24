@@ -807,7 +807,7 @@ mod tests {
             items: vec![item("c"), item("a"), item("b")],
             lost: 0,
         };
-        p.keep_list("Ann", list).unwrap();
+        p.keep_list("Ann", list, None).unwrap();
         let lacked = ["c".to_string()];
         p.step_aside("Ann", &[], &g).unwrap();
         assert_eq!(state(&g), "a+ b+");
