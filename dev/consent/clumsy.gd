@@ -10,6 +10,7 @@ class Menu extends CanvasLayer:
 
 var escapes := 0
 var mouse_below := 0
+var other_below := 0
 
 func run() -> void:
 	LOBBY.i = lobby
@@ -20,7 +21,7 @@ func run() -> void:
 	var part := OS.get_environment("PART")      # 1 or 2, to run both halves at once
 	for one in [twice, busy, other_menus, again_and_again, no_mouse] if part != "2" else []:
 		await one.call()
-	for one in [back_to_the_window, odd_games, sizes, lacking, unreadable] if part != "1" else []:
+	for one in [back_to_the_window, odd_games, sizes, lacking, other_lobby, unreadable] if part != "1" else []:
 		await one.call()
 
 func enter(number: int) -> void:
@@ -197,6 +198,29 @@ func no_mouse() -> void:
 				Input.parse_input_event(e)
 				Input.flush_buffered_events()
 	ok("no wheel and no other mouse button reaches the game: %d" % mouse_below, mouse_below == 0 and page.is_open())
+	other_below = 0
+	var pan := InputEventPanGesture.new()       # two fingers on a Mac
+	pan.position = Vector2(20, 20)
+	pan.delta = Vector2(0, 3)
+	Input.parse_input_event(pan)
+	var touch := InputEventScreenTouch.new()
+	touch.position = Vector2(20, 20)
+	for down in [true, false]:
+		touch.pressed = down
+		Input.parse_input_event(touch.duplicate())
+	Input.flush_buffered_events()
+	ok("nor do two fingers or a touch: %d" % other_below, other_below == 0 and page.is_open())
+	stick(JOY_AXIS_LEFT_X, 1.0)
+	stick(JOY_AXIS_LEFT_X, 0.0)
+	ok("a stick doesn't lead through the game's page behind it: %d" % other_below, other_below == 0)
+	ok("it goes through the buttons", get_viewport().gui_get_focus_owner() in [page._catch_up, page._later, page._no, page._yes])
+	stick(JOY_AXIS_LEFT_X, 0.6)
+	var at := get_viewport().gui_get_focus_owner()
+	for much in [0.8, 0.9, 1.0]:
+		stick(JOY_AXIS_LEFT_X, much)
+	ok("one button for each push", at == get_viewport().gui_get_focus_owner())
+	stick(JOY_AXIS_LEFT_X, 0.0)
+	ok("and agrees to nothing", asking.consent.mine() == null and page.is_open())
 	keys_below = 0
 	key(KEY_F11)
 	ok("F11 still switches to the whole screen", keys_below > 0 and page.is_open())
@@ -333,6 +357,34 @@ func lacking() -> void:
 	await wait(0.6)
 	ok("until it is there", page._chip.text.ends_with("everyone agreed"))
 
+func other_lobby() -> void:
+	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
+	theirs.set_mods([])
+	await enter(60)
+	page._decide_later()
+	await wait(0.6)
+	link.data.clear()                # Steam keeps the marks for each lobby
+	lobby.lobby = 61                 # an invitation, without a moment outside of both
+	theirs.look()
+	ok("'Decide later' doesn't hold in another lobby", await until(func(): return page.is_open() and not page._yes.disabled, 4.0))
+	await click(page._yes)
+	await wait(0.6)
+	link.data.clear()                # Steam keeps the marks for each lobby
+	lobby.lobby = 62
+	theirs.look()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok("nor does a yes", asking.consent.mine() == null)
+	ok("it asks there", await until(func(): return page.is_open(), 4.0))
+	asking.set_mods(range(40).map(func(n): return mod("mod_%d" % n, "Mod %d" % n, "1", "host", 1)))
+	await wait(2.0)
+	stick(JOY_AXIS_LEFT_Y, 1.0)
+	await wait(0.5)
+	stick(JOY_AXIS_LEFT_Y, 0.0)
+	var down: int = page._scroll.scroll_vertical
+	await wait(0.2)
+	ok("the stick goes through a long list and stops: %d" % down, down > 50 and page._scroll.scroll_vertical == down)
+
 func unreadable() -> void:
 	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
 	await enter(20)
@@ -354,6 +406,13 @@ func unreadable() -> void:
 	await wait(1.0)
 	ok("and who has to update", "older version" in names_shown() and "until they update" in names_shown())
 	await picture("other-version")
+
+func stick(axis: JoyAxis, value: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.axis = axis
+	e.axis_value = value
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
 
 func press(code: Key, down: bool, echo := false, alt := false) -> void:
 	var e := InputEventKey.new()
@@ -385,5 +444,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	super(event)
 	if event is InputEventMouseButton:
 		mouse_below += 1
+	if event is InputEventPanGesture or event is InputEventScreenTouch or event is InputEventJoypadMotion:
+		other_below += 1
 	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed:
 		escapes += 1

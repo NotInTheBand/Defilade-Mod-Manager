@@ -87,8 +87,8 @@ func set_mods(list: Array) -> void:
 ## Every frame. `now`: seconds that only go up.
 func tick(now: float) -> void:
 	_now = now
-	if now < _next or line == null:
-		return
+	if line == null or (now < _next and line.lobby() == _lobby):
+		return                       # an invitation can lead right into another lobby
 	_next = now + EVERY
 	look()
 

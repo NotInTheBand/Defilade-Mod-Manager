@@ -81,6 +81,9 @@ var starting := false:               # the game counts down
 var _since_choice := 99.0            # seconds since a key that chooses something in the game's lobby
 var _way_back := ""                  # what opens it again for somebody who closed it without a mouse
 var _needs := 0.0                    # how high it has to be with the shortest list
+var _stick_side := 0                 # -1 or 1 while a gamepad's stick is held to a side
+var _stick_down := 0.0               # how far it is held down, for the list
+var _pushed := 0.0                   # what is left of a pixel after scrolling with it
 var _held := 0                       # the key that closed it, until it is let go
 var _since_key := 1000.0
 var _looked := 0
@@ -159,6 +162,9 @@ func look(may: bool) -> void:
 	_catch_up.visible = can_get and not consent.missing().is_empty()
 	if _is_open:
 		_fit()
+		_pushed += _stick_down * 700.0 * seconds
+		_scroll.scroll_vertical += int(_pushed)
+		_pushed -= int(_pushed)
 	# First things first: whoever lacks something sees that before they agree.
 	if _catch_up.visible != _first_catch_up:
 		_first_catch_up = _catch_up.visible
@@ -205,6 +211,7 @@ func _open(by_hand: bool) -> void:
 	_back.show()
 	_chip.hide()
 	_scroll.scroll_vertical = 0
+	_stick_down = 0.0
 	_fill()
 	# Whoever is in another window would never know that everybody waits for them.
 	if not by_hand and not get_window().has_focus():
@@ -304,6 +311,16 @@ func _input(event: InputEvent) -> void:
 		_since_key = 0.0
 	elif event is InputEventJoypadButton:
 		key = PAD.get(event.button_index, 0)
+	elif event is InputEventJoypadMotion:
+		_on_stick(event)
+		return
+	elif event is InputEventGesture or event is InputEventScreenTouch or event is InputEventScreenDrag:
+		# Godot makes clicks of its own out of a touch, and those reach our buttons.
+		if _is_open and not is_covered.call():
+			if event is InputEventPanGesture:
+				_scroll.scroll_vertical += int(event.delta.y * 20.0)
+			get_viewport().set_input_as_handled()
+		return
 	else:
 		return
 	if key == menu_key or is_covered.call():
@@ -329,7 +346,7 @@ func _input(event: InputEvent) -> void:
 	if not event.pressed or (event is InputEventKey and (event.alt_pressed or event.ctrl_pressed or event.meta_pressed)):
 		return                       # Alt and Tab only leaves the window
 	_way_back = "Tab" if event is InputEventKey else "Y"
-	var all: Array = [_catch_up, _later, _no, _yes].filter(func(b): return b.visible and not b.disabled)
+	var all := _choices()
 	var at := all.find(get_viewport().gui_get_focus_owner()) if _by_key else -1
 	match key:
 		KEY_ESCAPE:
@@ -337,9 +354,7 @@ func _input(event: InputEvent) -> void:
 				_held = key
 				_decide_later()
 		KEY_TAB, KEY_RIGHT, KEY_LEFT:
-			if not all.is_empty():
-				all[posmod(at + (-1 if key == KEY_LEFT else 1), all.size()) if at >= 0 else 0].grab_focus()
-				_by_key = true
+			_choose(-1 if key == KEY_LEFT else 1)
 		KEY_DOWN:
 			_scroll.scroll_vertical += 60
 		KEY_UP:
@@ -356,6 +371,42 @@ func _input(event: InputEvent) -> void:
 			if at >= 0 and not is_echo:
 				_held = key
 				all[at].pressed.emit()
+
+
+# A gamepad's stick: to the sides through the buttons, up and down through the list.
+func _on_stick(event: InputEventJoypadMotion) -> void:
+	if is_covered.call():
+		return
+	var side := 0
+	if event.axis == JOY_AXIS_LEFT_X:
+		side = int(signf(event.axis_value)) if absf(event.axis_value) > 0.5 else 0
+	if not _is_open:
+		_stick_side = side
+		if event.axis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y] and absf(event.axis_value) > 0.5:
+			_since_choice = 0.0
+		return
+	get_viewport().set_input_as_handled()
+	if event.axis in [JOY_AXIS_LEFT_Y, JOY_AXIS_RIGHT_Y]:
+		_stick_down = event.axis_value if absf(event.axis_value) > 0.3 else 0.0
+	elif event.axis == JOY_AXIS_LEFT_X and side != _stick_side:
+		_stick_side = side
+		if side != 0:
+			_way_back = "Y"
+			_choose(side)
+
+
+# The next button for somebody without a mouse.
+func _choose(step: int) -> void:
+	var all := _choices()
+	if all.is_empty():
+		return
+	var at := all.find(get_viewport().gui_get_focus_owner()) if _by_key else -1
+	all[posmod(at + step, all.size()) if at >= 0 else 0].grab_focus()
+	_by_key = true
+
+
+func _choices() -> Array:
+	return [_catch_up, _later, _no, _yes].filter(func(b): return b.visible and not b.disabled)
 
 
 # The game's lobby can be used with keys alone, and the small button isn't among its buttons.
