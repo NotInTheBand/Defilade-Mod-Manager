@@ -20,16 +20,27 @@ class Clock:
 	static var frame := 0
 
 class Line:                          # what lobby_line.gd is for one PC
+	static var past := []            # [time, everything that Steam hands around], the newest last
 	var steam: Dictionary            # {lobby, owner, host, phase, people: {id: name}, data: {id: {}}}
 	var id := 0
+	var lag := 0.0                   # so much later this PC hears of the others
+	func _then() -> Dictionary:
+		if lag == 0.0:
+			return steam
+		for n in range(past.size() - 1, -1, -1):
+			if past[n][0] <= Clock.now - lag and past[n][1].people.has(id):
+				return past[n][1]
+		return steam                 # Whoever comes in gets everything at once.
 	func lobby() -> int: return steam.lobby if steam.people.has(id) else 0
 	func me() -> int: return id
-	func owner() -> int: return steam.owner
-	func host() -> int: return steam.host if steam.host != 0 else steam.owner
-	func next_host() -> int: return steam.owner
-	func phase() -> String: return "open" if steam.phase in ["ready", "playing"] and not steam.people.has(host()) else steam.phase
-	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": steam.people[p]})
-	func mark_of(who: int, key: String) -> String: return steam.data.get(who, {}).get(key, "") if steam.people.has(who) else ""
+	func owner() -> int: return _then().owner
+	func host() -> int: return _then().host if _then().host != 0 else owner()
+	func next_host() -> int: return owner()
+	func phase() -> String: return "open" if _then().phase in ["ready", "playing"] and not _then().people.has(host()) else _then().phase
+	func people() -> Array: return _then().people.keys().map(func(p): return {"id": p, "name": _then().people[p]})
+	func mark_of(who: int, key: String) -> String:
+		var now := steam if who == id else _then()
+		return now.data.get(who, {}).get(key, "") if now.people.has(who) else ""
 	func set_mark(key: String, value: String) -> void:
 		if steam.people.has(id):
 			steam.data.get_or_add(id, {})[key] = value
@@ -104,6 +115,7 @@ var steam := {}
 var pcs := {}
 var kept := {}                       # what each PC has in its folder for temporary files
 var splits := false
+var slowest := 0.0                   # how late a PC may hear of the others
 var failed := 0
 var done := 0
 var only := ""
@@ -188,6 +200,7 @@ func stop() -> void:
 		_end(pcs[id].battle)
 	pcs = {}
 	kept = {}
+	Line.past = []
 
 func _end(game: Game) -> void:
 	if game != null:
@@ -207,6 +220,7 @@ func come(id: int, mods) -> void:
 	pc.consent.line = Line.new()
 	pc.consent.line.steam = steam
 	pc.consent.line.id = id
+	pc.consent.line.lag = randf() * slowest
 	pc.consent.set_mods(mods)
 	pc.consent.keep.connect(func(answers: Dictionary) -> void: kept[id] = JSON.stringify(answers))
 	pc.consent.take_up(JSON.parse_string(kept.get(id, "{}")), false)
@@ -266,6 +280,10 @@ func run(seconds: float) -> void:
 func tick() -> void:
 	Clock.now += STEP
 	Clock.frame += 1
+	if slowest > 0.0:
+		Line.past.append([Clock.now, steam.duplicate(true)])
+		if Line.past.size() > slowest / STEP + 20:
+			Line.past.pop_front()
 	for id in pcs:
 		pcs[id].consent.tick(Clock.now)
 	for id in pcs:
@@ -563,6 +581,35 @@ func test_a_crash_and_the_answer() -> void:
 	run(5)
 	ok("a damaged file counts as no answer", pcs[3].consent.mine() == null and not on("maps", 5))
 
+# The file that asking.gd keeps them in, on a real disk.
+func test_the_file_with_the_answer() -> void:
+	var asking = _script(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join(PARTS + "asking.gd")).replace("OS.get_temp_dir()", "\"%s\"" % folder)).new()
+	start({5: [mod("maps")], 3: [mod("maps")]})
+	all_agree()
+	match_of()
+	asking.line = pcs[3].consent.line
+	var answers: Dictionary = JSON.parse_string(kept[3])
+	asking._keep(answers.duplicate(true))
+	var back: Dictionary = asking._kept()
+	ok("what was answered comes back from the disk", back.get("game") == str(OS.get_process_id()) and back.get("answers") == answers.answers and back.get("ran") == true)
+	kept[3] = JSON.stringify(back)
+	var again := kept[3] as String
+	go(3)
+	kept[3] = again
+	come(3, [mod("maps")])
+	join(3)
+	run(3)
+	ok("and counts in the same match", pcs[3].consent.mine() == true and on("maps", 5) and on("maps", 3))
+	asking.line = pcs[3].consent.line
+	for text in ["", "{", "[]", "7", "{\"answers\": 3}"]:
+		FileAccess.open(asking._file(), FileAccess.WRITE).store_string(text)
+		pcs[3].consent.take_up(asking._kept(), true)
+		pcs[3].consent.tick(Clock.now + 1)
+	ok("a damaged one does no harm", pcs[3].consent.mine() == true)
+	asking._keep({})
+	ok("nothing is left behind", not FileAccess.file_exists(asking._file()))
+	asking.free()
+
 func test_back_after_the_match() -> void:
 	start({5: [mod("maps")], 3: [mod("maps")]})
 	all_agree()
@@ -619,6 +666,7 @@ func _evening(number: int) -> void:
 	said_yes = {}
 	before_crash = {}
 	in_match = false
+	slowest = [0.0, 0.0, 0.5, 2.0].pick_random()
 	start({1: some.call(), 2: some.call(), 3: some.call()})
 	for turn in 60:
 		quiet = 0.0
@@ -670,6 +718,7 @@ func _evening(number: int) -> void:
 			quiet += STEP
 			_look_around(number, turn)
 	stop()
+	slowest = 0.0
 
 func _all_who_are_asked() -> void:
 	for pc in pcs.values():
@@ -692,7 +741,7 @@ func _wrong(what: String, where: Array) -> void:
 	wrong.get_or_add(what, []).append(where)
 
 func _look_around(number: int, turn: int) -> void:
-	if quiet < 0.3:
+	if quiet < 0.3 + 3.0 * slowest:
 		return
 	var at := [number, turn, snappedf(quiet, 0.01), steam.people.keys(), "host %d" % steam.host]
 	var games := []
@@ -701,7 +750,7 @@ func _look_around(number: int, turn: int) -> void:
 			if game != null:
 				games.append([pc, game])
 	if not in_match:
-		if quiet > 1.0 and games.any(func(g): return g[1].main._state != "off" or not g[1].main._on.is_empty()):
+		if quiet > 1.0 + 3.0 * slowest and games.any(func(g): return g[1].main._state != "off" or not g[1].main._on.is_empty()):
 			_wrong("something is left after a match", at)
 		return
 	# What is asked is up to consent.gd, but whatever runs has to be in one yes of everybody.
@@ -716,14 +765,14 @@ func _look_around(number: int, turn: int) -> void:
 			if m.asks > 0 and g[1].online() and not g[1].hears(m.id):
 				on.get_or_add(m.id, []).append(g)
 				seen.on += 1
-				if not agreed_to.call(asked + [Consent._key(m)]) and (not g[1].child or quiet > 0.8): # It reads the window's word now and then.
+				if not agreed_to.call(asked + [Consent._key(m)]) and (not g[1].child or quiet > 0.8 + 3.0 * slowest): # It reads the window's word now and then.
 					_wrong("on without everybody's yes", at + [g[0].id, m.id, "battle" if g[1].child else "window", g[1].main._state, g[1].main._why, g[0].consent.state(), g[0].window.main._state, g[0].window.main._agreed.keys(), splits])
 				if m.kind == "never":
 					_wrong("the author's no", at)
 				# One for looks comes on at whoever has it. The others all at once, give or take a moment.
 				if m.kind != "visual":
 					first_on = minf(first_on, Clock.now)
-					if Clock.now - first_on < 1.5:
+					if Clock.now - first_on < 1.5 + 4.0 * slowest:
 						began[m.id] = true
 					elif not began.has(m.id):
 						_wrong("came on in the middle", at + [g[0].id, m.id, g[0].consent.state(), Clock.now - first_on, splits])
@@ -732,7 +781,8 @@ func _look_around(number: int, turn: int) -> void:
 	seen.calm += 1
 	if agreed and not too_long and pcs.has(steam.host) and games.all(func(g): return g[1].online()):
 		for m in runner().mods:
-			if began.has(m.id) and not on.has(m.id):
+			var everywhere: bool = pcs.size() == steam.people.size() and pcs.values().all(func(pc): return pc.mods.any(func(o): return Consent._key(o) == Consent._key(m)))
+			if began.has(m.id) and not on.has(m.id) and (everywhere or m.kind == "host"):
 				_wrong("everybody agrees, and still it is off", at + [m.id, runner().window.main._state, runner().window.main._why, battle_of(runner()).main._state, splits])
 	for id in on:
 		var kinds := {}

@@ -897,6 +897,60 @@ mod tests {
         assert!(!view.edited && view.gone.is_empty());
     }
 
+    /// A match with another player's list, and afterwards everything is as the player had it.
+    #[test]
+    fn a_visit_to_another_players_list_leaves_nothing_behind() {
+        let mut seed = 7_u32;
+        let mut dice = |sides: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) % sides
+        };
+        for _ in 0..40 {
+            let t = tempfile::tempdir().unwrap();
+            let g = game(t.path());
+            let ids = ["a", "b", "c", "d", "e"];
+            for id in ids {
+                add(&g.mod_roots[dice(2) as usize], id, "");
+                if dice(2) == 0 {
+                    let m = mods::list(&g).into_iter().find(|m| m.id == id).unwrap();
+                    let json = format!(r#"{{"id":"{id}","priority":{}}}"#, dice(9) * 25);
+                    fs::write(mods::path_of(&g, &m).join("mod.json"), json).unwrap();
+                }
+            }
+            let mut keys: Vec<Key> = mods::list(&g).iter().map(Key::of).collect();
+            for i in 0..keys.len() {
+                keys.swap(i, dice(5) as usize);
+            }
+            order::set(&g, &keys).unwrap();
+            for m in mods::list(&g) {
+                if dice(3) == 0 {
+                    mods::set_enabled(&g, m.root, &m.entry, true, false).unwrap();
+                }
+            }
+            let config = g.loader_config.clone().unwrap();
+            fs::create_dir_all(config.parent().unwrap()).unwrap();
+            fs::write(&config, r#"{"disabled_mods":[],"mod_settings":{"a":{"size":2}}}"#).unwrap();
+            let all = || (state(&g), fs::read_to_string(&config).unwrap());
+            let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
+            let before = all();
+
+            let mut text = String::from("Defilade mod list \"Host\": mods\n");
+            for n in 1..=dice(6) {
+                let id = ["a", "b", "c", "d", "e", "x"][dice(6) as usize];
+                if !text.contains(&format!("| {id} |")) {
+                    text += &format!("{n}. M | 1 | {id} | #7\n");
+                }
+            }
+            if let Ok(list) = share::read(&text) {
+                p.keep_list("Host", list).unwrap();
+                p.switch("Host", &g).unwrap();
+                p.switch("Default", &g).unwrap();
+            }
+            assert_eq!(all(), before, "{text}");
+            assert!(!p.view(&mods::list(&g)).edited);
+        }
+    }
+
     #[test]
     fn names_in_a_list_never_reach_the_disk() {
         let t = tempfile::tempdir().unwrap();
