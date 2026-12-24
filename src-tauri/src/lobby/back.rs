@@ -249,8 +249,8 @@ pub fn lobby_return(
     Ok(left_out)
 }
 
-/// The player pasted a newer list while the game was closed, and is using it. `was` is what they
-/// had before that.
+/// The player switched to the lobby's preset themselves, or pasted a newer list while the game was
+/// closed. `was` is what they had before that.
 #[tauri::command(async)]
 pub fn lobby_use(app: AppHandle, left: State<Left>, preset: String, was: String) -> Result<()> {
     let game = game(&app)?;
@@ -262,8 +262,10 @@ pub fn lobby_use(app: AppHandle, left: State<Left>, preset: String, was: String)
     if was != preset && there(&was) {
         back.came_from(Some(was));
     }
-    back.preset = preset;
-    back.lacked.clear();
+    if back.preset != preset {
+        back.preset = preset;
+        back.lacked.clear();
+    }
     ways.keep(Some(back), &file);
     Ok(())
 }

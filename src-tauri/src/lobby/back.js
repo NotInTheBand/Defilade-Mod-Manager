@@ -103,7 +103,7 @@ addEventListener("DOMContentLoaded", () => {
     const again = [b.open ? "Go back to the lobby" : "Start Defilade", () => start(b.mods)];
     const never = ["Forget it", forget];
     // Only while the lobby's preset is still in use.
-    const own = b.was && view.presets?.list.find((p) => p.current)?.name === b.preset && [`Back to ${plain(b.was)}`, putBack];
+    const own = b.was && inUse() === b.preset && [`Back to ${plain(b.was)}`, putBack];
     const updated = b.updated ? " Steam has updated Defilade since, so the others need the new version too." : "";
     const without = missing.length ? `, without ${named(missing.map((m) => m.name))}` : "";
     const starts = b.open ? "Going back starts Defilade" : "Defilade starts";
@@ -112,7 +112,7 @@ addEventListener("DOMContentLoaded", () => {
       : ` Nobody else was in it, so it has closed, and you can open a new one.${mods}`;
     switch (b.step) {
       case "closing": return ["Defilade is still closing. If it doesn't, press Stop game. The way back to the lobby is kept."];
-      case "left": return [`You left the lobby to change mods.${how}${updated}`, ...(get ? [get] : []), again, never];
+      case "left": return [`You left the lobby to change mods.${how}${updated}`, ...(get ? [get] : []), again, own || never];
       case "again": return [`Defilade closed again before you were in the lobby.${how}${updated}`, again, ...(get ? [get] : []), own || never];
       case "coming": return ["Going back to the lobby. This can take a minute."];
       case "slow": return ["Steam hasn't started Defilade yet. It may be updating it, or asking you something in its own window.", ["Ask Steam again", retry]];
@@ -197,6 +197,17 @@ addEventListener("DOMContentLoaded", () => {
   // ---- Looking ----
 
   let turn = 0;
+  const inUse = () => view.presets?.list.find((p) => p.current)?.name ?? "";
+  let used = "";
+  // The player can also switch to the lobby's preset themselves, before they go back.
+  async function noticeSwitch() {
+    const [was, preset] = [used, inUse()];
+    if (busy) return;
+    used = preset;
+    if (was && was !== preset && where.back?.preset === preset && !where.back.was) {
+      await invoke("lobby_use", { preset, was }).then(look, () => {});
+    }
+  }
   async function look() {
     if (!view.game) return; // Nothing has been read yet.
     const now = ++turn;
@@ -224,12 +235,13 @@ addEventListener("DOMContentLoaded", () => {
       onward = { steps: [], until: 0 };
       if (steps.length && Date.now() < until) go(steps);
     }
+    noticeSwitch();
   }
   addEventListener("missing-drawn", look);
   // The host may send a newer list while the game is closed. The way back then leads there with it.
   let before = "";
   $("paste-form").addEventListener("submit", () => {
-    before = where.back && !view.running ? view.presets.list.find((p) => p.current)?.name ?? "" : "";
+    before = where.back && !view.running ? inUse() : "";
   }, true);
   $("paste").addEventListener("close", async () => {
     const [was, preset] = [before, $("paste-name").value.trim()];
