@@ -50,11 +50,11 @@ var still := func(code: String) -> bool: return code == _code
 
 # Repeated letters are taken out of both sides before comparing, so "yesss" is "yes". Only words that surely
 # say yes belong here: what also means "good" or "whatever" goes into PERHAPS.
-const YES := "y,yes,yeah,yea,yep,yup,yess,yas,ye,yeh,yah,ya,aye,ok,okay,okey,k,sure,fine,agree,agreed,accept,accepted,consent,allow,absolutely,definitely,affirmative,👍,✅,✔," \
+const YES := "y,yes,yeah,yea,yh,yep,yup,yess,yas,ye,yeh,yah,ya,aye,ok,okay,okey,k,sure,fine,agree,agreed,accept,accepted,consent,allow,absolutely,definitely,affirmative,👍,✅,✔," \
 	+ "ja,jo,jap,jep,jup,einverstanden,oui,ouais,daccord,jaccepte,accepte,si,sí,vale,acepto,sim,aceito,concordo,sì,accetto,daccordo,tak,zgoda,zgadzam,da,да,ага,ок,окей,согласен,согласна,так,згоден,згодна," \
 	+ "ano,áno,souhlasím,evet,tamam,igen,kyllä,joo,akkoord,okej,iya,setuju,ναι,نعم,موافق,כן,हाँ," \
 	+ "是,是的,好,好的,可以,可以的,同意,我同意,はい,うん,同意します,네,넵,예,응,ㅇ,ㅇㅋ,동의,동의합니다,동의해요"
-const NO := "n,no,nope,nop,noe,nah,na,nay,never,disagree,decline,declined,refuse,refused,deny,reject,negative,vanilla,without,👎,❌,✖," \
+const NO := "n,no,nty,nope,nop,noe,nah,na,nay,never,disagree,decline,declined,refuse,refused,deny,reject,negative,vanilla,without,👎,❌,✖," \
 	+ "nein,nö,kein,keine,ohne,non,sans,não,nao,sem,sin,senza,nie,bez,nee,geen,нет,неа,не,против,без,ні,ne,hayır,hayir,nem,ei,nej,nei,tidak,gak,όχι,οχι,لا,לא,नहीं," \
 	+ "不,不是,不要,不行,不可以,不用,不想,不要了,不用了,不要mod,不要模组,結構です,不同意,我不同意,拒绝,我拒绝,いいえ,いや,だめ,ダメ,嫌,嫌だ,同意しません,아니,아니요,아니오,ㄴ,싫어,싫어요,안돼,안돼요"
 const NOT := "not,dont,cant,wont,cannot,doesnt,wouldnt,didnt,nicht,pas"
@@ -75,6 +75,11 @@ const SURE := "y,agree,agreed,accept,accepted,consent,mod,mods,modded,同意,我
 const ABOUT := "mod,mods,modded,modding,моды,мод,модов,mody,模组,モッド,모드"
 # In front of a yes they make it a question, also without a question mark: "is it ok", "do i agree".
 const ASKING := ["is", "do", "am", "are", "can", "may", "should", "would", "does"]
+# Around a no, these only say it again: "changed my mind, no", "oops meant n", "we dont want mods".
+const STILL_NO := "meant,mean,changed,mind,oops,ops,nvm,nevermind,said,already"
+const NO_LINES := ["no way", "no way man", "no way bro"]
+# Whoever is tired of us. Then nobody reminds them, and nothing counts as an answer.
+const ENOUGH := ["stop", "stop it", "stop spamming", "stop spam", "stop asking", "shut up", "shut up bot", "stfu", "leave me alone", "fk off", "fuck off", "piss off", "go away", "bot stop", "enough"]
 const NEITHER := ["not sure", "no sure", "no idea"]
 # Mostly a yes, a slip of the finger, or a key of another keyboard. Never an answer, but worth asking back.
 const PERHAPS := "maybe,yes1,good,cool,alright,aight,bet,gladly,deal,roger,np,idc,idm,whatever,yse,ys,yed,yers,yesh,yeas,yex,yws,yrs,ues,tes,eys,mo,bo,ni,nk,on," \
@@ -89,7 +94,10 @@ const IT := ["это", "за", "ist", "das", "cest", "est", "esto", "eso", "isso
 const WHAT_INSIDE := ["什么", "什麼", "何", "なに", "뭐", "무슨"]
 const ABOUT_INSIDE := ["模组", "モッド", "모드", "mod"]
 const NONE_HERE := ["没有mod", "没有模组", "没mod"]
-const ANSWERING := ["if", "say", "type", "press", "mean", "means"]
+# Both with repeated letters taken out.
+const ANSWERING := ["if", "say", "type", "pres", "mean", "means"]
+# "What do i type", "how do i answer".
+const HOW := ["type", "answer", "pres"]
 const MARKS := ".,!()[]{}<>*\"“”„«»:;-_/\\~|+=…！。、，「」【】"
 
 # The question in the language somebody writes in, for whoever hasn't answered the English one clearly.
@@ -203,6 +211,11 @@ func heard(id: int, text: String) -> void:
 	if not _people.has(id):
 		return
 	var p: Dictionary = _people[id]
+	if ENOUGH.has(clean(text, LONGEST).to_lower().rstrip(".!")) and p.said == "" and p.code != "":
+		p.reminded = true
+		p.hint = false
+		p.help = false
+		return
 	if line.lang != "":
 		p.lang = line.lang
 	if _code != "" and _asked(p):
@@ -236,7 +249,7 @@ func _weigh(id: int, line: Dictionary, alone: bool) -> void:
 			else:
 				_hint(id)
 		"no?":
-			_hint(id)
+			_hint(id, HINT_AFTER, MOST_HINTS * 2 if p.said == "yes" else MOST_HINTS)
 		"yes?":
 			if p.said == "":
 				_hint(id)
@@ -587,9 +600,9 @@ func _take(id: int, said: String) -> void:
 	answered.emit(id, said, p.code)
 
 
-func _hint(id: int, after := HINT_AFTER) -> void:
+func _hint(id: int, after := HINT_AFTER, most := MOST_HINTS) -> void:
 	var p: Dictionary = _people[id]
-	if not p.hint and p.hints < MOST_HINTS:
+	if not p.hint and p.hints < most:
 		p.hints += 1
 		p.hint = true
 		p.hint_at = maxf(_now + after, p.hinted_at + HINT_GAP)
@@ -619,7 +632,7 @@ static func is_ours(text: String) -> bool:
 ## about the mods, "what" for a short question that may be about ours, and "" for everything else.
 static func read(text: String) -> Dictionary:
 	if _words.is_empty():
-		var lists := {"yes": YES, "no": NO, "not": NOT, "filler": FILLER, "soft": SOFT, "sure": SURE, "about": ABOUT, "perhaps": PERHAPS, "what": WHAT, "approves": APPROVES}
+		var lists := {"yes": YES, "no": NO, "not": NOT, "filler": FILLER, "soft": SOFT, "sure": SURE, "about": ABOUT, "perhaps": PERHAPS, "what": WHAT, "approves": APPROVES, "still_no": STILL_NO}
 		for lang in LANGUAGES:
 			lists[lang] = LANGUAGES[lang][0]
 		for part in lists:
@@ -660,6 +673,7 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 	var other := 0
 	var soft := 0
 	var approves := 0
+	var again := 0
 	for w in words:
 		if _words.yes.has(w):
 			yes = true
@@ -675,19 +689,27 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 			approves += 1
 		else:
 			other += 1
+			if _words.still_no.has(w) and (w != "mind" or "changed" in words):
+				again += 1
 		rest.append(w)
 	if not yes or no:
 		other += approves
+	if not yes:
+		other -= words.count("we") + words.count("us") + (again if no != (turned == 1) else 0)
 	if NEITHER.any(func(n: String) -> bool: return _short(n) == " ".join(rest)):
 		return ""
 	if whole == "mods":
 		return "help"
+	if whole in ["changed my mind", "i changed my mind"]:
+		return "no?"
+	if NO_LINES.has(whole) and not asks:
+		return "no"
 	if PERHAPS_LINES.has(whole):
 		return "perhaps"
 	if NONE_HERE.has(whole) or (not yes and words.any(func(w: String) -> bool: return w in HAVING) and (about or "instal" in words or "download" in words)):
 		return "help"
 	var answers := words.any(func(w: String) -> bool: return w in ANSWERING)
-	if wonders and (about or ((yes or no) and answers)):
+	if wonders and (about or ((yes or no) and answers) or (words.size() <= 6 and HOW.any(func(w: String) -> bool: return w in words))):
 		return "help"
 	if not yes and not no and turned == 0:
 		if about and asks:

@@ -125,7 +125,7 @@ func test_words() -> void:
 		same(chat.read(t).says, "perhaps", t)
 	for t in ["Yes I would like to consent to the mods", "id like to agree", "ｙ", "ＹＥＳ", "I do consent", "我同意", "동의합니다", "ㅇㅇ", "согласен", "d'accord", "yes to all of the mods", "mods ok", "yes i want mods"]:
 		same(chat.read(t).says, "yes", t)
-	for t in ["i dont want mods", "mods off", "turn off the mods please", "without mods", "vanilla please", "sorry no", "actually no", "ｎ", "ㄴㄴ", "nein danke", "не согласен", "nie zgadzam się", "no, i dont want these mods",
+	for t in ["oops meant n", "changed my mind, no", "nvm no", "we dont want mods", "no we dont want them", "i already said no", "no way", "nty", "i dont want mods", "mods off", "turn off the mods please", "without mods", "vanilla please", "sorry no", "actually no", "ｎ", "ㄴㄴ", "nein danke", "не согласен", "nie zgadzam się", "no, i dont want these mods",
 			"I would not like to consent", "nop", "нет, спасибо", "keine mods", "wait no", "kein mod bitte"]:
 		same(chat.read(t).says, "no", t)
 	for t in ["mods on", "turn the mods on", "yeah you can use the mods in this game", "i agree with bob that we need tanks", "dont turn off the mods", "oh no", "can i agree", "mods sound good", "yes but turn off snow"]:
@@ -725,3 +725,40 @@ func test_all_mods_can_be_read() -> void:
 	for m in many:
 		check(ours().slice(3).any(func(l: String) -> bool: return (m.name + ",") in l or l.ends_with(m.name)), "listed: " + m.name)
 	check("[Y]" in ours()[-1], "and then what to type: " + ours()[-1])
+
+
+func test_changes_their_mind_in_a_sentence() -> void:
+	for t in ["changed my mind, no", "oops i meant no", "i said no", "we dont want mods"]:
+		fresh()
+		ask()
+		line(BOB, "y")
+		wait(5)
+		line(BOB, t)
+		same(said[-1][1], "no", t)
+	fresh()
+	ask()
+	line(BOB, "y")
+	wait(5)
+	for t in ["not sure about no", "so no", "tanks no", "eh no", "changed my mind"]:
+		line(BOB, t)
+		wait(15)
+	check(ours().filter(func(l: String) -> bool: return "about the mods?" in l).size() > 3, "whoever said yes is asked back also the fourth time: %s" % [ours()])
+
+
+func test_asks_how_to_answer() -> void:
+	for t in ["what do i type", "how do i answer", "what do i press"]:
+		fresh()
+		ask()
+		line(BOB, t)
+		wait(12)
+		check(ours()[-1].begins_with("[Mods] Bob: [Y]"), "%s: %s" % [t, ours()[-1]])
+
+
+func test_has_had_enough_of_us() -> void:
+	ask()
+	var before := lines.size()
+	line(BOB, "Stop spamming!")
+	wait(100)
+	check(not ours(before).any(func(l: String) -> bool: return "Bob" in l), "no reminder: %s" % [ours(before)])
+	line(BOB, "y")
+	same(said.map(func(s: Array) -> String: return s[1]), ["yes"], "but can still answer")
