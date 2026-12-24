@@ -13,3 +13,9 @@
     ${EndIf}
   ${Loop}
 !macroend
+
+; Installing over an older copy ends those too. The game may still be open, so the new one takes
+; over right away, without its window.
+!macro NSIS_HOOK_POSTINSTALL
+  ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --look-after'
+!macroend

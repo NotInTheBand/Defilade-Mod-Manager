@@ -415,6 +415,8 @@ pub fn guard(
     early: Option<Slow>,
     news: Option<Receiver<News>>,
 ) -> Result<()> {
+    // First, because the computer can also shut down while a guard that has ended is replaced.
+    let leaving = Leaving::listen();
     let game = Game::at(dir).ok_or("Defilade isn't in that folder")?;
     // Before `play` hears from us and starts the game, so before any mod runs. Unless this
     // replaces a guard that has ended.
@@ -426,8 +428,6 @@ pub fn guard(
     let accepted = accepted.map(|file| Accepted::new(file, late));
     let accepted = RefCell::new(accepted);
     let played = newest::lineup(&game, &mods::list(&game));
-    // Before `play` hears from us too, so that nothing is left if the computer shuts down.
-    let leaving = Leaving::listen();
     match late {
         true => mark_as(&game, &seen_by_us())?,
         false => mark(&game)?,
@@ -578,7 +578,7 @@ fn wait_for_end(
     start_limit: Duration,
     step: Duration,
 ) {
-    let wait = || {
+    let wait = |step: Duration| {
         let begun = Instant::now();
         while begun.elapsed() < step && !hurry() {
             std::thread::sleep(step.min(Duration::from_millis(50)));
@@ -596,13 +596,14 @@ fn wait_for_end(
         if begun.elapsed() > start_limit || !wanted() || hurry() {
             return;
         }
-        wait();
+        // A game that crashes at once is only there for a moment.
+        wait(step / 4);
     }
     // The game can close and reopen itself, so wait until it has stayed closed. It won't come
     // back if the computer shuts down.
     let mut quiet = 0;
     while quiet < 3 {
-        wait();
+        wait(step);
         quiet = match running() {
             true => 0,
             false if hurry() => 3,

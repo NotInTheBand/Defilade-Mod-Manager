@@ -176,7 +176,7 @@ Play right after a game waits in `let_close` until the guard has put everything 
 
 When the computer shuts down, `leaving.rs` lets the guard hurry: it no longer waits to see whether the game comes back. On Windows it has a hidden window for that, and a place in the closing order behind the game, because the library can't be replaced while the game has it open. Tried in December 2026 in Wine with `wineboot -e -s`, which ignores that order, and on Linux with SIGTERM. Not on a real Windows PC.
 
-The Windows uninstaller ends every process of the manager, the guard too. So `src-tauri/uninstall.nsh` runs the program with `--put-back` first, and asks to close Defilade if it is open with mods. A small installer with that file was tried in Wine, and GitHub's Windows build tries the real one.
+The Windows uninstaller ends every process of the manager, the guard too. So `src-tauri/installer.nsh` runs the program with `--put-back` first, and asks to close Defilade if it is open with mods. An installer that replaces an older copy ends them as well, so the new program runs with `--look-after` and starts a guard if the game is still open. A small installer with that file was tried in Wine, and GitHub's Windows build tries the real one.
 
 The guard has to be at work before the game starts: `spawn_guard` waits until the marker holds the guard's process id, and otherwise Play stops. If starting fails, `play` removes the marker and the guard gives up at its next look, so it can't interfere with the next try.
 
