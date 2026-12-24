@@ -21,7 +21,7 @@ const GONE = ["taken", "Taken Down", "1.0", 66];
 const NOWHERE = ["home", "Homemade", "1.0", null];
 
 // The other states of dev/fake-backend.js that some of them begin in.
-const begins = { "coming back later still shows what is missing": "lobbylacks" };
+const begins = { "coming back later still shows what is missing": "lobbylacks", "the game that started meanwhile counts": "none" };
 
 const tries = {
   "coming back later still shows what is missing": async (t) => {
@@ -68,6 +68,34 @@ const tries = {
     await t.click("[data-focus='find roads']");
     await t.page.waitForTimeout(100);
     t.is((await t.calls("find_on_nexus")).length, 1);
+  },
+  "after a restart nothing needs a restart": async (t) => {
+    await t.set("partlyMods", ["night"]);
+    await t.paste(listOf("Lobby of Ann", SIGHT, ["night", "Night Battles", "0.4.0", 7]));
+    await t.use();
+    await t.click("#missing-on");
+    await t.has("#missing-list", "Partly on until a restart");
+    await t.has("#missing-about", "needs a restart");
+    await t.click("#missing-back");
+    await t.has("#message", "You're back in the lobby", 9000);
+    await t.paste(listOf("Lobby of Ann", SIGHT, ["night", "Night Battles", "0.4.0", 7]));
+    await t.use();
+    await t.has("#missing-about", "All of them are on");
+    await t.hasNot("#missing-list", "Partly");
+    await t.hidden("#missing-back");
+  },
+  "the game that started meanwhile counts": async (t) => {
+    await t.page.evaluate(() => startGame());
+    await t.paste(listOf("Lobby of Ann", ROADS));
+    await t.has("#paste-use", "Get these mods");
+    await t.page.fill("#paste-name", "Mine");
+    await t.page.evaluate(() => closeGame());
+    await t.page.evaluate(() => refresh());
+    await t.has("#paste-use", "Make preset");
+    await t.page.evaluate(() => startGame());
+    await t.click("#paste-use");
+    await t.has("#missing-title", "Get the mods for Mine");
+    t.is((await t.calls("preset_add_list")).length, 0);
   },
   "a double click opens one page": async (t) => {
     await t.paste(listOf("Lobby of Ann", ROADS, SMOKE));

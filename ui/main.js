@@ -227,6 +227,10 @@ async function setMany(mods, enabled) {
 // too. Other players may have them in the usual place, so where two mods change the same thing,
 // PCs could differ.
 const late = new Set();
+// What was found out about one game says nothing about the next.
+function gameIsOver() {
+  for (const what of [late, getting.partly, getting.remains, getting.stuck]) what.clear();
+}
 const outOfOrder = () => view.mods.filter((m) => m.enabled && late.has(m.id) && hasClash(m));
 
 // Into the game that is running.
@@ -1565,8 +1569,11 @@ async function copyList() {
 }
 
 let reads = 0;
+// Whether the list on the screen would only be kept, because the game runs.
+let pasteLater = false;
 
-async function readList() {
+// `sameList` keeps a name that somebody may have typed.
+async function readList({ sameList = false } = {}) {
   const turn = ++reads;
   const text = $("paste-text").value;
   let list = null;
@@ -1602,7 +1609,8 @@ async function readList() {
   if (list.lost) notes.push(note(`${count(list.lost, "mod")} from this list ${list.lost === 1 ? "is" : "are"} missing in the text. Try copying the whole message again.`));
   // The next list of the same lobby takes the place of the one before.
   const again = replaces() && list.name.startsWith(getting.preset);
-  $("paste-name").value = again ? getting.preset : list.name;
+  if (!sameList) $("paste-name").value = again ? getting.preset : list.name;
+  pasteLater = view.running;
   if (view.running) {
     $("paste-use").textContent = missing.length ? "Get these mods" : "Continue";
     notes.push(note("Defilade is running, so nothing is switched yet. The list is kept as a preset, and next you see what you can load into the game."));
@@ -1641,6 +1649,8 @@ function pasteList(text = "") {
   readList();
   $("paste").showModal();
   $("paste-text").focus();
+  // Whoever comes from the game and pastes at once is faster than the look at whether it runs.
+  refresh().catch(() => {});
 }
 
 $("copy-list").onclick = shareList;
@@ -1671,14 +1681,16 @@ document.addEventListener("paste", (e) => {
   pasteList(text);
 });
 $("paste-close").onclick = () => $("paste").close();
-$("paste-text").oninput = readList;
+$("paste-text").oninput = () => readList();
 $("paste-form").onsubmit = async (e) => {
   e.preventDefault();
   if ($("paste-use").disabled) return;
   $("paste-use").disabled = true; // Until this is done, so that a double click makes one preset.
   const text = $("paste-text").value;
   const name = $("paste-name").value.trim();
-  const later = view.running;
+  // What the button said counts, unless the game was started since: then nothing can be switched.
+  if (!pasteLater) await refresh().catch(() => {});
+  const later = pasteLater || view.running;
   let list;
   let kept;
   try {
@@ -1903,12 +1915,13 @@ async function refresh() {
   draw();
   if ($("missing").open) keepFocus(drawMissing);
   else drawResume();
+  if ($("paste").open && !$("paste-found").hidden && !$("paste-use").disabled && pasteLater !== view.running) readList({ sameList: true });
   if (openTab === "scenarios") readScenes();
   if (openTab === "pages") loadPages();
   checkFiles();
   checkMarks();
   // Reading every script takes a while, so while the game runs only if other mods are on.
-  if (!view.running && !view.guarded) late.clear();
+  if (!view.running && !view.guarded) gameIsOver();
   const on = view.mods.filter((m) => m.enabled).map(placeOf).join("\n");
   if (!clashes.found || !(view.running || view.guarded) || clashes.on !== on) checkClashes();
   clashes.on = on;
@@ -2009,7 +2022,7 @@ window.addEventListener("DOMContentLoaded", () => run(async () => {}).then(showO
 // Show what changed on disk while the window was in the background.
 function refreshQuietly() {
   // The window with mods to get shows what the game has, so it has to keep up.
-  const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null || document.querySelector("dialog[open]:not(#missing)");
+  const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null || document.querySelector("dialog[open]:not(#missing, #paste)");
   if (!busy) refresh().catch((e) => say(String(e), true));
 }
 window.addEventListener("focus", refreshQuietly);

@@ -375,7 +375,7 @@ const commands = {
     const mod = find({ key });
     if (mod.id === "maps") throw `${mod.name} wasn't loaded. Go to Defilade's main menu first. In a battle, only some units would get the change.`;
     mod.active_folder = mod.enabled = true;
-    return false;
+    return window.partlyMods.includes(mod.id);
   },
   set_all_enabled: change((a) => { for (const m of a.keys.map((key) => find({ key }))) m.active_folder = a.enabled; }),
   remove: change((a) => { const m = find(a); mods = mods.filter((x) => x !== m); }),
@@ -516,7 +516,7 @@ const commands = {
   preset_keep_list: ({ text, name, instead }) => {
     const items = listItems(text);
     for (const i of items) listed[i.id] = i;
-    const same = presets.find((p) => p.on.join() === items.map((i) => i.id).join() && p !== preset);
+    const same = presets.find((p) => p.on.join() === items.map((i) => i.id).join());
     if (same) return { name: same.name, made: false };
     presets = presets.filter((p) => p === preset || p.name !== instead);
     if (presets.some((p) => p.name === name)) throw `There is already a preset called ${name}`;
@@ -576,7 +576,7 @@ commands.restore_saves = change(({ id, parts }) => {
 });
 window.calls = [];
 // What a try can put into the downloads folder, and what the lobby says about files.
-Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], closeGame: () => { running = inLobby = false; } });
+Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], partlyMods: [], closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; } });
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
 let progress;

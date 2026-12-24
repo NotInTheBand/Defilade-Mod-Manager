@@ -35,6 +35,7 @@ addEventListener("DOMContentLoaded", () => {
   const leave = async () => {
     say("Closing Defilade. This takes a few seconds…");
     await invoke("lobby_leave", { preset: getting.preset });
+    gameIsOver();
   };
   const back = () => invoke("lobby_return");
 
@@ -182,8 +183,8 @@ addEventListener("DOMContentLoaded", () => {
     const waits = view.running && getting.preset && (toGet().length || otherOn().length || needed());
     const next = await invoke("lobby_here", { preset: waits ? getting.preset : "" }).catch(() => null);
     if (now !== turn || !next) return;
-    // The window doesn't look by itself while a dialog is open.
-    if (next.running !== view.running && !busy && $("missing").open) refresh().catch(() => {});
+    // The window doesn't look by itself while the game is closed.
+    if (next.running !== view.running && !busy) refresh().catch(() => {});
     const came = next.back?.step === "arrived" && where.back && where.back.step !== "arrived";
     where = next;
     // The game knows which files others have, and the list only their versions.
