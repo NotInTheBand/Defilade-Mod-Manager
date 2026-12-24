@@ -84,6 +84,12 @@ func lobby() -> int:
 	return int(_lb.lobby)
 
 
+## The same as far as the game itself goes. When Steam loses its connection, the list of players can be
+## empty for a moment although nobody has left.
+func number() -> int:
+	return int(_lb.lobby) if is_instance_valid(_lb) else 0
+
+
 func me() -> int:
 	return int(_link.my_id) if is_instance_valid(_link) else 0
 

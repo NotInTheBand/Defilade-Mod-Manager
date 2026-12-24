@@ -46,6 +46,7 @@ class Line:                          # Ana's PC, on the same made-up Steam
 	var lb: Node
 	var id := 0
 	func lobby() -> int: return lb.lobby
+	func number() -> int: return lb.lobby
 	func me() -> int: return id
 	func owner() -> int: return lb.owner_id
 	func phase() -> String: return lb.state

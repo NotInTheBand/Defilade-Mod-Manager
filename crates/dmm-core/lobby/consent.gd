@@ -24,6 +24,7 @@ const MOST_MODS := 200
 const MOST_KNOWN := 200
 const MOST_ANSWERS := 50
 const JUST_NOW := 10.0               # a no this fresh may not have reached the asker before they left
+const AWAY := 30.0                    # so long the answers are kept while Steam has lost the lobby
 const FILLING := 5.0                  # after somebody came in, others may be right behind them
 const FILLING_MOST := 15.0
 
@@ -46,6 +47,7 @@ var _worked_out := {}                # what `rows` and the like found, until peo
 var _last_look := []
 var _filling_since := 0.0
 var _came := 0.0                     # when somebody last came in
+var _away_since := -1.0              # since when Steam has lost the lobby, -1 while it hasn't
 var _calm_since := 0.0
 var _unknown_since := -1.0           # since when somebody or other has been unknown, -1 for nobody
 var _seen := ""                      # what the last `changed` was about
@@ -350,6 +352,13 @@ func _take_over() -> void:
 
 func look() -> void:
 	var lobby: int = line.lobby()
+	if lobby == 0 and _lobby != 0 and line.number() == _lobby:
+		_away_since = _now if _away_since < 0.0 else _away_since
+		if _now - _away_since < AWAY:
+			question = ""            # nothing is agreed meanwhile
+			_tell()
+			return
+	_away_since = -1.0
 	if lobby != _lobby:
 		_forget(lobby)
 	if lobby == 0:

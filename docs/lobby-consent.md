@@ -25,6 +25,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   mods" asks nobody again, as long as the files are the same.
 - Every answer is kept with the question it was given to, for all matches in this lobby (the user's choice, December 2026). So when a mod is turned off and on
   again, or whoever has it leaves and comes back, the others aren't asked: they have agreed to exactly that.
+- When Steam loses its connection while the game stays in the lobby, nothing is agreed on that PC meanwhile. If it is
+  back within 30 seconds, all answers count again.
 - An answer ends with leaving, so whoever comes back is asked. A no takes back every yes before it. So
   does a clear no in chat while there is no question, as when whoever has the mods has just left.
 - A no holds, too, when a mod it may have been about is gone. But they are shown the question once more.

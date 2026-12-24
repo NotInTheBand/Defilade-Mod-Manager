@@ -24,6 +24,7 @@ class Line:                          # what lobby_line.gd is for one PC
 				return past[n][1]
 		return steam
 	func lobby() -> int: return 7 if steam.people.has(id) else 0
+	func number() -> int: return lobby()
 	func me() -> int: return id
 	func owner() -> int: return seen().owner
 	func phase() -> String: return seen().phase
