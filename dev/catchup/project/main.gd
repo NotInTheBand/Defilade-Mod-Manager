@@ -53,11 +53,17 @@ func _ready() -> void:
 	window.setup(api, asking)
 	add_child(window)
 	await _wait()
-	_check("no lobby yet", _got("here.json") == {"lobby": "", "owner": "", "match": false})
+	_check("no lobby yet", _got("here.json").lobby == "" and _got("here.json").match == false)
 	Lobby.i.lobby = 109775241234567890
 	Lobby.i.owner_id = 76561198000000001
+	Lobby.i.members = {76561198000000001: {}, 76561198000000002: {}}
+	Lobby.i.seats.a2 = 76561198000000002
 	await _wait()
-	_check("the lobby is told with every digit", _got("here.json") == {"lobby": "109775241234567890", "owner": "76561198000000001", "match": false})
+	_check("the lobby is told with every digit", _got("here.json") == {"lobby": "109775241234567890", "owner": "76561198000000001", "match": false, "people": 2.0, "own": false, "with": "76561198000000001", "seat": "a2"})
+	Lobby.i.owner_id = 76561198000000002
+	await _wait()
+	_check("whoever leads the lobby comes back through somebody else", _got("here.json").own and _got("here.json").with == "76561198000000001")
+	Lobby.i.owner_id = 76561198000000001
 
 	asking.consent.people = [{"number": 5, "name": "Bo", "mods": []}, {"number": 76561198000000001, "name": "Ann \"x\"", "mods": HOST}]
 	asking.consent.lacking = [HOST[0], HOST[2]]
@@ -94,6 +100,64 @@ func _ready() -> void:
 	await _wait()
 	_check("the game stays open then", "begun" in _got("left.json").problem)
 	Lobby.i.state = "open"
+
+	# After a restart: the game is asked by Steam to join, and that takes a while.
+	Lobby.i.lobby = 0
+	Lobby.i.seats = {"a1": 0, "a2": 0}
+	Lobby.i.join(109775241234567890)
+	_put("back.json", {"number": 1000, "lobby": "109775241234567890", "seat": "a2"})
+	await _wait()
+	_check("nothing is said while the game asks", not is_instance_valid(window._miss) and _got("came.json") == null)
+	Lobby.i._pending = 0
+	Lobby.i.status = "No room left."
+	await _wait()
+	_check("the manager hears why it didn't work", _got("came.json") == {"number": 1000.0, "problem": "No room left."})
+	_check("and so does the player", is_instance_valid(window._miss) and "No room left." in _texts(window._miss))
+	await _picture("missed")
+	_button(window._miss, "Close").pressed.emit()
+	await _wait()
+	_check("closed is closed", not is_instance_valid(window._miss))
+	_put("back.json", {"number": 1001, "lobby": "109775241234567890", "seat": "a2"})
+	await _wait()
+	_check("a new try from the manager fails, too", _got("came.json").number == 1001.0 and is_instance_valid(window._miss))
+	_button(window._miss, "Try again").pressed.emit()
+	await _wait()
+	_check("another try asks the game", Lobby.i.asked.size() == 2 and not is_instance_valid(window._miss) and _got("came.json").problem == "")
+	Lobby.i._pending = 0
+	Lobby.i.status = ""
+	Lobby.i.lobby = 109775241234567890
+	await _wait()
+	_check("in, but without a seat yet", Lobby.i.my_seat() == "" and _got("here.json").lobby == "109775241234567890")
+	Lobby.i.seats.a1 = Lobby.i.link.my_id
+	await _wait()
+	_check("the old seat was free", Lobby.i.my_seat() == "a2")
+	Lobby.i.take_seat("a1")
+	await _wait()
+	_check("a seat that the player chose stays", Lobby.i.my_seat() == "a1")
+	_put("back.json", {"number": 1002, "lobby": "109775241234567890", "seat": "a2"})
+	Lobby.i.seats.a2 = 5
+	await _wait()
+	_check("nobody loses a seat", Lobby.i.my_seat() == "a1" and Lobby.i.seats.a2 == 5)
+	Lobby.i.lobby = 0
+	await _wait()
+	_check("whoever leaves the lobby isn't told anything", not is_instance_valid(window._miss))
+	window._back_told = 0
+	_put("back.json", {"number": 1003, "lobby": "109775241234567890", "seat": ""})
+	await _wait()
+	window._back_since -= 40000
+	await _wait()
+	_check("no answer is an answer after a while", "no answer" in _got("came.json").problem)
+	Lobby.i.lobby = 7
+	await _wait()
+	_check("another lobby closes it", not is_instance_valid(window._miss))
+	var kept = Lobby.i
+	Lobby.i = null
+	_put("back.json", {"number": 1004, "lobby": "109775241234567890", "seat": ""})
+	await _wait()
+	window._back_since -= 40000
+	await _wait()
+	_check("without Steam it says so", "no connection to Steam" in _got("came.json").problem and _button(window._miss, "Try again") == null)
+	Lobby.i = kept
 	print("All good so far." if failed == 0 else "%d failed." % failed)
 	if failed > 0:
 		get_tree().quit(1)
@@ -106,6 +170,15 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if _got("left.json") == {"number": 6.0, "problem": ""}:
 		print("ok      the game closes when the manager asks")
+
+func _button(from: Node, text: String) -> Button:
+	for b in from.find_children("*", "Button", true, false):
+		if b.text == text:
+			return b
+	return null
+
+func _texts(from: Node) -> String:
+	return " ".join(from.find_children("*", "Label", true, false).map(func(l): return l.text))
 
 func _check(what: String, good: bool) -> void:
 	failed += 0 if good else 1

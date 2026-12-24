@@ -35,7 +35,13 @@ const PARTS: [(&str, &str); 7] = [
 /// The mods it may answer, for this one game.
 const LIST: &str = "lobby.json";
 /// Other files that change during a game.
-const DATA: [&str; 3] = ["here.json", "leave.json", "left.json"];
+const DATA: [&str; 5] = [
+    "here.json",
+    "leave.json",
+    "left.json",
+    "back.json",
+    "came.json",
+];
 /// What it decided, one file for each copy of the game.
 const STATE: &str = "state-";
 const FORMAT: u32 = 1;

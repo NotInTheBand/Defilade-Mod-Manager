@@ -1505,10 +1505,13 @@ fn start_game(
             if read_settings_in(config_dir).multiplayer_mods {
                 dmm_core::lobby::prepare(game)?;
             }
-            let link = link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}"));
-            tauri_plugin_opener::open_url(link, None::<&str>).map_err(|e| e.to_string())
+            open_link(link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}")))
         },
     )
+}
+
+fn open_link(link: String) -> Result<()> {
+    tauri_plugin_opener::open_url(link, None::<&str>).map_err(|e| e.to_string())
 }
 
 fn show_splash(app: &AppHandle, game: Game) {
@@ -1836,6 +1839,8 @@ fn main() {
             lobby::back::lobby_leave,
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_return,
+            #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_forget,
             #[cfg(feature = "lobby-mods")]
             lobby::mod_marks,
             changelog,

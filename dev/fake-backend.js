@@ -2,7 +2,9 @@
 // Add ?state=nogame, first (nothing installed yet), nomods, many, noextender, running, livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
-// lobby (running, in a lobby), lobbylater (the same, with the window opened later),
+// lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
+// lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
+// lobbyleft, lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
 // marks (a development build with single player mods), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
@@ -72,12 +74,13 @@ const find = ({ key }) => {
   if (!m) throw `"${key.entry}" is no longer there`;
   return m;
 };
-let running = ["running", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater"].includes(state);
+if (state === "lobbyafter") preset = presets[2];
+let running = ["running", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck"].includes(state);
 // In a lobby of a running game. In "lobbylater" the window was closed since Play.
 let inLobby = running && state.startsWith("lobby");
-let leftLobby = false;
+let wayBack = { lobbyleft: { step: "left", preset: "Realism" }, lobbyagain: { step: "again", preset: "Gone list" }, lobbyafter: { step: "after", preset: "With friends" } }[state] ?? null;
 // What also works beside a running game.
-const canAdd = () => !running || ["running", "clashrunning", "lobby"].includes(state);
+const canAdd = () => !running || ["running", "clashrunning", "lobby", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck"].includes(state);
 // Pages of mods, as pages.rs works them out.
 const withChanged = (s) => ({ ...s, changed: s.default != null && s.value !== s.default });
 const keyFrom = ({ root, entry, active_folder }) => ({ root, entry, active_folder });
@@ -497,9 +500,28 @@ const commands = {
     presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
     return name;
   },
-  lobby_here: () => ({ open: running && inLobby, left: !running && leftLobby }),
-  lobby_leave: () => { running = inLobby = false; leftLobby = true; },
-  lobby_return: ({ preset }) => { commands.preset_switch({ name: preset }); running = inLobby = true; leftLobby = false; },
+  lobby_here: () => ({ running, open: running && inLobby, alone: state === "lobbyalone", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {
+    why: "", was: "Everyday", open: state !== "lobbyalone", own: state === "lobbyhost", updated: false, ...wayBack,
+    mods: presets.find((p) => p.name === wayBack.preset)?.on.map((id) => ({ id, name: mods.find((m) => m.id === id)?.name ?? listed[id]?.name ?? id, version: listed[id]?.version ?? "", mod_id: listed[id]?.mod_id ?? null })) ?? null } }),
+  lobby_leave: ({ preset }) => {
+    if (state === "lobbystuck") { wayBack = { step: "closing", preset }; setTimeout(() => { running = inLobby = false; wayBack.step = "left"; }, 5000); throw "Defilade is still closing. If it doesn't, press Stop game. You can go back to the lobby afterwards."; }
+    running = inLobby = false;
+    wayBack = { step: "left", preset };
+  },
+  // The first try fails in "lobbyfull", and Steam sleeps in "lobbyslow".
+  lobby_return: () => {
+    if (!running && presets.some((p) => p.name === wayBack.preset)) commands.preset_switch({ name: wayBack.preset });
+    const tried = wayBack.tried;
+    wayBack = { ...wayBack, tried: true, step: "coming" };
+    const then = (step, ms) => setTimeout(() => {
+      Object.assign(wayBack, { step, why: step === "missed" ? "That lobby is full." : "" });
+      if (step !== "slow") running = true;
+      inLobby = step === "arrived";
+    }, ms);
+    if (!tried && state === "lobbyslow") return void then("slow", 2000);
+    then(!tried && state === "lobbyfull" ? "missed" : "arrived", 2000);
+  },
+  lobby_forget: () => { wayBack = null; },
   preset_forget: ({ id }) => { preset.on = preset.on.filter((x) => x !== id); preset.order = preset.order.filter((x) => x !== id); },
   open_gone_page: () => {},
   preset_rename: ({ from, to }) => { presets.find((p) => p.name === from).name = to; },
