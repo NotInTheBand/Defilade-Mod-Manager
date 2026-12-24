@@ -667,6 +667,12 @@ fn listed_downloads(
     let last = read_settings(&app).add_from;
     dirs.extend(last.filter(|d| d.is_dir() && !dirs.contains(d)));
     change_or_add(&app, &busy, |game, _| {
+        // What is beside the installed mods is no download, such as those that were removed.
+        let ours = |d: &PathBuf| {
+            let mut places = game.mod_roots.iter().filter_map(|r| r.parent());
+            places.any(|p| d.starts_with(p))
+        };
+        dirs.retain(|d| !ours(d));
         Ok(scan::arrived(game, &dirs, &wanted, &seen))
     })
 }

@@ -347,6 +347,7 @@ const lookedForAll = () => [...canGet(), ...otherOn()].every((i) => getting.open
 const isInUse = () => view.presets?.list.find((p) => p.current)?.name === getting.preset;
 
 function listText() {
+  const loads = view.extender === "installed";
   const left = toGet().length;
   const closed = toGet().filter((i) => getting.closed.has(i.page)).map((i) => i.name);
   const other = getting.list.some((i) => copyOf(i) && isOther(i, copyOf(i)));
@@ -354,8 +355,9 @@ function listText() {
     left > closed.length && howToGet(),
     closed.length && `${areFew(closed, "can't", "can't")} be downloaded any more. The rest works without ${closed.length === 1 ? "it" : "them"}, or ask whoever made the list for another one.`,
     other && "Some are here in another version than on the list. To play with others you need the same one. Nexus Mods often keeps earlier ones under Old files on the mod's Files page.",
-    !left && !other && (getting.preset ? (isInUse() ? "All of them are here. Press Play when you're ready." : "All of them are here.")
+    !left && !other && (getting.preset ? (isInUse() && loads ? "All of them are here. Press Play when you're ready." : "All of them are here.")
       : toTurnOn().length ? "All of them are here. New mods start off, so turn them on when you're ready." : "All of them are here and on."),
+    !loads && !canGet().length && "Mods only load with DefiladeSE, which isn't ready yet. Close this window, then choose Get DefiladeSE.",
     getting.unnamed && `The list isn't complete: ${count(getting.unnamed, "more mod is", "more mods are")} on for the others.`,
     getting.preset && !isInUse() && `Defilade is closed now, so you can switch to ${getting.preset}. That turns off every mod that isn't on the list.`,
   ].filter(Boolean);

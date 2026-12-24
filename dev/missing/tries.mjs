@@ -28,6 +28,7 @@ const begins = {
   "lists of the same friend don't pile up": "none",
   "a preset that gets another name or goes": "lobby",
   "only the Enter key": "lobby",
+  "somebody new learns that mods need DefiladeSE": "first",
   "another version counts before the game starts, too": "none",
   "the way back follows a preset with another name": "lobbylacks",
 };
@@ -201,6 +202,18 @@ const tries = {
     await t.arrive("roads@2.0");
     await t.has("#missing-found", "Add 1 download");
     await t.hasNot("#missing-about", "somewhere else");
+  },
+  "somebody new learns that mods need DefiladeSE": async (t) => {
+    await t.paste(listOf("Lobby of Ann", ROADS));
+    await t.click("#paste-use:enabled", 450);
+    await t.hasNot("#missing-about", "DefiladeSE");
+    await t.click("#missing-next", 450);
+    await t.arrive("roads@2.0");
+    await t.click("#missing-found");
+    await t.confirmReview();
+    await t.has("#missing-about", "Close this window, then choose Get DefiladeSE.");
+    await t.click("#missing-close");
+    await t.has("#issues", "Get DefiladeSE");
   },
   "only the Enter key": async (t) => {
     const enter = async () => { await t.page.waitForTimeout(500); await t.page.keyboard.press("Enter"); };
@@ -611,7 +624,7 @@ await Promise.all(Object.entries(tries).filter(([name]) => name.includes(only)).
   page.on("pageerror", (e) => errors.push(String(e)));
   try {
     await page.goto(`http://127.0.0.1:5178/?state=${begins[name] ?? "lobby"}`);
-    await page.waitForFunction(() => view?.mods?.length && !document.body.inert);
+    await page.waitForFunction(() => view?.game && !document.body.inert);
     await what(new Try(page));
     if (errors.length) throw new Error(errors.join("; "));
     console.log(`ok      ${name}`);
