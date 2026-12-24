@@ -118,6 +118,17 @@ const tries = {
     await t.page.keyboard.press("Enter");
     await t.has("#lobby-back", "the mods of Fridays");
   },
+  "a download without a mod is named": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, ROADS));
+    await t.use();
+    await t.set("noMod", { name: "old pictures.zip", saved: Date.now() / 1000 - 60 });
+    await t.page.waitForTimeout(3300);
+    await t.click("#missing-next");
+    await t.hasNot("#missing-about", "There is no mod in");
+    await t.set("noMod", { name: "roads-readme.zip", saved: Date.now() / 1000 + 1 });
+    await t.has("#missing-about", "There is no mod in roads-readme.zip, or it is damaged.");
+    await t.picture("no-mod");
+  },
   "only the Enter key": async (t) => {
     const enter = async () => { await t.page.waitForTimeout(500); await t.page.keyboard.press("Enter"); };
     const at = (id) => t.page.waitForFunction((id) => document.activeElement?.id === id && !document.body.inert, id, { timeout: 6000 });

@@ -558,8 +558,8 @@ const commands = {
   listed_downloads: ({ wanted, seen }) => {
     if (!canAdd()) throw "Close Defilade first.";
     const files = window.inDownloads.filter((f) => wanted.some((w) => w.id === f.id));
-    const mark = JSON.stringify([files, wanted, mods.map((m) => m.version)]);
-    return { mark, files: mark === seen ? null : files, unfinished: window.unfinished };
+    const mark = JSON.stringify([files, window.noMod, wanted, mods.map((m) => m.version)]);
+    return { mark, files: mark === seen ? null : files, unfinished: window.unfinished, no_mod: window.noMod ?? null };
   },
   lobby_here: () => ({ running, other_files: running ? window.otherFiles : [], open: running && inLobby, alone: state === "lobbyalone", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {
     why: "", was: "Everyday", open: state !== "lobbyalone", own: state === "lobbyhost", updated: false, ...wayBack,

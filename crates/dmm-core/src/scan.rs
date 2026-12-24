@@ -221,6 +221,15 @@ pub struct InDownloads {
     pub files: Option<Vec<DownloadedMod>>,
     /// Downloads that aren't complete yet, of whatever kind.
     pub unfinished: usize,
+    /// The newest archive, if there is no mod in it or it can't be read.
+    pub no_mod: Option<NoMod>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NoMod {
+    pub name: String,
+    /// In seconds since 1970.
+    pub saved: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -290,6 +299,7 @@ fn arrived_within(
             mark,
             files: None,
             unfinished,
+            no_mod: None,
         };
     }
     let same = |a: &str, b: &str| b.is_empty() || same_version(a, b);
@@ -297,6 +307,8 @@ fn arrived_within(
         |w: &&Wanted| w.other_files || have(&w.id).is_none_or(|m| !same(&m.version, &w.version));
     let missing: Vec<&Wanted> = wanted.iter().filter(missing).collect();
     let mut found: Vec<DownloadedMod> = Vec::new();
+    let newest = files.first().cloned();
+    let mut no_mod = None;
     if !missing.is_empty() {
         let is_mod = |name: &str| name.eq_ignore_ascii_case("mod.json");
         let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
@@ -330,6 +342,14 @@ fn arrived_within(
                 names.push((Some(file.1), file.2.clone(), known[&file].clone()));
             }
         }
+        no_mod = newest
+            .filter(|file| known.get(file).is_some_and(Vec::is_empty))
+            .map(|(saved, _, path)| NoMod {
+                name: crate::text::one_line(&name_of(&path), 80),
+                saved: saved
+                    .duration_since(SystemTime::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs()),
+            });
         for (_, path) in folders {
             let inside = names_in_folder(&path);
             names.push((None, path, inside));
@@ -340,8 +360,9 @@ fn arrived_within(
                     continue;
                 };
                 let right = same(&version, &w.version);
-                // Another version is only worth something if there is none at all.
-                if !right && have(&id).is_some() {
+                // Another version is only worth something if there is none at all. A third one is
+                // told, so that nobody wonders why the download doesn't help.
+                if !right && have(&id).is_some_and(|m| same(&version, &m.version)) {
                     continue;
                 }
                 // The very file that the installed copy came from.
@@ -366,6 +387,7 @@ fn arrived_within(
         mark,
         files: Some(found),
         unfinished,
+        no_mod,
     }
 }
 
@@ -885,6 +907,12 @@ mod tests {
         fs::write(d.join("c.zip"), "").unwrap();
         fs::write(d.join("c.zip.part"), "x").unwrap();
         fs::write(d.join("broken.zip"), "x").unwrap();
+        let newest = |name: &str, seconds| {
+            let file = fs::File::options().append(true).open(d.join(name)).unwrap();
+            let later = SystemTime::now() + Duration::from_secs(seconds);
+            file.set_modified(later).unwrap();
+        };
+        newest("broken.zip", 60);
         let want = |id: &str, version: &str| Wanted {
             id: id.into(),
             version: version.into(),
@@ -911,6 +939,7 @@ mod tests {
             [pair("a", "v1.0"), pair("b", "3"), pair("other", "1")]
         );
         assert_eq!(first.unfinished, 1);
+        assert_eq!(first.no_mod.unwrap().name, "broken.zip");
 
         // Nothing is opened again until something changes.
         let again = arrived(&g, &d, &list, &first.mark);
@@ -922,6 +951,14 @@ mod tests {
         let done = arrived(&g, &d, &list, &first.mark).mark;
         add(&g, &d.join("b.zip"), None).unwrap();
         assert_ne!(arrived(&g, &d, &list, &done).mark, done, "after adding one");
+
+        // Neither the installed version nor the one on the list.
+        zip(&d.join("third.zip"), "have", "3");
+        newest("third.zip", 120);
+        let third = arrived(&g, &d, &[want("have", "2")], "");
+        assert_eq!(third.files.unwrap()[0].version, "3");
+        assert_eq!(third.no_mod, None, "the newest one has a mod");
+        fs::remove_file(d.join("third.zip")).unwrap();
 
         // The right version with the wrong files: any other copy may be the right one.
         let paths = |list: &[Wanted]| -> Vec<String> {

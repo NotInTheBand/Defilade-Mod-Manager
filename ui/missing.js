@@ -9,7 +9,8 @@ const nothingToGet = () => ({ title: "", list: [], shown: [], opened: new Set(),
   tried: new Set(), // Files that were added already.
   misled: new Set(), // Ids of mods whose page gave another mod.
   closed: new Map(), // Page numbers to why Nexus Mods doesn't offer them any more.
-  waiting: [], unfinished: 0, mark: "", // What was found in the downloads folder.
+  waiting: [], unfinished: 0, noMod: null, mark: "", // What was found in the downloads folder.
+  opening: 0, // When the first page was opened, in seconds.
   since: 0, asked: false }); // Since when that many downloads run, and whether a hint about it shows.
 let getting = nothingToGet();
 
@@ -148,10 +149,11 @@ async function lookForDownloads() {
   if (!wanted.length) return;
   watching = true;
   try {
-    const { mark, files, unfinished } = await invoke("listed_downloads", { wanted, seen: mine.mark });
-    const same = unfinished === mine.unfinished && (files === null || JSON.stringify(files) === JSON.stringify(mine.waiting));
+    const { mark, files, unfinished, no_mod } = await invoke("listed_downloads", { wanted, seen: mine.mark });
+    const noMod = files === null ? mine.noMod : no_mod;
+    const same = unfinished === mine.unfinished && noMod?.saved === mine.noMod?.saved && (files === null || JSON.stringify(files) === JSON.stringify(mine.waiting));
     if (unfinished !== mine.unfinished) mine.since = Date.now();
-    Object.assign(mine, { mark, unfinished, waiting: files ?? mine.waiting });
+    Object.assign(mine, { mark, unfinished, noMod, waiting: files ?? mine.waiting });
     const hint = mine === getting && mayAsk() !== mine.asked;
     mine.asked = mayAsk();
     if (mine === getting && (!same || hint) && $("missing").open) redrawMissing();
@@ -186,6 +188,7 @@ async function openToGet(item, byName = false) {
   try {
     await (search ? invoke("find_on_nexus", { name: item.name }) : invoke("open_need_page", { page: item.page, files: true }));
     getting.opened.add(item.id);
+    getting.opening ||= Date.now() / 1000;
   } catch (e) {
     getting.note = String(e);
   }
@@ -283,6 +286,8 @@ const mayAsk = () => getting.unfinished > 0 && Date.now() - getting.since > ASKS
 const howToGet = () => [
   "Choose the manual download on each mod's page. The file shows up here when it is in your Downloads folder, or drop it on this window.",
   getting.unfinished && `${count(getting.unfinished, "download is", "downloads are")} still running.`,
+  // Only what came after a page was opened. Others have nothing to do with the list.
+  getting.opening && getting.noMod?.saved >= getting.opening && `\nThere is no mod in ${getting.noMod.name}, or it is damaged. Try another file on the mod's page, or download it again.`,
   mayAsk() && "If it doesn't get any further, look at the downloads in your browser. It may be asking whether to keep the file.",
 ].filter(Boolean).join(" ");
 
