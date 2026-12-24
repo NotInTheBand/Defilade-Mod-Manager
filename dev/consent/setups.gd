@@ -196,6 +196,13 @@ func at_random() -> void:
 		for p in pcs:
 			on_at[p] = on(p, with[p])
 			ran += on_at[p].size()
+		# What the pop-up lists under "If everyone agrees" is on then, and nothing else that asks. Where the
+		# versions differ in whether they ask, it only says that it can't be told.
+		for p in pcs:
+			for row in pcs[p].rows():
+				if row.here and row.versions.all(func(v): return v.asks == row.versions[0].asks) \
+						and (pcs[p].depends(row) and not pcs[p].lacks(row)) != (row.id in on_at[p]):
+					bad["the pop-up says something else than what happens"] = [game, row]
 		for p in pcs:
 			for id in on_at[p]:
 				for q in pcs:
