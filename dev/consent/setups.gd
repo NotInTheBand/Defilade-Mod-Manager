@@ -28,6 +28,7 @@ func _init() -> void:
 	alone()
 	other_asks()
 	names()
+	slow_steam()
 	at_random()
 	print("All good" if failed == 0 else "%d failed" % failed)
 	quit(1 if failed > 0 else 0)
@@ -118,6 +119,39 @@ func names() -> void:
 	steam.people = {5: "you", 3: "", 8: "\u200b"}
 	run(1)
 	ok("nobody is called like this player, or nothing", pcs[3].people().map(func(p): return p.name) == ["\"you\"", "A player", "A player"])
+
+class Slow extends Node:             # Steam, giving back what was written only when told to
+	var my_id := 3
+	var data := {}
+	var sent := []
+	func member_data(_lobby: int, _id: int, key: String) -> String: return data.get(key, "")
+	func set_member_data(_lobby: int, key: String, value: String) -> void: sent.append([key, value])
+	func arrive() -> void:
+		for one in sent:
+			data[one[0]] = one[1]
+class Lobby extends Node:
+	var lobby := 7
+
+func slow_steam() -> void:
+	var line = part("lobby_line.gd").new()
+	var link := Slow.new()
+	line._link = link
+	line._lb = Lobby.new()
+	for n in 10:
+		line.set_mark("dmm", "2")
+	ok("on a slow connection, the same isn't written again and again", link.sent == [["dmm", "2"]])
+	link.arrive()
+	line.set_mark("dmm", "2")
+	line.set_mark("dmm", "y")
+	line.set_mark("dmm", "2")
+	link.arrive()
+	ok("an answer that is taken back at once is taken back for the others too", link.data.dmm == "2" and link.sent.size() == 3)
+	line._lb.lobby = 8
+	link.data = {}
+	line.set_mark("dmm", "2")
+	ok("another lobby starts anew", link.sent.size() == 4)
+	line._lb.free()
+	link.free()
 
 # Everything mixed. Whatever each of them has, a mod that everybody needs is on for all or for none, and what is on
 # anywhere was shown to everybody as waiting for their answer.
