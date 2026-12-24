@@ -48,7 +48,7 @@ class Line:                          # Ana's PC, on the same made-up Steam
 	func lobby() -> int: return lb.lobby
 	func me() -> int: return id
 	func owner() -> int: return lb.owner_id
-	func next_host() -> int: return lb.owner_id
+	func next_host() -> int: return load("res://scripts/core/lobby_host.gd").chosen(lb)
 	func host() -> int: return next_host()
 	func can_choose() -> bool: return true
 	func phase() -> String: return lb.state

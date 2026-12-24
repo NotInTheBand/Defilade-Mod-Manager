@@ -70,7 +70,7 @@ func let_go() -> void:
 	if is_instance_valid(_link) and _link.lobby_message.is_connected(_on_message):
 		_link.lobby_message.disconnect(_on_message)
 	if is_instance_valid(_lb) and int(_lb.lobby) != 0:
-		for key in ["dmm", "dmm_mods", "dmm_said", "dmm_round", "dmm_chat"]:
+		for key in ["dmm", "dmm_mods", "dmm_said", "dmm_round", "dmm_chat", "dmm_host"]:
 			set_mark(key, "")
 	_lb = null
 	_link = null

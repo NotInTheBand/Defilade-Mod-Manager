@@ -15,6 +15,7 @@ const MODS := "dmm_mods"
 const SAID := "dmm_said"
 const ROUND := "dmm_round"
 const CHAT := "dmm_chat"
+const HOST := "dmm_host"
 const KINDS := ["visual", "host", "everyone", "never", ""]
 
 const LATE := 6.0                    # seconds after which somebody without the mark has no companion
@@ -362,7 +363,7 @@ func look() -> void:
 	line.set_mark(MODS, _packed)
 	_look_at_people()
 	# In a match it is settled, whatever would be chosen for the next one.
-	_host = line.next_host() if line.phase() == "open" else line.host()
+	_host = _next_host() if line.phase() == "open" else line.host()
 	_notice_changes()
 	_find_asker()
 	if _asker != line.me():
@@ -602,6 +603,17 @@ func _write() -> void:
 			if p.way == "chat" and p.said != null:
 				parts.append("%d=%s" % [p.id, "y" if p.said else "n"])
 	line.set_mark(CHAT, question + ";" + ",".join(parts) if not parts.is_empty() else "")
+
+
+# The owner's game decides it at START, and after a START that failed it leaves out the PC that didn't
+# answer. The other games don't hear of that.
+func _next_host() -> int:
+	var here: int = line.next_host()
+	if line.owner() == line.me():
+		line.set_mark(HOST, str(here))
+		return here
+	var said: String = line.mark_of(line.owner(), HOST)
+	return int(said) if said.length() < 20 and said.is_valid_int() and _people.has(int(said)) else here
 
 
 func _tell() -> void:
