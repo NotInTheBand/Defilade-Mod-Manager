@@ -702,22 +702,32 @@ impl Preset {
                 ));
             }
         }
-        for m in off {
-            mods::set_enabled(game, m.root, &m.entry, m.active_folder, false)?;
-        }
-        for (i, m) in mods
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| !m.enabled && wants(m))
-        {
+        let on = mods.iter().enumerate().filter(|(i, m)| {
             // With two copies of a mod, one of them being on is enough.
-            let twin = |(j, o): (usize, &&Mod)| o.id == m.id && (o.enabled || j < i);
-            if !mods.iter().enumerate().any(twin) {
-                mods::set_enabled(game, m.root, &m.entry, m.active_folder, true)?;
-            }
-        }
+            let twin = |(j, o): (usize, &&Mod)| o.id == m.id && (o.enabled || j < *i);
+            !m.enabled && wants(m) && !mods.iter().enumerate().any(twin)
+        });
+        let mut done = Vec::new();
+        let mut all = off.chain(on.map(|(_, m)| m));
+        let changed = all.try_for_each(|m| {
+            mods::set_enabled(game, m.root, &m.entry, m.active_folder, !m.enabled)?;
+            done.push(m);
+            Ok(())
+        });
         let ids: Vec<&str> = self.mods.iter().map(|e| e.id.as_str()).collect();
-        order::set_ids(game, &ids)
+        let changed = changed.and_then(|()| order::set_ids(game, &ids));
+        changed.map_err(|e: String| {
+            // Something else can hold on to a mod's folder. Half of a preset under the name of
+            // another would be saved over that one.
+            let back = done
+                .iter()
+                .rev()
+                .try_for_each(|m| mods::set_enabled(game, m.root, &m.entry, !m.enabled, m.enabled));
+            match back {
+                Ok(()) => format!("{}. Your mods are as they were.", e.trim_end_matches('.')),
+                Err(_) => e,
+            }
+        })
     }
 }
 
@@ -1148,6 +1158,34 @@ mod tests {
             let kept = fs::read_to_string(t.path().join(name)).unwrap();
             assert!(kept.ends_with(text), "{name}");
         }
+    }
+
+    #[test]
+    fn half_a_switch_is_undone() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b", "c"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        let mut p = Presets::read(&t.path().join("presets.json"), &mods::list(&g)).unwrap();
+        p.add("Two", false, &g).unwrap();
+        mods::set_enabled(&g, 0, "a", true, false).unwrap();
+        p.save(&g).unwrap();
+        p.switch("Default", &g).unwrap();
+        mods::set_enabled(&g, 0, "b", true, false).unwrap();
+        mods::set_enabled(&g, 0, "c", true, false).unwrap();
+        // Two turns off a and turns on b and c, but something is where c has to go.
+        let before = state(&g);
+        fs::create_dir_all(g.mod_roots[0].join("c/x")).unwrap();
+        let problem = p.switch("Two", &g).unwrap_err();
+        assert!(
+            problem.ends_with("Your mods are as they were."),
+            "{problem}"
+        );
+        fs::remove_dir_all(g.mod_roots[0].join("c")).unwrap();
+        assert_eq!(state(&g), before);
+        p.switch("Two", &g).unwrap();
+        assert_eq!(state(&g), "a- b+ c+");
     }
 
     #[test]
