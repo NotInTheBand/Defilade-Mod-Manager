@@ -96,6 +96,12 @@ func _ready() -> void:
 		FileAccess.open(other.path_join(file), FileAccess.WRITE).store_string(FileAccess.get_file_as_string(mods.path_join("plain").path_join(file)).replace("plain", "twin"))
 	_check("the right one of two folders with the same name", await _ask("twin", "plain") == "" and _runs("twin"))
 	_check("nothing outside the mods folder", "can't be read" in await _ask("late2", "../late"))
+	# As when the manager or a virus scanner has the file open on Windows.
+	var in_the_way := mods.path_join("dmm_live/answer.json")
+	DirAccess.remove_absolute(in_the_way)
+	DirAccess.make_dir_absolute(in_the_way)
+	get_tree().create_timer(1.0).timeout.connect(func(): DirAccess.remove_absolute(in_the_way))
+	_check("an answer that can't be written comes a moment later", await _ask("", "", "") == "")
 	await _pages()
 	await _taking_out(rule)
 	var here := _order()

@@ -53,6 +53,8 @@ var _started := {}
 # The nodes that a mod put into the game while it was loaded.
 var _made := {}
 var _next_show := 0
+# What could not be written yet, by file.
+var _unsaved := {}
 
 func _mod_init(api) -> void:
 	_api = api
@@ -80,7 +82,7 @@ func _mod_init(api) -> void:
 		var given_back = asked.get("release")
 		for id in given_back if given_back is Array else []:
 			_release(str(id))
-		_api.save_json(ANSWER, {"number": _last, "problem": "Defilade reloaded its mods in the middle of that. Look at the list, and try again if it is needed."})
+		_save(ANSWER, {"number": _last, "problem": "Defilade reloaded its mods in the middle of that. Look at the list, and try again if it is needed."})
 	var script = _api.load_script("taken.gd")
 	if script:
 		_taken = script.new(_se)
@@ -88,6 +90,8 @@ func _mod_init(api) -> void:
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
+	for file in _unsaved.keys():
+		_save(file, _unsaved[file])
 	# Battles can run in a process of their own, which reads the mods when it starts.
 	if now < _next or _taking or DisplayServer.get_name() == "headless":
 		return
@@ -112,7 +116,7 @@ func _process(_delta: float) -> void:
 	_stale = false
 	_errors = []
 	var problem := _handle(request, number)
-	_api.save_json(ANSWER, {"number": number, "problem": problem, "later": _stale, "errors": _errors.slice(0, 5)})
+	_save(ANSWER, {"number": number, "problem": problem, "later": _stale, "errors": _errors.slice(0, 5)})
 
 # A mod that is switched off and on again in the F9 menu also comes last from then on.
 func _look_for_late() -> void:
@@ -131,15 +135,22 @@ func _look_for_late() -> void:
 	if _late != before:
 		_note()
 
+# The manager or a virus scanner can be in the way for a moment. Then the next frame tries again.
+func _save(file: String, data: Dictionary) -> void:
+	if _api.save_json(file, data):
+		_unsaved.erase(file)
+	else:
+		_unsaved[file] = data
+
 func _note() -> void:
-	_api.save_json(LATE, {"late": _late, "partly": _partly, "remains": _remains, "held": _held})
+	_save(LATE, {"late": _late, "partly": _partly, "remains": _remains, "held": _held})
 
 # So that the manager can say beforehand why something has to wait. Written only when it changes.
 func _tell_where() -> void:
 	var where := {"problem": _problem, "busy": "" if _problem != "" else _in_battle(), "lobby": _problem == "" and _in_lobby()}
 	if where != _told:
 		_told = where
-		_api.save_json(STATE, where)
+		_save(STATE, where)
 
 func _handle(request: Dictionary, number: int) -> String:
 	var id := str(request.get("id", ""))
@@ -150,7 +161,7 @@ func _handle(request: Dictionary, number: int) -> String:
 		_hold(id)
 	elif why == "":
 		# A large mod can stop the game for longer than the manager waits for a sign of life.
-		_api.save_json(ANSWER, {"number": number, "begun": true})
+		_save(ANSWER, {"number": number, "begun": true})
 		why = _load(id, str(request.get("folder", "")))
 	return why
 
@@ -360,10 +371,10 @@ func _unload(id: String, number: int) -> void:
 		if _se.mods[other].get("status") == "loaded" and needs is Array and id in needs:
 			problem = "%s needs it. Take that out first." % str(_se.mods[other].manifest.get("name", other))
 	if problem != "":
-		_api.save_json(ANSWER, {"number": number, "problem": problem})
+		_save(ANSWER, {"number": number, "problem": problem})
 		return
 	_taking = true
-	_api.save_json(ANSWER, {"number": number, "begun": true})
+	_save(ANSWER, {"number": number, "begun": true})
 	var title := str(known.get("manifest", {}).get("name", id))
 	var texts := []
 	_scripts_of(str(known.dir), texts)
@@ -406,7 +417,7 @@ func _unload(id: String, number: int) -> void:
 		_remains.append(title)
 	_note()
 	_say("%s is out." % title)
-	_api.save_json(ANSWER, {"number": number, "problem": "", "left": left})
+	_save(ANSWER, {"number": number, "problem": "", "left": left})
 	_taking = false
 
 # Everything outside DefiladeSE, which looks after its own.
@@ -483,7 +494,7 @@ func _page() -> void:
 		return
 	_last_page = number
 	# If a mod's own function fails, this one still goes on, so the manager gets its answer.
-	_api.save_json(PAGE_ANSWER, {"number": number, "problem": _do(asked)})
+	_save(PAGE_ANSWER, {"number": number, "problem": _do(asked)})
 
 func _do(asked: Dictionary) -> String:
 	var id := str(asked.get("mod", ""))

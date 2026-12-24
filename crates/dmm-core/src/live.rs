@@ -362,7 +362,7 @@ fn release(dir: &Path, m: &Mod) {
     asked["number"] = json!(asked["number"].as_u64().unwrap_or(0) + 1);
     asked["do"] = json!("");
     asked["release"] = json!(ids);
-    let _ = write_json(&request, &asked, "");
+    let _ = send(&request, &asked);
 }
 
 fn ask(
@@ -376,20 +376,19 @@ fn ask(
         "unload" => "taken out",
         _ => "loaded",
     };
-    let what = "Could not reach Defilade";
     let (request, answer) = (dir.join(REQUEST), dir.join(ANSWER));
     let last = read_json(&request).unwrap_or_default();
     let number = last["number"].as_u64().unwrap_or(0) + 1;
     let mut loaded = names(&last);
     let mut asked = json!({"number": number, "do": what_for, "id": m.id, "folder": m.entry,
         "loaded": loaded, "release": unheard(dir, &last)});
-    write_json(&request, &asked, what)?;
+    send(&request, &asked)?;
     let said = match wait(&answer, number, patience, closed) {
         Ok(said) => said,
         Err(silence) => {
             // Nobody may load it later, when it is off again.
             asked["id"] = json!("");
-            let _ = write_json(&request, &asked, what);
+            let _ = send(&request, &asked);
             let name = &m.name;
             let doing = if done == "loaded" { "load" } else { "take out" };
             return Err(match silence {
@@ -410,7 +409,7 @@ fn ask(
             loaded.push(m.entry.clone());
             asked["loaded"] = json!(loaded);
             // Only for the report on this game.
-            let _ = write_json(&request, &asked, what);
+            let _ = send(&request, &asked);
             Ok(left)
         }
         problem => Err(format!(
@@ -486,16 +485,28 @@ fn tell(game: &Game, mut asked: Value) -> Result<()> {
     let last = read_json(&request).unwrap_or_default();
     let number = last["number"].as_u64().unwrap_or(0) + 1;
     asked["number"] = json!(number);
-    write_json(&request, &asked, "Could not reach Defilade")?;
+    send(&request, &asked)?;
     let said = wait(&dir.join(PAGE_ANSWER), number, PAGE_PATIENCE, &closed(game)).ok();
     match said.as_ref().and_then(|s| s["problem"].as_str()) {
         Some("") => Ok(()),
         Some(problem) => Err(one_line(problem, 300)),
         None => {
             // Nothing may happen later, when nobody expects it any more.
-            let _ = write_json(&request, &json!({"number": number, "do": ""}), "");
+            let _ = send(&request, &json!({"number": number, "do": ""}));
             Err("Defilade didn't answer. It may be loading, so try again in a moment.".into())
         }
+    }
+}
+
+/// On Windows, a file can't be replaced in the moment in which the game or a virus scanner reads it.
+fn send(request: &Path, asked: &Value) -> Result<()> {
+    let mut tries = 0;
+    loop {
+        match write_json(request, asked, "Could not reach Defilade") {
+            Err(_) if tries < 10 => tries += 1,
+            done => return done,
+        }
+        std::thread::sleep(Duration::from_millis(30));
     }
 }
 
