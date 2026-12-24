@@ -1062,7 +1062,11 @@ mod tests {
             }
             let config = g.loader_config.clone().unwrap();
             fs::create_dir_all(config.parent().unwrap()).unwrap();
-            fs::write(&config, r#"{"disabled_mods":[],"mod_settings":{"a":{"size":2}}}"#).unwrap();
+            fs::write(
+                &config,
+                r#"{"disabled_mods":[],"mod_settings":{"a":{"size":2}}}"#,
+            )
+            .unwrap();
             let all = || (state(&g), fs::read_to_string(&config).unwrap());
             let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
             let before = all();
@@ -1075,7 +1079,7 @@ mod tests {
                 }
             }
             if let Ok(list) = share::read(&text) {
-                p.keep_list("Host", list).unwrap();
+                p.keep_list("Host", list, None).unwrap();
                 p.switch("Host", &g).unwrap();
                 p.switch("Default", &g).unwrap();
             }

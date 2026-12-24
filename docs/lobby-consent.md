@@ -36,9 +36,11 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
 - **Two labels for one mod**: the label isn't one of the files in `print`, so players can have the same files and different
   labels. A `never` then keeps the mod off for everybody, and any other difference counts as `""`. Pop-up, question and `judge`
   in `main.gd` have to agree on this, or a mod would run at one player and not at the other.
-- **A crash isn't leaving.** If somebody's game goes during a match and they come back to that same match, with the same
-  mods and nobody new there, their own answer still counts, yes or no. Their PC keeps it in the folder for temporary files.
-  It never counts for another match, or after leaving an open lobby.
+- **A crash isn't leaving.** If somebody's game goes during a match and they come back to the lobby while a match runs, their own
+  answer still counts, yes or no, for the mods it was about. Their PC keeps it in the folder for temporary files. The same after
+  all mods were loaded anew. It doesn't count after leaving the lobby, or when they come back to an open one, where they are asked.
+  What somebody without the companion said in chat is gone with their game: from outside, a crash and leaving look the same.
+- If the asker's game goes during a match, the yes and no from chat go on counting. Nobody could be asked again.
 - During a match nobody is asked. Whoever comes in then has no answer, so nothing is agreed while they are there.
 - Whoever stands at the game's password door isn't in the lobby yet: not counted, not asked, not shown a list.
 - Someone with a changed companion can lie. This helps honest people agree. It is no protection against cheating.
@@ -154,15 +156,16 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 - The host's battle mostly runs in a process of its own, without a lobby. The window hands it the outcome in
   `<folder for temporary files>/dmm-lobby/<nonce>.battle`, named after the match, again every second. On Windows a file is gone for a
   moment while a newer one takes its place, so whoever reads it then takes the one that ends in `.tmp`. The battle hears the
-  truth without that file, when it is older than 60 seconds, and when more players are connected than were in the lobby.
+  truth without that file, when no new one has come for 60 seconds (by its own time, because a PC's clock can be set in the middle of a battle), and when more players are connected than were in the lobby.
 - Where a mod runs: `host` only where the battle runs, `visual` and the others in every window that has them and in the battle.
 - If somebody comes in, mods go off at once and the players read who it was. If they haven't gone again after 20 seconds, that holds for
-  the rest of the match.
+  the rest of the match. The time in which a window stood still, as when it loads a map, isn't counted in these seconds.
 - If people leave, the match goes on with the same mods, also for the last one. A mod that only becomes possible because somebody
   left stays off until the next match. The host names such mods behind its `good`, as in `good["more"]`, for whoever comes back later.
 - Mods hear the decision from the moment the map is built, when nobody is connected yet. Some ask only then.
 - The match is over when the lobby is open again, although the joined players can stay connected for a while. Nothing of it may be left then.
-- `<Steam number>.answer` in the same folder is what this player answered, see "A crash isn't leaving".
+- `<Steam number>.answer` in the same folder is what this player answered, see "A crash isn't leaving". What is older than a day there is
+  deleted when the game starts.
 
 ## Trying it
 
