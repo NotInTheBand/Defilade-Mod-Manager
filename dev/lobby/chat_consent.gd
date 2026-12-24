@@ -834,3 +834,21 @@ func test_does_not_understand() -> void:
 		same(said, [], t)
 		wait(8)
 		check(hears[t] in ours()[-1], "%s: %s" % [t, ours()[-1]])
+
+
+func test_the_mod_they_did_not_want_is_gone() -> void:
+	ask()
+	line(BOB, "no")
+	wait(10)
+	var before := lines.size()
+	covered = ["one"]
+	chat.question("two", [MODS[1]])
+	wait(20)
+	same(ours(before).size(), 1, "one line: %s" % [ours(before)])
+	check(ours()[-1].begins_with("[Mods] Bob: fewer mods now, only More Snow"), ours()[-1])
+	said.clear()
+	line(BOB, "y")
+	same(said.size(), 1, "a yes to what is left")
+	before = lines.size()
+	wait(200)
+	check(not ours(before).any(func(l: String) -> bool: return "fewer" in l), "said once: %s" % [ours(before)])

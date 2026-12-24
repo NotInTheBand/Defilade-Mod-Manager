@@ -40,6 +40,7 @@ const HINT_LATER := 6.0             # the question has only just come, which mos
 const MOST_HINTS := 3
 const HELP_GAP := 20.0
 const MOST_HELPS := 2
+const MOST_FEWER := 3               # how often somebody who said no hears that a mod is gone
 const MOST_LIST_LINES := 4
 const NEWS_GAP := 15.0
 const NEWS_AFTER := 3.0
@@ -194,7 +195,7 @@ func people(list: Array) -> void:
 		_people_at = _now
 		_people[id] = {"name": shown, "came": _now, "past": [], "wants": false, "code": "", "asked_at": 0.0, "saw": [], "battle": false, "said": "", "since": 0, "reminded": false,
 			"confirm": false, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hint_at": 0.0, "hinted_at": -HINT_GAP,
-			"part": false, "help": false, "helps": 0, "helped_at": -HELP_GAP, "early": {}, "half": false, "lang": ""}
+			"part": false, "help": false, "helps": 0, "helped_at": -HELP_GAP, "early": {}, "half": false, "lang": "", "fewer": 0}
 	for id in _people.keys():
 		if not here.has(id):
 			_people.erase(id)
@@ -425,7 +426,7 @@ func _plan() -> void:
 			_waiting_since = -1.0
 			_ask(fresh)
 			return
-	if _tell_news():
+	if _tell_news() or _tell_fewer():
 		return
 	var silent := _those(func(p: Dictionary) -> bool: return _asked(p) and p.said == "" and not p.reminded and (_now - p.asked_at >= REMIND
 		or (_now - p.asked_at >= REMIND_SOONEST and _count - p.since >= OUT_OF_SIGHT)))
@@ -464,6 +465,20 @@ func _tell_news() -> bool:
 		return false
 	_news = _state
 	_news_at = _now
+	return true
+
+
+# Somebody said no, perhaps because of one mod, and it was turned off for them. Their no still counts.
+func _tell_fewer() -> bool:
+	if _now - _question_at < SETTLE_AGAIN:
+		return false
+	var ids := _those(func(p: Dictionary) -> bool: return _asked(p) and p.said == "no" and p.fewer < MOST_FEWER and p.saw.any(func(m: String) -> bool: return not m in _mods))
+	if ids.is_empty():
+		return false
+	for id in ids:
+		_people[id].fewer += 1
+		_people[id].saw = _people[id].saw.filter(func(m: String) -> bool: return m in _mods)
+	_put("fewer", ids, ": fewer mods now, only %s. Type Y if they may be on. Your no still counts until then.")
 	return true
 
 
