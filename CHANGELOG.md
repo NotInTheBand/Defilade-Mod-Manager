@@ -67,6 +67,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Opening the manager twice brings up the window you already have. If you close it while you play with mods, it comes back as you left it, and you can still add mods to the running game.
 - If your saves can't be copied, for example because the disk is full, you can choose to start Defilade without a copy.
 - If Defilade's folder is gone, for example because its drive isn't connected, the manager says where it was instead of starting from zero.
+- Coloured tags beside your mods show how each one is limited, such as **Limited online** or **One process**. Point at one to read what it means and whether you can change it.
 
 ## 0.6.0 (2026-12-22)
 

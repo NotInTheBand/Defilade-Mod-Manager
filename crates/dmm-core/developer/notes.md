@@ -59,6 +59,13 @@ The mod can have its own page in Defilade Mod Management, with values, tables, b
 file, `manager_page.json`. Only add one if the person wants it. The guide, with every name that is allowed:
 https://github.com/NotInTheBand/Defilade-Mod-Manager/blob/main/docs/mod-pages.md. If you can't open it, ask the person for it.
 
+## Telling players how the mod is limited
+
+`"battle_process"` and `"lobby_mods"` in `mod.json` say whether the mod works when a solo battle runs in a process of its
+own, and who needs it in an online match. The person's mod manager shows both as tags. `{guide}` lists the values, under
+"What mod.json tells players". Only write what the person has tried. Never guess, and never add a line just to get rid
+of a tag.
+
 ## What goes wrong most
 
 - An event passes one value. `setting_changed` passes one Dictionary with `mod_id`, `key` and `value`. A function
