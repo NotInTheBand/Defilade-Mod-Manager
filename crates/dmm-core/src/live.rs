@@ -157,7 +157,7 @@ fn names(request: &Value) -> Vec<String> {
 /// what the mod can do.
 pub fn load(game: &Game, key: &Key) -> Result<Mod> {
     let m = load_within(game, key, PATIENCE)?;
-    // So that everybody in the lobby is told and asked again. The mod runs either way.
+    // Again, because only now it counts in clashes. The mod runs either way.
     #[cfg(feature = "lobby-mods")]
     let _ = crate::lobby::add(game, &m);
     Ok(m)
@@ -217,7 +217,15 @@ fn load_within(game: &Game, key: &Key, patience: Duration) -> Result<Mod> {
         active_folder: true,
         ..m.clone()
     };
+    // So that everybody in the lobby is told and asked again. It has to be known before the mod runs,
+    // because some write scripts of their own then, and it would look like other files to the others.
+    #[cfg(feature = "lobby-mods")]
+    let _ = crate::lobby::add(game, &now);
     let asked = ask(&dir, "load", &now, patience);
+    #[cfg(feature = "lobby-mods")]
+    if asked.is_err() {
+        let _ = crate::lobby::remove(game, &now.id, false);
+    }
     if asked.is_err() && moved {
         // A file the game holds on to can keep it from moving. Then it is on from the next start.
         if let Err(e) = mods::move_to(game, &now, false) {
