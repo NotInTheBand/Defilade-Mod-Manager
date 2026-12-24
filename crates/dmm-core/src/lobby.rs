@@ -9,7 +9,7 @@
 //! again. Players are asked in the game's lobby (see `docs/lobby-consent.md`).
 
 use crate::{
-    conflicts::{self, Clash},
+    conflicts::{self, Clash, Report},
     ctx,
     game::Game,
     leftovers::Helper,
@@ -115,8 +115,14 @@ pub fn prepare(game: &Game) -> Result<()> {
     let on = || all.iter().filter(|m| m.enabled);
     // Of two copies of a mod, the one in the first folder runs. The list stays in load order.
     let runs = |m: &&Mod| !on().any(|other| other.id == m.id && other.root < m.root);
-    let mut known: Map<String, Value> = on().filter(runs).filter_map(|m| entry(game, m)).collect();
-    name_clashes(game, &mut known);
+    // Both read every mod, so do it at the same time. The player is waiting for the game.
+    let (mut known, clashes) = std::thread::scope(|s| {
+        let clashes = s.spawn(|| conflicts::find(game));
+        let known: Map<_, _> = on().filter(runs).filter_map(|m| entry(game, m)).collect();
+        (known, clashes.join())
+    });
+    // Mods can hold any text, and a slip in reading one must not keep the game from starting.
+    name_clashes(game, &mut known, &clashes.unwrap_or_default());
     write_list(&dir, known)?;
     // Without a mod.json the folder does nothing yet.
     for (name, text) in PARTS {
@@ -137,7 +143,8 @@ pub fn add(game: &Game, m: &Mod) -> Result<()> {
     let mut known = list["mods"].as_object().cloned().unwrap_or_default();
     known.shift_remove(&m.id);
     known.extend(entry(game, m));
-    name_clashes(game, &mut known);
+    let clashes = std::panic::catch_unwind(|| conflicts::find(game));
+    name_clashes(game, &mut known, &clashes.unwrap_or_default());
     write_list(&dir, known)
 }
 
@@ -154,14 +161,7 @@ pub fn remove(game: &Game, id: &str) -> Result<()> {
 
 /// Writes to each mod with which others it changes the same thing, where the load order decides who
 /// wins. If two players load those in another order, their games differ.
-fn name_clashes(game: &Game, known: &mut Map<String, Value>) {
-    if known.len() < 2 {
-        return;
-    }
-    // Mods can hold any text, and a slip in reading one must not keep the game from starting.
-    let Ok(report) = std::panic::catch_unwind(|| conflicts::find(game)) else {
-        return;
-    };
+fn name_clashes(game: &Game, known: &mut Map<String, Value>, report: &Report) {
     let all = mods::list(game);
     let id = |key: &Key| all.iter().find(|m| Key::of(m) == *key).map(|m| &m.id);
     let mut with: BTreeMap<&String, BTreeSet<&String>> = BTreeMap::new();
