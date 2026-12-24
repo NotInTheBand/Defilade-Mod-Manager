@@ -215,7 +215,7 @@ func _stand_still() -> bool:
 		# The battle has a process of its own, and this makes the game's window stop it.
 		_script("core/solo_split.gd").hold_for(self, true)
 		for i in 300:
-			if split.get("_sent_stop") == true:
+			if not is_instance_valid(split) or split.get("_sent_stop") == true:
 				break
 			await get_tree().process_frame
 	else:
