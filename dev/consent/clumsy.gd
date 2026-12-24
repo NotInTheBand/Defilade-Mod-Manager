@@ -336,7 +336,10 @@ func unreadable() -> void:
 	theirs = null
 	await wait(1.0)
 	await click(page._chip)
-	ok("and when a manager is older or newer", "another version" in names_shown())
+	ok("and when a manager is older or newer", "newer version" in names_shown() and "Update yours" in names_shown())
+	link.data[ANA]["dmm"] = "0"
+	await wait(1.0)
+	ok("and who has to update", "older version" in names_shown() and "until they update" in names_shown())
 	await picture("other-version")
 
 func press(code: Key, down: bool, echo := false, alt := false) -> void:
