@@ -24,6 +24,7 @@ class Line: # The host's PC.
 	var link: Node
 	var lb: Node
 	func lobby() -> int: return lb.lobby
+	func number() -> int: return lb.lobby
 	func me() -> int: return HOST
 	func owner() -> int: return lb.owner_id
 	func phase() -> String: return lb.state

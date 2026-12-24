@@ -2,13 +2,14 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 104
+const ALL := 107
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
 	var id := 0
 	var writes := 0
-	func lobby() -> int: return steam.lobby if steam.people.has(id) else 0
+	func lobby() -> int: return 0 if steam.get("lost") == id else number()
+	func number() -> int: return steam.lobby if steam.people.has(id) else 0
 	func me() -> int: return id
 	func owner() -> int: return steam.owner
 	func phase() -> String: return steam.phase
@@ -46,6 +47,7 @@ func _init() -> void:
 	many_come_in()
 	another_lobby()
 	owner_starts_anew()
+	no_connection()
 	no_at_the_wrong_moment()
 	mods_reloaded()
 	at_random()
@@ -550,6 +552,26 @@ func mods_reloaded() -> void:
 	come(3, [])
 	run(2)
 	ok("they get the pop-up again, and nobody else does", pcs[3].asks_me() and pcs[5].mine() == true)
+
+# Steam loses its connection for a moment. The game stays in the lobby, but nobody is in its list.
+func no_connection() -> void:
+	start([5, 3, 8], {5: [mod("tanks")], 3: []})
+	run(8)
+	says(5, true)
+	says(3, true)
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	steam.lost = 5
+	run(10)
+	ok("no connection: nothing is agreed, and nobody is asked", pcs[5].state() == "none" and not pcs[5].asks_me())
+	steam.lost = 0
+	run(1)
+	ok("back again: all answers still count", all_say("yes"))
+	steam.lost = 5
+	run(40)
+	steam.lost = 0
+	run(8)
+	ok("but not after a long time", pcs[5].state() == "wait" and pcs[5].asks_me())
 
 # People come, go, change mods and answer. "yes" may only ever be there if everybody who is in said
 # yes to at least these mods, together in one question, since they last said no.

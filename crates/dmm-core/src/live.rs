@@ -156,13 +156,7 @@ fn names(request: &Value) -> Vec<String> {
 /// doesn't answer, everything is as before. The caller has made sure that the person accepted
 /// what the mod can do.
 pub fn load(game: &Game, key: &Key) -> Result<Mod> {
-    #[cfg(feature = "lobby-mods")]
-    let seen = crate::lobby::look(game, key);
-    let m = load_within(game, key, PATIENCE)?;
-    // So that everybody in the lobby is told and asked again. The mod runs either way.
-    #[cfg(feature = "lobby-mods")]
-    let _ = crate::lobby::add(game, seen);
-    Ok(m)
+    load_within(game, key, PATIENCE)
 }
 
 /// Takes a mod out of the running game and turns it off. Returns what it may have left behind,
@@ -204,6 +198,8 @@ fn load_within(game: &Game, key: &Key, patience: Duration) -> Result<Mod> {
         let needs = m.missing.join(", ");
         return Err(format!("{} needs {needs}. Load that first.", m.name));
     }
+    #[cfg(feature = "lobby-mods")]
+    let seen = crate::lobby::look(game, key);
     // A battle in a process of its own reads the mods from `mods`, so it has to be there.
     let moved = !m.active_folder;
     if moved {
@@ -219,7 +215,17 @@ fn load_within(game: &Game, key: &Key, patience: Duration) -> Result<Mod> {
         active_folder: true,
         ..m.clone()
     };
+    // So that everybody in the lobby is told and asked again. Before the mod runs, because some write
+    // scripts of their own then. It runs either way.
+    #[cfg(feature = "lobby-mods")]
+    let _ = crate::lobby::add(game, seen.clone());
     let asked = ask(&dir, "load", &now, patience);
+    // Again, because only now it counts in clashes.
+    #[cfg(feature = "lobby-mods")]
+    let _ = match asked {
+        Ok(_) => crate::lobby::add(game, seen),
+        Err(_) => crate::lobby::remove(game, &now.id, false),
+    };
     if asked.is_err() && moved {
         // A file the game holds on to can keep it from moving. Then it is on from the next start.
         if let Err(e) = mods::move_to(game, &now, false) {

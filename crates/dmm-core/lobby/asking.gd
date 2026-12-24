@@ -17,6 +17,8 @@ var _page
 var _chat
 var _aside := false
 var _told := ""
+var _clock := 0.0                    # seconds, without the time in which the game stood still
+var _ticks := -1
 
 
 ## Before this is added to the tree.
@@ -29,10 +31,11 @@ func setup(api) -> void:
 	consent.changed.connect(_on_changed)
 	consent.asks_in_chat.connect(_on_asks_in_chat)
 	line.heard.connect(func(id: int, text: String) -> void:
-		# Once the match runs, a "no" in chat is about something else.
-		if _chat == null or not line.phase() in ["open", "starting"]:
+		if _chat == null:
 			return
-		if consent.i_am_asker():
+		# Once the match runs, a "no" in chat is about something else. But that a match is over isn't known
+		# everywhere in the same moment, so it's kept in case the asker leaves right then.
+		if consent.i_am_asker() and line.phase() in ["open", "starting"]:
 			_chat.heard(id, text)
 		elif _chat.read(text).says == "no":
 			consent.overheard_no(id))
@@ -72,7 +75,7 @@ func _process(_seconds: float) -> void:
 		if _page != null:
 			_page.look(false)
 		return
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := _time()
 	consent.tick(now)
 	if _chat != null:
 		# Whoever isn't the asker misses answers, so nothing older may be left if that changes.
@@ -89,6 +92,16 @@ func _process(_seconds: float) -> void:
 		if line.phase() in ["ready", "playing"]:
 			_page.later_is_over()
 		line.hide_lines(consent.asker())
+
+
+# What was sent while the game stood still, for loading or because the PC is slow, is only read afterwards. So
+# that time mustn't count as time in which somebody said nothing.
+func _time() -> float:
+	var ticks := Time.get_ticks_msec()
+	if _ticks >= 0:
+		_clock += minf((ticks - _ticks) / 1000.0, 0.5)
+	_ticks = ticks
+	return _clock
 
 
 func _enter_tree() -> void:

@@ -10,7 +10,7 @@
 
 use crate::{
     conflicts::{self, Clash, Report},
-    ctx,
+    ctx, extender,
     game::Game,
     leftovers::Helper,
     mods::{self, read_json, Mod},
@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Also its id. `install` refuses a mod that calls itself this.
@@ -39,6 +40,9 @@ const PARTS: [(&str, &str); 7] = [
 ];
 /// The mods it may answer, for this one game.
 const LIST: &str = "lobby.json";
+/// What was in such lists before, in the folder of DefiladeSE. Some mods write scripts of their own
+/// while they run, and only somebody who saw them before that knows which ones they came with.
+const EARLIER: &str = "dmm-lobby-earlier.json";
 /// Other files that change during a game.
 const DATA: [&str; 7] = [
     "here.json",
@@ -106,8 +110,21 @@ pub(crate) fn is_ours(dir: &Path) -> bool {
         && read_json(&dir.join("mod.json")).is_ok_and(|m| m == manifest())
 }
 
+/// The window asks for many things at a time, and none may write over what another one just wrote.
+fn alone() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn earlier(game: &Game) -> Map<String, Value> {
+    let read = |dir: PathBuf| read_json(&dir.join(EARLIER)).ok();
+    let known = extender::folder(game).and_then(read).unwrap_or_default();
+    known["mods"].as_object().cloned().unwrap_or_default()
+}
+
 /// Only for the game that starts right after this. The guard, or a failed start, takes it out.
 pub fn prepare(game: &Game) -> Result<()> {
+    let _alone = alone();
     let what = "Could not set up mods in agreed lobbies";
     clean(game);
     let dir = folder(game).ok_or("No mod folder found")?;
@@ -116,7 +133,9 @@ pub fn prepare(game: &Game) -> Result<()> {
         mods::retire(&game.mod_roots[0], &dir)?;
     }
     ctx(fs::create_dir_all(&dir), what)?;
-    write_list(&dir, list(game, &Map::new()))?;
+    let mods = list(game, None);
+    remember(game, &mods);
+    write_list(&dir, mods)?;
     // Without a mod.json the folder does nothing yet.
     for (name, text) in PARTS {
         ctx(fs::write(dir.join(name), text), what)?;
@@ -127,10 +146,13 @@ pub fn prepare(game: &Game) -> Result<()> {
 }
 
 /// Everything in `mods`, also what is switched off under F9, because it can be switched on there
-/// during the game. The helper only counts what really runs. `before` is what was known, so that
-/// nothing is looked at twice.
-fn list(game: &Game, before: &Map<String, Value>) -> Map<String, Value> {
-    let first = before.is_empty();
+/// during the game. The helper only counts what really runs. `before` is the list of this game, if
+/// there is one, so that nothing is looked at twice.
+fn list(game: &Game, before: Option<&Map<String, Value>>) -> Map<String, Value> {
+    let first = before.is_none();
+    let earlier = earlier(game);
+    let nothing = Map::new();
+    let before = before.unwrap_or(&nothing);
     // Both read every mod, so at Play they do it at the same time. The player is waiting for the game.
     let (all, clashes) = std::thread::scope(|s| {
         let clashes = first.then(|| s.spawn(|| find_clashes(game)));
@@ -145,7 +167,8 @@ fn list(game: &Game, before: &Map<String, Value>) -> Map<String, Value> {
     };
     let mut known = Map::new();
     for (m, record) in all.iter().filter(|(m, _)| counts(m) && runs(m)) {
-        known.extend(entry(game, m, record, before.get(&m.id)));
+        let last = before.get(&m.id).or_else(|| earlier.get(&m.id));
+        known.extend(entry(game, m, record, last));
     }
     let same = known
         .iter()
@@ -169,12 +192,13 @@ fn find_clashes(game: &Game) -> Report {
 /// Brings the list up to date with what is on the disk. Mods can get there without us, and their
 /// files can change while the game runs. Does nothing without a game that has the helper.
 pub fn refresh(game: &Game) -> Result<()> {
+    let _alone = alone();
     let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
         return Ok(());
     };
     let was = read_json(&dir.join(LIST))?;
     let was = was["mods"].as_object().cloned().unwrap_or_default();
-    let mut now = list(game, &was);
+    let mut now = list(game, Some(&was));
     // What left something behind counts until the next start.
     for (id, about) in was.iter().filter(|(_, about)| about["left"] == true) {
         now.entry(id.clone()).or_insert_with(|| about.clone());
@@ -182,6 +206,7 @@ pub fn refresh(game: &Game) -> Result<()> {
     if now == was {
         return Ok(());
     }
+    remember(game, &now);
     write_list(&dir, now)
 }
 
@@ -191,12 +216,13 @@ pub fn look(game: &Game, key: &Key) -> Option<(String, Value)> {
     folder(game).filter(|d| is_ours(d))?;
     let m = mods::list(game).into_iter().find(|m| Key::of(m) == *key)?;
     let record = online::look(&mods::path_of(game, &m));
-    entry(game, &m, &record, None)
+    entry(game, &m, &record, earlier(game).get(&m.id))
 }
 
 /// Adds a mod that was loaded into the running game. Everybody has to agree again then. Does
 /// nothing if the game was started without the helper.
 pub fn add(game: &Game, seen: Option<(String, Value)>) -> Result<()> {
+    let _alone = alone();
     let (Some(dir), Some((id, about))) = (folder(game).filter(|d| is_ours(d)), seen) else {
         return Ok(());
     };
@@ -204,6 +230,7 @@ pub fn add(game: &Game, seen: Option<(String, Value)>) -> Result<()> {
     let mut known = list["mods"].as_object().cloned().unwrap_or_default();
     known.shift_remove(&id);
     known.insert(id, about);
+    remember(game, &known);
     name_clashes(game, &mut known, &find_clashes(game));
     write_list(&dir, known)
 }
@@ -211,6 +238,7 @@ pub fn add(game: &Game, seen: Option<(String, Value)>) -> Result<()> {
 /// The same for a mod that was taken out of the running game. If it `left` something behind,
 /// whoever joins the lobby later still has to agree to it.
 pub fn remove(game: &Game, id: &str, left: bool) -> Result<()> {
+    let _alone = alone();
     let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
         return Ok(());
     };
@@ -242,6 +270,29 @@ fn name_clashes(game: &Game, known: &mut Map<String, Value>, report: &Report) {
     }
 }
 
+/// Without it, a mod's own scripts count as other files at the next start. That is worth a try, and
+/// no reason to stop.
+fn remember(game: &Game, mods: &Map<String, Value>) {
+    let Some(dir) = extender::folder(game) else {
+        return;
+    };
+    let before = earlier(game);
+    let mut known = before.clone();
+    let there: BTreeSet<_> = mods::list(game).into_iter().map(|m| m.id).collect();
+    known.retain(|id, _| there.contains(id));
+    for (id, about) in mods {
+        let mut about = about.clone();
+        // These are only about one game.
+        for what in ["left", "clashes"] {
+            about.as_object_mut().map(|a| a.shift_remove(what));
+        }
+        known.insert(id.clone(), about);
+    }
+    if known != before {
+        let _ = write_json(&dir.join(EARLIER), &json!({"mods": known}), "");
+    }
+}
+
 fn write_list(dir: &Path, mods: Map<String, Value>) -> Result<()> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let made = now.map_or(0, |t| t.as_secs());
@@ -258,7 +309,9 @@ fn entry(game: &Game, m: &Mod, record: &Record, before: Option<&Value>) -> Optio
     let manifest = read_json(&dir.join("mod.json")).ok()?;
     // A mod that writes scripts of its own while it runs is still the same mod.
     if let Some(b) = before.filter(|b| b["was"] == was(&dir) && is_still(&dir, b)) {
-        return Some((m.id.clone(), b.clone()));
+        let mut about = b.clone();
+        about["page"] = json!(m.source.as_ref().map_or(0, |s| s.mod_id));
+        return Some((m.id.clone(), about));
     }
     let kind = kind_of(&m.id, &manifest);
     let print = record.print.get(..PRINT)?;
@@ -507,6 +560,7 @@ mod tests {
         let g = game(t.path());
         asking(&g.mod_roots[0], "late", "");
         let key = || Key::of(&mods::list(&g)[0]);
+        fs::create_dir_all(g.mod_roots[0].join("DefiladeSE")).unwrap();
         // A game without the helper.
         assert!(look(&g, &key()).is_none());
         add(&g, None).unwrap();
@@ -522,7 +576,21 @@ mod tests {
         add(&g, seen.clone()).unwrap();
         assert_eq!(listed(&g)["late"]["name"], "late");
         refresh(&g).unwrap();
-        assert_eq!(listed(&g)["late"]["print"], seen.unwrap().1["print"]);
+        let print = |v: &Value| v["late"]["print"].clone();
+        assert_eq!(print(&listed(&g)), seen.unwrap().1["print"]);
+
+        // Nor is it one at the next start, or when it is loaded again.
+        let first = print(&listed(&g));
+        clean(&g);
+        prepare(&g).unwrap();
+        assert_eq!(print(&listed(&g)), first);
+        assert!(listed(&g)["late"]["clashes"].is_array());
+        mods::set_enabled(&g, 0, "late", true, false).unwrap();
+        assert_eq!(look(&g, &key()).unwrap().1["print"], first);
+        // An update is.
+        let script = g.mod_roots[0].with_file_name("mods_disabled/late/main.gd");
+        fs::write(script, format!("{ASKS}# newer\n")).unwrap();
+        assert_ne!(look(&g, &key()).unwrap().1["print"], first);
     }
 
     /// Such as one from the manager in the game's folder and an older one by hand in the user's.

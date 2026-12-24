@@ -170,8 +170,9 @@ addEventListener("DOMContentLoaded", () => {
     act.style.flex = "none";
     // A mod that only this player has keeps nobody from playing, so that restart is an offer.
     const must = needed() > notListed().length;
-    // Once this window was closed, no download can be added before Defilade is closed.
-    const first = toClose && !view.adding && !toLoad().length;
+    // Once this window was closed, no download can be added before Defilade is closed. One for a mod
+    // that runs in another version never can.
+    const first = toClose && (!view.adding || !left) && !toLoad().length;
     act.classList.toggle("primary", Boolean(gone ? !left : first || (must && restart && !left && !toLoad().length)));
     if (first) $("missing-next").classList.remove("primary");
     const come = where.own ? "Somebody else leads the lobby from then on, and you come back as a player." : "Your seat may be taken by then.";
