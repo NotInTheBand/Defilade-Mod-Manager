@@ -474,7 +474,7 @@ async function oneByOne(mods, on, pick, action) {
   const some = (all) => (all.length > 3 ? count(all.length, "mod") : named(all.map((m) => m.name)));
   if (failed.length > 4) failed.splice(3, failed.length - 3, `${failed.length - 3} more ${on ? "weren't loaded" : "weren't taken out"}.`);
   const text = [done.length && (on ? `Loaded ${some(done)} into the game.` : `Took ${some(done)} out of the game.`), ...notes, ...failed].filter(Boolean).join(" ");
-  return { done, failed: failed.length, notes, text };
+  return { done, failed: failed.length, stuck, notes, text };
 }
 
 // What a mod needs comes before the mod itself.
@@ -857,11 +857,28 @@ async function updateInGame(used, items, sure) {
 
 async function replaceInGame(all, items) {
   let added = false;
+  const placeIn = (r) => `${r.root}/${r.entry}`;
+  const before = new Set((await invoke("removed_mods").catch(() => [])).map(placeIn));
   await outAndIn(all, async () => {
     say(`Adding ${count(items.flatMap((i) => i.ids).length, "mod")}…`);
     const names = await invoke("install_mods", { items });
     added = true;
     return `Added ${named(names)}.`;
+  }, async (bad) => {
+    // What these replaced a moment ago.
+    const old = (await invoke("removed_mods")).filter((r) => !before.has(placeIn(r)) && bad.some((m) => m.id.toLowerCase() === r.id.toLowerCase()));
+    const back = [], failed = [];
+    for (const { root, entry, name } of old) {
+      try {
+        await invoke("undo_update", { place: { root, entry } });
+        back.push(name);
+      } catch (e) {
+        failed.push(String(e));
+      }
+    }
+    const of = items.flatMap((i) => i.ids).length;
+    if (back.length === of) added = false;
+    return { back, failed, of };
   });
   return added;
 }
@@ -869,7 +886,9 @@ async function replaceInGame(all, items) {
 // Ids of mods that the running game didn't let go.
 const held = new Set();
 
-const outAndIn = (all, between) => run(async () => {
+// `undo` puts back the earlier versions of mods that the game couldn't load. Not if it can't load
+// anything now, because then the new version isn't to blame.
+const outAndIn = (all, between, undo) => run(async () => {
   forget(all);
   const out = await takeOutEach(all);
   const said = [];
@@ -887,6 +906,25 @@ const outAndIn = (all, between) => run(async () => {
   await refresh();
   const back = view.mods.filter((m) => !m.enabled && !m.problem && out.done.some((o) => o.id.toLowerCase() === m.id.toLowerCase()));
   const again = await loadEach(back);
+  if (undo && !wrong && again.failed && !again.stuck) {
+    const isBad = (m) => back.some((b) => b.id === m.id && !again.done.includes(b));
+    const undone = await undo(back.filter(isBad));
+    if (undone.back.length === undone.of) said.length = 0; // Nothing was added after all.
+    said.push(again.text, ...undone.failed);
+    if (undone.back.length) {
+      await refresh();
+      // With those that only failed because they need one of them.
+      const old = view.mods.filter((m) => !m.enabled && !m.problem && isBad(m));
+      for (const m of old) refused.delete(asTried(m));
+      const last = await loadEach(old);
+      const one = undone.back.length === 1;
+      const others = last.done.map((m) => m.name).filter((n) => !undone.back.includes(n));
+      if (last.failed) said.push(`${named(undone.back)} ${one ? "is" : "are"} back in the version you had before.`, last.text);
+      else said.push(`${named(undone.back)} ${one ? "is" : "are"} on again in the version you had before.`, others.length ? `${named(others)} ${others.length === 1 ? "is" : "are"} on again, too.` : "");
+      said.push(`The new ${one ? "one is" : "ones are"} under Put back a mod in Options.`);
+    }
+    throw said.filter(Boolean).join(" ");
+  }
   const same = wrong && back.length > 0 && !again.failed; // The old ones, because nothing took their place.
   const text = [...said, same ? `${named(back.map((m) => m.name))} ${back.length === 1 ? "is" : "are"} on again as before.` : again.text].filter(Boolean).join(" ");
   if (wrong || again.failed) throw text;

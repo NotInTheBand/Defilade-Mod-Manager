@@ -378,8 +378,10 @@ const commands = {
       const now = mods.find((m) => m.id === id);
       if (!version) continue;
       if (now && running && now.active_folder) throw `${id}.zip: Close Defilade to update "${now.name}", or take it out of the game first.`;
-      if (now) now.version = version;
-      else mods.push(mod(id, listed[id]?.name ?? id, version, "Osprey9", "", [], { active_folder: false, ...(window.pageOf?.[id] && { source: { mod_id: window.pageOf[id], size: 1 } }) }));
+      if (now) {
+        removed.unshift({ root: 0, entry: `${Date.now()}-${id}`, name: now.name, version: now.version, at: Date.now() / 1000 });
+        now.version = version;
+      } else mods.push(mod(id, listed[id]?.name ?? id, version, "Osprey9", "", [], { active_folder: false, ...(window.pageOf?.[id] && { source: { mod_id: window.pageOf[id], size: 1 } }) }));
     }
     for (const now of mods.filter((m) => ids.includes(m.id) && ["radio", "sight"].includes(m.id))) if (!items.some((i) => i.path.includes("@"))) now.version = { radio: "1.2.0", sight: "1.0" }[now.id];
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
@@ -407,7 +409,16 @@ const commands = {
       ...(mods.some((m) => m.id === "smoke") ? [] : [{ ...wait("smoke", "Better Smoke", "1.3", "new", null, 1500), findings: [online, deletes] }]),
     ];
   },
-  removed_mods: () => removed.map((m) => ({ ...m, installed: mods.find((x) => x.id === m.entry.split("-")[1])?.version ?? null })),
+  removed_mods: () => removed.map((m) => ({ ...m, id: m.entry.split("-")[1], installed: mods.find((x) => x.id === m.entry.split("-")[1])?.version ?? null })),
+  undo_update: changeBeside(({ place }) => {
+    const m = removed.find((x) => x.entry === place.entry);
+    const now = mods.find((x) => x.id === m.entry.split("-")[1]);
+    if (now.active_folder) throw "Close Defilade first.";
+    removed = removed.filter((x) => x !== m);
+    removed.unshift({ ...m, entry: `${Date.now()}-${now.id}`, version: now.version });
+    now.version = m.version;
+    return m.name;
+  }),
   look_at_removed: ({ place }) => {
     const m = removed.find((x) => x.entry === place.entry);
     const id = m.entry.split("-")[1];
@@ -438,6 +449,9 @@ const commands = {
     while (state === "frozen" && running) await new Promise((done) => setTimeout(done, 200));
     if (state === "frozen") throw `Defilade closed while it was loading ${mod.name}, so that mod may have crashed it. It is off again, so Play starts without it.`;
     if (waits) throw `${mod.name} wasn't loaded. ${waits}`;
+    const lacks = mods.find((m) => mod.needs.includes(m.id) && !m.active_folder);
+    if (lacks) throw `${mod.name} wasn't loaded. It needs ${lacks.name}, which isn't running.`;
+    if (window.broken.includes(`${mod.id}@${mod.version}`)) throw `${mod.name} wasn't loaded. DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod.`;
     if (mod.id === "maps") throw `${mod.name} wasn't loaded. DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod.`;
     mod.active_folder = mod.enabled = true;
     order.push(mod.id);
@@ -654,7 +668,7 @@ commands.restore_saves = change(({ id, parts }) => {
 });
 window.calls = [];
 // What a try can put into the downloads folder, and what the lobby says about files.
-Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], failing: {}, closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; order = []; remains = []; } });
+Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], broken: [], failing: {}, closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; order = []; remains = []; } });
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
 let progress;
