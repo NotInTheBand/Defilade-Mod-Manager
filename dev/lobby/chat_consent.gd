@@ -1065,3 +1065,12 @@ func test_jo_for_no() -> void:
 		line(BOB, t)
 		wait(8)
 		check(said.is_empty() and "[Y]" in ours()[-1], "one key beside \"no\", so asked back: " + t)
+
+
+func test_only_this_match() -> void:
+	for t in ["only this match", "just this once", "yes for this match only", "ny", "yn", "yesn't", "yesno", "y for now"]:
+		fresh()
+		ask()
+		line(BOB, t)
+		wait(12)
+		check(said.is_empty() and "[Y]" in ours()[-1] and ours()[-1].contains("Bob"), "%s: %s" % [t, ours()[-1]])
