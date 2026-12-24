@@ -10,17 +10,21 @@ use crate::{
     install,
     mods::{self, sibling},
     nexus::{self, Source},
+    share::same_version,
     unpack::{has_file, MAX_BYTES},
     Result,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{hash_map::DefaultHasher, HashSet};
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const ARCHIVES: [&str; 3] = ["zip", "7z", "rar"];
+/// What browsers call a file until it is complete.
+const UNFINISHED: [&str; 5] = ["crdownload", "part", "partial", "opdownload", "download"];
 const MAX_DEPTH: usize = 8;
 /// Enough for any folder of mods, but stops at a whole drive.
 const MAX_ENTRIES: usize = 50_000;
@@ -29,6 +33,12 @@ const RECENT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// These are looked at without being asked, so it has to stay quick.
 const MAX_DOWNLOADS: usize = 12;
 const MAX_DOWNLOAD: u64 = 500 * 1024 * 1024;
+/// The same for mods that the person is getting one after the other, so there can be many.
+const MAX_LISTED: usize = 60;
+/// Archives of any kind that are looked at to find those.
+const MAX_ARCHIVES: usize = 300;
+/// An unfinished file that is older was given up.
+const STILL_COMING: Duration = Duration::from_secs(60 * 60);
 /// What one of them may take on the disk while it is looked at.
 const MAX_UNPACKED: u64 = 1024 * 1024 * 1024;
 
@@ -185,9 +195,119 @@ pub fn downloads(game: &Game, dir: &Path) -> Vec<Download> {
     out
 }
 
-fn is_archive(path: &Path) -> bool {
+/// A mod somebody is looking for, such as one from a list.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Wanted {
+    pub id: String,
+    /// Empty if any will do.
+    pub version: String,
+}
+
+/// What is in the downloads folder of the mods somebody is looking for.
+#[derive(Debug, Serialize)]
+pub struct InDownloads {
+    /// Changes whenever something in the folder does.
+    pub mark: String,
+    /// None if nothing changed since the mark that was given.
+    pub files: Option<Vec<DownloadedMod>>,
+    /// Downloads that aren't complete yet, of whatever kind.
+    pub unfinished: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DownloadedMod {
+    pub id: String,
+    pub version: String,
+    pub path: PathBuf,
+}
+
+/// Looks in the downloads folder for mods that are wanted and not installed, or installed in
+/// another version. The version that is wanted counts before a newer one. This is asked every few
+/// seconds, so it only looks into files after something has changed.
+pub fn arrived(game: &Game, dir: &Path, wanted: &[Wanted], seen: &str) -> InDownloads {
+    let now = SystemTime::now();
+    let (mut unfinished, mut files) = (0, Vec::new());
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Some(about) = e.metadata().ok().filter(|m| m.is_file()) else {
+            continue;
+        };
+        let Some(saved) = about.modified().ok().max(about.created().ok()) else {
+            continue;
+        };
+        let path = e.path();
+        if is_unfinished(&path) {
+            let old = now.duration_since(saved).is_ok_and(|d| d > STILL_COMING);
+            unfinished += usize::from(!old);
+        } else if is_archive(&path) && about.len() > 0 && about.len() <= MAX_DOWNLOAD {
+            files.push((saved, about.len(), path));
+        }
+    }
+    files.sort_by(|a, b| b.cmp(a));
+    files.truncate(MAX_ARCHIVES);
+    let installed = mods::list(game);
+    let have = |id: &str| installed.iter().find(|m| m.id == id && m.problem.is_none());
+    let mut print = DefaultHasher::new();
+    files.hash(&mut print);
+    for w in wanted {
+        (&w.id, &w.version, have(&w.id).map(|m| &m.version)).hash(&mut print);
+    }
+    let mark = format!("{:016x}", print.finish());
+    if mark == seen {
+        return InDownloads {
+            mark,
+            files: None,
+            unfinished,
+        };
+    }
+    let same = |a: &str, b: &str| b.is_empty() || same_version(a, b);
+    let missing = |w: &&Wanted| have(&w.id).is_none_or(|m| !same(&m.version, &w.version));
+    let missing: Vec<&Wanted> = wanted.iter().filter(missing).collect();
+    let mut found: Vec<DownloadedMod> = Vec::new();
+    if !missing.is_empty() {
+        let is_mod = |name: &str| name.eq_ignore_ascii_case("mod.json");
+        files.retain(|(_, _, path)| has_file(path, &is_mod));
+        files.truncate(MAX_LISTED);
+        for (_, _, path) in &files {
+            for (id, version) in install::names_in(game, path).unwrap_or_default() {
+                let Some(w) = missing.iter().find(|w| w.id == id) else {
+                    continue;
+                };
+                let right = same(&version, &w.version);
+                // Another version is only worth something if there is none at all.
+                if !right && have(&id).is_some() {
+                    continue;
+                }
+                let file = DownloadedMod {
+                    id,
+                    version,
+                    path: path.clone(),
+                };
+                match found.iter_mut().find(|f| f.id == file.id) {
+                    Some(f) if right && !same(&f.version, &w.version) => *f = file,
+                    Some(_) => {}
+                    None => found.push(file),
+                }
+            }
+        }
+    }
+    InDownloads {
+        mark,
+        files: Some(found),
+        unfinished,
+    }
+}
+
+fn has_ending(path: &Path, endings: &[&str]) -> bool {
     path.extension()
-        .is_some_and(|x| ARCHIVES.iter().any(|a| x.eq_ignore_ascii_case(a)))
+        .is_some_and(|x| endings.iter().any(|e| x.eq_ignore_ascii_case(e)))
+}
+
+fn is_unfinished(path: &Path) -> bool {
+    has_ending(path, &UNFINISHED)
+}
+
+fn is_archive(path: &Path) -> bool {
+    has_ending(path, &ARCHIVES)
 }
 
 #[derive(Default)]
@@ -204,7 +324,12 @@ impl Walk {
     /// A path the person chose themselves, so it always gets an answer.
     fn start(&mut self, path: &Path) -> Result<()> {
         let file = name_of(path);
-        let problem = if !path.is_dir() {
+        let empty = |p: &Path| fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == 0);
+        // Firefox puts an empty file with the final name beside the one it is still filling.
+        let coming = is_unfinished(path) || (is_archive(path) && empty(path));
+        let problem = if coming {
+            "This download isn't complete yet. Wait until your browser is done, then add it. If it doesn't get any further, download it again."
+        } else if !path.is_dir() {
             self.file(path, file);
             return Ok(());
         } else if Game::at(path).is_some() {
@@ -628,6 +753,82 @@ mod tests {
         let files = [("mod.json", json("page", "2.0")), ("more.gd", "x".into())];
         make_zip(&other, &files.each_ref().map(|(n, b)| (*n, b.as_str())));
         assert_eq!(scan(&g, &[other]).unwrap().mods[0].state, State::Different);
+    }
+
+    #[test]
+    fn a_download_that_is_not_complete_is_no_mod_yet() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        for file in [
+            "Unconfirmed 81.crdownload",
+            "a.zip.part",
+            "a.zip",
+            "b.zip.CRDOWNLOAD",
+        ] {
+            let path = t.path().join(file);
+            fs::write(&path, if file == "a.zip" { "" } else { "x" }).unwrap();
+            let s = scan(&g, &[path]).unwrap();
+            assert!(s.other.is_empty(), "{file}");
+            assert!(s.failed[0].problem.contains("isn't complete"), "{file}");
+        }
+    }
+
+    #[test]
+    fn finds_listed_mods_among_the_downloads() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        let d = t.path().join("downloads");
+        zip(&t.path().join("have.zip"), "have", "1");
+        add(&g, &t.path().join("have.zip"), None).unwrap();
+        zip(&t.path().join("other.zip"), "other", "2");
+        add(&g, &t.path().join("other.zip"), None).unwrap();
+        // The version on the list, and a newer one.
+        zip(&d.join("a 1.zip"), "a", "v1.0");
+        zip(&d.join("a 2.zip"), "a", "2.0");
+        zip(&d.join("b.zip"), "b", "3");
+        zip(&d.join("have.zip"), "have", "1");
+        zip(&d.join("other 1.zip"), "other", "1");
+        zip(&d.join("other 3.zip"), "other", "3");
+        zip(&d.join("nobody.zip"), "nobody", "1");
+        fs::write(d.join("c.zip"), "").unwrap();
+        fs::write(d.join("c.zip.part"), "x").unwrap();
+        fs::write(d.join("broken.zip"), "x").unwrap();
+        let want = |id: &str, version: &str| Wanted {
+            id: id.into(),
+            version: version.into(),
+        };
+        let list = [
+            want("a", "1.0"),
+            want("b", "4"),
+            want("c", "1"),
+            want("have", "1"),
+            want("other", "1"),
+        ];
+        let first = arrived(&g, &d, &list, "");
+        let mut files: Vec<(String, String)> = first
+            .files
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.id, f.version))
+            .collect();
+        files.sort();
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            files,
+            [pair("a", "v1.0"), pair("b", "3"), pair("other", "1")]
+        );
+        assert_eq!(first.unfinished, 1);
+
+        // Nothing is opened again until something changes.
+        let again = arrived(&g, &d, &list, &first.mark);
+        assert_eq!((again.files, again.unfinished), (None, 1));
+        zip(&d.join("c.zip"), "c", "1");
+        fs::remove_file(d.join("c.zip.part")).unwrap();
+        let done = arrived(&g, &d, &list, &first.mark);
+        assert_eq!((done.files.unwrap().len(), done.unfinished), (4, 0));
+        let done = arrived(&g, &d, &list, &first.mark).mark;
+        add(&g, &d.join("b.zip"), None).unwrap();
+        assert_ne!(arrived(&g, &d, &list, &done).mark, done, "after adding one");
     }
 
     #[test]
