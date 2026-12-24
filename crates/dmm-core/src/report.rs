@@ -114,7 +114,7 @@ pub(crate) fn seconds(t: SystemTime) -> u64 {
         .map_or(0, |d: Duration| d.as_secs())
 }
 
-pub(crate) fn now() -> u64 {
+pub fn now() -> u64 {
     seconds(SystemTime::now())
 }
 
