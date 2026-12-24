@@ -10,6 +10,22 @@ func _mod_init(api) -> void:
 	rule.kept = "changed by messy"
 	rule.set("other", 5)
 	Engine.max_fps = 77
+	# What mods forget, and the helper puts back.
+	rule.shown = false
+	var game = api.get_game()
+	_kept = game.part
+	game.part = null
+	# Nothing else holds on to this one.
+	game.taken_for_good = null
+	game.smoke.cast_shadow = 0
+	# What it only names: it is in `core`, or the mod deleted it, or it has a script of the mod's own.
+	load("res://scripts/core/net_lobby.gd").with_friends = false
+	game.deleted.free()
+	game.deleted = null
+	var own := GDScript.new()
+	own.source_code = "extends Node"
+	own.reload()
+	game.get_node("Part").set_script(own)
 	var made := Node.new()
 	made.name = "Made"
 	api.get_game().add_child(made)
@@ -30,6 +46,7 @@ func _stray() -> void:
 	_api.get_game().add_child(games)
 
 var _api
+var _kept
 
 func _mod_unload() -> void:
 	var late := Node.new()

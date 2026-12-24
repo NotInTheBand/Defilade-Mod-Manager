@@ -47,6 +47,7 @@ var _partly := []
 var _remains := []
 # Remembers how things were before the other mods, to tell what one left behind.
 var _taken
+var _looked := false
 var _taking := false
 # Mods that are on and couldn't start, with the reason.
 var _failed := {}
@@ -93,6 +94,10 @@ func _mod_init(api) -> void:
 		_taken = script.new(_se)
 		_taken.begin()
 
+func _exit_tree() -> void:
+	if _taken:
+		_taken.let_go()
+
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	for file in _unsaved.keys():
@@ -101,6 +106,10 @@ func _process(_delta: float) -> void:
 	if now < _next or _taking or DisplayServer.get_name() == "headless":
 		return
 	_next = now + POLL_MS
+	# The mods can start before the game's main object is complete.
+	if _taken and not _looked:
+		_looked = true
+		_taken.note(_others())
 	_tell_where()
 	_page()
 	if _news and now >= _next_show:
@@ -287,6 +296,8 @@ func _load(id: String, folder: String) -> String:
 	_se.mod_order.erase(id)
 	_se.mod_order.append(id)
 	_forget(dir)
+	if _taken:
+		_taken.note(_others())
 	var there := _nodes()
 	if _se.has_signal("log_added"):
 		_se.log_added.connect(_hear)
@@ -451,6 +462,11 @@ func _unload(id: String, number: int) -> void:
 	known = null
 	var there := _nodes()
 	_se.unload_mod(id)
+	_se.mods.erase(id)
+	# Mods made from the same example often share a file.
+	var others := _others()
+	if _taken:
+		_taken.put_back(texts, others)
 	# They are only deleted at the end of the frame, and would work on until then.
 	for node in own:
 		if is_instance_valid(node):
@@ -459,7 +475,6 @@ func _unload(id: String, number: int) -> void:
 	var made: Array = _made.get(id, [])
 	made.append_array(_not_the_games(_new_nodes(there)))
 	_made.erase(id)
-	_se.mods.erase(id)
 	_se.mod_order.erase(id)
 	# Off until the manager has moved it, in case a match starts in between.
 	_hold(id)
@@ -474,11 +489,6 @@ func _unload(id: String, number: int) -> void:
 	_free(made)
 	await get_tree().process_frame
 	if _taken:
-		# Mods made from the same example often share a file.
-		var others := []
-		for other in _se.mods.values():
-			if other.get("status") == "loaded":
-				_scripts_of(str(other.get("dir", "")), others)
 		left.append_array(_taken.left(texts, others))
 	else:
 		left.append("something this couldn't check")
@@ -517,6 +527,16 @@ func _not_the_games(nodes: Array) -> Array:
 			if node != null and not node.get_instance_id() in nodes:
 				break
 		return true)
+
+# Everything in the scripts of the mods that run, one text for each script, mod by mod.
+func _others() -> Array:
+	var mods := []
+	for other in _se.mods.values():
+		if other.get("status") == "loaded" and other.get("api") != _api:
+			var texts := []
+			_scripts_of(str(other.get("dir", "")), texts)
+			mods.append(texts)
+	return mods
 
 func _scripts_of(dir: String, texts: Array) -> void:
 	for file in DirAccess.get_files_at(dir):
