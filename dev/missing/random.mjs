@@ -98,6 +98,10 @@ await Promise.all(
           const what = ["startBattle", "endBattle", "startGame"][r(3)];
           log.push(what);
           await p.evaluate((what) => window[what](), what);
+        } else if (a == 23) {
+          log.push("asked in the game");
+          await p.evaluate(([n, text]) => { window.wished = [n, text, false]; }, [i + 1, list()]);
+          await p.waitForTimeout(r(2) ? 1200 : 100);
         } else if (a == 11) {
           const what = ["load_now", "take_out", "install_mods", "listed_downloads", "preset_keep_list"][r(8)];
           log.push(`failing ${what}`);

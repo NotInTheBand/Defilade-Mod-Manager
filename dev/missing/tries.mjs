@@ -176,6 +176,21 @@ const tries = {
     await t.click("#confirm-yes");
     await t.page.waitForFunction(() => !view.presets.edited && !view.mods.find((m) => m.id === "night").enabled);
   },
+  "a list asked for in the game opens here, but not over something else": async (t) => {
+    await t.page.evaluate(() => pasteList());
+    await t.set("wished", [5, listOf("Lobby of Ann", SIGHT, ROADS), false]);
+    await t.page.waitForTimeout(1500);
+    await t.hidden("#missing");
+    await t.page.keyboard.press("Escape");
+    await t.has("#missing-title", "Get the mods for Lobby of Ann");
+    await t.page.waitForTimeout(450);
+    await t.click("#missing-next");
+    // The host turns on another one. What was opened stays so.
+    await t.set("wished", [6, listOf("Lobby of Ann", SIGHT, ROADS, SMOKE), false]);
+    await t.has("#missing-list", "Thick Fog");
+    await t.has("#missing-list", "page opened");
+    t.is(await t.page.evaluate(() => view.presets.list.filter((p) => p.name.startsWith("Lobby of Ann")).length), 1);
+  },
   "only the Enter key": async (t) => {
     const enter = async () => { await t.page.waitForTimeout(500); await t.page.keyboard.press("Enter"); };
     const at = (id) => t.page.waitForFunction((id) => document.activeElement?.id === id && !document.body.inert, id, { timeout: 6000 });
