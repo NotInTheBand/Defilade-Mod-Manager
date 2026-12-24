@@ -121,7 +121,7 @@ Removing or updating a mod never deletes the old files. Under **Options**, **Put
 
 ### Tags: how a mod is limited
 
-Small tags beside a mod's name tell you what to expect from it. Point at one to read what it means, or open the mod to see all of them under **How it runs**. They only inform you, and never stop you from using a mod.
+Small tags beside a mod's name tell you what to expect from it. In a small window, some or all of them show only their icon. Point at one to read what it means, or open the mod to see all of them under **How it runs**. They only inform you, and never stop you from using a mod.
 
 Blue tags are about online matches:
 
@@ -132,7 +132,7 @@ Violet tags are about solo battles, with DefiladeSE 1.3.0 or newer:
 
 - **One process:** while this mod is on, all your solo battles run in one process, and big ones can run less smoothly. DefiladeSE does that for every mod whose author hasn't said that it works with two. You can override it for each mod in the F9 menu, under **Mods & Settings**.
 
-A dashed icon means that nobody has said, or that the manager can't tell. No tag doesn't mean that a mod works online. **Show all** in a mod's details lists every mod with the same tag.
+A dashed outline means that nobody has said, or that the manager can't tell. No tag doesn't mean that a mod works online. **Show all** in a mod's details lists every mod with the same tag.
 
 Do you make mods? The guide that developer mode writes into your mod's folder explains the two lines in `mod.json` behind these tags, under "What mod.json tells players".
 
