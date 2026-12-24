@@ -57,6 +57,7 @@ const HOST := 1
 const CLIENT := 2
 
 const DIRECT := "it looks at the connection itself"
+const NO_HOST := "The match runs on the PC of a player who doesn't have \"Allow Multiplayer Mods\" on."
 const NO_WAY := "Players can only be asked in a normal lobby, or between two copies of Defilade on one PC."
 const FOR_HOST := "Waiting for the host."
 const MISSING_HERE := "you don't have it, or it is off here"
@@ -508,6 +509,8 @@ func _in_lobby(now: int) -> void:
 
 func _verdict(shape: String, others: Array, leads: bool) -> Dictionary:
 	var consent = _asking.consent
+	if consent.kept_off():
+		return {"said": "bad", "why": NO_HOST}
 	var new := _newcomers()
 	# `consent.gd` looks four times a second, so what it says can be from before somebody came in.
 	if _asking.line.people().any(func(p): return p["id"] != _asking.line.me() and not others.any(func(o): return o["number"] == p["id"])):
@@ -574,7 +577,7 @@ func _as_host_says(others: Array, verdict: Dictionary) -> Dictionary:
 	if not others.any(func(o): return o["number"] == host):
 		return {"said": "bad", "why": "The player whose PC ran the match has left."}
 	if not others.any(func(o): return o["number"] == host and o["mods"] is Dictionary):
-		return {"said": "bad", "why": "The match runs on the PC of a player who doesn't have \"Allow Multiplayer Mods\" on."}
+		return {"said": "bad", "why": NO_HOST}
 	match _asking.line.mark_of(host, OUTCOME).get_slice("[", 0):
 		"good":
 			return verdict

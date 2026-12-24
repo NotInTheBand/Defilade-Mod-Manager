@@ -174,7 +174,7 @@ func still(code: String) -> bool:
 
 ## Whether the pop-up should ask this player now.
 func asks_me() -> bool:
-	return question != "" and line.phase() == "open" and not _waits_for_unknown() and (mine() == null or no_was_for_more()) and is_calm() and _can_agree()
+	return question != "" and line.phase() == "open" and _people.has(line.owner()) and not _waits_for_unknown() and (mine() == null or no_was_for_more()) and is_calm() and _can_agree()
 
 
 ## Whether this player said no when there were more mods than now. That no still counts, but it may
@@ -242,7 +242,9 @@ func _find_missing() -> Array:
 	var out := {}
 	for id in _owner_first():
 		for m in _people[id].mods if _people[id].mods != null else []:
-			if id != line.me() and m.kind in ["everyone", ""] and (m.asks == 0 or depends(m)) and here.get(m.id) != m.print and not out.has(m.id):
+			# What runs at the host is only missing if this PC runs the match.
+			var needed: bool = m.kind in ["everyone", ""] or m.kind == "host" and _host == line.me() and not here.has(m.id)
+			if id != line.me() and needed and (m.asks == 0 or depends(m)) and here.get(m.id) != m.print and not out.has(m.id):
 				out[m.id] = m
 	return out.values().filter(func(m): return not _somebody_has_ours(m.id, here.get(m.id, "")))
 
@@ -289,7 +291,17 @@ func people() -> Array:
 func runs_on() -> Variant:
 	if not _people.has(_host):
 		return null
-	return {"id": _host, "name": _people[_host].name, "me": _host == line.me(), "can": _way(_host) != "chat"}
+	return {"id": _host, "name": _people[_host].name, "me": _host == line.me(), "can": not _host_cannot()}
+
+
+## Whether nobody is asked only because the match runs on the PC of somebody without the companion.
+## Nothing can be on then, whatever people say, so they aren't bothered with it, in chat either.
+func kept_off() -> bool:
+	return question == "" and _host_cannot() and not _once("asked", _find_asked).is_empty()
+
+
+func _host_cannot() -> bool:
+	return _people.has(_host) and _way(_host) == "chat"
 
 
 ## Whether this player opened the lobby, presses START and can change where the match runs.
@@ -351,7 +363,8 @@ func look() -> void:
 	line.set_mark(HAS, RULES)
 	line.set_mark(MODS, _packed)
 	_look_at_people()
-	_host = line.next_host()
+	# In a match it is settled, whatever would be chosen for the next one.
+	_host = line.next_host() if line.phase() == "open" else line.host()
 	_notice_changes()
 	_find_asker()
 	_look_at_kept()
@@ -425,7 +438,7 @@ func _look_at_people() -> void:
 # With 20 people and their mods, working all of it out takes some milliseconds. That would be felt
 # in a match if it was done in every look.
 func _notice_changes() -> void:
-	var now := [line.owner(), _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw])]
+	var now := [line.owner(), _host, _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw])]
 	if now != _last_look:
 		_last_look = now
 		_worked_out = {}
@@ -489,15 +502,18 @@ static func _waits(m: Dictionary) -> bool:
 # Which mods the question is about: those that would be on if everybody said yes. One that every PC
 # needs is only among them if the owner has it, because nothing else brings it to everybody. So the
 # others aren't asked again because of what a newcomer happens to have.
+# If the owner has just left and Steam hasn't said yet who it is now, it could be anybody. Then it is
+# about all of them, so that nothing comes on in that moment that nobody was asked about.
 func _find_asked() -> Dictionary:
 	var out := {}
+	var unsure := not _people.has(line.owner())
 	var kinds := {}
 	for r in rows():
 		if depends(r):
 			kinds[r.id] = r.kind
 	for id in _people:
 		for m in _people[id].mods if _people[id].mods != null else []:
-			if _waits(m) and kinds.has(m.id) and (kinds[m.id] in ["visual", "host"] or id == line.owner()):
+			if _waits(m) and kinds.has(m.id) and (kinds[m.id] in ["visual", "host"] or unsure or id == line.owner()):
 				out[_key(m)] = m.id
 	return out
 
@@ -519,7 +535,7 @@ func _find_question() -> void:
 		_names[all[key].id] = all[key].name if all[key].name != "" else all[key].id
 	_listed = now
 	var ids: Dictionary = _once("asked", _find_asked)
-	if _people.size() >= 2 and not ids.is_empty():
+	if _people.size() >= 2 and not ids.is_empty() and not _host_cannot():
 		var mods := ids.keys()
 		mods.sort()
 		question = JSON.stringify([str(_lobby), mods]).sha256_text().left(12)
@@ -640,6 +656,8 @@ func _tell() -> void:
 		_seen = now
 		changed.emit()
 	var ask := question if i_am_asker() and line.phase() == "open" else ""
+	if ask != "" and not _people.has(line.owner()):
+		ask = _told_chat             # it's about to change once more
 	if ask != _told_chat:
 		_told_chat = ask
 		asks_in_chat.emit(ask)

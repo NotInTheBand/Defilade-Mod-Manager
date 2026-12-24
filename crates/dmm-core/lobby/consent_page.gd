@@ -322,15 +322,16 @@ func _update_chip() -> void:
 	var start := ". START now leaves them off" if consent.i_lead() else ""
 	if people.size() == 1:
 		text = "Your mods: %d. Whoever joins is asked" % rows.size() if rows.any(consent.depends) else "Your mods: %d" % rows.size()
+	if consent.kept_off():
+		text = "Mods stay off: see why"
 	match consent.state():
 		"yes":
 			text = "Mods: everyone agreed"
 			colour = GOOD
 			var asked: Array = rows.filter(consent.depends)
 			var stuck: int = asked.filter(consent.is_stuck).size()
-			if _in_the_way() != "" or stuck > 0:
-				var all: bool = _in_the_way() != "" or stuck == asked.size()
-				text = "Mods: everyone agreed, but %s can't be on yet" % ("they" if all else "%d of %d" % [stuck, asked.size()])
+			if stuck > 0:
+				text = "Mods: everyone agreed, but %s can't be on yet" % ("they" if stuck == asked.size() else "%d of %d" % [stuck, asked.size()])
 				colour = WARN
 		"no":
 			text = "Mods stay off in this match"
@@ -363,6 +364,8 @@ func _fill() -> void:
 		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer holds for every match in this lobby, also when others join, as long as the mods stay the same."
 	elif people.size() == 1:
 		_about.text = "Nobody else is here yet. Whoever joins sees this list, and everyone is asked. If you want other mods, change them before anybody joins: after that, everyone is asked again."
+	elif consent.kept_off():
+		_about.text = "They stay off as the lobby is set now, so nobody is asked. Everyone can play as usual."
 	else:
 		_about.text = "There is nothing to decide right now."
 	_where.text = _in_the_way()
@@ -371,7 +374,7 @@ func _fill() -> void:
 	for p in people:
 		names[p.id] = "You" if p.me else p.name
 	var rows: Array = consent.rows()
-	var shows := JSON.stringify([rows, names, consent.somebody_without(), blocked, consent.runs_on(), consent.i_lead()])
+	var shows := JSON.stringify([rows, names, consent.somebody_without(), blocked, consent.kept_off(), consent.runs_on(), consent.i_lead()])
 	if shows != _listed:
 		_listed = shows
 		_fill_list(rows, names, blocked)
@@ -401,7 +404,7 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool) -> void:
 			on.append(row)
 		else:
 			off.append(row)
-	_section("Stay off for now" if blocked else "If everyone agrees", "", on, names)
+	_section("Stay off for now" if blocked or consent.kept_off() else "If everyone agrees", "", on, names)
 	_section("On whatever you answer", "These mods don't check whether a match is online, so your answer doesn't change them.", anyway, names)
 	_section("Off in this match", "", off, names)
 
@@ -409,10 +412,9 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool) -> void:
 # The match may run on another PC than that of the player who opened the lobby. Without the
 # companion there, nothing comes on, and nobody would know why.
 func _in_the_way() -> String:
-	var on = consent.runs_on()
-	if consent.question == "" or on == null or on.can:
+	if not consent.kept_off():
 		return ""
-	return "The match is set to run on %s's PC. They play without the mod manager, so the mods would stay off. %s" % [on.name, _runs_on_advice()]
+	return "The match is set to run on %s's PC, and they play without the mod manager. %s Then everyone is asked." % [consent.runs_on().name, _runs_on_advice()]
 
 
 func _runs_on_advice() -> String:

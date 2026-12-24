@@ -22,6 +22,7 @@ class Line:                          # each PC hears of everything a little late
 	func me() -> int: return id
 	func owner() -> int: return _then().owner
 	func next_host() -> int: return owner()
+	func host() -> int: return next_host()
 	func phase() -> String: return _then().phase
 	func people() -> Array:
 		var there: Dictionary = _then().people
