@@ -289,6 +289,10 @@ func _host_cannot() -> bool:
 	return _people.has(_host) and _way(_host) == "chat"
 
 
+func can_choose_host() -> bool:
+	return _lobby != 0 and line.can_choose()
+
+
 ## Whether this player opened the lobby, presses START and can change where the match runs.
 func i_lead() -> bool:
 	return _lobby != 0 and line.owner() == line.me()

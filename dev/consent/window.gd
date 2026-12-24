@@ -49,6 +49,7 @@ class Line:                          # Ana's PC, on the same made-up Steam
 	func owner() -> int: return lb.owner_id
 	func next_host() -> int: return lb.owner_id
 	func host() -> int: return next_host()
+	func can_choose() -> bool: return true
 	func phase() -> String: return lb.state
 	func people() -> Array: return lb.members.keys().map(func(p): return {"id": p, "name": lb.members[p].name})
 	func mark_of(who: int, key: String) -> String: return link.data.get(who, {}).get(key, "")
@@ -176,7 +177,13 @@ func run() -> void:
 	await wait(0.5)
 	await click(page._chip)
 	await wait(1)
-	ok("it says that the match would run at somebody without the manager", page._where.visible and "Worf's PC" in page._where.text and "Ana can change that" in page._where.text)
+	ok("it says that the match would run at somebody without the manager", page._where.visible and "Worf's PC" in page._where.text and "Ana can choose" in page._where.text)
+	HOSTING.fixed = true
+	await wait(0.5)
+	page._fill()
+	ok("and not that Ana can change it where nobody can", "always runs on" in page._where.text)
+	HOSTING.fixed = false
+	page._fill()
 	await picture("10-runs-on-another-pc")
 	HOSTING.who = ME
 	await wait(0.5)

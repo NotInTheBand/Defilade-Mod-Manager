@@ -319,6 +319,8 @@ func _update_chip() -> void:
 		text = "Your mods: %d. Whoever joins is asked" % rows.size() if rows.any(consent.depends) else "Your mods: %d" % rows.size()
 	if consent.kept_off():
 		text = "Mods stay off: see why"
+		if consent.i_lead():         # They can do something about it.
+			colour = WARN
 	match consent.state():
 		"yes":
 			text = "Mods: everyone agreed"
@@ -369,7 +371,7 @@ func _fill() -> void:
 	for p in people:
 		names[p.id] = "You" if p.me else p.name
 	var rows: Array = consent.rows()
-	var shows := JSON.stringify([rows, names, consent.somebody_without(), blocked, consent.kept_off(), consent.runs_on(), consent.i_lead()])
+	var shows := JSON.stringify([rows, names, consent.somebody_without(), blocked, consent.kept_off(), consent.runs_on(), consent.can_choose_host(), consent.i_lead()])
 	if shows != _listed:
 		_listed = shows
 		_fill_list(rows, names, blocked)
@@ -409,11 +411,13 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool) -> void:
 func _in_the_way() -> String:
 	if not consent.kept_off():
 		return ""
-	return "The match is set to run on %s's PC, and they play without the mod manager. %s Then everyone is asked." % [consent.runs_on().name, _runs_on_advice()]
+	return "The match is set to run on %s's PC, and they play without the mod manager. %s" % [consent.runs_on().name, _runs_on_advice()]
 
 
 func _runs_on_advice() -> String:
-	return "%s can change that with \"Runs on\" in the lobby." % ("You" if consent.i_lead() else consent.leader())
+	if not consent.can_choose_host():
+		return "In this kind of lobby it always runs on the PC of the player who opened it."
+	return "%s can choose the PC of another player who has a seat, with \"Runs on\" in the lobby." % ("You" if consent.i_lead() else consent.leader())
 
 
 # What isn't the list keeps its size, and the list gets the rest. In every frame, because labels
