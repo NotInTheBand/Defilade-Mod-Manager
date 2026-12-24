@@ -4,6 +4,7 @@
 mod command;
 #[cfg(feature = "lobby-mods")]
 mod lobby;
+mod once;
 mod splash;
 
 #[cfg(feature = "github")]
@@ -49,7 +50,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 #[cfg(feature = "github")]
 use tauri::Emitter;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -1635,6 +1636,17 @@ fn tell_guard(mut input: impl Write, early: Option<Vec<u8>>, told: Receiver<News
     }
 }
 
+/// Makes sure that a game that is still open with mods has a guard, should that have been ended.
+fn look_after(app: &AppHandle) {
+    let busy = app.state::<Busy>();
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    if let Ok(game) = game(app) {
+        let _ = session::tidy(&game, || {
+            spawn_guard(&config_dir(app)?, &game, found_early(app))
+        });
+    }
+}
+
 /// Runs this program again without a window, to clean up when the game closes. Returns once
 /// that is at work.
 fn spawn_guard(config_dir: &Path, game: &Game, early: Option<Vec<u8>>) -> Result<()> {
@@ -1783,6 +1795,12 @@ fn main() {
         };
         Arrived(Mutex::new(outcome))
     };
+    let only = match config_dir_without_app().map(|dir| once::start(&dir)) {
+        Ok(once::Start::Only(only)) => Some(only),
+        // An update has to see its new version open, or it takes that for broken.
+        Ok(once::Start::Another) if std::env::args_os().len() == 1 => return,
+        _ => None,
+    };
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     // WebView2 contacts Microsoft on its own. The window needs nothing from the internet, so
@@ -1812,6 +1830,19 @@ fn main() {
         .manage(splash::Splash::default())
         .manage(Names::default())
         .manage(Early::default())
+        .setup(|app| {
+            if let Some(only) = only {
+                only.listen(app.handle().clone());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if once::hide(window, || with_guard(|_| ()).is_some(), look_after) {
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             load,
             check_extender,
@@ -1918,8 +1949,15 @@ fn main() {
             splash::splash_close,
             splash::splash_report
         ])
-        .run(context)
-        .expect("could not start Defilade Mod Management");
+        .build(context)
+        .expect("could not start Defilade Mod Management")
+        .run(|_app, _event| {
+            // A Mac doesn't start a program twice, but tells the one that is there.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                once::come_up(_app);
+            }
+        });
 }
 
 #[cfg(test)]

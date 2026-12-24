@@ -1843,6 +1843,7 @@ function draw() {
   $("stop").hidden = !$("play").hidden;
   $("open").disabled = !game;
   $("install").disabled = !game || !view.adding;
+  $("install").title = !view.adding && view.live ? "This window opened after the game started, so it can't add mods to it. Close Defilade first." : "";
   $("count").textContent = game ? `${mods.length} installed, ${on} on${gone().length ? `, ${gone().length} to download` : ""}` : "";
   $("steam-note").textContent = modded ? "Starting from Steam plays without mods" : "";
   $("version").textContent = `Version ${versionText()}`;
