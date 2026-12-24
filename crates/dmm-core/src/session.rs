@@ -305,6 +305,26 @@ fn tidy_when(game: &Game, running: bool, spawn_guard: impl FnOnce() -> Result<()
     started
 }
 
+/// Before the manager is uninstalled, because nobody comes back later to tidy up. False if the
+/// game is open with mods, so that nothing could be put back.
+pub fn put_back_for_good(game: &Game) -> Result<bool> {
+    leave_for_good(game, game_running(game.build))
+}
+
+fn leave_for_good(game: &Game, running: bool) -> Result<bool> {
+    if running && extender::is_live(game) {
+        return Ok(false);
+    }
+    let_close(game);
+    // A guard that still waits for Steam gives up without its marker, and leaves the rest to us.
+    if let Some(marker) = marker(game) {
+        let _ = fs::remove_file(marker);
+    }
+    // What is live then is ours, not a loader that somebody installed by hand.
+    extender::disarm(game, false)?;
+    restore(game).map(|()| true)
+}
+
 fn restore(game: &Game) -> Result<()> {
     let marker = marker(game);
     // With a marker, the loader in the game folder is one we put there, not a newer one.
@@ -652,6 +672,20 @@ mod tests {
         assert_eq!(live(&g), "game");
         assert_eq!(extender::status(&g), Status::Installed);
         tidy_when(&g, true, || panic!("already vanilla")).unwrap();
+    }
+
+    #[test]
+    fn uninstalling_leaves_the_game_as_steam_made_it() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        restore(&g).unwrap();
+        play(&g, false, || Ok(()), || Ok(())).unwrap();
+        assert_eq!(leave_for_good(&g, true), Ok(false));
+        assert!(live(&g) == LOADER && guarded(&g));
+        // Steam never started it.
+        assert_eq!(leave_for_good(&g, false), Ok(true));
+        assert!(live(&g) == "game" && !guarded(&g));
+        assert_eq!(leave_for_good(&g, true), Ok(true));
     }
 
     #[test]

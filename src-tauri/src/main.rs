@@ -60,6 +60,10 @@ const GUARD: &str = "--guard";
 /// Tells the guard that what `Slow` found comes through its standard input. Not as a file, which
 /// a mod could change.
 const FROM_INPUT: &str = "-";
+/// What the Windows uninstaller runs first (`uninstall.nsh`). It ends with 0 if the game is as
+/// Steam installed it, with `STILL_OPEN` if it is running with mods.
+const PUT_BACK: &str = "--put-back";
+const STILL_OPEN: i32 = 2;
 /// How old that may get, in seconds, before the window looks again.
 const SLOW_AGE: u64 = 600;
 const MAX_INPUT: u64 = 4 * 1024 * 1024;
@@ -316,10 +320,12 @@ fn change_settings(app: &AppHandle, action: impl FnOnce(&mut Settings)) -> Resul
 }
 
 fn find_game(app: &AppHandle) -> Option<Game> {
-    read_settings(app)
-        .game_dir
-        .and_then(|dir| Game::at(&dir))
-        .or_else(Game::detect)
+    find_game_with(&read_settings(app))
+}
+
+fn find_game_with(settings: &Settings) -> Option<Game> {
+    let chosen = settings.game_dir.as_ref();
+    chosen.and_then(|dir| Game::at(dir)).or_else(Game::detect)
 }
 
 fn game(app: &AppHandle) -> Result<Game> {
@@ -1853,6 +1859,17 @@ fn main() {
     if first.as_ref().is_some_and(|a| a == command::NAME) {
         let args: Vec<_> = args.map(|a| a.to_string_lossy().into_owned()).collect();
         std::process::exit(command::run(&args));
+    }
+    if first.as_ref().is_some_and(|a| a == PUT_BACK) {
+        let settings = config_dir_without_app().map(|dir| read_settings_in(&dir));
+        std::process::exit(match settings.ok().and_then(|s| find_game_with(&s)) {
+            None => 0,
+            Some(game) => match session::put_back_for_good(&game) {
+                Ok(true) => 0,
+                Ok(false) => STILL_OPEN,
+                Err(_) => 1,
+            },
+        });
     }
     if first.is_some_and(|a| a == GUARD) {
         let done = args.next().map(|dir| {
