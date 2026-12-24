@@ -2631,8 +2631,8 @@ $("stop").onclick = async () => {
 window.addEventListener("DOMContentLoaded", () => run(async () => {}).then(showOutcome));
 // Show what changed on disk while the window was in the background.
 function refreshQuietly() {
-  // The window with mods to get shows what the game has, so it has to keep up.
-  const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null || document.querySelector("dialog[open]:not(#missing, #paste)");
+  // These windows show what the game has or does, so they have to keep up.
+  const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null || document.querySelector("dialog[open]:not(#missing, #paste, #snapshots)");
   if (!busy) refresh().then(workOffQueue).catch((e) => say(String(e), true));
 }
 window.addEventListener("focus", refreshQuietly);
