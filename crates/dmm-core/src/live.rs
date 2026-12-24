@@ -75,6 +75,7 @@ fn manifest() -> Value {
         "description": "Lets Defilade Mod Management load a mod while Defilade runs. Only here while you play.",
         "priority": -1_500_000,
         "entry": "main.gd",
+        (mods::BATTLE_PROCESS): "works",
     })
 }
 

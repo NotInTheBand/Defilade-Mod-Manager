@@ -64,6 +64,7 @@ fn manifest() -> serde_json::Value {
         "author": "Defilade Mod Management",
         "description": "Gives other mods the keys you chose in Defilade Mod Management.",
         "entry": "main.gd",
+        (mods::BATTLE_PROCESS): "works",
     })
 }
 
