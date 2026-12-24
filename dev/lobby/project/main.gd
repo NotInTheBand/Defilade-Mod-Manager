@@ -294,7 +294,7 @@ func _window() -> void:
 
 	# The game may run a match on another player's PC, by itself if that one is clearly faster.
 	await _heard("pal-ready")
-	_check("two are asked for the fourth time", await _agree(2) and await _until(func(): return _consent().state() == "yes", 20.0))
+	_check("the two still agree for the fourth", await _still(2, "yes"))
 	await _heard("pal-hosts")
 	_lobby().phase("ready", PAL)
 	net.join("127.0.0.1", PORT + 2)
@@ -399,7 +399,7 @@ func _pal() -> void:
 	await _until(func(): return _lobby().state == "open", 20.0)
 	net.stop()
 	_say("pal-ready")
-	_check("agrees for the match on this PC", await _agree(2) and await _until(func(): return _consent().state() == "yes", 20.0))
+	_check("still agrees for the match on this PC", await _still(2, "yes"))
 	_check("hosts for the lobby", net.host(PORT + 2) == OK)
 	_say("pal-hosts")
 	_check("good at the one who hosts", await _until(func(): return _state() == "good" and net.clients.size() == 1, 20.0))

@@ -53,7 +53,7 @@ var Main: GDScript
 var steam := {}
 var pcs := {}                        # id -> {consent, main, playing}
 var now := 0.0
-var agreed := {}                     # id -> the mods of every yes since the last match
+var agreed := {}                     # id -> the mods of every yes in this lobby
 var bad := {}                        # what went wrong -> [how often, where first]
 var good_matches := 0
 var place := ""
@@ -241,7 +241,6 @@ func _match() -> void:
 	for id in pcs:
 		pcs[id].playing = false
 	steam.phase = "open"
-	agreed = {}
 	_run(1)
 
 func _look(leads: int, all_said: bool) -> void:

@@ -360,13 +360,9 @@ func _fill() -> void:
 	elif said != false and consent.state() == "no" and consent.i_lead():
 		_about.text = "Somebody would rather play without them, so they stay off. You can start as usual. If it is only about one of them, turn that one off with %s: then they are asked about the rest." % OS.get_keycode_string(menu_key)
 	elif asks:
-<<<<<<< HEAD
-		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer also holds for whoever joins later, as long as the mods stay the same."
+		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer holds for every match in this lobby, also when others join, as long as the mods stay the same."
 	elif people.size() == 1:
 		_about.text = "Nobody else is here yet. Whoever joins sees this list, and everyone is asked. If you want other mods, change them before anybody joins: after that, everyone is asked again."
-=======
-		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer holds for every match in this lobby, also when others join, as long as the mods stay the same."
->>>>>>> origin/claude/project-thread-r7xm9s
 	else:
 		_about.text = "There is nothing to decide right now."
 	_where.text = _in_the_way()

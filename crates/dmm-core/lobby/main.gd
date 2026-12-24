@@ -59,11 +59,8 @@ const CLIENT := 2
 const DIRECT := "it looks at the connection itself"
 const NO_WAY := "Players can only be asked in a normal lobby, or between two copies of Defilade on one PC."
 const FOR_HOST := "Waiting for the host."
-<<<<<<< HEAD
-# Two reasons that aren't "it stays off": the battle runs them, there or on another player's PC.
-=======
 const MISSING_HERE := "you don't have it, or it is off here"
->>>>>>> origin/claude/project-thread-r7xm9s
+# Two reasons that aren't "it stays off": the battle runs them, there or on another player's PC.
 const ELSEWHERE := "it runs in the battle's own process"
 const AT_HOST := "it runs on the host's PC"
 ## How long a pause has to last before anybody is told. Somebody whose game crashed is often back in a blink.
@@ -500,7 +497,7 @@ func _in_lobby(now: int) -> void:
 				_settle("wait", verdict["why"])
 				if _was_good and _paused == "" and now - _waiting_since >= PAUSE_MS:
 					_paused = verdict["why"]
-					_tell("Single player mods are paused. %s They come back on if that player leaves soon." % _paused)
+					_tell("The mods that need everyone's yes are paused. %s They come back on if that player leaves soon." % _paused)
 			_:
 				# For the rest of this match, so that mods don't come and go in a battle.
 				_refused = true
@@ -750,28 +747,19 @@ func _settle(state: String, why: String, on := {}, off := {}) -> void:
 		return
 	var text := ""
 	if state == "bad":
-<<<<<<< HEAD
-		text = "Single player mods stay off in this match. " + why
+		text = "The mods that need everyone's yes stay off in this match. " + why
 	else:
 		# Those that run in the battle are on, too.
 		var here := on.duplicate()
-=======
-		text = "The mods that need everyone's yes stay off in this match. " + why
-	elif on.is_empty():
-		text = "Everyone agreed, but none of the mods can run in this match."
-	else:
-		text = "On in this match, because everyone agreed: %s." % _names(on)
-	if state == "good":
->>>>>>> origin/claude/project-thread-r7xm9s
 		for id in off:
 			if off[id] == ELSEWHERE:
 				here[id] = true
 		if not here.is_empty():
-			text = ("Single player mods are on again: %s." if _paused != "" else "Single player mods on in this match: %s.") % _names(here)
+			text = ("Mods are on again: %s." if _paused != "" else "On in this match, because everyone agreed: %s.") % _names(here)
 		elif AT_HOST in off.values() or _host_runs():
-			text = "Everyone agreed. The single player mods of this match run on the host's PC."
+			text = "Everyone agreed. The mods of this match run on the host's PC."
 		else:
-			text = "Everyone agreed, but no single player mod can run in this match."
+			text = "Everyone agreed, but none of the mods can run in this match."
 		for id in off:
 			if off[id] not in [ELSEWHERE, AT_HOST]:
 				text += " %s stays off: %s." % [_name_of(id), off[id]]

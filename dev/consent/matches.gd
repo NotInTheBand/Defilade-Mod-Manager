@@ -234,9 +234,9 @@ func come(id: int, mods) -> void:
 # As asking.gd does it.
 func _give_file(pc: PC) -> void:
 	pc.consent.keep.connect(func(answers: Dictionary) -> void:
-		kept[pc.id] = JSON.stringify(answers.merged({"game": pc.program}) if not answers.is_empty() else {}))
+		kept[pc.id] = JSON.stringify(answers.merged({"game": str(pc.program)}, true) if not answers.is_empty() else {}))
 	var before: Dictionary = JSON.parse_string(kept.get(pc.id, "{}"))
-	pc.consent.take_up(before, before.get("game") == pc.program)
+	pc.consent.take_up(before, before.get("game") == str(pc.program))
 
 func _game(pc: PC, child: bool) -> Game:
 	var game := Game.new()
@@ -448,7 +448,13 @@ func test_rematch() -> void:
 	run(3)
 	begin()
 	everybody_joins()
-	ok("and the third needs a new yes", not on("maps", 5) and not on("maps", 3))
+	ok("and the third without asking again", on("maps", 5) and on("maps", 3) and on_in_battle("maps"))
+	over()
+	pcs[3].consent.answer(false, pcs[3].consent.question)
+	run(1)
+	match_of()
+	run(2)
+	ok("until somebody takes it back", not on("maps", 5) and not on("maps", 3) and not on_in_battle("maps"))
 
 func test_somebody_leaves() -> void:
 	start({5: [mod("maps"), mod("more")], 3: [mod("maps"), mod("more")], 8: [mod("maps")]})
@@ -629,8 +635,8 @@ func test_the_file_with_the_answer() -> void:
 	var answers: Dictionary = JSON.parse_string(kept[3])
 	asking._keep(answers.duplicate(true))
 	var back: Dictionary = asking._kept()
-	ok("what was answered comes back from the disk", int(back.get("game")) == pcs[3].program or back.get("game") == str(OS.get_process_id()) and back.get("answers") == answers.answers and back.get("ran") == true)
-	kept[3] = JSON.stringify(back)
+	ok("what was answered comes back from the disk", back.get("game") == str(OS.get_process_id()) and back.get("answers") == answers.answers and back.get("running") == true)
+	kept[3] = JSON.stringify(back.merged({"game": "another"}, true))
 	var again := kept[3] as String
 	go(3)
 	kept[3] = again
@@ -678,6 +684,7 @@ var began := {}                      # the mods that ran first in this match
 var first_on := INF
 var not_agreed := 0.0                # how long somebody's yes has been missing
 var too_long := false
+var doubt := false
 var wrong := {}
 var seen := {"on": 0, "calm": 0, "matches": 0}
 
@@ -704,6 +711,7 @@ func _evening(number: int) -> void:
 	said_yes = {}
 	before_crash = {}
 	in_match = false
+	doubt = false
 	slowest = [0.0, 0.0, 0.5, 2.0].pick_random()
 	start({1: some.call(), 2: some.call(), 3: some.call()})
 	for turn in 60:
@@ -715,14 +723,16 @@ func _evening(number: int) -> void:
 				for id in range(1, 6):
 					if not steam.people.has(id):
 						come(id, null if id == 5 else some.call() if not before_crash.has(id) or randi() % 3 == 0 else before_crash[id].mods)
-						if before_crash.has(id) and in_match:
+						# A crash in a match isn't leaving. Whether it counts right after the match is left open.
+						if before_crash.has(id) and before_crash[id].crashed:
 							said_yes[id] = before_crash[id].yes
+							doubt = doubt or not in_match
 						if in_match and randi() % 4 > 0:
 							join(id)
 						break
 			2, 3:
 				if steam.people.size() > 1 and (pcs.size() > 1 or not pcs.has(who)):
-					before_crash[who] = {"yes": said_yes.get(who, []), "mods": pcs[who].mods if pcs.has(who) else null}
+					before_crash[who] = {"crashed": in_match, "yes": said_yes.get(who, []), "mods": pcs[who].mods if pcs.has(who) else null}
 					said_yes.erase(who)
 					var ran: bool = in_match and steam.host == who
 					go(who)
@@ -737,7 +747,6 @@ func _evening(number: int) -> void:
 					_ended()
 			7, 8:
 				if not in_match:
-					before_crash = {} # Leaving an open lobby ends an answer.
 					began = {}
 					first_on = INF
 					not_agreed = 0.0
@@ -807,10 +816,10 @@ func _all_who_are_asked() -> void:
 					c.heard_in_chat(p.id, "yes", c.question)
 					said_yes.get_or_add(p.id, []).append(c._known[c.question].mods.duplicate())
 
+# A yes holds until its player leaves the lobby, for every match in it.
 func _ended() -> void:
 	in_match = false
-	said_yes = {}
-	before_crash = {}
+	doubt = false
 
 func _wrong(what: String, where: Array) -> void:
 	wrong.get_or_add(what, []).append(where)
@@ -854,7 +863,7 @@ func _look_around(number: int, turn: int) -> void:
 	if quiet < 24.0:
 		return
 	seen.calm += 1
-	if agreed and not too_long and pcs.has(steam.host) and games.all(func(g): return g[1].online()):
+	if agreed and not too_long and not doubt and pcs.has(steam.host) and games.all(func(g): return g[1].online()):
 		for m in runner().mods:
 			var everywhere: bool = pcs.size() == steam.people.size() and pcs.values().all(func(pc): return pc.mods.any(func(o): return Consent._key(o) == Consent._key(m)))
 			if began.has(m.id) and not on.has(m.id) and (everywhere or m.kind == "host"):

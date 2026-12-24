@@ -39,14 +39,9 @@ var _now := 0.0
 var _next := 0.0
 var _people := {}                    # id -> {name, since, has, raw, mods: Array or null}
 var _asker := 0
-<<<<<<< HEAD
 var _host := 0                       # on whose PC the next match runs, as the lobby is set now
-var _round := ""
-var _ran := false                    # a match really began in this round
-var _known := {}                     # code -> {round, mods: {key: id}}
-=======
+var _running := false
 var _known := {}                     # code -> {mods: {key: id}}
->>>>>>> origin/claude/project-thread-r7xm9s
 var _names := {}                     # id -> name of every mod that was ever in a question here
 var _mine := []                      # [{said: bool, code, asked, listed}], the newest last. See `_remember`
 var _chat := {}                      # on the asker: id -> the same for somebody in chat
@@ -143,7 +138,7 @@ func answer(yes: bool, code: String) -> bool:
 ## come back to it, they are still what this player said. In an open lobby they only hold if the game
 ## ran on (`same_game`), because an answer ends with leaving.
 func take_up(before: Dictionary, same_game: bool) -> void:
-	if ["lobby", "me", "round"].all(func(k): return before.get(k) is String) and before.get("answers") is Array and before.answers.all(_is_answer) \
+	if ["lobby", "me"].all(func(k): return before.get(k) is String) and before.get("answers") is Array and before.answers.all(_is_answer) \
 			and before.get("chat") is Dictionary and before.chat.values().all(func(a): return a is Dictionary and a.get("said") is bool and a.get("code") is String):
 		_kept = before.duplicate(true)
 		_kept.same_game = same_game
@@ -447,34 +442,9 @@ func _find_asker() -> void:
 	var with := _people.keys().filter(func(id): return _people[id].has)
 	with.sort()
 	_asker = line.owner() if line.owner() in with else (with[0] if not with.is_empty() else 0)
-<<<<<<< HEAD
 	var running: bool = line.phase() in ["ready", "playing"]
-	if _asker == line.me():
-		if _round == "":
-			# Somebody else may have been the asker before we came in.
-			for id in with:
-				if id != line.me() and _is_round(line.mark_of(id, ROUND)):
-					_round = line.mark_of(id, ROUND)
-					break
-			if _round == "" and _may_take_up() and _is_round(_kept.round):
-				_round = _kept.round # The mods were loaded again, and nobody else has written it down.
-		if _round == "" or (_ran and not running):
-			_round = "%08x" % randi()
-			_ran = false
-		line.set_mark(ROUND, _round)
-	elif _asker != 0:
-		var theirs: String = line.mark_of(_asker, ROUND)
-		if _is_round(theirs) and theirs != _round:
-			_round = theirs
-			_ran = false
-		elif _ran and not running:
-			# One's own yes was for that match, whatever the asker says. A new round comes in a moment.
-			_mine = []
-			_ran = false
-			_calm_since = _now + 3.0
-			keep.emit({})
-	if running and not _ran:
-		_ran = true
+	if running != _running:
+		_running = running
 		_keep()
 
 
@@ -485,30 +455,17 @@ func _keep() -> void:
 	if _asker == line.me():
 		for id in _from_chat:
 			chat[str(id)] = _from_chat[id]
-	var answers := []
-	for a in _mine.slice(-MOST_KEPT):
-		if a.round == _round:
-			answers.append({"said": a.said, "code": a.code, "asked": a.asked, "listed": a.listed})
-	keep.emit({"lobby": str(_lobby), "me": str(line.me()), "round": _round, "ran": _ran, "answers": answers, "chat": chat})
-
-
-func _may_take_up() -> bool:
-	if _kept.get("lobby") != str(_lobby) or _kept.me != str(line.me()):
-		return false
-	# What was said for a match that is over holds no longer, and what was said in the open lobby
-	# only without leaving it.
-	if line.phase() not in ["ready", "playing"]:
-		return _kept.same_game and _kept.get("ran") != true
-	return _kept.same_game or _kept.get("ran") == true
+	keep.emit({"lobby": str(_lobby), "me": str(line.me()), "running": _running, "answers": _mine.slice(-MOST_KEPT).duplicate(true), "chat": chat})
 
 
 func _look_at_kept() -> void:
-	if _kept.is_empty() or _round == "":
+	if _kept.is_empty():
 		return
-	var open: bool = line.phase() not in ["ready", "playing"]
-	if _may_take_up() and _kept.round == _round and _mine.is_empty():
-		for a in _kept.get("answers", []):
-			_mine.append({"said": a.said, "code": a.code, "round": _round, "asked": a.asked, "listed": a.listed})
+	# Without the game having gone, nobody has left. Otherwise only if it went and came back during a match.
+	var counts: bool = _kept.lobby == str(_lobby) and _kept.me == str(line.me()) and (_kept.same_game or (_kept.get("running") == true and _running))
+	if counts and _mine.is_empty():
+		for a in _kept.answers:
+			_mine.append({"said": a.said, "code": a.code, "asked": a.asked, "listed": a.listed})
 			for id in a.asked.values() + a.listed.values():
 				_names.get_or_add(id, id)
 		if _kept.same_game:
@@ -519,12 +476,9 @@ func _look_at_kept() -> void:
 			_notice_changes()
 		_kept = {}
 		_keep()
-	elif not _mine.is_empty() or (open and _now - _people[line.me()].since > KEPT_FOR):
+	elif not _mine.is_empty() or (not _running and _now - _people[line.me()].since > KEPT_FOR):
 		_kept = {}                   # that match is over, or they have answered anew
-		if _mine.is_empty():
-			keep.emit({})
-=======
->>>>>>> origin/claude/project-thread-r7xm9s
+		_keep()
 
 
 # Whether an answer can ever turn it on. A new one of the others is no reason to ask again.
