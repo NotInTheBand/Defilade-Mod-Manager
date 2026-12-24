@@ -279,6 +279,14 @@ impl Back {
         (self.arrived, self.still) = (true, false);
     }
 
+    /// What is left once the player gives the lobby up. While they play, their own preset can't
+    /// come back yet, so that is offered after the game.
+    pub fn forget(mut self, playing: bool) -> Option<Back> {
+        let later = playing && self.open() && !self.was.is_empty();
+        self.gone();
+        later.then_some(self)
+    }
+
     /// Whether the lobby may still be there.
     pub fn open(&self) -> bool {
         !self.alone && (!self.arrived || self.still)
@@ -476,6 +484,23 @@ mod tests {
         assert!(!b.open());
         b.was.clear();
         assert_eq!(b.look(&closed, 90_000), None);
+    }
+
+    #[test]
+    fn giving_up_the_lobby_keeps_the_way_to_the_own_preset() {
+        let back = Back {
+            was: "Mine".into(),
+            closed: true,
+            sent: 1010,
+            ..Back::new(&place(NUMBER), "Lobby of Ann", None, 1000)
+        };
+        assert_eq!(back.clone().forget(false), None);
+        let mut b = back.forget(true).unwrap();
+        let menu = seen(true, true, None);
+        assert_eq!(b.look(&menu, 1020), Some(Step::Arrived));
+        assert_eq!(b.look(&seen(false, false, None), 1030), Some(Step::After));
+        assert!(!b.open());
+        assert_eq!(b.forget(false), None);
     }
 
     #[test]

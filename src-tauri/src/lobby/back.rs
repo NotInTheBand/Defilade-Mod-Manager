@@ -228,8 +228,10 @@ pub fn lobby_return(app: AppHandle, busy: State<Busy>, left: State<Left>) -> Res
 /// The player doesn't want to go back any more.
 #[tauri::command(async)]
 pub fn lobby_forget(app: AppHandle, left: State<Left>) -> Result<()> {
+    let playing = session::active(&game(&app)?);
     let (mut ways, file) = left.ways(&app)?;
     ways.maybe = None;
-    ways.keep(None, &file);
+    let kept = ways.back.clone().and_then(|b| b.forget(playing));
+    ways.keep(kept, &file);
     Ok(())
 }
