@@ -1,0 +1,6 @@
+{
+  "id": "broken",
+  "name": "Needs what nobody has",
+  "version": "1.0",
+  "depends": ["nowhere"]
+}

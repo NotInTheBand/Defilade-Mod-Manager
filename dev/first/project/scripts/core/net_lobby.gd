@@ -7,6 +7,7 @@ static var i
 var lobby := 0
 var link: Node
 var owner_id := 0
+var host_id := 0 # Whose PC runs the match, 0 for the owner's.
 var members := {}
 var state := "open"
 var lines := []
@@ -14,8 +15,9 @@ var said := []
 
 func enter(folder: String, id: int, owner: int) -> void:
 	DirAccess.make_dir_recursive_absolute(folder)
-	link = load("res://scripts/core/steam_link.gd").new()
-	add_child(link)
+	if link == null: # It stays, also from one lobby to the next.
+		link = load("res://scripts/core/steam_link.gd").new()
+		add_child(link)
 	link.folder = folder
 	link.my_id = id
 	link.mine = {"name": "Player %d" % id}

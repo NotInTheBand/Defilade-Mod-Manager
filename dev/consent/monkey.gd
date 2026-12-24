@@ -12,6 +12,7 @@ var shut_at := 0.0
 var was_open := false
 var lost_since := 0.0
 var wrong_since := 0.0
+var over_since := 0.0
 var problems := {}
 var log_of := []
 var presses := 0
@@ -142,7 +143,7 @@ func step() -> void:
 			if not others.is_empty():
 				others.values().pick_random().set_mods(some())
 		4:
-			lobby.state = ["open", "open", "open", "starting", "playing"].pick_random()
+			lobby.state = ["open", "open", "open", "starting", "starting", "ready", "playing"].pick_random()
 			api.in_match = lobby.state == "playing"
 		5: get_window().size = [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(800, 600), Vector2i(2560, 1440)].pick_random()
 		6: asking.aside(randi() % 3 == 0)
@@ -167,7 +168,7 @@ func step() -> void:
 		24:
 			press(KEY_ESCAPE, true)      # let go somewhere else
 		25:
-			for b in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_A]:
+			for b in [[JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_A], [JOY_BUTTON_B], [JOY_BUTTON_Y]].pick_random():
 				var e := InputEventJoypadButton.new()
 				e.button_index = b
 				e.pressed = true
@@ -200,13 +201,19 @@ func _process(_seconds: float) -> void:
 	var c = asking.consent
 	# A change counts from the next look at the lobby. What somebody lacks can't be on, so nobody is asked again
 	# because a newcomer brings it.
-	var can_be_on: Array = c.rows().filter(func(r): return c.depends(r) and not c.lacks(r))
-	if c.mine() == true and not agreed.any(func(then): return files(can_be_on).all(func(f): return f in then)):
+	if c.mine() == true and not agreed.any(func(then): return files(c.rows().filter(func(r): return r.id in c._known[c.question].mods.values() and c.depends(r) and not c.lacks(r))).all(func(f): return f in then)):
 		wrong_since = now() if wrong_since == 0.0 else wrong_since
 		if now() - wrong_since > 0.4:
 			bad("a yes that nobody gave")
 	else:
 		wrong_since = 0.0
+	# Over a match that runs, or a game that loads, it's in the way.
+	if was_open and (api.in_match or lobby.state in ["ready", "playing"] or lobby.lobby == 0):
+		over_since = now() if over_since == 0.0 else over_since
+		if now() - over_since > 0.5:
+			bad("still open over a match")
+	else:
+		over_since = 0.0
 	if was_open:
 		var pane: Rect2 = page._pane.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, page._pane.size)
 		if not Rect2(Vector2(-1, -1), get_viewport().get_visible_rect().size + Vector2(2, 2)).encloses(pane):

@@ -50,6 +50,17 @@ impl Left {
 }
 
 impl Ways {
+    fn follow(&mut self, from: &str, to: &str, file: &Path) {
+        if let Some(maybe) = &mut self.maybe {
+            maybe.follow(from, to);
+        }
+        let mut back = self.back.clone();
+        if let Some(back) = &mut back {
+            back.follow(from, to);
+        }
+        self.keep(back, file);
+    }
+
     /// From memory it works all the same, so a full disk stops nobody from going back.
     fn keep(&mut self, back: Option<Back>, file: &Path) {
         if self.back == back && !self.unsaved {
@@ -67,6 +78,14 @@ impl Ways {
     }
 }
 
+/// So that a preset with another name is still the one to come back with.
+pub fn renamed(app: &AppHandle, from: &str, to: &str) -> Result<()> {
+    let left = app.state::<Left>();
+    let (mut ways, file) = left.ways(app)?;
+    ways.follow(from, to, &file);
+    Ok(())
+}
+
 #[derive(serde::Serialize)]
 pub struct Where {
     running: bool,
@@ -74,8 +93,6 @@ pub struct Where {
     other_files: Vec<String>,
     /// The running game is in a lobby whose match hasn't begun.
     open: bool,
-    /// The match of that lobby has begun.
-    begun: bool,
     /// Nobody else is in that lobby.
     alone: bool,
     /// Somebody who is restarting and means to come back to it, or nothing.
@@ -126,7 +143,6 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
     let seen = Seen::of(&game);
     let (mut ways, file) = left.ways(&app)?;
     let running = seen.running || seen.guarded;
-    let begun = running && seen.here.as_ref().is_some_and(|p| p.begun);
     let lobby = seen.here.as_ref().filter(|p| running && !p.begun);
     let lobby = lobby.map(|p| (p.people == 1, p.own, p.clone()));
     let last = ways.back.clone();
@@ -173,7 +189,6 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
             vec![]
         },
         open: lobby.is_some(),
-        begun,
         alone: lobby.as_ref().is_some_and(|l| l.0),
         away: lobby.as_ref().map_or(String::new(), |l| l.2.away.clone()),
         own: lobby.as_ref().is_some_and(|l| l.1),

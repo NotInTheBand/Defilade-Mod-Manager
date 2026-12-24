@@ -12,7 +12,7 @@ addEventListener("DOMContentLoaded", async () => {
     return node;
   };
   const box = make("input", { type: "checkbox", id: "lobby-mods" });
-  const note = make("small", { textContent: "In a match where everyone agreed, mods that hold back online run as in single player. Everyone is asked in the game's lobby. Two copies on this PC count as agreed. Counts from the next Play." });
+  const note = make("small", { textContent: "In a match where everyone agreed, mods that hold back online run as in single player. Everyone is asked in the game's lobby. Two copies on this PC count as agreed. Counts from the next Play. If you host, turn your mods on before you open the lobby: some only start with the game, and a lobby closes if you leave it while nobody else is in it." });
   before.before(
     make("h2", { textContent: "Development build" }),
     make("p", { textContent: "Not for players. Don't share this version." }),

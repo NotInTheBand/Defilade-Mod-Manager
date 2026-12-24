@@ -24,8 +24,12 @@ class Line: # The host's PC.
 	var link: Node
 	var lb: Node
 	func lobby() -> int: return lb.lobby
+	func number() -> int: return lb.lobby
 	func me() -> int: return HOST
 	func owner() -> int: return lb.owner_id
+	func next_host() -> int: return lb.owner_id
+	func host() -> int: return next_host()
+	func can_choose() -> bool: return true
 	func phase() -> String: return lb.state
 	func people() -> Array: return lb.members.keys().map(func(p): return {"id": p, "name": lb.members[p].name})
 	func mark_of(who: int, key: String) -> String: return link.data.get(who, {}).get(key, "")
@@ -101,7 +105,57 @@ func _ready() -> void:
 	lobby.state = "starting"
 	await _until(func(): return not window.is_open())
 	_check("the match closes the window", not window.is_open())
+	await _at_random(asking, window, lobby)
 	get_tree().quit(mini(failed, 1))
+
+# People come, go and change their mods while somebody presses whatever is there.
+func _at_random(asking, window, lobby) -> void:
+	seed(int(OS.get_environment("DMM_SEED")) if OS.has_environment("DMM_SEED") else 5)
+	var some := func() -> Array:
+		var out := []
+		for id in ["tanks", "gore", "rain", "snow", "fog"]:
+			if randi() % 2 == 0:
+				var m := _mod(id, id.capitalize(), ["host", "everyone", ""][randi() % 3], randi() % 90)
+				if randi() % 4 == 0:
+					m.version = ["2.0", "", "1.0"][randi() % 3]
+					m.print = "other"
+				out.append(m)
+		return out
+	var wrong := {}
+	var opened := 0
+	for i in 250:
+		match randi() % 12:
+			0: asking.set_mods(some.call())
+			1: host.set_mods(some.call())
+			2: lobby.state = "starting" if randi() % 4 == 0 else "open"
+			3: lobby.members = {HOST: {"name": "Ana"}, ME: {"name": "Bo"}} if randi() % 4 else {ME: {"name": "Bo"}}
+			4: lobby.owner_id = [HOST, HOST, ME][randi() % 3]
+			5: lobby.lobby = [7, 7, 7, 8, 0][randi() % 5]
+			6: if window.is_open(): window._copy.pressed.emit()
+			7: if window.is_open(): window._shut.pressed.emit()
+			8:
+				var event := InputEventKey.new()
+				event.keycode = [KEY_ESCAPE, KEY_ENTER, KEY_TAB, KEY_SPACE][randi() % 4]
+				event.pressed = true
+				get_viewport().push_input(event)
+			_: if lobby.lobby != 0 and lobby.state == "open" and not window.is_open(): asking.get_missing.emit(asking.consent.missing())
+		await get_tree().process_frame
+		if randi() % 12 == 0:
+			if randi() % 3 > 0:
+				lobby.lobby = 7
+				lobby.state = "open"
+				await get_tree().create_timer(0.3).timeout
+				if not window.is_open(): asking.get_missing.emit(asking.consent.missing())
+			await get_tree().create_timer(1.1).timeout
+			var there: bool = lobby.lobby != 0 and lobby.state == "open"
+			if window.is_open() and not there: wrong["open without a lobby"] = i
+			if window.is_open() and asking._page.is_open(): wrong["two windows"] = i
+			if window._shield.visible and not window.is_open() and Time.get_ticks_msec() / 1000.0 - window._closed_at > 0.6: wrong["the shield stays"] = i
+			if window.is_open():
+				opened += 1
+				if window._left().is_empty() == window._copy.visible: wrong["the wrong button"] = i
+				if window._rows.get_child_count() == 0: wrong["nothing in it"] = i
+	_check("nothing at random breaks it (%d looks at the open window) %s" % [opened, "" if wrong.is_empty() else str(wrong)], wrong.is_empty() and opened > 0)
 
 func _process(_delta: float) -> void:
 	if host != null:
