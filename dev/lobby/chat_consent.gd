@@ -1056,3 +1056,12 @@ func test_taking_it_back_elsewhere() -> void:
 		line(BOB, t)
 		wait(20)
 		check(ours(before).size() == 1 and said.is_empty(), "%s: %s" % [t, ours(before)])
+
+
+func test_jo_for_no() -> void:
+	for t in ["jo", "jo ok", "jo mods", "jo thanks", "jo im fine"]:
+		fresh()
+		ask()
+		line(BOB, t)
+		wait(8)
+		check(said.is_empty() and "[Y]" in ours()[-1], "one key beside \"no\", so asked back: " + t)

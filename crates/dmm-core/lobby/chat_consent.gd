@@ -779,7 +779,7 @@ static func read(text: String) -> Dictionary:
 		out.lang = LOST[easy]
 		return out
 	out.says = _meaning(words, whole, asks)
-	if out.says == "yes" and not words.any(func(w: String) -> bool: return _words.yes.has(w) and not TWO_WAYS.has(w)):
+	if out.says == "yes" and (TWO_WAYS.has(words[0]) or not words.any(func(w: String) -> bool: return _words.yes.has(w) and not TWO_WAYS.has(w))):
 		for w in words:
 			if TWO_WAYS.has(w):
 				out.two_ways = w
