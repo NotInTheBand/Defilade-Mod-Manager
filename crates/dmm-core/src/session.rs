@@ -45,6 +45,9 @@ const SEEN: &str = "seen";
 /// How long Steam gets before it can be asked again.
 const ASK_AGAIN: Duration = Duration::from_secs(15);
 /// Tells the guard that the person ended the game with the Stop button.
+/// How the error begins if `play` stopped because of the saves. The window then offers to start
+/// without a copy.
+pub const NOT_COPIED: &str = "Your saves weren't copied.";
 const STOPPED: &str = "dmm-stopped";
 /// How long the system gets to end the game.
 const STOP_LIMIT: Duration = Duration::from_secs(10);
@@ -294,10 +297,11 @@ fn restore(game: &Game) -> Result<()> {
 }
 
 /// Starts the game, with mods if DefiladeSE is installed. `spawn_guard` starts a process
-/// that calls `guard`; `launch` asks Steam to start the game. Returns what
-/// the copy of the saves doesn't have.
+/// that calls `guard`; `launch` asks Steam to start the game. The saves
+/// are copied first if `copy` says so. Returns what that copy doesn't have.
 pub fn play(
     game: &Game,
+    copy: bool,
     spawn_guard: impl FnOnce() -> Result<()>,
     launch: impl FnOnce() -> Result<()>,
 ) -> Result<LeftOut> {
@@ -314,7 +318,11 @@ pub fn play(
         return launch().map(|()| LeftOut::default());
     }
     // First, so that a full disk stops this before anything else has changed.
-    let left_out = saves::keep(game)?;
+    let left_out = if copy {
+        copy_saves(game)?
+    } else {
+        LeftOut::default()
+    };
     // Takes in a loader installed by hand. If the original is missing, mods still work.
     let _ = extender::disarm(game, true);
     let _ = take_stopped(game);
@@ -329,6 +337,19 @@ pub fn play(
         let _ = restore(game);
     }
     started.map(|()| left_out)
+}
+
+/// Something like a virus scanner can lock a file for a moment, so this tries more than once.
+fn copy_saves(game: &Game) -> Result<LeftOut> {
+    let mut kept = saves::keep(game);
+    for _ in 0..2 {
+        if kept.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(400));
+        kept = saves::keep(game);
+    }
+    kept.map_err(|e| format!("{NOT_COPIED} {e}"))
 }
 
 /// Waits for the game to start and close again, then makes it vanilla. `accepted` is the file
@@ -423,6 +444,11 @@ pub fn guard(
     }
     let mut changed = Vec::new();
     let mut put_back = || {
+        // On a drive that is gone, or being moved. Writing would make a second folder with only
+        // these files, and the real one would keep its mods.
+        if !game.dir.is_dir() {
+            return Err("Defilade's folder is gone".into());
+        }
         let mut before = before.borrow_mut();
         if let Some(before) = before.as_mut() {
             before.repair_library(&game, &mut changed)?;
@@ -540,6 +566,7 @@ mod tests {
         fs::write(t.path().join(DLL), "game v2").unwrap();
         play(
             &g,
+            true,
             || Ok(()),
             || {
                 assert_eq!(live(&g), LOADER);
@@ -581,9 +608,9 @@ mod tests {
     fn goes_back_to_vanilla_when_starting_fails() {
         let t = tempfile::tempdir().unwrap();
         let g = by_hand(t.path());
-        assert!(play(&g, || Err("no guard".into()), || Ok(())).is_err());
+        assert!(play(&g, true, || Err("no guard".into()), || Ok(())).is_err());
         assert_eq!(live(&g), "game");
-        assert!(play(&g, || Ok(()), || Err("no Steam".into())).is_err());
+        assert!(play(&g, true, || Ok(()), || Err("no Steam".into())).is_err());
         assert_eq!(live(&g), "game");
         assert!(!guarded(&g));
     }
@@ -592,7 +619,7 @@ mod tests {
     fn recovers_after_the_guard_was_cut_short() {
         let t = tempfile::tempdir().unwrap();
         let g = by_hand(t.path());
-        play(&g, || Ok(()), || Ok(())).unwrap();
+        play(&g, true, || Ok(()), || Ok(())).unwrap();
         // No process has this id.
         fs::write(marker(&g).unwrap(), "4294967290").unwrap();
         assert!(!guarded(&g));
@@ -614,7 +641,7 @@ mod tests {
         {
             let g = by_hand(&t.path().join(name).join("game"));
             restore(&g).unwrap();
-            play(&g, || Ok(()), || Ok(())).unwrap();
+            play(&g, true, || Ok(()), || Ok(())).unwrap();
             // A real process, because each system has its own way of naming them.
             let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
             let program = t.path().join(name).join(file);
@@ -665,7 +692,7 @@ mod tests {
         restore(&by_hand(t.path())).unwrap();
         fs::write(t.path().join(DLL), "other mod -> libsentry_orig").unwrap();
         restore(&g).unwrap();
-        assert!(play(&g, || Ok(()), || Ok(())).is_err());
+        assert!(play(&g, true, || Ok(()), || Ok(())).is_err());
         assert_eq!(live(&g), "other mod -> libsentry_orig");
     }
 
@@ -680,7 +707,7 @@ mod tests {
             fs::write(&save, "spoiled by a mod").unwrap();
             Ok(())
         };
-        play(&g, || Ok(()), launch).unwrap();
+        play(&g, true, || Ok(()), launch).unwrap();
         // The game counts as starting until the guard is done.
         let v = saves::view(&g).unwrap();
         let undo = || saves::restore(&g, &v.copies[0].id, &[saves::Kind::Campaign], &v.seen);
@@ -726,6 +753,7 @@ mod tests {
 
         play(
             &g,
+            true,
             || Ok(()),
             || {
                 assert_eq!(
@@ -744,7 +772,7 @@ mod tests {
             ("game v2", false)
         );
 
-        assert!(play(&g, || Ok(()), || Err("no Steam".into())).is_err());
+        assert!(play(&g, true, || Ok(()), || Err("no Steam".into())).is_err());
         assert_eq!(
             (read(&live).as_str(), original.exists()),
             ("game v2", false)
@@ -841,6 +869,7 @@ mod tests {
         let begun = Instant::now();
         play(
             &g,
+            true,
             || {
                 let dir = g.dir.clone();
                 std::thread::spawn(move || guard(&dir, None, None, None));
@@ -886,14 +915,14 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let g = by_hand(t.path());
         assert!(stop(&g).is_err());
-        play(&g, || Ok(()), || Ok(())).unwrap();
+        play(&g, true, || Ok(()), || Ok(())).unwrap();
         // Marked by this test, but there is no game to end.
         assert!(stop(&g).is_err() && !take_stopped(&g));
 
         // A stop that the guard never got to see mustn't count for the next game.
         restore(&g).unwrap();
         fs::write(extender::folder(&g).unwrap().join(STOPPED), "").unwrap();
-        play(&g, || Ok(()), || Ok(())).unwrap();
+        play(&g, true, || Ok(()), || Ok(())).unwrap();
         assert!(!take_stopped(&g));
     }
 }

@@ -10,7 +10,7 @@
 
 use crate::{
     ctx,
-    files::replace,
+    files::{replace, replace_through},
     game::Game,
     is_damaged,
     mods::{self, Mod},
@@ -26,6 +26,7 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
+const SAVE: &str = "Could not save your presets";
 const LONGEST_NAME: usize = 60;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -278,12 +279,27 @@ impl Presets {
         })
     }
 
+    /// Fails if the presets can't be saved right now, such as on a full disk. Asked before any mod
+    /// moves, or the mods of one preset would end up under the name of another.
+    pub fn can_save(&self, file: &Path) -> Result<()> {
+        match fs::read(file) {
+            Ok(bytes) => {
+                let tmp = file.with_extension("json.tmp");
+                ctx(
+                    replace_through(tmp, file, |out| out.write_all(&bytes)),
+                    SAVE,
+                )
+            }
+            Err(_) => self.save_to(file),
+        }
+    }
+
     fn save_to(&self, file: &Path) -> Result<()> {
         let json = serde_json::to_value(self).map_err(|e| e.to_string())?;
         if let Some(dir) = file.parent() {
-            ctx(fs::create_dir_all(dir), "Could not save your presets")?;
+            ctx(fs::create_dir_all(dir), SAVE)?;
         }
-        write_json(file, &json, "Could not save your presets")
+        write_json(file, &json, SAVE)
     }
 
     pub fn view(&self, mods: &[Mod]) -> View {
@@ -1230,6 +1246,7 @@ mod tests {
         // Something is in the way, so the presets can't be saved.
         let block = crate::files::tests::block(&t.path().join("presets.json.tmp"));
         let mut p = read();
+        assert!(p.can_save(&file).is_err());
         p.switch("Hard", &g).unwrap();
         assert!(p.write(&file, &g).is_err());
         assert_eq!(size(), 2);
