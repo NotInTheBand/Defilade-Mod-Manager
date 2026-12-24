@@ -65,7 +65,16 @@ fn mark(game: &Game) -> Result<()> {
 
 fn mark_as(game: &Game, text: &str) -> Result<()> {
     let path = marker(game).ok_or("DefiladeSE isn't installed")?;
-    ctx(write_mark(&path, text), "Could not start a modded game")
+    let mut written = write_mark(&path, text);
+    // A virus scanner or another guard can be at it for a moment.
+    for _ in 0..5 {
+        if written.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        written = write_mark(&path, text);
+    }
+    ctx(written, "Could not start a modded game")
 }
 
 /// Whatever else is at this name makes way.

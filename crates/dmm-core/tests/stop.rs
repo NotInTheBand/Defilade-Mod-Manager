@@ -86,7 +86,7 @@ fn stops_a_running_game_and_says_so() {
     fs::remove_file(&mark).unwrap();
     fs::create_dir_all(mark.join("x")).unwrap();
     let mut second = Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "guards_too"])
+        .args(["--ignored", "--exact", "--nocapture", "guards_too"])
         .env("DMM_TEST_GAME", &dir)
         .stdout(Stdio::null())
         .spawn()
