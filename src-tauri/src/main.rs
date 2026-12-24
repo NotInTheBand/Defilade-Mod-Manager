@@ -403,9 +403,9 @@ fn start_over(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
 /// The first time there are mods, they become the first preset.
 fn view_presets(app: &AppHandle, game: &Game, mods: &[Mod]) -> Result<presets::View> {
     let file = config_dir(app)?.join(PRESETS);
-    let presets = Presets::read(&file, mods)?;
+    let mut presets = Presets::read(&file, mods)?;
     if !file.exists() && mods.iter().any(|m| m.problem.is_none()) {
-        presets.write(&file)?;
+        presets.write(&file, game)?;
     }
     let mut view = presets.view(mods);
     view.edited |= presets.settings_changed(mods, game);
@@ -1252,7 +1252,7 @@ fn change_presets(
     let mods = mods::list(game);
     let mut presets = Presets::read(&file, &mods)?;
     action(&mut presets, &mods)?;
-    presets.write(&file)
+    presets.write(&file, game)
 }
 
 #[tauri::command(async)]

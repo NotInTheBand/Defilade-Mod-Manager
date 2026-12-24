@@ -55,6 +55,7 @@ Only versions that players could download are listed, newest first. The manager 
 - "I trust this mod" counts only for what the manager showed you. If the mod changed since then, you get to look again first. Your mods are also checked again after each game.
 - Developer mode is stricter about never running a script while it checks it.
 - Fixed: a mod with a huge script or an endless setting name could freeze the manager or bury its window.
+- Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
 
 ## 0.6.0 (2026-12-22)
 
