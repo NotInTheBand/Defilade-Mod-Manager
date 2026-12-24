@@ -71,6 +71,7 @@ func _process(_seconds: float) -> void:
 		if line.problem != "" and _told == "":
 			_told = line.problem
 			_api.log_warn("Can't ask about mods in lobbies: this version of the game has no " + _told)
+			say_out_of_step(_api)
 		if _page != null:
 			_page.look(false)
 		return
@@ -108,6 +109,15 @@ func _menu_key() -> int:
 	var se = _api.get_se()
 	var config = se.get("config") if is_instance_valid(se) else null
 	return int(config.get("menu_hotkey", KEY_F9)) if config is Dictionary else KEY_F9
+
+
+## An update of the game or of DefiladeSE took away something that the question in lobbies needs. The
+## others only see a player without the manager then, so this player has to hear why. Not at once,
+## because the game is still showing its first pictures.
+static func say_out_of_step(api, after := 6.0) -> void:
+	if DisplayServer.get_name() != "headless":
+		Engine.get_main_loop().create_timer(after).timeout.connect(func() -> void:
+			api.notify("Your mods can't be agreed on in lobbies with this version of Defilade or DefiladeSE. Look for updates of DefiladeSE and the mod manager. Until then, mods hold back online as always.", "warn", 14.0))
 
 
 func _exit_tree() -> void:
