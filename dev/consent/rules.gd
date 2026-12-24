@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 88
+const ALL := 94
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -47,6 +47,7 @@ func _init() -> void:
 	another_lobby()
 	at_random()
 	a_mod_goes_and_comes_back()
+	somebody_restarts()
 	# A mistake in here ends a test early without a word.
 	if done != ALL:
 		failed += 1
@@ -543,3 +544,33 @@ func a_mod_goes_and_comes_back() -> void:
 	pcs[5].set_mods([mod("tanks"), mod("snow")])
 	run(3)
 	ok("it says what is new", all_say("wait") and pcs[3].news() == {"mods": ["Snow"], "changed": [], "gone": []})
+
+func somebody_restarts() -> void:
+	start([5, 3, 9], {5: [mod("tanks")], 3: [], 9: []})
+	run(2)
+	for p in [5, 3, 9]:
+		says(p, true)
+	go(9)
+	run(1)
+	ok("somebody who just leaves isn't expected back", pcs[5].away().is_empty())
+	pcs[3].going_to_restart()
+	run(0.7)
+	go(3)
+	run(1)
+	ok("the others hear that somebody is restarting", pcs[5].away() == [{"id": 3, "name": "Player 3"}] and pcs[5].others().is_empty())
+	come(3, [])
+	run(3)
+	ok("until they are back. Then only they are asked", pcs[5].away().is_empty() and pcs[5].mine() == true and pcs[3].asks_me() and not pcs[5].asks_me())
+	says(3, true)
+	ok("and everybody agrees again", all_say("yes"))
+	pcs[3].going_to_restart()
+	run(0.7)
+	go(3)
+	run(290)
+	var still: int = pcs[5].away().size()
+	run(20)
+	ok("nobody is expected for ever", still == 1 and pcs[5].away().is_empty())
+	pcs[5].going_to_restart()
+	steam.lobby = 78
+	run(1)
+	ok("another lobby knows nothing of it", pcs[5].away().is_empty())

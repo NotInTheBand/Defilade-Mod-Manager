@@ -23,6 +23,8 @@ const MOST_MODS := 500
 const LONGEST := 80
 const LONGEST_ID := 100
 const ROWS := 12
+# So long the others' games get to hear that this player is coming back.
+const NOTICE := 0.7
 
 var _api
 var _se
@@ -76,8 +78,9 @@ func _process(_delta: float) -> void:
 	var why := "The match has begun, so Defilade stays open." if here.match else ""
 	_write(LEFT, JSON.stringify({"number": number, "problem": why}))
 	if why == "":
-		# As its own Quit button does.
-		get_tree().quit()
+		_asking.consent.going_to_restart()
+		# As the game's own Quit button does.
+		get_tree().create_timer(NOTICE).timeout.connect(get_tree().quit)
 
 # ---- Coming back after a restart ----
 

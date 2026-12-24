@@ -201,6 +201,20 @@ func run() -> void:
 	QUICK.room = false
 	await wait(1)
 	ok("marks are there", link.data[ME].dmm == "2")
+	theirs.going_to_restart()
+	await wait(0.7)
+	lobby.members.erase(ANA)
+	lobby.members.erase(WORF)
+	link.data.erase(ANA)
+	lobby.owner_id = ME
+	theirs = null
+	await wait(0.6)
+	ok("alone, but it says who will be back", not page.is_open() and page._chip.visible and page._chip.text == "Ana is restarting to change mods")
+	await picture("10-restarting")
+	await click(page._chip)
+	await wait(0.3)
+	ok("also among the people", page.is_open() and page._who.get_child_count() == 2)
+	await picture("11-restarting-open")
 	asking.free()
 	ok("and taken away when the mod is unloaded", link.data[ME].values().all(func(t): return t == ""))
 
