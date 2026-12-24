@@ -66,6 +66,7 @@ const ELSEWHERE := "it runs in the battle's own process"
 const AT_HOST := "it runs on the host's PC"
 ## How long a pause has to last before anybody is told. Somebody whose game crashed is often back in a blink.
 const PAUSE_MS := 1500
+const STOOD_MS := 1000
 
 var _api
 var _se: Node
@@ -111,6 +112,9 @@ var _paused := ""
 var _role := OFF
 var _seen_players := ""
 var _waiting_since := 0
+var _last_look := 0
+var _word_at := 0.0                  # in the battle: when the newest word was written, and when it came
+var _word_came := -1
 var _next_tick := 0
 var _next_write := 0
 var _next_list := 0
@@ -349,6 +353,10 @@ func _process(_delta: float) -> void:
 	_look(now)
 
 func _look(now: int) -> void:
+	# While the window stood still (it loaded a map, or somebody held its frame) nobody was waited for.
+	if _last_look > 0 and now - _last_look > STOOD_MS:
+		_waiting_since += now - _last_look
+	_last_look = now
 	_next_tick = now + TICK_MS
 	_role = _value(NET, "role") if _value(NET, "role") is int else OFF
 	if now >= _next_list:
@@ -626,7 +634,13 @@ func _as_battle() -> void:
 	var file := word_file(str(solo.get("nonce"))) if _alive(solo) else ""
 	var word := _read(file) if file != "" else {}
 	var at = word.get("at")
-	if word.get("format") != float(FORMAT) or not at is float or absf(Time.get_unix_time_from_system() - at) > OLD_WORD or not word.get("on") is Array or not word.get("people") is float:
+	# Once words come in, only that counts and not the clock, which can be set in the middle of a battle.
+	if at is float and at != _word_at:
+		if _word_at != 0.0 or absf(Time.get_unix_time_from_system() - at) <= OLD_WORD:
+			_word_came = Time.get_ticks_msec()
+		_word_at = at
+	var fresh: bool = _word_came >= 0 and Time.get_ticks_msec() - _word_came <= OLD_WORD * 1000
+	if word.get("format") != float(FORMAT) or not at is float or not fresh or not word.get("on") is Array or not word.get("people") is float:
 		_word = {}
 		_settle("wait", "Waiting for this battle's window.")
 		return

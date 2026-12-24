@@ -609,7 +609,7 @@ func _look_at_chat() -> void:
 	if _asker == line.me():
 		if running and _chat.is_empty():
 			for id in _from_chat:
-				if _known.has(_from_chat[id].code) and _way(id) == "chat":
+				if _people.has(id) and _known.has(_from_chat[id].code) and _way(id) == "chat":
 					_remember(_chat.get_or_add(id, []), _from_chat[id].said, _from_chat[id].code, {})
 		return
 	var text: String = line.mark_of(_asker, CHAT) if _asker != 0 else ""

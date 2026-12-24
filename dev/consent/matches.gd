@@ -117,6 +117,8 @@ var steam := {}
 var pcs := {}
 var kept := {}                       # what each PC has in its folder for temporary files
 var splits := false
+var frozen := {}                     # id -> until when this PC's window stands still
+var clock_change := 0.0              # somebody, or Windows, sets the clock
 var slowest := 0.0                   # how late a PC may hear of the others
 var failed := 0
 var done := 0
@@ -166,7 +168,7 @@ func _init() -> void:
 # The clock that main.gd gets.
 func ms() -> int: return int(Clock.now * 1000)
 func frame() -> int: return Clock.frame
-func unix() -> float: return 1.7e9 + Clock.now
+func unix() -> float: return 1.7e9 + Clock.now + clock_change
 
 func _script(text: String) -> GDScript:
 	var made := GDScript.new()
@@ -203,6 +205,8 @@ func stop() -> void:
 	pcs = {}
 	kept = {}
 	Line.past = []
+	frozen = {}
+	clock_change = 0.0
 
 func _end(game: Game) -> void:
 	if game != null:
@@ -299,12 +303,16 @@ func tick() -> void:
 		if Line.past.size() > slowest / STEP + 20:
 			Line.past.pop_front()
 	for id in pcs:
-		pcs[id].consent.tick(Clock.now)
+		if not _stands_still(id):
+			pcs[id].consent.tick(Clock.now)
 	for id in pcs:
 		for game in [pcs[id].window, pcs[id].battle]:
-			if game != null:
+			if game != null and (game.child or not _stands_still(id)):
 				game.loader.online = game.online()
 				game.main._process(STEP)
+
+func _stands_still(id: int) -> bool:
+	return Clock.now < frozen.get(id, 0.0)
 
 func all_agree(yes := true) -> void:
 	run(1.5)
@@ -688,6 +696,36 @@ var doubt := false
 var wrong := {}
 var seen := {"on": 0, "calm": 0, "matches": 0}
 
+# A window can stand still for long: it loads a map, or somebody holds its frame with the mouse.
+func test_a_window_stands_still() -> void:
+	for who in [1, 2]:
+		start({1: [mod("maps"), mod("rules", "host")], 2: [mod("maps")], 3: [mod("maps")]})
+		all_agree()
+		match_of()
+		frozen[who] = Clock.now + 30.0
+		run(29.5)
+		come(4, [mod("maps")])
+		run(2.0)
+		ok("%d stood still, and mods pause for somebody who came in meanwhile" % who, not on("maps", 1) and not on("maps", 2) and not on("maps", 3))
+		go(4)
+		run(2.0)
+		ok("%d stood still, and once they have gone everybody goes on" % who, on("maps", 1) and on("maps", 2) and on("maps", 3) and on_in_battle("rules"))
+		over()
+
+# Windows sets the clock right by itself, also in the middle of a battle.
+func test_the_clock_is_set() -> void:
+	for change in [300.0, -300.0]:
+		start({1: [mod("maps"), mod("rules", "host")], 2: [mod("maps")]})
+		all_agree()
+		match_of()
+		clock_change = change
+		var always := on_in_battle("rules")
+		for n in 100:
+			tick()
+			always = always and on_in_battle("rules") and on("maps", 1) and on("maps", 2)
+		ok("the clock is set by %d seconds, and nothing goes off" % change, always)
+		over()
+
 func test_evenings() -> void:
 	wrong = {}
 	seen = {"on": 0, "calm": 0, "matches": 0}
@@ -716,7 +754,7 @@ func _evening(number: int) -> void:
 	start({1: some.call(), 2: some.call(), 3: some.call()})
 	for turn in 60:
 		quiet = 0.0
-		var what := randi() % 16
+		var what := randi() % 18
 		var who: int = steam.people.keys().pick_random()
 		match what:
 			0, 1:
@@ -732,11 +770,14 @@ func _evening(number: int) -> void:
 						break
 			2, 3:
 				if steam.people.size() > 1 and (pcs.size() > 1 or not pcs.has(who)):
-					before_crash[who] = {"crashed": in_match, "yes": said_yes.get(who, []), "mods": pcs[who].mods if pcs.has(who) else null}
+					# One that hangs hasn't noticed the end of the match.
+					before_crash[who] = {"crashed": in_match or _stands_still(who), "yes": said_yes.get(who, []), "mods": pcs[who].mods if pcs.has(who) else null}
 					said_yes.erase(who)
 					var ran: bool = in_match and steam.host == who
 					go(who)
 					if ran:
+						run([0.0, 0.5, 3.0].pick_random())
+						steam.phase = "open" # as soon as the new owner is back at the menu
 						_ended()
 			4:
 				if pcs.has(who) and pcs[who].consent.question != "" and pcs[who].consent.answer(false, pcs[who].consent.question):
@@ -776,6 +817,13 @@ func _evening(number: int) -> void:
 						_reload(pcs[who], pcs[who].mods)
 					else:
 						_reload(pcs[who], some.call())
+			16:
+				# Longer than a few seconds nobody can tell it from a program that hangs.
+				frozen[who] = Clock.now + randf() * 25.0
+				if randi() % 2 == 0:
+					run(frozen[who] - Clock.now)
+			17:
+				clock_change += randf_range(-200, 200)
 			_:
 				run(1.5)
 				_all_who_are_asked()
@@ -825,6 +873,9 @@ func _wrong(what: String, where: Array) -> void:
 	wrong.get_or_add(what, []).append(where)
 
 func _look_around(number: int, turn: int) -> void:
+	for id in frozen:
+		if _stands_still(id):
+			quiet = 0.0
 	if quiet < 0.3 + 3.0 * slowest:
 		return
 	var at := [number, turn, snappedf(quiet, 0.01), steam.people.keys(), "host %d" % steam.host]
