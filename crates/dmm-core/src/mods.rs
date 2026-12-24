@@ -91,7 +91,17 @@ pub(crate) fn word(value: &Value) -> String {
 }
 
 pub(crate) fn works_in_both(json: &Value) -> bool {
-    word(&json[BATTLE_PROCESS]) == "works"
+    both(&json[BATTLE_PROCESS]) == Some(true)
+}
+
+/// Whether a mod works in both processes, as its author or the player put it. Nothing if they
+/// didn't say.
+pub(crate) fn both(said: &Value) -> Option<bool> {
+    match word(said).as_str() {
+        "works" => Some(true),
+        "one" => Some(false),
+        _ => None,
+    }
 }
 
 pub(crate) fn read_json(path: &Path) -> Result<Value> {

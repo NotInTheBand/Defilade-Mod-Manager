@@ -6,7 +6,7 @@
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
 // lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
 // lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
-// marks (a development build with single player mods), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
+// tags (how mods are limited), agreed (the same in a development build with mods in agreed lobbies), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state");
@@ -224,13 +224,26 @@ let damaged = state === "damaged";
 const commands = {
   start_over: () => { damaged = false; return ["presets.damaged.json"]; },
   check_files: () => mods.map((m) => ({ root: m.root, entry: m.entry, active_folder: m.active_folder, findings: findings[m.entry] ?? [], trusted: trusted.has(m.entry) || !(findings[m.entry] ?? []).some((f) => f.asks) })),
-  mod_marks: () => {
-    if (state !== "marks") throw "Command mod_marks not found";
-    const single = { look: "single", label: "Single player", text: "This mod holds back all or part of itself in online matches. In lobbies the mod manager finds appropriate, it will allow hosting it in multiplayer." };
-    const unknown = { look: "unknown", label: "Single player?", text: "The manager can't tell whether this mod is single player, because the manager can't look inside all of its files: winter.pck is packed." };
-    const direct = { ...single, text: "This mod holds back all or part of itself in online matches. The mod manager can't allow it in multiplayer, because the mod looks at the connection itself." };
-    const looks = { sight: single, tunnel: direct, night: single, drone: single, winter: unknown, maps: unknown };
-    return mods.filter((m) => looks[m.id]).map((m) => ({ ...keyFrom(m), ...looks[m.id] }));
+  mod_tags: () => {
+    // As in tags.rs. The state agreed adds what src-tauri/src/lobby/marks.rs says in development builds.
+    if (!["tags", "agreed"].includes(state)) return [];
+    const online = (label, text, more = null, sure = true, listed = true) => ({ about: "online", label, text, more: state === "agreed" ? more : null, sure, listed });
+    const battle = (label, text, more = null, sure = true, listed = true) => ({ about: "battle", label, text, more, sure, listed });
+    const agreed = { title: "Can be lifted if everyone agrees", text: "In a lobby where every player says yes, the manager lets this mod run in full.", open: true };
+    const stays = { title: "Stays, even if everyone agrees", text: "The mod looks at the connection itself, so the manager can't change what it does.", open: false };
+    const f9 = { title: "You can override this", text: "In DefiladeSE's F9 menu, under Mods & Settings, set the mod's Battle Process to Two Processes. Parts of the mod may then not work.", open: true };
+    const limited = (more) => online("Limited online", "This mod checks whether a match is online. Mods do that to switch off all or part of themselves there, so it may do less than in single player.", more);
+    const quiet = online("Online: not known", "Its author hasn't said how it behaves in online matches, and the manager found no sign that it holds back there. That doesn't mean it works online.", null, false, false);
+    const one = battle("One process", "While this mod is on, all your solo battles run in one process, because its author says it needs that. Big battles can run less smoothly.", f9);
+    const unsaid = battle("One process", "While this mod is on, all your solo battles run in one process, because its author hasn't said whether it works with two. Big battles can run less smoothly.", f9, false);
+    const two = battle("Two processes", "Its author says it also works when Defilade runs a solo battle in a process of its own, which makes big battles smoother.", null, true, false);
+    const by = {
+      sight: [limited(agreed), unsaid], drone: [online("Needed by everyone", "Online, it works only if every player has the same version."), two], names: [online("Visual", "Only changes the picture on the PC that has it."), two],
+      radio: [quiet, unsaid], tunnel: [limited(stays), one], night: [online("Host only", "Online, only the PC that hosts the match needs it."), unsaid],
+      winter: [online("Online: not known", "The manager can't tell whether this mod holds back in online matches, because it can't look inside all of its files: winter.pck is packed.", null, false), two],
+      maps: [online("Not for online", "Its author keeps it out of online matches.", { ...stays, text: "Its author or its licence doesn't want that." }), one],
+    };
+    return mods.filter((m) => by[m.id]).map((m) => ({ ...keyFrom(m), tags: by[m.id] }));
   },
   trust_mod: ({ key }) => { trusted.add(key.entry); },
   load: () => {

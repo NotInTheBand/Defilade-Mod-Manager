@@ -181,11 +181,25 @@ func run() -> void:
 
 	await click(page._chip)
 	lobby.state = "starting"
-	await wait(0.4)
-	ok("it goes away when the match starts", not page.is_open() and not page._chip.visible)
+	await wait(0.9)
+	ok("it stays while the game counts down, and says so", page.is_open() and page._news.visible and page._news.text.contains("starting"))
+	await click(page._no)
+	ok("so a yes can still be taken back", asking.consent.mine() == false and not page.is_open())
+	await click(page._chip)
+	asking._open_until -= 10.0
+	await wait(0.3)
+	ok("but not while the game loads", not page.is_open() and not page._chip.visible)
+	lobby.state = "open"
+	await wait(0.6)
+	ok("a match that was called off after all: the answer holds", page._chip.visible and asking.consent.mine() == false)
+	await click(page._chip)
+	await wait(0.9)
+	await click(page._yes)
+	await click(page._chip)
 	lobby.state = "playing"
 	api.in_match = true
 	await wait(0.6)
+	ok("it goes away when the match runs", not page.is_open() and not page._chip.visible)
 	lobby.state = "open"
 	api.in_match = false
 	theirs.set_mods(range(24).map(func(n): return mod("m%d" % n, "A mod with quite a long name, as some of them have, number %d" % n, "1.%d" % n, ["host", "visual", "", "everyone"][n % 4], 1)))

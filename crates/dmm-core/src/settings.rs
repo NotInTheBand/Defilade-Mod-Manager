@@ -278,32 +278,46 @@ pub struct SoloBattles {
     pub unsaid: Vec<String>,
 }
 
-/// Nothing if DefiladeSE is older or its version can't be read. Then the old switch counts.
-pub fn solo_battles(game: &Game, mods: &[Mod]) -> Option<SoloBattles> {
-    let version = extender::version(game)?;
-    let mut parts = version.split('.').map(|p| p.parse::<u32>().ok());
-    if (parts.next()??, parts.next()??) < (1, 3) {
-        return None;
-    }
-    let config = game.loader_config.as_ref().and_then(|p| read_json(p).ok());
-    let config = config.unwrap_or_default();
-    let choice = match config.get(mods::BATTLE_PROCESS) {
-        Some(saved) => {
-            serde_json::from_value(json!(mods::word(saved))).unwrap_or(BattleProcess::Auto)
+/// What DefiladeSE's settings say about solo battles.
+pub(crate) struct Battles {
+    pub choice: BattleProcess,
+    mods: Value,
+}
+
+impl Battles {
+    /// Nothing if DefiladeSE is older or its version can't be read. Then the old switch counts.
+    pub fn read(game: &Game) -> Option<Battles> {
+        let version = extender::version(game)?;
+        let mut parts = version.split('.').map(|p| p.parse::<u32>().ok());
+        if (parts.next()??, parts.next()??) < (1, 3) {
+            return None;
         }
-        // DefiladeSE takes over the old switch this way.
-        None if config[Switch::SingleProcessSp.key()] == false => BattleProcess::Two,
-        None => BattleProcess::Auto,
-    };
-    // What the player chose for a mod in the F9 menu counts more than its author's word.
-    let works = |m: &Mod| match mods::word(&config["battle_process_mods"][&m.id]).as_str() {
-        "works" => true,
-        "one" => false,
-        _ => m.both_processes,
-    };
+        let config = game.loader_config.as_ref().and_then(|p| read_json(p).ok());
+        let config = config.unwrap_or_default();
+        let choice = match &config[mods::BATTLE_PROCESS] {
+            // DefiladeSE takes over the old switch this way.
+            Value::Null if config[Switch::SingleProcessSp.key()] == false => BattleProcess::Two,
+            saved => {
+                serde_json::from_value(json!(mods::word(saved))).unwrap_or(BattleProcess::Auto)
+            }
+        };
+        let mods = config["battle_process_mods"].clone();
+        Some(Battles { choice, mods })
+    }
+
+    /// What the player chose for a mod in the F9 menu. It counts more than its author's word.
+    pub fn chosen(&self, id: &str) -> Option<bool> {
+        mods::both(&self.mods[id])
+    }
+}
+
+/// Nothing before DefiladeSE 1.3.0, as in `Battles::read`.
+pub fn solo_battles(game: &Game, mods: &[Mod]) -> Option<SoloBattles> {
+    let battles = Battles::read(game)?;
+    let works = |m: &Mod| battles.chosen(&m.id).unwrap_or(m.both_processes);
     let unsaid = mods.iter().filter(|m| m.enabled && !works(m));
     Some(SoloBattles {
-        choice,
+        choice: battles.choice,
         unsaid: unsaid.map(|m| m.name.clone()).collect(),
     })
 }

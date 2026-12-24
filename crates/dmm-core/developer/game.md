@@ -48,6 +48,7 @@ to what you need:
 | Make a mod faster, or measure it | [Big battles](#big-battles), [What things cost](#what-things-cost) |
 | Know when your code runs | [How a battle runs](#how-a-battle-runs), [One step and one frame](#one-step-and-one-frame) |
 | Know whether it works online | [Online games](#online-games), [A battle can run in a second process](#a-battle-can-run-in-a-second-process) |
+| Tell players how your mod is limited | [What mod.json tells players](#what-modjson-tells-players) |
 | Find a name that isn't here | [Where things are](#where-things-are), [Finding out more](#finding-out-more) |
 
 Everything in order: [The short version](#the-short-version), [The engine](#the-engine),
@@ -60,6 +61,7 @@ Everything in order: [The short version](#the-short-version), [The engine](#the-
 [Effects and sound](#effects-and-sound), [Camera and panels](#camera-and-panels), [Text and speech](#text-and-speech),
 [Files and text from others](#files-and-text-from-others), [Threads](#threads),
 [Big battles](#big-battles), [A battle can run in a second process](#a-battle-can-run-in-a-second-process), [Online games](#online-games),
+[What mod.json tells players](#what-modjson-tells-players),
 [Ways to change the game, safest first](#ways-to-change-the-game-safest-first), [Saved battles](#saved-battles),
 [What things cost](#what-things-cost), [What goes wrong most](#what-goes-wrong-most),
 [Finding out more](#finding-out-more), [Rules that keep players safe](#rules-that-keep-players-safe).
@@ -643,6 +645,24 @@ So `role` alone doesn't say whether a game is online.
   join later. A mod for looks or panels can stay on. A mod that changes the battle should do nothing.
 - To be sure, ask the game as well: if `role` isn't off, and `is_child` and `joined()` are both no, treat the game as
   online. The table in [A battle can run in a second process](#a-battle-can-run-in-a-second-process) shows why.
+
+## What mod.json tells players
+
+Two optional lines in `mod.json` say how a mod is limited. Defilade Mod Management shows them as tags beside the mod's name.
+Without them it says that nobody knows, so write them once you have tried it, and leave a line out if you haven't.
+
+| Line | Value | When it is true |
+| --- | --- | --- |
+| `"battle_process"` | `"works"` | You tried the mod in a solo battle with one process and with two |
+| | `"one"` | It needs the battle and the window in one process |
+| `"lobby_mods"` | `"visual"` | It only changes the picture on the PC that has it, and gives no advantage |
+| | `"host"` | In an online match, only the host needs it |
+| | `"everyone"` | In an online match, it works only if every player has the same version |
+| | `"never"` | It has to stay out of online matches |
+
+- `battle_process` is read by DefiladeSE 1.3.0 and newer. One mod that is on without `"works"` keeps all solo battles in one
+  process, unless the player decides otherwise in the F9 menu. **[mods]** That is a limit and no fault.
+- `lobby_mods` is read by the manager only. It switches nothing on or off, so keep asking `api.is_online_mp()`.
 
 ## Ways to change the game, safest first
 
