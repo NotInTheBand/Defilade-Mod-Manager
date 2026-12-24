@@ -4,7 +4,7 @@
 // `list` holds { id, name, version, page }, as it was when the window opened. `preset` is the name
 // of a preset kept for later, if the list was pasted while the game ran, and `made` says whether
 // that paste made it.
-const nothingToGet = () => ({ title: "", list: [], opened: new Set(), note: "", preset: "", made: false,
+const nothingToGet = () => ({ title: "", list: [], shown: [], opened: new Set(), note: "", preset: "", made: false,
   partly: new Set(), remains: new Set(),
   otherFiles: new Set(), // Ids of mods whose version is right and files aren't, if the game says so.
   stuck: new Set(), // Ids of mods that the game didn't let go.
@@ -27,6 +27,9 @@ function getMissing(title, list, preset = "", made = false) {
   getting = { ...nothingToGet(), title, list, preset, made };
   // The next list of the same lobby: what is known about the running game still holds.
   if (preset && before.preset) for (const what of ["opened", "partly", "remains", "closed"]) getting[what] = before[what];
+  // What needs doing comes first. It keeps its place afterwards, so nothing moves under the mouse.
+  const done = (i) => Boolean(copyOf(i)) && !isOther(i, copyOf(i));
+  getting.shown = [...list.filter((i) => !done(i)), ...list.filter(done)];
   showMissing();
   lookAtPages();
 }
@@ -196,9 +199,9 @@ function gameText() {
       : view.live_problem ? "Close Defilade to add downloads."
       : "Downloads can't be added to this game, because this window was closed since you pressed Play. You can add them once Defilade is closed."),
     closed.length && `${areFew(closed, "can't", "can't")} be downloaded any more. You can go on without ${closed.length === 1 ? "it" : "them"}, or ask the host to turn ${closed.length === 1 ? "it" : "them"} off.`,
-    other.length && "In a lobby, everybody needs the same version of a mod. Nexus Mods often keeps earlier ones under Old files on the mod's Files page.",
+    other.length && "In a lobby, everybody needs the same version of a mod. Earlier ones are often under Old files on its Files page.",
     there.length && `The other ${there.length === 1 ? "version" : "versions"} of ${named(there)} can go into the running game now, without a restart.`,
-    wrong.length && `${areFew(wrong, "is", "are")} on, but not as in the list. Download the right ${wrong.length === 1 ? "one" : "ones"} and add ${wrong.length === 1 ? "it" : "them"} here. Defilade then changes over without a restart.`,
+    wrong.length && `${areFew(wrong, "is", "are")} on, but not as in the list. Once you add the right ${wrong.length === 1 ? "one" : "ones"} here, Defilade changes over without a restart.`,
     closing.length && `${areFew(closing, "runs", "run")} already, so close Defilade before you add the right ${closing.length === 1 ? "one" : "ones"}.`,
     ready && !loadsOther() && `${count(ready, "mod")} can be loaded into the running game now.`,
     !left && !ready && !restart.length && !other.length && !there.length && "All of them are on in the running game. Go back to Defilade.",
@@ -206,7 +209,7 @@ function gameText() {
     mixed.length && `${areFew(mixed, "changes", "change")} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
     getting.remains.size && `${named([...getting.remains])} left something behind in the game. Restart before the match.`,
     // One thing after the other.
-    !canGet().length && !waitingFiles().length && extra.length && `You also have ${someOf(extra)} on, which ${extra.length === 1 ? "isn't" : "aren't"} on the list.`,
+    !canGet().length && lookedForAll() && !waitingFiles().length && extra.length && `You also have ${someOf(extra)} on, which ${extra.length === 1 ? "isn't" : "aren't"} on the list.`,
   ].filter(Boolean);
 }
 
@@ -245,7 +248,14 @@ async function takeOutOthers() {
 }
 
 // The next one whose page wasn't opened yet, or the first again.
-const nextToGet = () => canGet().find((i) => !getting.opened.has(i.id)) ?? canGet()[0];
+const nextToGet = () => {
+  const left = getting.shown.filter((i) => canGet().includes(i));
+  const wrong = getting.shown.find((i) => copyOf(i) && isOther(i, copyOf(i)) && !getting.closed.has(i.page) && !getting.opened.has(i.id) && !waitingFor(i));
+  // Those that are downloaded already come last.
+  return left.find((i) => !getting.opened.has(i.id) && !waitingFor(i)) ?? wrong ?? left.find((i) => !waitingFor(i)) ?? left[0];
+};
+// Everything has been looked for. Until then, a restart or taking mods out would only distract.
+const lookedForAll = () => [...canGet(), ...otherOn()].every((i) => getting.opened.has(i.id));
 const isInUse = () => view.presets?.list.find((p) => p.current)?.name === getting.preset;
 
 function listText() {
@@ -269,7 +279,7 @@ function drawMissing() {
   const files = waitingFiles();
   $("missing-title").textContent = plain(getting.title);
   $("missing-about").textContent = (live ? gameText() : listText()).map(plain).join("\n");
-  $("missing-list").replaceChildren(...getting.list.map(missingRow));
+  $("missing-list").replaceChildren(...getting.shown.map(missingRow));
   $("missing-note").textContent = plain(getting.note);
   // Another version of a mod can be added too.
   const lacks = getting.list.some((i) => !copyOf(i) || (isOther(i, copyOf(i)) && !(live && copyOf(i).enabled && !canSwap())));
@@ -282,11 +292,12 @@ function drawMissing() {
   $("missing-on").disabled = view.running && !live;
   $("missing-on").textContent = live ? `Load ${count(off, "mod")}${loadsOther() ? " anyway" : " into the game"}` : `Turn on ${count(off, "mod")}`;
   $("missing-on").classList.toggle("primary", !left && !files.length && !(live && loadsOther()));
-  $("missing-out").hidden = !live || !view.live || Boolean(view.live_problem) || Boolean(left) || Boolean(files.length) || !notListed().length;
+  $("missing-out").hidden = !live || !view.live || Boolean(view.live_problem) || Boolean(left) || Boolean(files.length) || !lookedForAll() || !notListed().length;
   $("missing-out").textContent = `Take out ${count(notListed().length, "mod")} not on the list`;
-  $("missing-next").hidden = !left;
-  if (left) $("missing-next").textContent = !nextToGet().page ? "Search Nexus Mods" : getting.opened.size ? "Open next page" : "Open first page";
-  $("missing-next").classList.toggle("primary", !files.length);
+  const next = nextToGet();
+  $("missing-next").hidden = !next;
+  if (next) $("missing-next").textContent = !next.page ? "Search Nexus Mods" : getting.opened.size ? "Open next page" : "Open first page";
+  $("missing-next").classList.toggle("primary", !files.length && !$("missing-on").matches(".primary:not([hidden])") && !$("missing-use").matches(".primary:not([hidden])"));
   $("missing-close").textContent = left ? "Later" : "Close";
   drawResume();
   dispatchEvent(new Event("missing-drawn"));

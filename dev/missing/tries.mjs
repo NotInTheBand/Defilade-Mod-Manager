@@ -120,7 +120,7 @@ const tries = {
   "another version that runs is changed over in the game": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
     await t.use();
-    t.is(await t.page.$eval("#missing-back", (b) => b.classList.contains("primary")), false);
+    await t.hidden("#missing-back");
     await t.arrive("winter@1.1.0");
     await t.has("#missing-found", "Add 1 download");
     await t.hidden("#missing-back");
@@ -158,7 +158,7 @@ const tries = {
     await t.use();
     await t.has("#missing-list", "with other files");
     await t.has("#missing-about", "without a restart");
-    t.is(await t.page.$eval("#missing-back", (b) => b.classList.contains("primary")), false);
+    await t.hidden("#missing-back");
     await t.picture("other-files");
   },
   "a page that is closed says so": async (t) => {

@@ -146,7 +146,7 @@ addEventListener("DOMContentLoaded", () => {
     const gone = Boolean(getting.preset) && where.back?.preset === getting.preset && (step === "left" || step === "again");
     const open = Boolean(getting.preset) && where.open;
     const toClose = open && ((left && !view.adding) || other);
-    const restart = open && !toClose && !waitingFiles().length && needed(); // One thing after the other.
+    const restart = open && !toClose && !waitingFiles().length && lookedForAll() && needed(); // One thing after the other.
     const shown = Boolean(toClose || restart || gone);
     row.hidden = !shown;
     row.style.cssText = shown ? "display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 13px" : "";
