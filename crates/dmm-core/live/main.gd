@@ -368,6 +368,11 @@ func _same_order() -> void:
 		return
 	_se.config["disabled_mods"] = list.duplicate()
 	list.append_array(late)
+	# From 1.3.0 on, DefiladeSE has read that list by now and goes by what it noted for each mod.
+	for id in late:
+		var record = _se.mods.get(id)
+		if record is Dictionary and record.get("status") == "pending":
+			record["status"] = "disabled"
 	_se.mods_changed.connect(_load_late.bind(late), CONNECT_ONE_SHOT)
 
 func _load_late(late: Array) -> void:

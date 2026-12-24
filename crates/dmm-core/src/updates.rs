@@ -21,9 +21,10 @@ const API: &str = "https://api.nexusmods.com/v2/graphql";
 const QUERY: &str =
     "{ modFiles(modId: 3, gameId: 11349) { name version category date sizeInBytes scannedV2 } }";
 
-/// The newest version when this app was built, and when it was uploaded.
-const KNOWN_VERSION: &str = "1.1.3";
-const KNOWN_DATE: i64 = 1_797_353_990;
+/// The newest version when this app was built, and when the later of its two files, for Windows and
+/// for Mac, was uploaded.
+const KNOWN_VERSION: &str = "1.3.0";
+const KNOWN_DATE: i64 = 1_798_042_623;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "state")]
@@ -334,16 +335,24 @@ mod tests {
         let (win, outdated) = (Build::Windows, Check::Outdated { published: later });
 
         // Installed by this app.
-        assert_eq!(judge(&old, "1.1.3", Some(20), win), Check::Current);
-        assert_eq!(judge(&new, "1.1.3", Some(20), win), outdated);
-        assert_eq!(judge(&new, "1.2", Some(40), win), Check::Current);
+        assert_eq!(judge(&old, "1.3.0", Some(20), win), Check::Current);
+        assert_eq!(judge(&new, "1.3.0", Some(20), win), outdated);
+        assert_eq!(judge(&new, "1.4", Some(40), win), Check::Current);
         // Installed by hand.
-        assert_eq!(judge(&old, "1.1.3", None, win), Check::Current);
-        assert_eq!(judge(&new, "1.1.3", None, win), outdated);
+        assert_eq!(judge(&old, "1.3.0", None, win), Check::Current);
+        assert_eq!(judge(&new, "1.3.0", None, win), outdated);
         assert_eq!(judge(&new, "1.0.9", None, win), outdated);
         assert_eq!(judge(&new, "1.10", None, win), Check::Unknown);
         // A Mac upload says nothing about Windows, and the other way round.
-        assert_eq!(judge(&old, "1.1.3", None, Build::Mac), Check::Current);
-        assert_eq!(judge(&new, "1.1.3", None, Build::Mac), Check::Unknown);
+        assert_eq!(judge(&old, "1.3.0", None, Build::Mac), Check::Current);
+        assert_eq!(judge(&new, "1.3.0", None, Build::Mac), Check::Unknown);
+        // The Mac file of 1.3.0 came some seconds before the one for Windows.
+        let mac = [upload(
+            "DefiladeSE MacOS Release",
+            "OPTIONAL",
+            KNOWN_DATE - 9,
+            "30",
+        )];
+        assert_eq!(judge(&mac, "1.3.0", None, Build::Mac), Check::Current);
     }
 }

@@ -247,6 +247,7 @@ It also tells you when Steam has updated Defilade since your last game with mods
 These are under Options. Change them while the game is closed.
 
 - **Let mods change solo battles** is on by default. Defilade normally runs solo battles in a second process, which would undo what mods change. DefiladeSE leaves online games as they are either way.
+- **Where solo battles run** takes the place of that switch from DefiladeSE 1.3.0 on. By default a solo battle runs in two processes if every mod that is on says it works that way, which keeps the picture smoother in big battles and needs a lot more memory. Otherwise it runs in one, and the manager lists the mods that don't say it. That is no fault of those mods: most were made before DefiladeSE asked.
 - **Show the Mods button in the game** is the small button DefiladeSE adds to the screen. F9 works without it.
 
 ### Put back saves

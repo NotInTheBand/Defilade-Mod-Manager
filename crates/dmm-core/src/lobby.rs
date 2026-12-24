@@ -114,7 +114,8 @@ pub(crate) fn is_ours(dir: &Path) -> bool {
         && PARTS
             .iter()
             .all(|(name, text)| fs::read_to_string(dir.join(name)).is_ok_and(|s| s == *text))
-        && read_json(&dir.join("mod.json")).is_ok_and(|m| m == manifest())
+        && read_json(&dir.join("mod.json"))
+            .is_ok_and(|m| crate::leftovers::same_manifest(&m, &manifest()))
 }
 
 /// The window asks for many things at a time, and none may write over what another one just wrote.
