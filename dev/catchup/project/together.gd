@@ -78,7 +78,6 @@ func _ready() -> void:
 	await _until(func(): return not asking._page.is_open())
 	_check("only one window at a time", window.is_open() and not asking._page.is_open())
 	_check("what a host needs alone isn't missing", window._wanted.map(func(m): return m[0]) == ["gore", "rain"])
-	window._copy.pressed.emit()
 	var text := DisplayServer.clipboard_get()
 	_check("the host's whole list is copied, in order", "\"Lobby of Ana\": 3 mods" in text and "1. More Tanks | 1.0 | tanks" in text and "3. Heavy Rain | 1.0 | rain | no link" in text)
 
@@ -91,8 +90,8 @@ func _ready() -> void:
 	await _until(func(): return not window._copy.visible)
 	_check("then all of them", "all of them" in window._say.text)
 	_check("the same files need no new yes", asking.consent.others()[0].agree == true and asking.consent.question == question)
-	window.close()
 	await _until(func(): return asking._page.is_open())
+	_check("the window closes by itself", not window.is_open())
 	_check("the pop-up is back and nobody said yes for this player", asking._page.is_open() and asking.consent.mine() == null)
 	asking.consent.answer(true, asking.consent.question)
 	_check("everybody agreed", asking.consent.state() == "yes")
