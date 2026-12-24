@@ -167,6 +167,7 @@ func _play(game: int) -> void:
 			1:
 				if pcs.size() > 2 and steam.phase == "open":
 					_go(steam.people.keys().pick_random())
+					_run(1)          # Nobody is back in no time.
 			2:
 				if steam.phase == "open":
 					_set_mods(pcs.keys().pick_random(), _some_mods())
@@ -186,6 +187,8 @@ func _answer() -> void:
 				# What the pop-up showed at that moment.
 				var last: Dictionary = consent._mine[-1]
 				agreed.get_or_add(id, []).append_array(last.asked.keys() + last.listed.keys())
+		if consent.question != "" and randi() % 15 == 0 and consent.answer(false, consent.question):
+			agreed.erase(id)         # Takes back every yes before it.
 		if consent.i_am_asker():
 			for p in consent.chat_people():
 				if consent.question != "" and consent.answer_of(p.id) == null:
