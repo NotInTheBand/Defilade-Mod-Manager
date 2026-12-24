@@ -28,7 +28,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
 - An answer ends with leaving, so whoever comes back is asked. A no takes back every yes before it.
 - A no holds, too, when a mod it may have been about is gone. But they are shown the question once more.
 - If several come in one after the other and bring mods, whoever had answered before is asked once after the last of
-  them, at most 15 seconds later. "Decide later" holds until there is another mod or a match was played.
+  them, at most 15 seconds later. The same when they come one after the other and it isn't known
+  yet who has the companion: nobody waits longer than 15 seconds for that. "Decide later" holds until there is another mod or a match was played.
 - One's own yes ends with the match, also if the asker never starts a new round.
 - **Two labels for one mod**: the label isn't one of the files in `print`, so players can have the same files and different
   labels. A `never` then keeps the mod off for everybody, and any other difference counts as `""`. Pop-up, question and `judge`

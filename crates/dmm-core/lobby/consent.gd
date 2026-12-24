@@ -49,6 +49,7 @@ var _last_look := []
 var _filling_since := 0.0
 var _came := 0.0                     # when somebody last came in
 var _calm_since := 0.0
+var _unknown_since := -1.0           # since when somebody or other has been unknown, -1 for nobody
 var _seen := ""                      # what the last `changed` was about
 var _told_chat := ""
 
@@ -145,7 +146,7 @@ func still(code: String) -> bool:
 
 ## Whether the pop-up should ask this player now.
 func asks_me() -> bool:
-	return question != "" and line.phase() == "open" and not _somebody_unknown() and (mine() == null or no_was_for_more()) and is_calm() and _can_agree()
+	return question != "" and line.phase() == "open" and not _waits_for_unknown() and (mine() == null or no_was_for_more()) and is_calm() and _can_agree()
 
 
 ## Whether this player said no when there were more mods than now. That no still counts, but it may
@@ -328,6 +329,7 @@ func _forget(lobby: int) -> void:
 	_chat = {}
 	_names = {}
 	_calm_since = _now
+	_unknown_since = -1.0
 	_filling_since = _now
 	_came = _now
 
@@ -362,6 +364,10 @@ func _look_at_people() -> void:
 			_chat.erase(id)
 	for id in _people:
 		_people[id].way = _find_way(id)
+	if not _people.keys().any(func(id): return _way(id) == "unknown"):
+		_unknown_since = -1.0
+	elif _unknown_since < 0.0:
+		_unknown_since = _now
 
 
 # With 20 people and their mods, working all of it out takes some milliseconds. That would be felt
@@ -571,9 +577,10 @@ func _find_way(id: int) -> String:
 	return "chat" if _now - one.since >= LATE else "unknown"
 
 
-# Not before it is known who has the companion and which mods they bring.
-func _somebody_unknown() -> bool:
-	return _people.keys().any(func(id): return _way(id) == "unknown")
+# Not before it is known who has the companion and which mods they bring. But when one after the other
+# comes in, those who are there don't wait for the last of them.
+func _waits_for_unknown() -> bool:
+	return _unknown_since >= 0.0 and _now - _unknown_since < FILLING_MOST
 
 
 func _why_unreadable(id: int) -> String:
