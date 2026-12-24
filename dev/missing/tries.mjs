@@ -92,14 +92,14 @@ const tries = {
     await t.page.evaluate(async () => { await takeOutNow(view.mods.find((m) => m.id === "sight")); await loadNow(view.mods.find((m) => m.id === "sight")); });
     await t.has("#message-text", "Longer Sight Ranges and Drone Controls Plus started again, so that your mods run in their usual order.");
     await t.picture("in-order");
-    await t.hasNot("#issues", "another order");
+    await t.goes("#issues", "another order");
     // Somebody switched it off and on in the F9 menu.
     await t.page.evaluate(() => { order = ["drone", "sight"]; return refresh(); });
     await t.has("#issues", "run in another order than after a restart");
     await t.picture("out-of-order");
     await t.click("[data-focus='put-in-order']");
     await t.has("#message-text", "started again");
-    await t.hasNot("#issues", "another order");
+    await t.goes("#issues", "another order");
   },
   "one that the game holds on to needs a restart, and the manager only says so": async (t) => {
     await t.page.evaluate(() => { order = ["winter", "tunnel"]; return refresh(); });
@@ -829,6 +829,11 @@ class Try {
   }
   async hasNot(where, text) {
     if ((await this.page.textContent(where)).includes(text)) throw new Error(`${where} says "${text}"`);
+  }
+  // The same for what is only redrawn a moment after the message.
+  async goes(where, text) {
+    await this.page.waitForFunction(([where, text]) => !document.querySelector(where).textContent.includes(text), [where, text], { timeout: 3000 })
+      .catch(() => this.hasNot(where, text));
   }
   async hidden(what) { await this.page.waitForSelector(what, { state: "hidden", timeout: 3000 }); }
   set(name, value) { return this.page.evaluate(([name, value]) => { window[name] = value; }, [name, value]); }
