@@ -39,6 +39,7 @@ var now := 0.0
 var past := []
 var came := {}                       # who -> when they last came in
 var lag := 0.0                       # the longest that any PC hears late
+var frozen := {}                     # id -> until when that PC stands still, as when a game loads
 var way := []                        # lines on their way: [when, from, text]
 var slow := 0.3
 var lose := 0.0                      # how many of our lines never arrive
@@ -99,7 +100,6 @@ func _come(id: int) -> void:
 	steam.people[id] = true
 	came[id] = now
 	steam.data.erase(id)
-	last.erase(id)
 	if not steam.people.has(steam.owner):
 		steam.owner = id
 	if id in WITH:
@@ -132,7 +132,7 @@ func _companion(id: int) -> void:
 			elif p.way == "chat" and consent.was_asked(p.id) != "":
 				chat.knows(p.id, "", consent.was_asked(p.id)))
 	consent.set_mods(_mods())
-	pcs[id] = {"consent": consent, "chat": chat}
+	pcs[id] = {"consent": consent, "chat": chat, "heard": []}
 
 
 func _go(id: int) -> void:
@@ -141,7 +141,9 @@ func _go(id: int) -> void:
 	_tell("<- " + NAMES[id])
 	steam.people.erase(id)
 	steam.data.erase(id)
-	last.erase(id)
+	# A PC that stands still doesn't see them go. Then what they said last goes on counting.
+	if not frozen.values().any(func(until: float) -> bool: return until > now):
+		last.erase(id)
 	way = way.filter(func(l: Array) -> bool: return l[1] != id)
 	if pcs.has(id):
 		pcs[id].consent.asks_in_chat.get_connections().map(func(c: Dictionary) -> void: c.signal.disconnect(c.callable))
@@ -175,13 +177,23 @@ func _wait(seconds: float) -> void:
 			if l[1] in CHATTERS and says in ["yes", "no"]:
 				last[l[1]] = [now, says]
 			for id in pcs:
-				if steam.phase in ["open", "starting"]:
+				if frozen.get(id, 0.0) > now:
+					pcs[id].heard.append(l)
+				elif steam.phase in ["open", "starting"]:
 					if pcs[id].consent.i_am_asker():
 						pcs[id].chat.heard(l[1], l[2])
 					elif says == "no":
 						pcs[id].consent.overheard_no(l[1])
 		for id in pcs.keys():
+			if frozen.get(id, 0.0) > now:
+				continue
 			var c = pcs[id].consent
+			for l in pcs[id].heard if steam.phase in ["open", "starting"] else []:
+				if c.i_am_asker():
+					pcs[id].chat.heard(l[1], l[2])
+				elif Chat.read(l[2]).says == "no":
+					c.overheard_no(l[1])
+			pcs[id].heard = []
 			c.tick(now)
 			pcs[id].chat.people(c.chat_people() if c.i_am_asker() else [])
 			if c.i_am_asker():
@@ -193,10 +205,15 @@ func _wait(seconds: float) -> void:
 
 func _look() -> void:
 	for id in pcs:
+		if frozen.get(id, 0.0) > now - 1.0 - 2 * lag:
+			continue
 		var c = pcs[id].consent
 		for p in c.people():
 			# Who hears late may still see somebody who has gone, or has come back since.
 			if not steam.people.has(p.id) or now - came.get(p.id, 0.0) <= 1.0 + 2 * lag:
+				continue
+			# Whoever came in after a no has it from the one who asks, whose PC may stand still.
+			if came[id] > last.get(p.id, [INF])[0] and frozen.values().any(func(until: float) -> bool: return until > now - 1.0 - 2 * lag):
 				continue
 			if p.way == "chat" and p.said == true and (not last.has(p.id) or (last[p.id][1] == "no" and now - last[p.id][0] > 1.0 + 2 * lag)):
 				_wrong("somebody counts as yes whose last clear word was " + ("no" if last.has(p.id) else "never said"))
@@ -250,12 +267,17 @@ func _evening() -> void:
 	lose = [0.0, 0.0, 0.1, 0.4][randi() % 4]
 	past.clear()
 	came = {}
+	frozen = {}
 	_tell("--- evening %d" % evening)
 	_come(1)
 	_come(CHATTERS[randi() % 3])
 	for i in 80:
 		_wait([0.25, 1.0, 5.0, 12.0][randi() % 4])
-		match randi() % 18:
+		match randi() % 19:
+			18:
+				var who = pcs.keys()[randi() % pcs.size()] if not pcs.is_empty() else 0
+				frozen[who] = now + randf_range(1, 30)
+				_tell("(%s stands still)" % NAMES.get(who, "nobody"))
 			16:
 				# Steam hands the lobby to somebody else, who may have no companion.
 				steam.owner = steam.people.keys()[randi() % steam.people.size()]
@@ -296,6 +318,7 @@ func _evening() -> void:
 	for id in pcs:
 		pcs[id].chat.hidden = false
 	lose = 0.0
+	frozen = {}
 	# Now it's quiet, and everybody wants to play with the mods.
 	_come(1)
 	for id in pcs:
