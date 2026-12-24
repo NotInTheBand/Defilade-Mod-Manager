@@ -151,6 +151,21 @@ const tries = {
     await t.has("#missing-note", "wrong isn't on the list, so it stays off");
     await t.has("#missing-list", "Better Roads");
   },
+  "another preset in the middle of a lobby": async (t) => {
+    await t.click("#preset");
+    await t.click('#preset-list button.row >> text="Realism"');
+    await t.has("#missing-title", "Use Realism in the running game");
+    await t.has("#missing-about", "1 mod can be loaded into the running game now");
+    await t.picture("preset-in-game");
+    await t.click("#missing-on");
+    await t.has("#missing-about", "All of them are on");
+    await t.click("#missing-out");
+    await t.has("#missing-note", "out of the game");
+    t.is(await t.page.evaluate(() => notListed().length), 0);
+    await t.picture("preset-in-game-done");
+    await t.has("#missing-note", "Realism is the preset in use now");
+    await t.has("#preset-name", "Realism");
+  },
   "the window notices that Defilade was closed": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT));
     await t.use();

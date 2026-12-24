@@ -1385,6 +1385,29 @@ fn preset_add_list(app: AppHandle, busy: State<Busy>, text: String, name: String
     })
 }
 
+/// What a preset turns on, for loading it into the running game.
+#[tauri::command(async)]
+fn preset_mods(app: AppHandle, busy: State<Busy>, name: String) -> Result<Vec<share::Item>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let file = config_dir(&app)?.join(PRESETS);
+    let presets = Presets::read(&file, &mods::list(&game(&app)?))?;
+    presets
+        .items(&name)
+        .ok_or_else(|| "That preset is gone".into())
+}
+
+/// Takes a preset as the current one once exactly its mods run. Changes no mods.
+#[tauri::command(async)]
+fn preset_adopt(app: AppHandle, busy: State<Busy>, name: String) -> Result<bool> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut done = false;
+    change_presets(&app, &game(&app)?, |p, mods| {
+        done = p.adopt(&name, mods)?;
+        Ok(())
+    })?;
+    Ok(done)
+}
+
 /// Keeps a list as a preset without switching to it, so also while the game runs. Returns its name.
 #[tauri::command(async)]
 fn preset_keep_list(
@@ -2007,6 +2030,8 @@ fn main() {
             restore_saves,
             preset_add_list,
             preset_keep_list,
+            preset_mods,
+            preset_adopt,
             preset_forget,
             start_over,
             share_list,

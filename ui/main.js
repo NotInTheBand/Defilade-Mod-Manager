@@ -1756,11 +1756,12 @@ function drawPresets() {
       li.append(input, button("done", "", done, "Done"));
       return li;
     }
-    const use = button(`use ${preset.name}`, "row", () => switchPreset(preset.name),
+    const use = button(`use ${preset.name}`, "row", () => (view.running ? presetInGame(preset) : switchPreset(preset.name)),
       el("span", "", preset.name), el("span", "", `${count(preset.on, "mod")}${preset.own_settings ? ", own settings" : ""}`));
     if (preset.current) use.setAttribute("aria-current", "true");
     const bin = iconButton(`delete ${preset.name}`, "bin", `Delete ${preset.name}`, () => deletePreset(preset));
-    use.disabled = running;
+    use.disabled = running && !view.live;
+    if (running) use.title = view.live ? "See what of it can be loaded into the running game" : "Close Defilade to switch presets";
     bin.disabled = running || presets.list.length === 1;
     li.append(use, iconButton(`rename ${preset.name}`, "pen", `Rename ${preset.name}`, () => {
       renaming = preset.name;
