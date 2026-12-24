@@ -139,8 +139,12 @@ pub fn state(game: &Game) -> State {
     let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
         return State::default();
     };
-    // It writes this file first of all.
-    let Ok(said) = read_json(&dir.join(STATE)) else {
+    // It writes this file first of all. A look can fall in the moment in which it writes it anew.
+    let look = |wait| {
+        std::thread::sleep(Duration::from_millis(wait));
+        read_json(&dir.join(STATE)).ok()
+    };
+    let Some(said) = [0, 30, 60].into_iter().find_map(look) else {
         return State {
             busy: Some(STARTING.into()),
             ..State::default()

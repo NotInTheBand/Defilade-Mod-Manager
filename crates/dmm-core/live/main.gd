@@ -45,6 +45,8 @@ var _remains := []
 # Remembers how things were before the other mods, to tell what one left behind.
 var _taken
 var _taking := false
+# When each mod was started, by the object that DefiladeSE makes for it. Empty until all are.
+var _started := {}
 # The nodes that a mod put into the game while it was loaded.
 var _made := {}
 var _next_show := 0
@@ -53,8 +55,9 @@ func _mod_init(api) -> void:
 	_api = api
 	_se = api.get_se()
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	# What was asked before this game, or before a reload, is settled.
-	_last = int(_read(REQUEST).get("number", 0))
+	# What was asked before this game, or before a reload, isn't done any more.
+	var asked := _read(REQUEST)
+	_last = int(asked.get("number", 0))
 	_last_page = int(_read(PAGE_REQUEST).get("number", 0))
 	_api.on("manager_show", _on_show)
 	if DisplayServer.get_name() == "headless":
@@ -66,7 +69,15 @@ func _mod_init(api) -> void:
 	var before := _read(LATE)
 	_partly = before.get("partly", [])
 	_remains = before.get("remains", [])
+	_held = before.get("held", [])
 	_note()
+	_se.mods_changed.connect(_look_for_late)
+	# Asked for a moment before a reload from the F9 menu. Nobody should wait for that in vain.
+	if int(_read(ANSWER).get("number", 0)) != _last or not _read(ANSWER).has("problem"):
+		var given_back = asked.get("release")
+		for id in given_back if given_back is Array else []:
+			_release(str(id))
+		_api.save_json(ANSWER, {"number": _last, "problem": "Defilade reloaded its mods in the middle of that. Look at the list, and try again if it is needed."})
 	var script = _api.load_script("taken.gd")
 	if script:
 		_taken = script.new(_se)
@@ -99,8 +110,25 @@ func _process(_delta: float) -> void:
 	var problem := _handle(request, number)
 	_api.save_json(ANSWER, {"number": number, "problem": problem, "later": _stale})
 
+# A mod that is switched off and on again in the F9 menu also comes last from then on.
+func _look_for_late() -> void:
+	var now := {}
+	for id in _se.mods:
+		var record = _se.mods[id]
+		if record.get("status") == "loaded" and is_instance_valid(record.get("api")):
+			now[id] = record.api.get_instance_id()
+	var before := _late.duplicate()
+	_late = _late.filter(func(id): return id in now)
+	for id in now if not _started.is_empty() else {}:
+		if _started.get(id) != now[id]:
+			_late.erase(id)
+			_late.append(id)
+	_started = now
+	if _late != before:
+		_note()
+
 func _note() -> void:
-	_api.save_json(LATE, {"late": _late, "partly": _partly, "remains": _remains})
+	_api.save_json(LATE, {"late": _late, "partly": _partly, "remains": _remains, "held": _held})
 
 # So that the manager can say beforehand why something has to wait. Written only when it changes.
 func _tell_where() -> void:
@@ -152,7 +180,7 @@ func _in_battle() -> String:
 	if _api.is_in_match():
 		return "Go to Defilade's main menu first. In a battle, only some units would get the change."
 	if _api.is_online_mp() or _has_begun():
-		return "The match has already begun. Load it after the match, or in the next lobby before it starts."
+		return "The match has already begun. This works again after it, or in the next lobby before the start."
 	return ""
 
 # DefiladeSE only knows about a match that is under way. From the moment the host starts it,
@@ -179,6 +207,7 @@ func _hold(id: String) -> void:
 		off.append(id)
 		_se.save_config()
 		_held.append(id)
+		_note()
 
 # The manager gave up, and the files are where they were.
 func _release(id: String) -> void:
@@ -198,7 +227,8 @@ func _release(id: String) -> void:
 	if id in _held and off is Array:
 		off.erase(id)
 		_se.save_config()
-	_held.erase(id)
+		_held.erase(id)
+		_note()
 
 # "" if the mod runs now, or why it doesn't.
 func _load(id: String, folder: String) -> String:
@@ -231,13 +261,13 @@ func _load(id: String, folder: String) -> String:
 		_partly.erase(id)
 		if _stale:
 			_partly.append(id)
+		_held.erase(id)
 		_note()
 		# Otherwise it would be off again after a reload, and in a battle's own process.
 		var off = _se.config.get("disabled_mods")
 		if off is Array and id in off:
 			off.erase(id)
 			_se.save_config()
-		_held.erase(id)
 		_say("%s is on now." % manifest.name)
 	else:
 		_se.unload_mod(id)

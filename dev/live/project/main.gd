@@ -96,8 +96,29 @@ func _ready() -> void:
 	_check("and leaves the settings alone", there.off == se.config.disabled_mods and _off() == se.config.disabled_mods)
 	se.reload_all_mods()
 	await get_tree().create_timer(0.6).timeout
+	number += 1
+	_write({"number": number, "do": "hold", "id": "one", "folder": "one"}, "request.json")
+	se.reload_all_mods()
+	_check("what was asked for just before a reload gets an answer", "reloaded" in await _answer("answer.json", number))
+	await _ask("two", "two", "hold")
+	se.reload_all_mods()
+	await _ask("", "", "", ["two"])
+	_check("and what was held before one is given back", not "two" in _off())
+	number += 1
+	_write({"number": number, "do": "unload", "id": "child"}, "request.json")
+	while _read_answer("answer.json").get("number") != number:
+		await get_tree().process_frame
+	se.reload_all_mods()
+	_check("also in the middle of taking one out", "reloaded" in await _answer("answer.json", number))
+	await _ask("child", "child", "load")
 	_check("a reload keeps them, once each", ["plain", "late", "child", "lobbied", "switched"].all(func(id): return _runs(id) and _copies(id) == 1))
-	_check("what stayed behind is still known, the late order isn't", _noted().remains == ["rules", "messy"] and _noted().late == [])
+	_check("what stayed behind is still known, the late order isn't", _noted().remains == ["rules", "messy"] and _noted().late == ["child"])
+	se.set_mod_enabled("late", false)
+	se.set_mod_enabled("late", true)
+	_check("one that was off and on again in the F9 menu comes last, too", _noted().late == ["child", "late"])
+	se.set_mod_enabled("child", false)
+	_check("one that is off there no longer counts", _noted().late == ["late"])
+	se.set_mod_enabled("child", true)
 	_check("and what was asked before isn't done again", await _ask("child") == "It is already running.")
 	_done()
 
@@ -189,16 +210,26 @@ func _ask(id: String, folder := id, what := "load", release := []) -> String:
 	return await _send({"number": number, "do": what, "id": id, "folder": folder, "loaded": [], "release": release}, "request.json", "answer.json")
 
 func _send(what: Dictionary, request: String, reply: String) -> String:
+	_write(what, request)
+	return await _answer(reply, what.number)
+
+func _write(what: Dictionary, request: String) -> void:
 	var file := mods.path_join("dmm_live").path_join(request)
 	var f := FileAccess.open(file + ".tmp", FileAccess.WRITE)
 	f.store_string(JSON.stringify(what))
 	f.close()
 	DirAccess.rename_absolute(file + ".tmp", file)
+
+func _read_answer(reply: String) -> Dictionary:
+	var answer := mods.path_join("dmm_live").path_join(reply)
+	var said = JSON.parse_string(FileAccess.get_file_as_string(answer)) if FileAccess.file_exists(answer) else null
+	return said if said is Dictionary else {}
+
+func _answer(reply: String, wanted: int) -> String:
 	for i in 100:
 		await get_tree().create_timer(0.05).timeout
-		var answer := mods.path_join("dmm_live").path_join(reply)
-		var said = JSON.parse_string(FileAccess.get_file_as_string(answer)) if FileAccess.file_exists(answer) else null
-		if said is Dictionary and int(said.number) == what.number and said.has("problem"):
+		var said := _read_answer(reply)
+		if int(said.get("number", 0)) == wanted and said.has("problem"):
 			return said.problem
 	return "no answer"
 
