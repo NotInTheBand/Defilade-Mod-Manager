@@ -1002,6 +1002,7 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
             | "open_encrypted"
             | "open_encrypted_with_pass"
             | "ZIPReader"
+            | "StreamPeerGZIP"
             | "str_to_var" => {
                 scripts.decodes.get_or_insert_with(place);
                 None
@@ -1298,6 +1299,10 @@ mod tests {
             ),
             ("s.source_code = char(79) + a", Kind::Hidden),
             ("s.source_code = ZIPReader.new().read_file(x)", Kind::Hidden),
+            (
+                "var z = StreamPeerGZIP.new()\ns.source_code = a",
+                Kind::Hidden,
+            ),
             (
                 "FileAccess.open(\"user://../../Startup/x.bat\", 2)",
                 Kind::Outside,
