@@ -29,6 +29,7 @@ const LOBBY := preload("res://scripts/core/net_lobby.gd")
 const DOOR := preload("res://scripts/core/lobby_door.gd")
 const HOSTING := preload("res://scripts/core/lobby_host.gd")
 const QUICK := preload("res://scripts/core/quick_match.gd")
+const DEFEND := preload("res://scripts/modes/front_defend.gd")
 
 var api := Api.new()
 var link: Node
@@ -146,6 +147,13 @@ func run() -> void:
 	ok("another mod: asked again, and it says which", page.is_open() and page._news.text == "New: More Snow.")
 	ok("no button for mods that can't be on with them", not page._catch_up.visible)
 	await picture("7-with-a-chat-player")
+	lobby.front = true
+	DEFEND.on = true
+	await wait(0.2)
+	ok("it says that nobody can be asked where the lobby shows no chat", says("no chat in the lobby"))
+	DEFEND.on = false
+	await wait(0.2)
+	ok("and that they are asked once it does", says("is asked in chat"))
 	lobby.members[BO] = {"name": "Bo"}
 	await wait(1)
 	ok("somebody comes in while it is open: it stays and can be answered", page.is_open() and not page._yes.disabled)
@@ -236,8 +244,35 @@ func run() -> void:
 	await wait(2.5)
 	ok("nor in a quick match", not page.is_open() and not page._chip.visible)
 	QUICK.room = false
-	lobby.members = {ME: {"name": "NotInTheBand"}}
+	# A lobby of one's own with somebody who has no manager, so the question goes into the chat from here.
+	lobby.lobby = 0
+	await wait(0.4)
+	lobby.members = {ME: {"name": "NotInTheBand"}, WORF: {"name": "Worf"}}
 	lobby.owner_id = ME
+	lobby.said.clear()
+	lobby.lines.clear()
+	lobby.front = true
+	DEFEND.on = true
+	lobby.lobby = 9
+	await wait(12)
+	ok("nothing is written where the page shows no chat", lobby.said.is_empty() and page.is_open())
+	DEFEND.on = false
+	for n in 40:                     # Three lines, one after the other. A slow PC takes longer.
+		if lobby.said.size() < 3:
+			await wait(0.25)
+	await wait(1.2)                  # Nobody reads that fast, so an answer at once isn't taken for one.
+	ok("asked in chat once it does", lobby.said.size() == 3 and "consent" in lobby.said[2])
+	lobby.link.lobby_message.emit(9, WORF, "yep", 1)
+	await wait(1.5)
+	ok("the answer counts and is confirmed", asking.consent.others()[0].agree == true and "Worf: yes, noted" in lobby.said[-1] and "Others still" in lobby.said[-1])
+	asking.consent.answer(true, asking.consent.question)
+	await wait(4.5)
+	ok("and they hear that everybody agreed", asking.consent.state() == "yes" and "Everybody agreed" in lobby.said[-1])
+	ok("none of it is in the host's own chat box", lobby.lines.is_empty())
+	lobby.lobby = 0                  # What was said holds for the whole lobby, so the next part needs another.
+	await wait(0.4)
+	lobby.members = {ME: {"name": "NotInTheBand"}}
+	lobby.lobby = 10
 	await wait(1)
 	ok("a host who is still alone sees what the others will be asked", page._chip.text == "Your mods: 3. Whoever joins is asked")
 	await click(page._chip)
@@ -329,6 +364,9 @@ func click_at(place: Vector2) -> void:
 		Input.parse_input_event(e)
 		await get_tree().process_frame
 	await get_tree().process_frame
+
+func says(text: String) -> bool:
+	return page._who.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return text in l.text)
 
 func picture(name: String) -> void:
 	var to := OS.get_environment("PICTURES")
