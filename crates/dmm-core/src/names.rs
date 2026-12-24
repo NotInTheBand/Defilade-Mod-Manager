@@ -13,6 +13,7 @@
 use crate::{
     ctx, extender,
     game::Game,
+    leftovers::Helper,
     mods::{self, read_json},
     order::Key,
     report, settings,
@@ -203,6 +204,15 @@ fn manifest() -> Value {
         "priority": -999_999,
         "entry": "main.gd",
     })
+}
+
+pub(crate) fn helper() -> Helper {
+    Helper {
+        folder: FOLDER,
+        manifest: manifest(),
+        scripts: vec![("main.gd", SCRIPT)],
+        data: |name| [LIST, "names.json.new", DONE].contains(&name),
+    }
 }
 
 /// True only for exactly what we wrote. Anything else with this name has to stay visible.
