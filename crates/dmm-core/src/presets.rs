@@ -1022,20 +1022,16 @@ mod tests {
         assert_eq!(size(), 2);
 
         // Something is in the way, so the presets can't be saved.
-        let block = t.path().join("presets.json.tmp");
-        fs::create_dir(&block).unwrap();
-        fs::write(block.join("x"), "").unwrap();
+        let block = crate::files::tests::block(&t.path().join("presets.json.tmp"));
         let mut p = read();
         p.switch("Hard", &g).unwrap();
         assert!(p.write(&file, &g).is_err());
         assert_eq!(size(), 2);
-        fs::remove_dir_all(&block).unwrap();
+        block.iter().for_each(|b| fs::remove_dir(b).unwrap());
 
         // The settings can't be saved, so the presets stay as they were.
         let before = fs::read(&file).unwrap();
-        let block = config.with_extension("json.tmp");
-        fs::create_dir(&block).unwrap();
-        fs::write(block.join("x"), "").unwrap();
+        crate::files::tests::block(&config.with_extension("json.tmp"));
         let mut p = read();
         p.switch("Hard", &g).unwrap();
         assert!(p.write(&file, &g).is_err());

@@ -11,9 +11,9 @@
 use crate::{
     accepted,
     altered::{self, Change},
-    beside,
+    beside, ctx,
     exits::Exit,
-    extender,
+    extender, files,
     game::Game,
     later,
     mods::{self, Mod},
@@ -137,6 +137,7 @@ fn write_record(game: &Game, record: &Record) -> Result<()> {
     let what = "Could not save the report of the last game";
     let path = record_file(game).ok_or("DefiladeSE isn't installed")?;
     let json = serde_json::to_value(record).map_err(|e| e.to_string())?;
+    ctx(files::make_way(&path), what)?;
     write_json(&path, &json, what)
 }
 
