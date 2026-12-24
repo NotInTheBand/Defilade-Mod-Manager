@@ -324,6 +324,16 @@ func _changes_in_the_lobby() -> void:
 	_check("Reload Mods asks nobody again", await _holds(func(): return _consent().state() == "yes" and line.mark_of(WINDOW, "dmm_said") == said, 1.5))
 	_check("with one question and one window for missing mods", _helper().get_children().size() == 2 and _helper()._asking.get_missing.get_connections().size() == 1)
 
+	se.set_mod_enabled("dmm_lobby", false)
+	se.set_mod_enabled("everywhere", false)
+	se.set_mod_enabled("everywhere", true)
+	se.set_mod_enabled("dmm_lobby", true)
+	_check("a mod that asks past us can't be on for anybody", await _until(func(): return _here("everywhere") and _row("everywhere").kind == "never", 3.0))
+	se.reload_all_mods()
+	_check("Reload Mods brings it back", await _until(func(): return _row("everywhere") != null and _row("everywhere").kind == "", 3.0))
+	_check("whoever switched the question off gets it again", await _agree(2))
+	_check("and nobody else", await _until(func(): return _consent().state() == "yes", 3.0))
+
 	DirAccess.make_dir_absolute(_mods().path_join("byhand"))
 	FileAccess.open(_mods().path_join("byhand/mod.json"), FileAccess.WRITE).store_string('{"id": "byhand", "name": "By hand"}')
 	FileAccess.open(_mods().path_join("byhand/main.gd"), FileAccess.WRITE).store_string("extends Node\nfunc online() -> bool:\n\treturn false\n")

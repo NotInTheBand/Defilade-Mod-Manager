@@ -74,7 +74,7 @@ var _mods := {}
 # The same from the manager, for everything that is in `mods`. `scripts` tells which files it is
 # about, and `left` that the mod was taken out but left something behind.
 var _listed := {}
-# id -> {run, scripts, about, word, is_old}: what was found out about each mod when it was loaded.
+# id -> {run, scripts, about, word, is_old, is_past}: what was found out about each mod when it was loaded.
 var _looked := {}
 var _agree := false
 var _scripts := {}
@@ -459,7 +459,7 @@ func _about(id: String, record: Dictionary) -> Dictionary:
 	# DefiladeSE makes this anew each time it loads a mod.
 	var run: int = record["api"].get_instance_id() if _alive(record.get("api")) else 0
 	if not _looked.has(id) or _looked[id]["run"] != run:
-		_looked[id] = {"run": run, "scripts": scripts_in(str(record.get("dir"))), "about": {}, "word": null, "is_old": false}
+		_looked[id] = {"run": run, "scripts": scripts_in(str(record.get("dir"))), "about": {}, "word": null, "is_old": false, "is_past": false}
 	var found: Dictionary = _looked[id]
 	if _listed.has(id) and found["word"] != _listed[id]:
 		var word: Dictionary = _listed[id]
@@ -476,7 +476,14 @@ func _about(id: String, record: Dictionary) -> Dictionary:
 		var kind = _listed[id].get("kind") if _listed.has(id) else manifest.get("lobby_mods", "")
 		found["about"] = {"name": str(manifest.get("name", id)), "version": str(manifest.get("version", "")), "print": print_of(found["scripts"], found["scripts"].keys()).left(12),
 			"kind": kind if kind in ["", "visual", "host", "everyone"] else "never", "hint": "", "asks": 2, "reached": true, "page": 0}
-	return found["about"]
+	if _plain == null or not _alive(record.get("api")) or record["api"].get_script() != _plain or not asks(found["about"]):
+		return found["about"]
+	# It was turned on while this was switched off under F9, so it asks past us. It would hold back
+	# here and run at the others, so it has to stay off at everybody.
+	if not found["is_past"]:
+		found["is_past"] = true
+		_show("%s was turned on while \"Mods in agreed lobbies\" was off, so it stays off in matches. Choose Reload Mods in the F9 menu." % found["about"].get("name", id))
+	return found["about"].merged({"kind": "never", "reached": false}, true)
 
 ## The same as `print_of` in lobby.rs: a fingerprint of these files, whatever else is there.
 static func print_of(scripts: Dictionary, files: Array) -> String:
