@@ -55,15 +55,27 @@ var still := func(code: String) -> bool: return code == _code
 const YES := "y,yes,yeah,yea,yh,yep,yup,yess,yas,ye,yeh,yah,ya,aye,ok,okay,okey,k,sure,fine,agree,agreed,accept,accepted,consent,allow,absolutely,definitely,affirmative,👍,✅,✔," \
 	+ "ja,jo,jap,jep,jup,einverstanden,oui,ouais,daccord,jaccepte,accepte,si,sí,vale,acepto,sim,aceito,concordo,sì,accetto,daccordo,tak,zgoda,zgadzam,da,да,ага,ок,окей,согласен,согласна,так,згоден,згодна," \
 	+ "ano,áno,souhlasím,evet,tamam,igen,kyllä,joo,akkoord,okej,iya,setuju,ναι,نعم,موافق,כן,हाँ," \
-	+ "是,是的,好,好的,可以,可以的,同意,我同意,はい,うん,同意します,네,넵,예,응,ㅇ,ㅇㅋ,동의,동의합니다,동의해요"
+	+ "是,是的,好,好的,好的谢谢,好谢谢,可以,可以的,同意,我同意,はい,うん,同意します,네,넵,예,응,ㅇ,ㅇㅋ,동의,동의합니다,동의해요"
 const NO := "n,no,nty,nope,nop,noe,nah,na,nay,never,disagree,decline,declined,refuse,refused,deny,reject,negative,vanilla,without,👎,❌,✖," \
 	+ "nein,nö,kein,keine,ohne,non,sans,não,nao,sem,sin,senza,nie,bez,nee,geen,нет,неа,не,против,без,ні,ne,hayır,hayir,nem,ei,nej,nei,tidak,gak,όχι,οχι,لا,לא,नहीं," \
-	+ "不,不是,不要,不行,不可以,不用,不想,不要了,不用了,不要mod,不要模组,結構です,不同意,我不同意,拒绝,我拒绝,いいえ,いや,だめ,ダメ,嫌,嫌だ,同意しません,아니,아니요,아니오,ㄴ,싫어,싫어요,안돼,안돼요"
+	+ "不,不是,不要,不行,不可以,不用,不想,不要了,不用了,不了,不用了谢谢,不用谢谢,不要mod,不要模组,結構です,不同意,我不同意,拒绝,我拒绝,いいえ,いや,だめ,ダメ,嫌,嫌だ,同意しません,아니,아니요,아니오,ㄴ,싫어,싫어요,안돼,안돼요"
 const NOT := "not,dont,cant,wont,cannot,doesnt,wouldnt,didnt,nicht,pas"
 const NO_AS_NOT := ["не", "ні", "nie", "não", "nao", "non", "ne"]
 const FILLER := "please,pls,plz,thanks,thank,you,thx,ty,man,bro,mate,dude,sir,guys,to,the,mod,mods,modded,with,me,by,i,im,am,do,it,its,is,thats,that,for,of" \
 	+ ",would,id,ill,like,love,want,really,rather,these,those,this,them,all,any,use,have,give,my,can,may,are,very,much,się,sie,danke,bitte,merci,gracias,obrigado,grazie,dzięki,спасибо" \
 	+ ",a,an,lol,haha,hell,fuck,fucking,damn,boss,will,just,ich,will,möchte,yo,quiero,je,veux,eu,quero,chcę,chce,хочу,надо,я"
+# Yes in one language and something else in another: "thanks", "so", "again", "year". They count from somebody
+# known to write in that language, or once we have asked back. The language, or "" if we have no text in it.
+const TWO_WAYS := {"tak": "pl", "так": "uk", "igen": "", "ano": ""}
+# "Please" and "thank you" beside a yes or a no.
+const POLITE := "tak,tack,graag,bedankt,dank,dankjewel,děkuji,díky,dekuji,prosím,prosim,proszę,prosze,poproszę,dziękuję,dziekuje,teşekkürler,tesekkurler,teşekkür,ederim,lütfen,lutfen,köszönöm,kérem,kiitos," \
+	+ "пожалуйста,пж,дякую,будь,ласка,por,favor,お願いします,谢谢,ありがとう,감사합니다,부탁해요,terima,kasih"
+# Whoever says that needs it in other words, and says which language would help.
+const LOST := {"i dont understand": "", "dont understand": "", "i dont get it": "", "i dont speak english": "", "no english": "", "dont speak english": "", "sorry no english": "", "my english is bad": "",
+	"no entiendo": "es", "no comprendo": "es", "no hablo ingles": "es", "no hablo inglés": "es", "español": "es", "não entendi": "pt", "nao entendi": "pt", "não entendo": "pt", "nao entendo": "pt", "não falo inglês": "pt", "nao falo ingles": "pt",
+	"non capisco": "it", "non ho capito": "it", "je comprends pas": "fr", "je ne comprends pas": "fr", "jcomprends pas": "fr", "jai pas compris": "fr", "ich verstehe nicht": "de", "verstehe nicht": "de", "verstehe ich nicht": "de", "ich verstehe das nicht": "de",
+	"nie rozumiem": "pl", "anlamadım": "tr", "anlamadim": "tr", "anlamıyorum": "tr", "не понимаю": "ru", "не понял": "ru", "я не понимаю": "ru", "не розумію": "uk", "听不懂": "zh", "看不懂": "zh", "不懂": "zh",
+	"わかりません": "ja", "分かりません": "ja", "わからない": "ja", "英語わからない": "ja", "몰라요": "ko", "모르겠어요": "ko", "무슨 말이에요": "ko"}
 # Beside a yes these only say it again.
 const APPROVES := "good,cool,alright,great,klar,gerne,claro,dale,certo,beleza,jasne,dobrze,хорошо,конечно,course,좋아요"
 # These say no only together with the mods: "mods off", "i hate mods".
@@ -251,6 +263,9 @@ func _weigh(id: int, line: Dictionary, alone: bool) -> void:
 			_take(id, "no")
 		"yes":
 			if p.said == "yes":
+				return
+			if line.two_ways != "" and p.hinted_at < p.asked_at and (p.lang == "" or p.lang != TWO_WAYS[line.two_ways]):
+				_hint(id)
 				return
 			if _now - p.asked_at >= TOO_SOON and (line.sure or alone):
 				_take(id, "yes")
@@ -642,12 +657,13 @@ static func is_ours(text: String) -> bool:
 	return text.begins_with(TAG + " ")
 
 
-## {"says", "sure": bool, "lang": a key of LANGUAGES or "", "letter": sure only because of a "y"}. `says` is "yes" or "no" for a clear answer, "yes?" or "no?"
+## {"says", "sure": bool, "lang": a key of LANGUAGES or "", "letter": sure only because of a "y",
+## "two_ways": the word if it is a yes in one language only}. `says` is "yes" or "no" for a clear answer, "yes?" or "no?"
 ## if it has such a word and isn't one, "perhaps" for what only might be an answer, "help" for a question
 ## about the mods, "what" for a short question that may be about ours, and "" for everything else.
 static func read(text: String) -> Dictionary:
 	if _words.is_empty():
-		var lists := {"yes": YES, "no": NO, "not": NOT, "filler": FILLER, "soft": SOFT, "sure": SURE, "about": ABOUT, "perhaps": PERHAPS, "what": WHAT, "approves": APPROVES, "still_no": STILL_NO}
+		var lists := {"yes": YES, "no": NO, "not": NOT, "filler": FILLER, "soft": SOFT, "sure": SURE, "about": ABOUT, "perhaps": PERHAPS, "what": WHAT, "approves": APPROVES, "still_no": STILL_NO, "polite": POLITE}
 		for lang in LANGUAGES:
 			lists[lang] = LANGUAGES[lang][0]
 		for part in lists:
@@ -656,7 +672,7 @@ static func read(text: String) -> Dictionary:
 				all[_short(w)] = true
 			_words[part] = all
 	if text.length() > LONGEST:
-		return {"says": "", "sure": false, "lang": "", "letter": false}
+		return {"says": "", "sure": false, "lang": "", "letter": false, "two_ways": ""}
 	var plain := clean(_narrow(text).to_lower(), LONGEST)
 	for m in "'’`´":
 		plain = plain.replace(m, "")
@@ -669,9 +685,19 @@ static func read(text: String) -> Dictionary:
 	plain = whole
 	for m in MARKS:
 		plain = plain.replace(m, " ")
-	var words := Array(plain.split(" ", false)).map(func(w: String) -> String: return w if w in AGAINST else _short(w))
-	var out := {"says": "", "sure": words.any(func(w: String) -> bool: return _words.sure.has(w)), "lang": _language(words, plain), "letter": not words.any(func(w: String) -> bool: return w != "y" and _words.sure.has(w))}
+	var words := Array(plain.split(" ", false)).filter(func(w: String) -> bool: return not _is_laughter(w)).map(func(w: String) -> String: return w if w in AGAINST else _short(w))
+	var out := {"says": "", "sure": words.any(func(w: String) -> bool: return _words.sure.has(w)), "lang": _language(words, plain), "letter": not words.any(func(w: String) -> bool: return w != "y" and _words.sure.has(w)), "two_ways": ""}
+	var easy := whole.replace(",", "")
+	if LOST.has(easy):
+		out.says = "help"
+		out.sure = false
+		out.lang = LOST[easy]
+		return out
 	out.says = _meaning(words, whole, asks)
+	if out.says == "yes" and not words.any(func(w: String) -> bool: return _words.yes.has(w) and not TWO_WAYS.has(w)):
+		for w in words:
+			if TWO_WAYS.has(w):
+				out.two_ways = w
 	out.sure = out.sure and out.says == "yes"
 	return out
 
@@ -689,7 +715,10 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 	var soft := 0
 	var approves := 0
 	var again := 0
+	var clear := words.any(func(w: String) -> bool: return (_words.yes.has(w) or _words.no.has(w)) and not TWO_WAYS.has(w))
 	for w in words:
+		if _words.polite.has(w) and (clear or not _words.yes.has(w)):
+			continue
 		if _words.yes.has(w):
 			yes = true
 		elif _words.no.has(w):
@@ -734,7 +763,7 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 			return "what"
 		if not rest.is_empty() and Array(rest).all(func(w: String) -> bool: return _words.perhaps.has(w)):
 			return "yes?" if about else "perhaps"
-		return "perhaps" if whole.length() == 1 and not whole.is_valid_int() else ""
+		return "perhaps" if whole.length() == 1 and not words.is_empty() and not whole.is_valid_int() else ""
 	if not yes and not no:
 		if not about:
 			return "perhaps" if other == 0 else ""
@@ -776,6 +805,17 @@ static func _language(words: Array, text: String) -> String:
 		if words.any(func(w: String) -> bool: return _words[lang].has(w)):
 			return lang
 	return ""
+
+
+# "jajaja", "хахаха", and "kkkk" in Brazil. None of it is a yes.
+static func _is_laughter(word: String) -> bool:
+	for c in ["k", "w", "ㅋ", "ㅎ", "x"]:
+		if word.count(c) == word.length() and word.length() >= (3 if c.unicode_at(0) < 128 else 1):
+			return true
+	for pair in ["ha", "ja", "he", "ха", "хе", "ах", "rs", "hu"]:
+		if word.count(pair[0]) >= 2 and word.count(pair[1]) >= 2 and word.count(pair[0]) + word.count(pair[1]) == word.length():
+			return true
+	return false
 
 
 # Yellow faces and the like say nothing here. A thumb or a tick does.

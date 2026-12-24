@@ -794,3 +794,43 @@ func test_y_for_another_question() -> void:
 	wait(35)
 	line(BOB, "y")
 	same(said.size(), 1, "long ago")
+
+
+func test_words_of_two_languages() -> void:
+	for t in ["takk", "tak", "igen", "Ano", "так"]:
+		fresh()
+		ask()
+		line(BOB, t)
+		same(said, [], t)
+		wait(5)
+		check("[Y]" in ours()[-1], "%s: asked back" % t)
+		line(BOB, t)
+		same(said.map(func(s: Array) -> String: return s[1]), ["yes"], t + " after that")
+	fresh()
+	ask()
+	line(BOB, "nie rozumiem")
+	wait(8)
+	check("Zgadzasz" in ours()[-1], "in their language: " + ours()[-1])
+	line(BOB, "tak")
+	same(said.size(), 1, "somebody Polish")
+	var polite := {"ja takk": "yes", "nej tak": "no", "nee bedankt": "no", "ei kiitos": "no", "ja graag": "yes", "sim por favor": "yes", "hayır teşekkürler": "no", "да пожалуйста": "yes"}
+	for t in polite:
+		same(chat.read(t).says, polite[t], t)
+
+
+func test_laughter_is_no_yes() -> void:
+	for t in ["kkkk", "kkkkkkk", "jajaja", "jaja", "ㅋㅋ", "ㅋ", "хахаха", "wwww", "rsrs"]:
+		same(chat.read(t).says, "", t)
+	for t in ["sim kkkk", "si jajaja", "kk", "jaaa", "네 ㅋㅋ", "да хаха"]:
+		same(chat.read(t).says, "yes", t)
+
+
+func test_does_not_understand() -> void:
+	var hears := {"no entiendo": "¿Aceptas", "não entendi": "Aceita", "не понимаю": "Вы согласны", "听不懂": "同意使用", "no hablo ingles": "¿Aceptas", "I don't understand": "[Y]"}
+	for t in hears:
+		fresh()
+		ask()
+		line(BOB, t)
+		same(said, [], t)
+		wait(8)
+		check(hears[t] in ours()[-1], "%s: %s" % [t, ours()[-1]])
