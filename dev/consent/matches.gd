@@ -946,6 +946,9 @@ func _evening(number: int) -> void:
 					at_start = []
 					for pc in pcs.values():
 						for m in pc.mods:
+							# START can come before the last answer. Then what is new waits for the next match.
+							if pcs.values().any(func(p): return p.consent.state() != "yes"):
+								continue
 							if m.kind == "host" or (pcs.size() == steam.people.size() and pcs.values().all(func(p): return p.mods.any(func(o): return Consent._key(o) == Consent._key(m)))):
 								at_start.append(Consent._key(m))
 					not_agreed = 0.0
@@ -981,7 +984,8 @@ func _evening(number: int) -> void:
 				if randi() % 2 == 0:
 					run(frozen[who] - Clock.now)
 			18:
-				if pcs.has(who) and steam.people.size() > 1:
+				# If Steam loses the host in a match, the others can't tell that from the host leaving.
+				if pcs.has(who) and steam.people.size() > 1 and not (in_match and who == steam.host):
 					_blip(who, randf() * 10.0)
 			17:
 				clock_change += randf_range(-200, 200)
