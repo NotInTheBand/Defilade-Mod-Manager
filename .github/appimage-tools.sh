@@ -39,7 +39,8 @@ case "${1:-}" in
       echo "$sum  $file" | sha256sum -c -
     done <<< "$tools"
     wanted=$(printf '%s\n' "$tools" | awk 'NF { print $2 }' | sort)
-    there=$(find "$cache" -type f | sort)
+    # Tauri carries this one in itself, and package-lock.json fixes Tauri.
+    there=$(find "$cache" -type f ! -path "$cache/gstreamer-1.0/x86_64/libgsttauriasset.so" | sort)
     if [ "$wanted" != "$there" ]; then
       echo "::error::Tauri packed the AppImage with other tools than the ones checked here:"
       diff <(echo "$wanted") <(echo "$there") || true
