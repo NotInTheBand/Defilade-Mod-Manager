@@ -72,7 +72,7 @@ player mods stay off.
 | `dmm_mods` | The mods that run there, see below. Not one that was switched off under F9 or couldn't start. At most 3,500 bytes. `!` if those that an answer changes don't fit (about 50): then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_host` | On the lobby's owner: the number of the player whose PC the next match runs on. Only the owner's game knows for sure |
-| `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC. Behind the host's `good` can be a list of mods that stay off |
+| `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC. Behind the host's `good` can be a list of mods that stay off, also of those that aren't possible right now |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n,<id>=a`, what people without the companion said in chat. `a`: asked, no answer yet |
 | `dmm_back` | `1` from the moment the manager closes the game to bring in other mods. Whoever leaves with it is shown as "restarting" for 5 minutes. It changes nothing about who is asked or what counts |
 | `dmm_use` | On the PC that runs the match: the part of a mod in use now, `scenario_box/gods_eye`, or empty |
@@ -201,6 +201,7 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 - Where a mod runs: `host` only where the battle runs, `visual` and the others in every window that has them and in the battle.
 - If somebody comes in, mods go off at once and the players read who it was. If they haven't gone again after 20 seconds, that holds for
   the rest of the match. The time in which a window stood still, as when it loads a map, isn't counted in these seconds.
+  A window that hung from one match into the next begins anew, and its `bad` from before doesn't count for the first 20 seconds.
 - If people leave, the match goes on with the same mods, also for the last one. A mod that only becomes possible because somebody
   left stays off until the next match. The host names such mods behind its `good`, as in `good["more"]`, for whoever comes back later.
 - Mods hear the decision from the moment the map is built, when nobody is connected yet. Some ask only then.
