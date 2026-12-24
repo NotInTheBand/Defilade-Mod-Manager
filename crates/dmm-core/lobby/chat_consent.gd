@@ -32,6 +32,9 @@ const OUT_OF_SIGHT := 6
 const TOO_SOON := 1.0               # nobody reads that fast, so it was meant for an older question
 const EARLY := 60.0                 # so long an answer waits for the question that it came before
 const CONFIRM_GAP := 5.0
+const ASKS_AGAIN := 15.0            # a second "y" so long after we confirmed the first asks whether it counts
+const FLIPS := 4                     # whoever changes their mind that often hears of it only now and then
+const FLIPS_GAP := 20.0
 const CONFIRMS_GAP := 3.0           # several who answer at once get one line
 const HINT_GAP := 12.0
 const JUST_ASKED := 40.0
@@ -54,11 +57,11 @@ var still := func(code: String) -> bool: return code == _code
 
 # Repeated letters are taken out of both sides before comparing, so "yesss" is "yes". Only words that surely
 # say yes belong here: what also means "good" or "whatever" goes into PERHAPS.
-const YES := "y,yes,yeah,yea,yh,yep,yup,yess,yas,ye,yeh,yah,ya,aye,ok,okay,okey,k,sure,fine,agree,agreed,accept,accepted,consent,allow,absolutely,definitely,affirmative,👍,✅,✔," \
+const YES := "soglasen,soglasna,haan,ใช่,y,yes,yeah,yea,yh,yep,yup,yess,yas,ye,yeh,yah,ya,aye,ok,okay,okey,k,sure,fine,agree,agreed,accept,accepted,consent,allow,absolutely,definitely,affirmative,👍,✅,✔," \
 	+ "ja,jo,jap,jep,jup,einverstanden,oui,ouais,daccord,jaccepte,accepte,si,sí,vale,acepto,sim,aceito,concordo,sì,accetto,daccordo,tak,zgoda,zgadzam,da,да,ага,ок,окей,согласен,согласна,так,згоден,згодна," \
 	+ "ano,áno,souhlasím,evet,tamam,igen,kyllä,joo,akkoord,okej,iya,setuju,ναι,نعم,موافق,כן,हाँ," \
 	+ "是,是的,好,好的,好的谢谢,好谢谢,可以,可以的,同意,我同意,はい,うん,同意します,네,넵,예,응,ㅇ,ㅇㅋ,동의,동의합니다,동의해요"
-const NO := "n,no,nty,nope,nop,noe,nah,na,nay,never,disagree,decline,declined,refuse,refused,deny,reject,negative,vanilla,without,👎,❌,✖," \
+const NO := "nyet,nahi,không,ไม่,ไม่เอา,ไม่ครับ,ไม่ค่ะ,nggak,enggak,ayaw,iie,нельзя,nemoj,buyao,n,no,nty,nope,nop,noe,nah,na,nay,never,disagree,decline,declined,refuse,refused,deny,reject,negative,vanilla,without,👎,❌,✖," \
 	+ "nein,nö,kein,keine,ohne,non,sans,não,nao,sem,sin,senza,nie,bez,nee,geen,нет,неа,не,против,без,ні,ne,hayır,hayir,nem,ei,nej,nei,tidak,gak,όχι,οχι,لا,לא,नहीं," \
 	+ "不,不是,不要,不行,不可以,不用,不想,不要了,不用了,不了,不用了谢谢,不用谢谢,不要mod,不要模组,結構です,不同意,我不同意,拒绝,我拒绝,いいえ,いや,だめ,ダメ,嫌,嫌だ,同意しません,아니,아니요,아니오,ㄴ,싫어,싫어요,안돼,안돼요"
 const NOT := "not,dont,cant,wont,cannot,doesnt,wouldnt,didnt,nicht,pas"
@@ -68,12 +71,12 @@ const FILLER := "please,pls,plz,thanks,thank,you,thx,ty,man,bro,mate,dude,sir,gu
 	+ ",a,an,lol,haha,hell,fuck,fucking,damn,boss,will,just,ich,will,möchte,yo,quiero,je,veux,eu,quero,chcę,chce,хочу,надо,я"
 # Yes in one language and something else in another: "thanks", "so", "again", "year". They count from somebody
 # known to write in that language, or once we have asked back. The language, or "" if we have no text in it.
-const TWO_WAYS := {"tak": "pl", "так": "uk", "igen": "", "ano": ""}
+const TWO_WAYS := {"tak": "pl", "так": "uk", "igen": "", "ano": "", "jo": "de"}
 # "Please" and "thank you" beside a yes or a no.
 const POLITE := "tak,tack,graag,bedankt,dank,dankjewel,děkuji,díky,dekuji,prosím,prosim,proszę,prosze,poproszę,dziękuję,dziekuje,teşekkürler,tesekkurler,teşekkür,ederim,lütfen,lutfen,köszönöm,kérem,kiitos," \
 	+ "пожалуйста,пж,дякую,будь,ласка,por,favor,お願いします,谢谢,ありがとう,감사합니다,부탁해요,terima,kasih"
 # Whoever says that needs it in other words, and says which language would help.
-const LOST := {"i dont understand": "", "dont understand": "", "i dont get it": "", "i dont speak english": "", "no english": "", "dont speak english": "", "sorry no english": "", "my english is bad": "",
+const LOST := {"cant type": "", "i cant type": "", "where do i get it": "", "where do i get them": "", "where do i download": "", "link?": "", "link": "", "i dont understand": "", "dont understand": "", "i dont get it": "", "i dont speak english": "", "no english": "", "dont speak english": "", "sorry no english": "", "my english is bad": "",
 	"no entiendo": "es", "no comprendo": "es", "no hablo ingles": "es", "no hablo inglés": "es", "español": "es", "não entendi": "pt", "nao entendi": "pt", "não entendo": "pt", "nao entendo": "pt", "não falo inglês": "pt", "nao falo ingles": "pt",
 	"non capisco": "it", "non ho capito": "it", "je comprends pas": "fr", "je ne comprends pas": "fr", "jcomprends pas": "fr", "jai pas compris": "fr", "ich verstehe nicht": "de", "verstehe nicht": "de", "verstehe ich nicht": "de", "ich verstehe das nicht": "de",
 	"nie rozumiem": "pl", "anlamadım": "tr", "anlamadim": "tr", "anlamıyorum": "tr", "не понимаю": "ru", "не понял": "ru", "я не понимаю": "ru", "не розумію": "uk", "听不懂": "zh", "看不懂": "zh", "不懂": "zh",
@@ -92,8 +95,9 @@ const ABOUT := "mod,mods,modded,modding,моды,мод,модов,mody,模组,�
 # In front of a yes they make it a question, also without a question mark: "is it ok", "do i agree".
 const ASKING := ["is", "do", "am", "are", "can", "may", "should", "would", "does"]
 # Around a no, these only say it again: "changed my mind, no", "oops meant n", "we dont want mods".
-const STILL_NO := "meant,mean,changed,mind,oops,ops,nvm,nevermind,said,already"
-const NO_LINES := ["no way", "no way man", "no way bro", "no consent", "vanilla only", "only vanilla", "i prefer vanilla", "id prefer vanilla", "prefer vanilla", "lets play vanilla", "play vanilla", "normal game", "normal game pls", "normal game please", "lets play normal", "play normal"]
+const STILL_NO := "meant,mean,changed,mind,oops,ops,nvm,nevermind,said,already,from,hard,big,vote,votes,answer,gonna,going,say,go,going,chance,firm,solid,still"
+const NO_LINES := ["heck no", "lmao no", "no maam", "nossir", "no sir", "hell naw", "doch nicht", "lieber nicht", "doch nein", "nee doch nicht", "eher nicht", "besser nicht", "ohne mods lieber", "lieber ohne mods", "ohne mods bitte", "ohne mods", "lieber ohne", "mejor no", "mejor sin mods", "sin mods mejor", "sin mods", "finalement non", "plutôt non", "sans mods", "sans mods svp", "лучше не надо", "лучше не", "лучше без", "лучше без модов", "только без модов", "melhor não", "melhor nao", "melhor sem", "melhor sem mods", "raczej nie", "lepiej nie", "bez modów", "bez modow", "bez modów proszę", "meglio di no", "meglio senza", "senza mod", "niente mod", "modsuz olsun", "modsuz", "mod istemiyorum", "やっぱりなし", "やめとく", "やめておく", "やめておきます", "モッドなしで", "モッドなし", "还是不要", "还是不要了", "还是算了", "算了", "算了吧", "안할래요", "안할래", "그냥 안할래", "모드 없이", 
+	"revoke", "i revoke", "opt out", "i opt out", "withdraw", "i withdraw", "count me out", "i take back my yes", "take back my yes", "i take my yes back", "cancel my yes", "undo my yes", "get rid of them", "none", "none of them", "none pls", "none please", "none thanks", "neither", "neither of them", "không đồng ý", "bu yao", "nu vreau", "nu multumesc", "nu mulțumesc", "gak mau", "ga mau", "nggak mau", "tidak mau", "ei käy", "ne zelim", "ne želim", "ne nado", "ne hochu", "ne xochu", "net spasibo", "όχι ευχαριστώ", "nei det vil jeg ikke", "det vil jag inte", "nahi yaar", "nahi bhai", "not a chance", "certainly not", "count me out", "none of them", "hard pass", "no way jose", "in your dreams", "over my dead body", "no way", "no way man", "no way bro", "no consent", "vanilla only", "only vanilla", "i prefer vanilla", "id prefer vanilla", "prefer vanilla", "lets play vanilla", "play vanilla", "normal game", "normal game pls", "normal game please", "lets play normal", "play normal"]
 # What to do with them, said about all of the mods: "turn them off", "disable the mods".
 const TURN_OFF := ["disable", "remove", "uninstal"]
 const TURN_ON := ["enable", "activate"]
@@ -102,9 +106,20 @@ const HANDLING := ["turn", "leave", "kep", "put", "switch", "the", "please", "pl
 # Asked by people who are careful about strangers' mods. Only if nobody else is talking.
 const WORRIES := ["virus", "vírus", "wirus", "вирус", "gefährlich", "banned", "peligroso", "seguro", "seguros", "читы", "бан", "ban", "baned", "vac", "cheat", "cheats", "cheating", "hack", "hacks", "hacking", "malware", "advantage", "crash", "lag", "cost", "fre", "legit", "dangerous"]
 const WORRIED := ["ist", "sind", "es", "est", "é", "jest", "это", "is", "are", "wil", "can", "do", "does", "could", "would", "get"]
-const WHAT_LINES := ["what does it do", "what do they do", "what does this do", "what do these do", "which ones", "which one", "what ones", "list", "show me", "how does this work", "how does it work", "tell me more", "more info", "consent to what", "agree to what", "yes to what", "to what"]
+const WHAT_LINES := ["do i have to", "do i have to answer", "do we have to", "do i need to", "must i", "is it optional", "is that optional", "can i still play", "can i still play if i say no", "can i play without", "so i dont need them", "so i dont need to install", "do i need them", "so nothing gets installed", "does it install anything", "are they visual only", "is it visual only", "is it cosmetic", "are they cosmetic", "is it only visual", "does the host need it only", "only the host needs it", "is this official", "is this from the game", "is this steam", "wtf is this", "wth is this", "wtf", "wth", 
+	"what does it do", "who said no", "who said n", "who voted no", "why is it off", "why are they off", "what do they do", "what does this do", "what do these do", "which ones", "which one", "what ones", "list", "show me", "how does this work", "how does it work", "tell me more", "more info", "consent to what", "agree to what", "yes to what", "to what"]
 # Whoever is tired of us. Then nobody reminds them, and nothing counts as an answer.
-const ENOUGH := ["stop", "stop it", "stop spamming", "stop spam", "stop asking", "shut up", "shut up bot", "stfu", "leave me alone", "fk off", "fuck off", "piss off", "go away", "bot stop", "enough"]
+const ENOUGH := ["stop", "stop it", "stop spamming", "stop spam", "stop asking", "shut up", "shut up bot", "stfu", "leave me alone", "fk off", "fuck off", "piss off", "go away", "bot stop", "enough", "stop the bot", "stop bot", "stop this bot", "mute", "mute bot", "can you stop", "please stop", "pls stop"]
+# Whoever has answered and wants to know whether it arrived: they hear it once more.
+const DID_IT := ["did that count", "did it count", "did it work", "did that work", "i already said yes", "i already said y", "i said yes already", "i said yes", "i said y", "already said yes", "already said y", "already did", "i already did", "i did", "already voted", "i already voted", "i voted", "already answered", "i already answered", "i answered", "i typed y", "typed y", "am i in", "did you get that", "ive already said yes", "hello i said yes", "i already typed y"]
+# And whoever wants to change it: that same line says how.
+const CHANGE := ["zurücknehmen", "abbrechen", "falsch geklickt", "verklickt", "vertippt", "kann ich das ändern", "kann ich das noch ändern", "cancelar", "me equivoqué", "me equivoque", "cambié de idea", "puedo cambiarlo", "annuler", "je me suis trompé", "jme suis trompé", "jai changé davis", "je peux changer", "отмена", "отменить", "ошибся", "ошиблась", "передумал", "передумала", "я передумал", "я передумала", "mudei de ideia", "errei", "posso mudar", "anuluj", "pomyłka", "pomylka", "zmieniłem zdanie", "zmieniłam zdanie", "annulla", "ho sbagliato", "ho cambiato idea", "posso cambiare", "iptal", "yanlış bastım", "yanlis bastim", "fikrimi değiştirdim", "キャンセル", "間違えた", "間違えました", "気が変わった", "取消", "按错了", "打错了", "改主意了", "취소", "잘못 눌렀어", "잘못 눌렀어요", "마음이 바뀌었어", 
+	"take it back", "i take it back", "take that back", "i take that back", "undo", "undo that", "cancel", "cancel that", "wrong button", "sorry wrong button", "misclick", "missclick", "misclicked", "wrong key", "typo", "oops wrong", "change my vote", "change my answer", "change my mind", "i want to change my answer", "i want to change my vote", "i want to change my mind", "can i change my mind", "can i change my answer", "can i change my vote", "can i change it", "can i change it later", "can i change it back", "can i change that", "how do i change it", "how do i change my answer", "how do i change my vote", "how do i change my mind", "how to change", "how do i undo", "how do i undo that", "how do i take it back", "how do i cancel", "that was my brother", "that wasnt me", "didnt mean to", "didnt mean that", "i didnt mean to", "i didnt mean that", "changed my mind", "i changed my mind", "ive changed my mind"]
+# There is one question for all of the mods.
+const SOME := ["both", "the first", "the first one", "first one", "only the first", "just the first", "the second", "the second one", "second one", "only the second", "just the second", "only the first one", "only the second one", "the last one", "just one", "only one", "some", "some of them", "not all", "not all of them"]
+# No answer yet, or a polite no.
+const LATER := ["später", "spaeter", "vielleicht später", "nächstes mal", "naechstes mal", "más tarde", "mas tarde", "luego", "después", "despues", "la próxima", "la proxima", "plus tard", "la prochaine fois", "peut être plus tard", "позже", "потом", "в следующий раз", "depois", "mais tarde", "na próxima", "później", "pozniej", "następnym razem", "dopo", "più tardi", "piu tardi", "la prossima volta", "sonra", "daha sonra", "あとで", "後で", "また今度", "等下", "等一下", "以后", "以後", "下次", "나중에", "다음에", 
+	"later", "maybe later", "not yet", "after this match", "after this one", "next match", "next game", "next time", "maybe next time", "not this match", "not this time", "not this game", "not today", "not tonight", "if everyone else does", "if everyone does", "if everyone agrees", "if the others do", "same as everyone"]
 # With these a yes may be about something else: "yes thats me", "you sure", "y do you do that". Not if the line names the
 # mods or says "agree", and not in "im fine with it".
 const ELSEWHERE := ["you", "my", "give", "have", "are", "is", "am", "that", "thats", "this", "these", "those", "them", "it", "its", "any", "of", "can", "may", "use"]
@@ -112,8 +127,12 @@ const NEITHER := ["not sure", "no sure", "no idea"]
 # Mostly a yes, a slip of the finger, or a key of another keyboard. Never an answer, but worth asking back.
 const PERHAPS := "maybe,yes1,good,cool,alright,aight,bet,gladly,deal,roger,np,idc,idm,whatever,yse,ys,yed,yers,yesh,yeas,yex,yws,yrs,ues,tes,eys,mo,bo,ni,nk,on," \
 	+ "👌,🆗,klar,gerne,claro,dale,bueno,certo,beleza,blz,dobra,dobrze,jasne,spoko,хорошо,ладно,конечно,давай,olur,nu,行,没问题,没关系,可以啊,可以吧,行吧,了解,はいはい,大丈夫,いいよ,いいです,좋아,좋아요"
-const PERHAPS_LINES := ["+", "++", "+1", "-", "1", "0", "go ahead", "go for it", "go on", "why not", "sounds good", "of course", "im down", "im in", "fair enough", "i do", "do it", "it works", "works for me",
-	"idk", "idk man", "i dont know", "dunno", "depends", "it depends", "lets try", "lets try it", "try it", "ill try", "ill try it", "maybe later", "next time", "not this time", "dont care", "i dont care", "dont mind", "i dont mind", "up to you", "no problem", "no prob", "no worries", "no objections", "va bene", "de acuerdo", "of course not", "y not", "i guess", "i guess so", "if you want", "bien sûr", "je veux bien", "pourquoi pas"]
+const PERHAPS_LINES := ["accept it", "accept it guys", "accept guys", "accept it all", "accept this guys", "agree guys", "agree to it guys", "off", "disable", "enable", "true", "false", "100%", "-1", "50 50", "50/50", 
+	"looks good", "looks good to me", "looks fun", "sounds fun", "sounds great", "sounds nice", "lgtm", "yis", "yiss", "yuh", "yessir", "yesh", "affirm", "copy", "copy that", "ten four", "im game", "bring it on", "hit me", "sounds bad", "looks bad", "sus", "kinda sus", "sounds sus", "naur", "negatory", "do one vanilla first", "lets do one round vanilla first", "lets play vanilla first", 
+	"ny", "yn", "yesnt", "noyes", "yesno", "only this match", "just this match", "this match only", "just this once", "only this once", "only once", "once", "opt in", "keep them", "keep them on", "leave it on", "leave them on", "you decide", "your call", "nothing against it", "i want agree", "want agree", "đồng ý", "dong y", "được", "ได้", "ได้ครับ", "ได้ค่ะ", "ตกลง", "hao", "hao de", "keyi", "xing", "bu", "hai", "hai hai", "daijoubu", "thik hai", "theek hai", "haan bhai", "na3am", "aywa", "la", "boleh", "opo", "oo", "sige",
+	"net", "davai", "da davai", "nado", "mne vse ravno", "pofig", "пофиг", "мне пофиг", "мне всё равно", "мне все равно", "норм", "можно", "я за", "давайте", "sigur", "de acord", "može", "moze", "slažem se", "slazem se", "nai", "naí", "ochi",
+	"kyl", "juu", "joo käy", "självklart", "gärna", "visst", "det går bra", "helt sikkert", "prima", "goed", "is goed", "natuurlijk", "liever niet", "+", "++", "+1", "-", "1", "0", "go ahead", "go for it", "go on", "why not", "sounds good", "of course", "im down", "im in", "fair enough", "i do", "do it", "it works", "works for me",
+	"if u want", "as you wish", "as you like", "if you say so", "i suppose", "i suppose so", "suppose so", "guess so", "probably", "probably not", "most likely", "certainly", "count me in", "im out", "skip", "idk", "idk man", "i dont know", "dunno", "depends", "it depends", "lets try", "lets try it", "try it", "ill try", "ill try it", "maybe later", "next time", "not this time", "dont care", "i dont care", "dont mind", "i dont mind", "up to you", "no problem", "no prob", "no worries", "no objections", "va bene", "de acuerdo", "of course not", "y not", "i guess", "i guess so", "if you want", "bien sûr", "je veux bien", "pourquoi pas"]
 const SMILES := [":d", ":p", ":o", ":3", ";d", "=d", "xd", "<3", "^^"]
 const PART := ["only", "but", "except", "just", "without", "to", "for"]
 const WHAT := "where,what,whats,wat,wut,which,why,how,who,whos,explain,info,huh,help,virus,scam,bot,safe,welche,warum,wer,que,qué,quoi,quels,pourquoi,cuales,cuáles,quais,co,jakie,что,какие,зачем,почему,кто"
@@ -209,7 +228,7 @@ func people(list: Array) -> void:
 			continue
 		_people_at = _now
 		_people[id] = {"name": shown, "came": _now, "past": [], "wants": false, "code": "", "asked_at": 0.0, "saw": [], "battle": false, "said": "", "since": 0, "reminded": false,
-			"confirm": false, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hint_at": 0.0, "hinted_at": -HINT_GAP,
+			"confirm": false, "confirms": 0, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hint_at": 0.0, "hinted_at": -HINT_GAP,
 			"part": false, "help": false, "helps": 0, "helped_at": -HELP_GAP, "early": {}, "half": false, "lang": "", "fewer": 0}
 	for id in _people.keys():
 		if not here.has(id):
@@ -257,6 +276,16 @@ func heard(id: int, text: String) -> void:
 	elif Array(clean(text, LONGEST).to_lower().replace("?", " ").replace("'", "").replace(",", " ").split(" ", false)).any(func(w: String) -> bool: return w in ENGLISH):
 		p.lang = ""                  # one "que?" was a joke
 	if _code != "" and _asked(p):
+		var plain := _bare(text)
+		if p.said != "" and (DID_IT.has(plain) or CHANGE.has(plain) or p.said == "yes" and plain == "y" and _now - p.confirmed_at > ASKS_AGAIN and not _others_ask(id)):
+			p.confirm = true
+			return
+		if p.said == "" and _mods.size() > 1 and SOME.has(plain):
+			p.part = true
+			_hint(id)
+			return
+		if LATER.has(plain) and line.says == "":
+			line.says = "perhaps"
 		if not line.says in ["yes", "no"] and p.said == "" and _mods.size() > 1 and _is_part(text):
 			p.part = true
 			_hint(id)
@@ -271,11 +300,17 @@ func heard(id: int, text: String) -> void:
 		# Somebody who has left and come back was asked, too, and may be waiting for the next question.
 		p.wants = p.wants or (_rounds.has(id) and line.says != "help")
 		if p.code == "" and not p.half:
+			if line.says == "no":
+				answered.emit(id, "", "")    # Another player may have asked them, whose place we took.
 			return
 		# There is no question just now, because somebody is coming in, or it's only half written.
 		p.early = {"line": line, "alone": not _others_talked(id), "at": _now, "half": p.half}
 		if line.says == "no":
 			_take_back(id)
+
+
+static func _bare(text: String) -> String:
+	return " ".join(clean(_narrow(text).to_lower(), LONGEST).replace("'", "").replace(",", " ").replace(".", " ").replace("!", " ").replace("?", " ").split(" ", false))
 
 
 func _weigh(id: int, line: Dictionary, alone: bool) -> void:
@@ -416,7 +451,7 @@ func _asked(p: Dictionary) -> bool:
 func _plan() -> void:
 	if _now - _confirmed_at >= CONFIRMS_GAP:
 		for said in ["no", "yes"]:
-			var ids := _those(func(p: Dictionary) -> bool: return p.confirm and p.said == said and _asked(p) and _now - p.confirmed_at >= CONFIRM_GAP)
+			var ids := _those(func(p: Dictionary) -> bool: return p.confirm and p.said == said and _asked(p) and _now - p.confirmed_at >= (CONFIRM_GAP if p.confirms < FLIPS else FLIPS_GAP))
 			if not ids.is_empty():
 				_confirm(ids, said)
 				return
@@ -469,6 +504,7 @@ func _confirm(ids: Array, said: String) -> void:
 	for id in ids:
 		_people[id].confirm = false
 		_people[id].confirmed_at = _now
+		_people[id].confirms += 1
 	if said == "no":
 		_put("confirm", ids, ": no, noted. These mods stay off, everybody can still play. Type Y to change your mind.")
 		return
@@ -633,7 +669,7 @@ func _arrived() -> void:
 		if o.kind != "asked":
 			continue
 		var early: Dictionary = p.early
-		p.merge({"code": o.code, "asked_at": _now, "saw": o.mods, "battle": o.battle, "said": "", "reminded": false, "confirm": false, "hint": false, "hints": 0, "help": false, "helps": 0,
+		p.merge({"code": o.code, "asked_at": _now, "saw": o.mods, "battle": o.battle, "said": "", "reminded": false, "confirm": false, "confirms": 0, "hint": false, "hints": 0, "help": false, "helps": 0,
 			"half": false, "early": {}, "wants": false}, true)
 		if early.is_empty() or _now - early.at > EARLY:
 			continue
@@ -712,7 +748,7 @@ static func is_ours(text: String) -> bool:
 
 
 ## {"says", "sure": bool, "lang": a key of LANGUAGES or "", "letter": sure only because of a "y",
-## "two_ways": the word if it is a yes in one language only}. `says` is "yes" or "no" for a clear answer, "yes?" or "no?"
+## "two_ways": the word if it is a yes in one language only, "about": whether it names the mods}. `says` is "yes" or "no" for a clear answer, "yes?" or "no?"
 ## if it has such a word and isn't one, "perhaps" for what only might be an answer, "help" for a question
 ## about the mods, "what" for a short question that may be about ours, and "" for everything else.
 static func read(text: String) -> Dictionary:
@@ -726,7 +762,7 @@ static func read(text: String) -> Dictionary:
 				all[_short(w)] = true
 			_words[part] = all
 	if text.length() > LONGEST:
-		return {"says": "", "sure": false, "lang": "", "letter": false, "two_ways": ""}
+		return {"says": "", "sure": false, "lang": "", "letter": false, "two_ways": "", "about": false}
 	var plain := clean(_narrow(text).to_lower(), LONGEST)
 	for m in "'’`´":
 		plain = plain.replace(m, "")
@@ -740,7 +776,7 @@ static func read(text: String) -> Dictionary:
 	for m in MARKS:
 		plain = plain.replace(m, " ")
 	var words := Array(plain.split(" ", false)).filter(func(w: String) -> bool: return not _is_laughter(w)).map(func(w: String) -> String: return w if w in AGAINST else _short(w))
-	var out := {"says": "", "sure": words.any(func(w: String) -> bool: return _words.sure.has(w)), "lang": _language(words, plain), "letter": not words.any(func(w: String) -> bool: return w != "y" and _words.sure.has(w)), "two_ways": ""}
+	var out := {"says": "", "sure": words.any(func(w: String) -> bool: return _words.sure.has(w)), "lang": _language(words, plain), "letter": not words.any(func(w: String) -> bool: return w != "y" and _words.sure.has(w)), "two_ways": "", "about": words.any(func(w: String) -> bool: return _words.about.has(w))}
 	var easy := whole.replace(",", "")
 	if LOST.has(easy):
 		out.says = "help"
@@ -748,7 +784,7 @@ static func read(text: String) -> Dictionary:
 		out.lang = LOST[easy]
 		return out
 	out.says = _meaning(words, whole, asks)
-	if out.says == "yes" and not words.any(func(w: String) -> bool: return _words.yes.has(w) and not TWO_WAYS.has(w)):
+	if out.says == "yes" and (TWO_WAYS.has(words[0]) or not words.any(func(w: String) -> bool: return _words.yes.has(w) and not TWO_WAYS.has(w))):
 		for w in words:
 			if TWO_WAYS.has(w):
 				out.two_ways = w
@@ -849,6 +885,9 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 	# "im fine" and "thats ok" are also what somebody says who'd rather not.
 	if words[0] in ASKING or (yes and words[0] in ["im", "its", "it", "thats", "that"] and not "with" in words and not about):
 		return unclear
+	# "I can agree" is one letter away from "can't".
+	if yes and "can" in words and words[0] == "i":
+		return unclear
 	if yes and not about and not "with" in words and not words.any(func(w: String) -> bool: return w != "y" and _words.sure.has(w) or w in ["alow", "alowed"]):
 		var elsewhere := words.any(func(w: String) -> bool: return w in ELSEWHERE) and not (words.has("thank") and words.count("you") == 1)
 		if elsewhere or words[0] == "al" or whole == "y me":
@@ -860,16 +899,20 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 static func _language(words: Array, text: String) -> String:
 	var kanji := false
 	var cyrillic := false
+	var before := 0
 	for c in text:
 		var n := c.unicode_at(0)
-		if n >= 0x3040 and n <= 0x30ff:
+		# One such letter alone is part of a face, like ¯\\_(ツ)_/¯ and щ(゚Д゚щ).
+		var two := absi(n - before) < 0x100
+		before = n
+		if n >= 0x3041 and n <= 0x30fe and two:
 			return "ja"
 		if (n >= 0xac00 and n <= 0xd7a3) or (n >= 0x3131 and n <= 0x318e):
 			return "ko"
 		if c in "іїєґ":
 			return "uk"
 		kanji = kanji or (n >= 0x4e00 and n <= 0x9fff)
-		cyrillic = cyrillic or (n >= 0x400 and n <= 0x4ff)
+		cyrillic = cyrillic or (n >= 0x400 and n <= 0x4ff and two)
 	if kanji or cyrillic:
 		return "zh" if kanji else "ru"
 	for lang in LANGUAGES:

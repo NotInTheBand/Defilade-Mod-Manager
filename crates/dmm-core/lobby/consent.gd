@@ -25,6 +25,7 @@ const MOST_BYTES := 3500             # Steam takes 8,192 for one player, and oth
 const MOST_MODS := 200
 const MOST_KNOWN := 200
 const MOST_ANSWERS := 50
+const NO_DOUBT := 60.0               # so long a no that the asker hasn't passed on yet counts on this PC
 const JUST_NOW := 10.0               # a no this fresh may not have reached the asker before they left
 const FILLING := 5.0                  # after somebody came in, others may be right behind them
 const FILLING_MOST := 15.0
@@ -63,6 +64,7 @@ var _from_chat := {}                 # id -> {said: bool, code}: what the asker 
 var _kept := {}                      # what this player answered before the game went, see `take_up`
 var _handed := ""                    # what another asker wrote last about the answers from chat
 var _asked_there := {}               # id -> the question they were asked in chat
+var _doubt := {}                     # id -> [when, what the asker had passed on then], see `overheard_no`
 var _nos := {}                       # id -> when somebody in chat said no while another player was the asker
 
 
@@ -445,6 +447,12 @@ func was_asked(id: int) -> String:
 ## On everybody but the asker: a clear no in chat, in case the asker leaves before passing it on.
 func overheard_no(id: int) -> void:
 	_nos[id] = _now
+	_doubt[id] = [_now, line.mark_of(_asker, CHAT) if _asker != 0 else ""]
+
+
+# Whether somebody said no after the asker had last passed anything on. Their game may stand still.
+func _doubts(id: int, passed_on: String) -> bool:
+	return _doubt.has(id) and _doubt[id][1] == passed_on and _now - _doubt[id][0] < NO_DOUBT
 
 
 # The asker has left or isn't it any more. What they passed on until then was said about the same
@@ -452,13 +460,14 @@ func overheard_no(id: int) -> void:
 func _take_over() -> void:
 	var code := _handed.get_slice(";", 0)
 	var list := _handed.get_slice(";", 1).split(",") if _handed.length() <= 2000 and ";" in _handed else PackedStringArray()
+	var handed := _handed
 	_handed = ""
 	if not _known.has(code):
 		return
 	for id in _people:
 		if _way(id) != "chat":
 			continue
-		if "%d=n" % id in list or _now - _nos.get(id, -JUST_NOW) < JUST_NOW:
+		if "%d=n" % id in list or _now - _nos.get(id, -JUST_NOW) < JUST_NOW or _doubts(id, handed):
 			_remember(_chat.get_or_add(id, []), false, code, {})
 		elif "%d=y" % id in list:
 			_remember(_chat.get_or_add(id, []), true, code, {})
@@ -514,6 +523,7 @@ func _forget(lobby: int) -> void:
 	_handed = ""
 	_asked_there = {}
 	_nos = {}
+	_doubt = {}
 	_calm_since = _now
 	_unknown_since = -1.0
 	_filling_since = _now
@@ -555,6 +565,7 @@ func _look_at_people() -> void:
 			_chat.erase(id)
 			_from_chat.erase(id)
 			_nos.erase(id)
+			_doubt.erase(id)
 	for id in _people:
 		_people[id].way = _find_way(id)
 	if not _people.keys().any(func(id): return _way(id) == "unknown"):
@@ -717,6 +728,9 @@ func answer_of(id: int) -> Variant:
 				return _said(_chat.get(id, []))
 			var theirs: Dictionary = _from_chat.get(id, {})
 			if not theirs.is_empty():
+				# The asker's game may stand still while it loads. What others have heard counts until then.
+				if theirs.said and _doubts(id, line.mark_of(_asker, CHAT)):
+					return false
 				return _heard(id, theirs.said, theirs.code)
 			_people[id].erase("said")
 	return null

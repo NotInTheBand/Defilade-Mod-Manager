@@ -247,7 +247,7 @@ const commands = {
       extender_version: none ? null : "1.1.3",
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: needs.filter((n) => !on.has(n)) })),
       presets: damaged || ["nogame", "gonegame", "problem"].includes(state) ? null : {
-        list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset, own_settings: Boolean(p.settings) })),
+        list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset, own_settings: Boolean(p.settings), mods: mods.filter((m) => !m.problem && p.on.includes(m.id)).map(keyFrom) })),
         edited: !same || Boolean(preset.settings && JSON.stringify(preset.settings) !== JSON.stringify(settingsNow())), gone: notInstalled(),
         other_versions: mods.filter((m) => listed[m.id] && listed[m.id].version !== m.version).map((m) => ({ id: m.id, wants: listed[m.id].version })),
       },

@@ -271,6 +271,26 @@ func run() -> void:
 	await wait(4.5)
 	ok("and they hear that everybody agreed", asking.consent.state() == "yes" and "Everybody agreed" in lobby.said[-1])
 	ok("none of it is in the host's own chat box", lobby.lines.is_empty())
+	lobby.state = "playing"
+	await wait(0.6)
+	lobby.link.lobby_message.emit(9, WORF, "no", 1)
+	lobby.link.lobby_message.emit(9, WORF, "no mods next time please", 1)
+	lobby.link.lobby_message.emit(9, WORF, "i dont want mods", 1)
+	await wait(0.6)
+	ok("during a match nothing changes", asking.consent.others()[0].agree == true and asking.consent.state() == "yes")
+	lobby.state = "open"
+	await wait(3)
+	ok("but whoever wrote that they want no mods has taken back their yes", asking.consent.others()[0].agree == false and "Worf: no, noted" in lobby.said[-1])
+	lobby.link.lobby_message.emit(9, WORF, "yes i agree", 1)
+	await wait(1.5)
+	for early in [true, false]:
+		lobby.state = "playing"
+		await wait(0.6)
+		lobby.link.lobby_message.emit(9, WORF, "n", 1)
+		await wait(4.6 if early else 0.4)
+		lobby.state = "open"
+		await wait(2)
+		ok("a bare n during a match %s" % ("is about something else" if early else "counts if the match was just over"), asking.consent.others()[0].agree == early)
 	lobby.lobby = 0                  # What was said holds for the whole lobby, so the next part needs another.
 	await wait(0.4)
 	lobby.members = {ME: {"name": "NotInTheBand"}}

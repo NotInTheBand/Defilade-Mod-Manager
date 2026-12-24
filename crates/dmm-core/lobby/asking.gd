@@ -20,6 +20,9 @@ var _chat
 var _aside := false
 var _told := ""
 var _asked_before := false           # whether it was looked up what this player answered before a crash
+const JUST_ENDED := 4.0              # this PC may see the end of a match so much later than others
+
+var _later := {}                     # who wrote "no mods" during a match, or "n" as it ended: [lobby, "n" at]
 
 
 ## Before this is added to the tree.
@@ -33,8 +36,14 @@ func setup(api) -> void:
 	consent.keep.connect(_keep)
 	consent.asks_in_chat.connect(_on_asks_in_chat)
 	line.heard.connect(func(id: int, text: String) -> void:
-		# Once the match runs, a "no" in chat is about something else.
-		if _chat == null or not line.phase() in ["open", "starting"]:
+		if _chat == null:
+			return
+		if not line.phase() in ["open", "starting"]:
+			# Once the match runs, a "no" alone is about something else, and what runs stays as it is.
+			# Right before its end it may come from a PC on which the lobby is open already.
+			var said: Dictionary = _chat.read(text)
+			if said.says == "no" and (said.about or not _later.has(id) or _later[id][1] < INF):
+				_later[id] = [line.lobby(), INF if said.about else Time.get_ticks_msec() / 1000.0]
 			return
 		if consent.i_am_asker():
 			_chat.heard(id, text)
@@ -85,6 +94,15 @@ func _process(_seconds: float) -> void:
 		# Whoever isn't the asker misses answers, so nothing older may be left if that changes.
 		_chat.people(consent.chat_people() if consent.i_am_asker() else [])
 		_chat.hidden = not line.shows_chat()
+		if line.phase() == "open" and not _later.is_empty():
+			for id in _later:
+				if _later[id][0] != line.lobby() or now - _later[id][1] > JUST_ENDED:
+					continue
+				if consent.i_am_asker():
+					_chat.heard(id, "no mods")
+				else:
+					consent.overheard_no(id)
+			_later = {}
 		if consent.i_am_asker():
 			_chat.outcome(consent.state())
 			_chat.tick(now)

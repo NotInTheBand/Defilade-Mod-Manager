@@ -26,6 +26,9 @@ var show := false
 
 func _init() -> void:
 	show = "show" in OS.get_cmdline_user_args()
+	fresh()
+	if chat == null:
+		return
 	for m in get_method_list():
 		if m.name.begins_with("test_"):
 			if show:
@@ -40,8 +43,9 @@ func fresh() -> void:
 	var script := GDScript.new()
 	script.source_code = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("crates/dmm-core/lobby/chat_consent.gd"))
 	if script.reload() != OK:
-		print("The script doesn't compile")
+		print("FAILED  the script doesn't compile")
 		quit(1)
+		return
 	chat = script.new()
 	now = 1000.0
 	lines = []
@@ -928,3 +932,180 @@ func test_many_mods_in_another_language() -> void:
 	line(BOB, "ist das ein Virus?")
 	wait(15)
 	check("Dürfen" in ours()[-1] and "(+" in ours()[-1] and not "more" in ours()[-1], ours()[-1])
+
+
+func test_a_no_in_other_words() -> void:
+	for t in ["my answer is no", "i vote no", "hard no", "no from me", "its a no from me", "id say no", "im gonna say no", "ill go with no", "no chance", "count me out", "not a chance", "still no"]:
+		same(chat.read(t).says, "no", t)
+	for t in ["bob says no", "dont say no", "i dont want to say no", "did bob say no?", "why say no", "no, go left"]:
+		check(chat.read(t).says != "no", "%s: %s" % [t, chat.read(t).says])
+	for t in ["i vote yes", "my answer is yes", "yes from me"]:
+		same(chat.read(t).says, "yes?", t)
+
+
+func test_a_slip_makes_no_yes() -> void:
+	var letters := "abcdefghijklmnopqrstuvwxyz "
+	for t in ["no", "nope", "nah", "no mods", "i dont agree", "i cant agree", "turn them off", "disagree"]:
+		var slips := {}
+		for i in t.length():
+			slips[t.erase(i)] = true
+			for c in letters:
+				slips[t.insert(i, c)] = true
+				slips[t.left(i) + c + t.substr(i + 1)] = true
+		for s in slips:
+			var line: Dictionary = chat.read(s)
+			if line.says == "yes" and line.two_ways == "" and not s in ["yah", "i want agree"]:    # what people do write for yes
+				check(false, "'%s' for '%s' is a yes" % [s, t])
+	count += 1
+
+
+func test_other_keyboards() -> void:
+	for t in ["nyet", "nahi", "không", "không đồng ý", "ไม่", "bu yao", "gak mau", "ne nado", "net spasibo", "nu vreau", "нельзя", "iie"]:
+		same(chat.read(t).says, "no", t)
+	for t in ["net", "davai", "hao de", "keyi", "đồng ý", "ได้", "boleh", "nai", "la", "natuurlijk", "sige", "мне пофиг", "я за", "hai"]:
+		same(chat.read(t).says, "perhaps", t)
+	for t in ["soglasen", "haan"]:
+		same(chat.read(t).says, "yes", t)
+
+
+func test_flips_all_the_time() -> void:
+	ask()
+	var before := lines.size()
+	for i in 120:
+		line(BOB, "n" if i % 2 == 0 else "yes i agree")
+		wait(1)
+	check(ours(before).size() < 14, "%d lines in two minutes" % ours(before).size())
+	line(BOB, "n")
+	wait(25)
+	check("no, noted" in ours()[-1] and said[-1][1] == "no", "the last word is confirmed: " + ours()[-1])
+	for i in 120:
+		line(BOB, ["what mods?", "maybe", "only snow", "changed my mind", "y?"][i % 5])
+		wait(1)
+	check(ours(before).size() < 40, "%d lines after four minutes" % ours(before).size())
+
+
+func test_did_that_count() -> void:
+	ask()
+	line(BOB, "y")
+	wait(20)
+	for t in ["y", "did that count?", "I already said yes!", "hello? i said yes"]:
+		var before := lines.size()
+		line(BOB, t)
+		wait(8)
+		check(ours(before).size() == 1 and "yes, noted" in ours(before)[0], "%s: %s" % [t, ours(before)])
+		wait(20)
+	var quiet := lines.size()
+	for t in ["yeah lets play", "ok", "yes"]:
+		line(BOB, t)
+		wait(20)
+	check(ours(quiet).is_empty(), "talk gets no answer: %s" % [ours(quiet)])
+	same(said.size(), 1, "one answer")
+
+
+func test_none_later_and_some() -> void:
+	for t in ["none", "none of them", "neither"]:
+		same(chat.read(t).says, "no", t)
+	for t in ["later", "next match", "not yet", "not this match", "if everyone else does", "both", "only the second", "the first one", "not all of them", "who said no", "where do i get it", "cant type"]:
+		fresh()
+		ask()
+		var before := lines.size()
+		line(BOB, t)
+		wait(20)
+		check(ours(before).size() >= 1, t + " gets an answer")
+		check(said.is_empty(), t + " is no answer: %s" % [said])
+	fresh()
+	ask()
+	line(BOB, "stop the bot")
+	var after := lines.size()
+	wait(120)
+	check(ours(after).is_empty(), "stop the bot: %s" % [ours(after)])
+
+
+func test_taking_it_back() -> void:
+	for t in ["revoke", "opt out", "i take back my yes", "count me out"]:
+		same(chat.read(t).says, "no", t)
+	for t in ["Undo", "I take it back", "sorry, wrong button", "misclick", "can i change my mind?", "how do i change my answer?", "changed my mind", "cancel"]:
+		fresh()
+		ask()
+		line(BOB, "y")
+		wait(20)
+		var before := lines.size()
+		line(BOB, t)
+		wait(12)
+		check(ours(before).size() == 1 and "Type N to change" in ours(before)[0], "%s: %s" % [t, ours(before)])
+		same(said.size(), 1, t + " alone changes nothing")
+
+
+func test_taking_it_back_elsewhere() -> void:
+	for t in ["doch nicht", "Lieber nicht!", "mejor no", "finalement non", "лучше не надо", "melhor não", "raczej nie", "meglio di no", "mod istemiyorum", "やめておきます", "算了", "안할래요"]:
+		same(chat.read(t).says, "no", t)
+	for t in ["Kann ich das ändern?", "me equivoqué", "annuler", "я передумал", "errei", "anuluj", "ho sbagliato", "iptal", "キャンセル", "取消", "취소"]:
+		fresh()
+		ask()
+		line(BOB, "y")
+		wait(20)
+		var before := lines.size()
+		line(BOB, t)
+		wait(12)
+		check(ours(before).size() == 1 and "N" in ours(before)[0], "%s: %s" % [t, ours(before)])
+		same(said.size(), 1, t + " alone changes nothing")
+	for t in ["später", "más tarde", "plus tard", "позже", "depois", "później", "dopo", "sonra", "あとで", "下次", "나중에"]:
+		fresh()
+		ask()
+		var before := lines.size()
+		line(BOB, t)
+		wait(20)
+		check(ours(before).size() == 1 and said.is_empty(), "%s: %s" % [t, ours(before)])
+
+
+func test_jo_for_no() -> void:
+	for t in ["jo", "jo ok", "jo mods", "jo thanks", "jo im fine"]:
+		fresh()
+		ask()
+		line(BOB, t)
+		wait(8)
+		check(said.is_empty() and "[Y]" in ours()[-1], "one key beside \"no\", so asked back: " + t)
+
+
+func test_only_this_match() -> void:
+	for t in ["only this match", "just this once", "yes for this match only", "ny", "yn", "yesn't", "yesno", "y for now"]:
+		fresh()
+		ask()
+		line(BOB, t)
+		wait(12)
+		check(said.is_empty() and "[Y]" in ours()[-1] and ours()[-1].contains("Bob"), "%s: %s" % [t, ours()[-1]])
+
+
+func test_faces_are_no_language() -> void:
+	for t in ["¯\\_(ツ)_/¯", "щ(゚Д゚щ)", "(っ◕‿◕)っ", "( ͡° ͜ʖ ͡°)", "ಠ_ಠ"]:
+		var r: Dictionary = chat.read(t)
+		check(r.lang == "" and r.says == "", "%s: %s" % [t, r])
+	for t in {"да": "ru", "はい": "ja", "モッド": "ja", "是": "zh", "네": "ko", "ок да": "ru"}:
+		same(chat.read(t).lang, {"да": "ru", "はい": "ja", "モッド": "ja", "是": "zh", "네": "ko", "ок да": "ru"}[t], t)
+
+
+func test_do_i_have_to() -> void:
+	for t in ["do i have to?", "can i still play if i say no?", "so i don't need them?", "is it optional", "are they visual only?", "is this official?", "wtf"]:
+		fresh()
+		ask()
+		var before := lines.size()
+		line(BOB, t)
+		wait(20)
+		check(not ours(before).is_empty() and said.is_empty(), "%s: %s" % [t, ours(before)])
+
+
+func test_said_to_others() -> void:
+	for t in ["accept it guys", "accept it", "just say yes", "type y bob", "vote yes", "bob says yes", "we all agree", "off", "-1", "enable"]:
+		fresh()
+		ask()
+		line(BOB, t)
+		wait(12)
+		check(said.is_empty() and "Bob" in ours()[-1] and "[Y]" in ours()[-1], "%s: %s" % [t, ours()[-1]])
+
+
+func test_no_to_what_another_player_asked() -> void:
+	here([BOB])
+	line(BOB, "ok")
+	same(said, [], "a yes to nothing")
+	line(BOB, "no mods")
+	same(said, [["Bob", "", ""]], "whatever they told somebody else before is taken back")

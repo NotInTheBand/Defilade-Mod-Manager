@@ -114,7 +114,7 @@ func come(id: int, companion: bool, mods: Array) -> void:
 				chat.knows(p.id, "yes" if p.said else "no", code)
 			elif p.way == "chat" and consent.was_asked(p.id) != "":
 				chat.knows(p.id, "", consent.was_asked(p.id)))
-	pcs[id] = {"consent": consent, "chat": chat}
+	pcs[id] = {"consent": consent, "chat": chat, "late": {}}
 
 
 # What somebody said is seen elsewhere for a moment longer.
@@ -205,6 +205,8 @@ func run(seconds: float) -> void:
 					pcs[id].chat.heard(l[0], l[1])
 				elif pcs[id].consent.line.phase() in ["open", "starting"] and pcs[id].chat.read(l[1]).says == "no":
 					pcs[id].consent.overheard_no(l[0])
+				elif pcs[id].chat.read(l[1]).says == "no":
+					pcs[id].late[l[0]] = now   # As in asking.gd: here the match isn't over yet.
 			if "[Y]" in l[1]:
 				for id in plain:
 					if not "[Mods] Player" in l[1] or steam.people[id] + ":" in l[1] or steam.people[id] + "," in l[1]:
@@ -218,6 +220,15 @@ func run(seconds: float) -> void:
 			var c = pcs[id].consent
 			c.tick(now)
 			pcs[id].chat.people(c.chat_people() if c.i_am_asker() else [])
+			if c.line.phase() == "open":
+				for who in pcs[id].late:
+					if now - pcs[id].late[who] > 4:
+						continue
+					if c.i_am_asker():
+						pcs[id].chat.heard(who, "n")
+					else:
+						c.overheard_no(who)
+				pcs[id].late = {}
 			if c.i_am_asker():
 				pcs[id].chat.outcome(c.state())
 				pcs[id].chat.tick(now)
