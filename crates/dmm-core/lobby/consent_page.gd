@@ -228,7 +228,7 @@ func _is_busy() -> bool:
 		if _since_key < WRITING or at.has_ime_text():
 			return true
 	return Input.get_mouse_button_mask() != 0 or is_covered.call() \
-			or get_viewport().get_embedded_subwindows().any(func(w): return w.visible)
+			or get_viewport().get_embedded_subwindows().any(func(w): return w.visible and (w.popup_window or w.exclusive))
 
 
 func _press(yes: bool) -> void:
@@ -305,6 +305,14 @@ func _input(event: InputEvent) -> void:
 
 # --- What it shows -------------------------------------------------------------------------------
 
+# The small button may not grow over the game's page.
+func _short(name: String) -> String:
+	var out := name
+	while _font(620).get_string_size(out, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > 130.0 and out.length() > 1:
+		out = out.trim_suffix("…").left(-1).strip_edges() + "…"
+	return out
+
+
 static func _some(names: Array) -> String:
 	if names.size() == 1:
 		return names[0]
@@ -343,7 +351,7 @@ func _update_chip() -> void:
 				text = "Mods: your answer is missing" if waiting.size() > 1 else "Mods: everyone waits for your answer"
 				colour = GOLD
 			else:
-				text = "Mods: waiting for %s" % (waiting[0].name if waiting.size() == 1 else "%d players" % waiting.size())
+				text = "Mods: waiting for %s" % (_short(waiting[0].name) if waiting.size() == 1 else "%d players" % waiting.size())
 	_chip.text = text
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)

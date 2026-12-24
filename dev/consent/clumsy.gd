@@ -88,16 +88,28 @@ func twice() -> void:
 func busy() -> void:
 	chat.grab_focus()
 	chat.text = "I'll be right b"
+	chat.caret_column = 99
 	page._since_key = 0.0
 	await enter(4)
 	ok("a line that was left half written doesn't keep the question away for ever", await until(func(): return page.is_open(), 3.0))
 	await wait(0.9)
 	await click(page._yes)
-	chat.edit()
 	type("a")
-	ok("and the player can go on writing", chat.text.contains("a") and get_viewport().gui_get_focus_owner() == chat)
+	ok("and the player can go on writing", chat.text == "I'll be right ba" and get_viewport().gui_get_focus_owner() == chat)
 	chat.text = ""
 	chat.release_focus()
+	var beside := Window.new()       # of another mod, always there
+	beside.position = Vector2i(900, 600)
+	beside.size = Vector2i(100, 60)
+	add_child(beside)
+	await enter(33)
+	ok("a small window of another mod doesn't keep it away", page.is_open())
+	beside.free()
+	lobby.members[ANA].name = "W".repeat(32)
+	await click(page._yes)
+	await wait(0.4)
+	ok("a long name doesn't stretch the small button over the page", page._chip.size.x < 340)
+	lobby.members[ANA].name = "Ana"
 	var list := OptionButton.new()
 	for n in 5:
 		list.add_item("Map %d" % n)
