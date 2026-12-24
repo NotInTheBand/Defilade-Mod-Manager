@@ -25,6 +25,8 @@ const LEAVE: &str = "leave.json";
 const LEFT: &str = "left.json";
 const BACK: &str = "back.json";
 const CAME: &str = "came.json";
+const WANTED: &str = "wanted.json";
+const OPENED: &str = "opened.json";
 /// The helper looks every half second.
 const ANSWER_TIME: Duration = Duration::from_secs(6);
 /// The guard waits until the game has stayed closed, and then cleans up.
@@ -95,6 +97,31 @@ pub fn other_files(game: &Game) -> Vec<String> {
     let ids = said["other_files"].as_array().into_iter().flatten();
     let ids = ids.filter_map(|id| id.as_str().filter(|id| id.len() <= 400));
     ids.take(MOST).map(String::from).collect()
+}
+
+/// The list of the lobby's mods, once the player has pressed "Get missing mods" in the game. Its
+/// number tells it from earlier ones, and the last part whether it was opened already. Mods can write to this, so it is worth no more than a pasted
+/// list, and `share::read` has to go over it.
+pub fn wanted(game: &Game) -> Option<(u64, String, bool)> {
+    /// 500 mods with names of the greatest length take less.
+    const MOST: u64 = 400_000;
+    let dir = folder(game)?;
+    let file = dir.join(WANTED);
+    if std::fs::metadata(&file).ok()?.len() > MOST {
+        return None;
+    }
+    let said = read_json(&file).ok()?;
+    let number = said["number"].as_f64().filter(|n| *n >= 1.0)? as u64;
+    let opened = read_json(&dir.join(OPENED)).unwrap_or_default();
+    let opened = opened["number"].as_f64() == Some(number as f64);
+    Some((number, said["text"].as_str()?.into(), opened))
+}
+
+/// Tells the game that the list is open here, so that it can send the player over.
+pub fn opened(game: &Game, number: u64) {
+    if let Some(dir) = folder(game) {
+        let _ = write_json(&dir.join(OPENED), &json!({"number": number}), "");
+    }
 }
 
 /// The way back to a lobby.
@@ -385,6 +412,31 @@ mod tests {
         assert_eq!(ask(&g, soon).unwrap_err(), "Not now.");
         fs::write(dir.join(LEFT), r#"{"number": 3.0, "problem": ""}"#).unwrap();
         ask(&g, soon).unwrap();
+    }
+
+    #[test]
+    fn a_wished_list_is_seen_once() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        assert_eq!(wanted(&g), None);
+        lobby::prepare(&g).unwrap();
+        let file = folder(&g).unwrap().join(WANTED);
+        // As Godot writes it, with milliseconds.
+        fs::write(&file, r#"{"number":1790000000123.0,"text":"a list"}"#).unwrap();
+        let number = 1_790_000_000_123;
+        assert_eq!(wanted(&g), Some((number, "a list".into(), false)));
+        opened(&g, number);
+        assert_eq!(wanted(&g), Some((number, "a list".into(), true)));
+        assert!(lobby::is_ours(&folder(&g).unwrap()));
+        for bad in [
+            r#"{"number":-5,"text":"a"}"#,
+            r#"{"number":5}"#,
+            "no",
+            &"x".repeat(500_000),
+        ] {
+            fs::write(&file, bad).unwrap();
+            assert_eq!(wanted(&g), None);
+        }
     }
 
     const NUMBER: u64 = 109775241234567890;
