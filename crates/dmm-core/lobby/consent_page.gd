@@ -327,11 +327,6 @@ func _input(event: InputEvent) -> void:
 
 # --- What it shows -------------------------------------------------------------------------------
 
-# A name in Arabic would turn the rest of the sentence around.
-static func _apart(name: String) -> String:
-	return "\u2068%s\u2069" % name
-
-
 # The small button may not grow over the game's page.
 func _short(name: String, wide := 130.0) -> String:
 	var out := name
@@ -346,6 +341,11 @@ static func _some(names: Array) -> String:
 	if names.size() > 3:
 		return "%s and %d more" % [", ".join(names.slice(0, 3)), names.size() - 3]
 	return "%s and %s" % [", ".join(names.slice(0, -1)), names[-1]]
+
+
+# Or a name in Arabic would turn the rest of the sentence around.
+static func _apart(name: String) -> String:
+	return "\u2068%s\u2069" % name
 
 
 func _update_chip() -> void:

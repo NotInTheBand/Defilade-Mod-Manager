@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 114
+const ALL := 118
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -11,7 +11,7 @@ class Line:                          # what lobby_line.gd is for one PC
 	func lobby() -> int: return steam.lobby if steam.people.has(id) else 0
 	func me() -> int: return id
 	func owner() -> int: return steam.owner
-	func next_host() -> int: return steam.get("host", steam.owner)
+	func next_host() -> int: return steam.get("seen_by_owner", steam.get("host", steam.owner)) if id == steam.owner else steam.get("host", steam.owner)
 	func host() -> int: return steam.get("runs", next_host())
 	func phase() -> String: return steam.phase
 	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": steam.people[p]})
@@ -44,6 +44,7 @@ func _init() -> void:
 	match_is_over()
 	a_file_changes()
 	runs_elsewhere()
+	picked_pc_is_silent()
 	coming_back()
 	coming_back_with_chat()
 	many_come_in()
@@ -123,7 +124,7 @@ func everybody_agrees() -> void:
 	start([5], {5: [mod("tanks")]})
 	run(8)
 	ok("nobody is asked alone", pcs[5].state() == "none")
-	ok("the lobby hears nothing new without a reason", pcs[5].line.writes == 2)
+	ok("the lobby hears nothing new without a reason", pcs[5].line.writes == 3)
 
 func who_is_asked_again() -> void:
 	start([5, 3, 9], {5: [mod("tanks"), mod("rain")], 3: [], 9: []})
@@ -287,6 +288,28 @@ func different_labels() -> void:
 	ok("needed by everyone and nobody said are treated alike", runs.call(5) == ["maps"] and runs.call(3) == ["maps"])
 
 # The game may run the match on another player's PC than the owner's.
+# START named a PC that didn't answer. The game of whoever pressed it picks another one from then on,
+# and tells nobody.
+func picked_pc_is_silent() -> void:
+	start([5, 3, 9], {5: [mod("tanks")], 3: []})
+	steam.host = 9
+	run(8)
+	ok("on a PC without the companion nobody is asked", pcs[5].kept_off() and pcs[3].kept_off())
+	steam.seen_by_owner = 5
+	run(2)
+	ok("the owner's game knows better who runs the match", not pcs[3].kept_off() and pcs[3].asks_me() and pcs[5].asks_me())
+	for nonsense in ["", "-1", "77777", "x", "9".repeat(400)]:
+		steam.data[5].dmm_host = nonsense
+		pcs[3].tick(now + 0.3)
+		if not pcs[3].kept_off():
+			ok("nonsense in that mark doesn't count: " + nonsense.left(9), false)
+	ok("without that mark a PC looks for itself", pcs[3].kept_off())
+	run(2)
+	steam.owner = 3
+	steam.erase("seen_by_owner")
+	run(2)
+	ok("and only the owner's mark counts", pcs[3].kept_off() and pcs[5].kept_off())
+
 func runs_elsewhere() -> void:
 	start([5, 3, 8], {5: [mod("tanks")], 3: []})
 	run(8)

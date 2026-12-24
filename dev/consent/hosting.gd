@@ -15,8 +15,11 @@ class Line:                          # what lobby_line.gd is for one PC
 	func me() -> int: return id
 	func owner() -> int: return steam.owner
 	func host() -> int: return steam.host if steam.host != 0 else steam.owner
-	func next_host() -> int: return steam.next if steam.next in steam.people else steam.owner
+	func next_host() -> int: return picked(steam, id == steam.owner)
 	func phase() -> String: return steam.phase
+	# Only the owner's game knows whose PC didn't answer at START, and passes over it from then on.
+	static func picked(of: Dictionary, by_owner: bool) -> int:
+		return of.next if of.next in of.people and not (by_owner and of.next in of.silent) else of.owner
 	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": "Player %d" % p})
 	# Steam hands marks on after a moment, to each PC in its own time but in their order.
 	func mark_of(who: int, key: String) -> String:
@@ -112,6 +115,7 @@ func _set_mods(id: int, mods: Array) -> void:
 
 func _go(id: int) -> void:
 	steam.people.erase(id)
+	steam.silent.erase(id)
 	steam.data.erase(id)
 	agreed.erase(id)
 	if pcs.has(id):
@@ -119,6 +123,7 @@ func _go(id: int) -> void:
 		pcs[id].asking.free()
 		pcs.erase(id)
 	if id == steam.owner and not steam.people.is_empty():
+		steam.silent = []
 		steam.owner = steam.people.keys().pick_random()
 
 func _mod(id: String) -> Dictionary:
@@ -147,7 +152,7 @@ func _main(id: int) -> void:
 func _play(game: int) -> void:
 	for id in pcs.keys():
 		_go(id)
-	steam = {"lobby": 77, "owner": 5, "host": 0, "next": 0, "phase": "open", "people": {}, "data": {}, "late": {}, "now": now}
+	steam = {"lobby": 77, "owner": 5, "host": 0, "next": 0, "phase": "open", "people": {}, "data": {}, "late": {}, "now": now, "silent": []}
 	agreed = {}
 	_come(5, _some_mods())
 	_come(3, _some_mods())
@@ -197,7 +202,9 @@ func _answer() -> void:
 
 func _match() -> void:
 	_run(2)                          # What changed in this moment, nobody knows yet.
-	var leads: int = steam.next if steam.next in steam.people else steam.owner
+	if pcs.has(steam.owner) and pcs.values().any(func(o): return o.consent._host != Line.picked(steam, true)):
+		_wrong("the PCs don't agree on who runs the match")
+	var leads: int = Line.picked(steam, true)
 	var all_said: bool = pcs.values().all(func(o): return o.consent.state() == "yes")
 	steam.host = leads
 	steam.phase = "starting"
@@ -213,6 +220,8 @@ func _match() -> void:
 		all_said = false
 	if randi() % 6 == 0:             # The chosen PC didn't answer, so START is taken back.
 		steam.phase = "open"
+		if leads != steam.owner:
+			steam.silent.append(leads)
 		return
 	steam.phase = "ready"
 	# Everybody's game gets there in its own time, some before the host.

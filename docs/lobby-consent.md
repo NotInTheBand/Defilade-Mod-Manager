@@ -63,6 +63,7 @@ player mods stay off.
 | `dmm` | `2`: the version of these rules. Whoever has it gets the pop-up |
 | `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if those that an answer changes don't fit (about 50): then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
+| `dmm_host` | On the lobby's owner: the number of the player whose PC the next match runs on. Only the owner's game knows for sure |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC. Behind the host's `good` can be a list of mods that stay off |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n,<id>=a`, what people without the companion said in chat. `a`: asked, no answer yet |
 
@@ -108,7 +109,7 @@ higher number counts at both. What a Mac leaves in folders (`._main.gd`, `.DS_St
 how lines end (Windows or not) aren't in `print`.
 
 The list is in load order. Where two mods change the same thing, the order can decide who wins, so the pop-up tells the
-owner and a player who load such mods the other way round (`other_order`). Which mods those are is worked out by the
+player whose PC runs the match and a player who load such mods the other way round (`other_order`). Which mods those are is worked out by the
 manager at Play (`clashes` in `lobby.json`) and isn't sent. It only advises: everybody can still agree.
 
 `code`: 12 letters of a SHA-256 over the lobby's number and the mods that the question is about (id, print, kind), sorted. Everybody

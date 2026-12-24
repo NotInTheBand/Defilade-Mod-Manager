@@ -51,7 +51,7 @@ class Line:                          # Ana's PC, on the same made-up Steam
 	func lobby() -> int: return lb.lobby
 	func me() -> int: return id
 	func owner() -> int: return lb.owner_id
-	func next_host() -> int: return lb.owner_id
+	func next_host() -> int: return load("res://scripts/core/lobby_host.gd").chosen(lb)
 	func host() -> int: return next_host()
 	func can_choose() -> bool: return true
 	func phase() -> String: return lb.state
@@ -188,7 +188,7 @@ func run() -> void:
 	await wait(0.5)
 	await click(page._chip)
 	await wait(1)
-	ok("it says that the match would run at somebody without the manager", page._where.visible and "Worf\u2069's PC" in page._where.text and "\u2068Ana\u2069 can choose" in page._where.text)
+	ok("it says that the match would run at somebody without the manager", page._where.visible and "Worf\u2069's PC" in page._where.text and "Ana\u2069 can choose" in page._where.text)
 	HOSTING.fixed = true
 	await wait(0.5)
 	page._fill()
@@ -259,7 +259,10 @@ func run() -> void:
 	await wait(12)
 	ok("nothing is written where the page shows no chat", lobby.said.is_empty() and page.is_open())
 	DEFEND.on = false
-	await wait(9)
+	for n in 40:                     # Three lines, one after the other. A slow PC takes longer.
+		if lobby.said.size() < 3:
+			await wait(0.25)
+	await wait(1.2)                  # Nobody reads that fast, so an answer at once isn't taken for one.
 	ok("asked in chat once it does", lobby.said.size() == 3 and "consent" in lobby.said[2])
 	lobby.link.lobby_message.emit(9, WORF, "yep", 1)
 	await wait(1.5)
@@ -268,11 +271,10 @@ func run() -> void:
 	await wait(4.5)
 	ok("and they hear that everybody agreed", asking.consent.state() == "yes" and "Everybody agreed" in lobby.said[-1])
 	ok("none of it is in the host's own chat box", lobby.lines.is_empty())
-	lobby.lobby = 0
+	lobby.lobby = 0                  # What was said holds for the whole lobby, so the next part needs another.
 	await wait(0.4)
-	lobby.lobby = 9
 	lobby.members = {ME: {"name": "NotInTheBand"}}
-	lobby.owner_id = ME
+	lobby.lobby = 10
 	await wait(1)
 	ok("a host who is still alone sees what the others will be asked", page._chip.text == "Your mods: 3. Whoever joins is asked")
 	await click(page._chip)

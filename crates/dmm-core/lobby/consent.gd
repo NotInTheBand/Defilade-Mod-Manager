@@ -15,6 +15,7 @@ const HAS := "dmm"                   # whoever has this gets the pop-up
 const MODS := "dmm_mods"
 const SAID := "dmm_said"
 const CHAT := "dmm_chat"
+const HOST := "dmm_host"
 const KINDS := ["visual", "host", "everyone", "never", "reload", ""]
 
 const LATE := 6.0                    # seconds after which somebody without the mark has no companion
@@ -319,8 +320,8 @@ static func more_careful(a: String, b: String) -> String:
 
 
 ## Mods that change the same thing, where the one that loads last wins, and that load the other way round
-## at somebody else: [{who: id, mods: [id, id]}]. Players are compared with the lobby's owner, so whoever
-## isn't the owner only hears about those two. Only mods that run on every PC, with the same files.
+## at somebody else: [{who: id, mods: [id, id]}]. Players are compared with the PC that runs the match, so
+## everybody else only hears about those two. Only mods that run on every PC, with the same files.
 func other_order() -> Array:
 	return _once("order", _find_other_order)
 
@@ -331,7 +332,7 @@ func _find_other_order() -> Array:
 	for n in _mods.size():
 		if _mods[n].kind in ["", "everyone"]:
 			here[_mods[n].id] = n
-	for id in _people if line.me() == line.owner() else [line.owner()]:
+	for id in _people if line.me() == _host else [_host]:
 		if id == line.me() or not _people.has(id) or _people[id].mods == null:
 			continue
 		var there := {}
@@ -478,7 +479,7 @@ func look() -> void:
 	line.set_mark(MODS, _packed)
 	_look_at_people()
 	# In a match it is settled, whatever would be chosen for the next one.
-	_host = line.next_host() if line.phase() == "open" else line.host()
+	_host = _next_host() if line.phase() == "open" else line.host()
 	_notice_changes()
 	_find_asker()
 	_look_at_kept()
@@ -781,6 +782,17 @@ func _write() -> void:
 				parts.append("%d=a" % p.id)
 		_from_chat = now
 	line.set_mark(CHAT, question + ";" + ",".join(parts) if not parts.is_empty() else "")
+
+
+# The owner's game decides it at START, and after a START that failed it leaves out the PC that didn't
+# answer. The other games don't hear of that.
+func _next_host() -> int:
+	var here: int = line.next_host()
+	if line.owner() == line.me():
+		line.set_mark(HOST, str(here))
+		return here
+	var said: String = line.mark_of(line.owner(), HOST)
+	return int(said) if said.length() < 20 and said.is_valid_int() and _people.has(int(said)) else here
 
 
 func _tell() -> void:

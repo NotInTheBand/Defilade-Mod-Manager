@@ -11,7 +11,7 @@ class Line:                          # what lobby_line.gd is for one PC
 	func me() -> int: return id
 	func owner() -> int: return 5
 	func host() -> int: return owner()
-	func next_host() -> int: return owner()
+	func next_host() -> int: return steam.get("next", owner())
 	func phase() -> String: return "open"
 	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": steam.people[p]})
 	func mark_of(who: int, key: String) -> String: return steam.data.get(who, {}).get(key, "")
@@ -132,6 +132,9 @@ func order() -> void:
 	ok("clashing mods in another order: the owner and that player hear of it, nobody else", pcs[5].other_order() == [{"who": 3, "mods": ["a", "b"]}]
 		and pcs[3].other_order() == [{"who": 5, "mods": ["b", "a"]}] and pcs[8].other_order() == [])
 	ok("  and can agree all the same", agree())
+	steam.next = 3
+	run(1)
+	ok("if the match runs on another player's PC, that one counts", pcs[3].other_order().map(func(o): return o.who) == [5, 8] and pcs[8].other_order().map(func(o): return o.who) == [3])
 	start({5: [clash.call("a", ["b"], "host"), b], 3: [b, clash.call("a", ["b"], "host")]})
 	ok("not if one of them only runs at the host", pcs[5].other_order() == [] and pcs[3].other_order() == [])
 
