@@ -7,10 +7,12 @@ class Api:                           # what DefiladeSE gives a mod, as far as as
 	var in_match := false
 	var se: Node                     # DefiladeSE itself
 	var warned := []
+	var told := []
 	func resolve_path(name: String) -> String: return (OS.get_user_data_dir() if name.get_extension() == "json" else parts).path_join(name)
 	func is_online_mp() -> bool: return in_match
 	func is_in_match() -> bool: return in_match
 	func log_warn(text: String) -> void: warned.append(text)
+	func notify(text: String, _kind: String, _seconds: float) -> void: told.append(text)
 	func get_se() -> Node: return se
 	func load_script(name: String) -> GDScript:
 		var made := GDScript.new()
@@ -26,6 +28,7 @@ const LINK := preload("res://scripts/core/steam_link.gd")
 const LOBBY := preload("res://scripts/core/net_lobby.gd")
 const DOOR := preload("res://scripts/core/lobby_door.gd")
 const QUICK := preload("res://scripts/core/quick_match.gd")
+const DEFEND := preload("res://scripts/modes/front_defend.gd")
 
 var api := Api.new()
 var link: Node
@@ -140,6 +143,13 @@ func run() -> void:
 	ok("another mod: asked again, and it says which", page.is_open() and page._news.text == "New: More Snow.")
 	ok("no button for mods that can't be on with them", not page._catch_up.visible)
 	await picture("7-with-a-chat-player")
+	lobby.front = true
+	DEFEND.on = true
+	await wait(0.2)
+	ok("it says that nobody can be asked where the lobby shows no chat", says("no chat in the lobby"))
+	DEFEND.on = false
+	await wait(0.2)
+	ok("and that they are asked once it does", says("is asked in chat"))
 	lobby.members[BO] = {"name": "Bo"}
 	await wait(1)
 	ok("somebody comes in while it is open: it stays and can be answered", page.is_open() and not page._yes.disabled)
@@ -200,6 +210,28 @@ func run() -> void:
 	await wait(2.5)
 	ok("nor in a quick match", not page.is_open() and not page._chip.visible)
 	QUICK.room = false
+	# A lobby of one's own with somebody who has no manager, so the question goes into the chat from here.
+	lobby.lobby = 0
+	await wait(0.4)
+	lobby.members = {ME: {"name": "NotInTheBand"}, WORF: {"name": "Worf"}}
+	lobby.owner_id = ME
+	lobby.said.clear()
+	lobby.lines.clear()
+	lobby.front = true
+	DEFEND.on = true
+	lobby.lobby = 9
+	await wait(12)
+	ok("nothing is written where the page shows no chat", lobby.said.is_empty() and page.is_open())
+	DEFEND.on = false
+	await wait(5)
+	ok("asked in chat once it does", lobby.said.size() == 3 and "consent" in lobby.said[2])
+	lobby.link.lobby_message.emit(9, WORF, "yep", 1)
+	await wait(1.5)
+	ok("the answer counts and is confirmed", asking.consent.others()[0].agree == true and "Worf: yes, noted" in lobby.said[-1] and "Others still" in lobby.said[-1])
+	asking.consent.answer(true, asking.consent.question)
+	await wait(4.5)
+	ok("and they hear that everybody agreed", asking.consent.state() == "yes" and "Everybody agreed" in lobby.said[-1])
+	ok("none of it is in the host's own chat box", lobby.lines.is_empty())
 	await wait(1)
 	ok("marks are there", link.data[ME].dmm == "2")
 	theirs.going_to_restart()
@@ -218,6 +250,16 @@ func run() -> void:
 	await picture("11-restarting-open")
 	asking.free()
 	ok("and taken away when the mod is unloaded", link.data[ME].values().all(func(t): return t == ""))
+
+	var late: Node = api.load_script("asking.gd").new()
+	late.setup(api)
+	late.line.problem = "steam_link.gd: member_data"
+	add_child(late)
+	await wait(0.2)
+	ok("an update of the game broke it: the log says what", api.warned.size() == 1 and "member_data" in api.warned[0])
+	await wait(6.0)
+	ok("and the player hears once what to do", api.told.size() == 1 and "Look for updates" in api.told[0])
+	late.free()
 
 func _process(_seconds: float) -> void:
 	if theirs != null:
@@ -259,6 +301,9 @@ func click_at(place: Vector2) -> void:
 		Input.parse_input_event(e)
 		await get_tree().process_frame
 	await get_tree().process_frame
+
+func says(text: String) -> bool:
+	return page._who.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return text in l.text)
 
 func picture(name: String) -> void:
 	var to := OS.get_environment("PICTURES")

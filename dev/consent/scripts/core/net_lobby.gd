@@ -12,6 +12,10 @@ var members := {}
 var state := "open"
 var lines := []
 var said := []
+var front := false
+
+func front_game() -> bool:
+	return front
 
 func name_of(id: int) -> String:
 	return members[id].name if members.has(id) else "a player"

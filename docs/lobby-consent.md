@@ -47,29 +47,50 @@ player mods stay off.
 | Key | Value |
 | --- | --- |
 | `dmm` | `2`: the version of these rules. Whoever has it gets the pop-up |
-| `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if there are too many: then nobody can agree |
+| `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if those that an answer changes don't fit (about 50): then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_round` | On the asker: 8 letters, new after every match |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
 | `dmm_back` | `1` from the moment the manager closes the game to bring in other mods. Whoever leaves with it is shown as "restarting" for 5 minutes. It changes nothing about who is asked or what counts |
-| `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
+| `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n,<id>=a`, what people without the companion said in chat. `a`: asked, no answer yet |
 
 - **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up
   later, they get the pop-up and their chat answer no longer counts.
 - **The asker** is one player: the lobby's owner if they have the companion, else the lowest Steam number among those who
   have it. Only the asker writes in chat and reads answers there. If the asker leaves, the next one goes on with the same round.
   Whoever stops being the asker forgets the answers from chat, because they no longer hear when somebody changes their mind.
+  The next one takes over what the last one had passed on (`dmm_chat`) about the same question, so nobody has to say it twice, and
+  whoever was asked but hasn't answered is only reminded. A no that was written just then counts, whether or not it was passed on.
 - From Start until the match runs, nothing is written in chat, but a no there still counts. Later it doesn't, because it is
   about something else then.
 - Nobody writes a line in chat if everybody has the companion.
+- A clear yes in chat is one of the words in `chat_consent.gd`, in about 25 languages, with nothing else in the line but words
+  like "please". Everything that only might be one ("sounds good", "yse", "ok lets go") is asked back, at most three times.
+  "What mods?" gets an explanation, and "mods" the whole list. Whoever writes in one of 12 languages gets the question back in that language. Nobody who
+  speaks them has read these texts yet.
+- An answer typed while there is no question for a moment, because somebody is coming in or the question is only half
+  written, isn't lost: a no counts for the next question, a yes only if the same question comes back, or it is asked back.
+- People in chat hear when everybody has agreed, and when that no longer holds.
+- For a front that is defended, the game's lobby page has no chat. Then nothing is written, and the pop-up says why somebody
+  can't be asked. If that can't be told, the chat is taken to be there.
 - Lines that the companion writes in chat begin with `[Mods] `. For people with the companion they are taken out of the
   chat box on their own PC, but only if they come from the asker.
 
 `dmm_mods` is JSON: `[[id, name, version, print, kind, asks, page, hint], ...]`. `print`: the first 12 letters of
 the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never` or `""` (nobody said: shown as "Not tested online", treated like
-`everyone`). `asks`: 1 asks whether it is online, 0 doesn't, 2 can't tell. `page`: number on Nexus Mods or 0. `hint`: `host`,
+`everyone`). `asks`: 1 asks whether it is online, 0 doesn't, 2 can't tell, 3 looks at the connection itself, so that no answer changes it. `page`: number on Nexus Mods or 0. `hint`: `host`,
 `everyone` or `""`, what the manager guesses when nobody gave a label. It is shown as a guess and never counts. If it gets
-too long, the names go first, then the versions.
+too long, the names go first, then the versions, each time first of those that no answer changes. After that these mods
+go, and a number at the end of the list says how many. Mods whose id can't be shown (invisible letters, over 100 letters)
+count there, too, and stay off.
+
+Two players can have different versions of the manager, and then see different things in the same files. For `asks` the
+higher number counts at both. What a Mac leaves in folders (`._main.gd`, `.DS_Store`), our notes for people who make a mod, git's examples and
+how lines end (Windows or not) aren't in `print`.
+
+The list is in load order. Where two mods change the same thing, the order can decide who wins, so the pop-up tells the
+owner and a player who load such mods the other way round (`other_order`). Which mods those are is worked out by the
+manager at Play (`clashes` in `lobby.json`) and isn't sent. It only advises: everybody can still agree.
 
 `code`: 12 letters of a SHA-256 over the round and the mods that the question is about (id, print, kind), sorted. Everybody
 works it out from what they see. Each companion remembers what every code of this lobby stood for. An answer counts if its
@@ -107,10 +128,14 @@ question covers what is there now: same round and no other mods. For one's own a
     question(code, mods)              # a new question, or "" when there is none or a match starts. mods: [{id, name, kind, asks}], each once
     heard(id, text)                   # every chat line of anybody, also our own when Steam sends them back
     tick(now)                         # seconds
+    outcome(state)                    # consent.state(), before each tick
+    hidden = bool                     # whether the lobby's page shows no chat just now
     still = func(code) -> bool        # set by asking.gd: whether an answer to that older question would still count
 
     signal say(text)                  # one line of at most 120 letters, already with `[Mods] ` in front
     signal answered(id, "yes" | "no" | "", code)     # "" takes an answer back. code: the question it was an answer to
+    signal asked(ids, code)           # these have the whole question in front of them. Goes to consent.asked_in_chat
+    knows(id, "yes" | "no" | "", code)     # what the last asker passed on. "": asked, but not answered
 
 What was answered goes into `dmm_chat`. `consent.gd` decides whether it still counts.
 
@@ -139,16 +164,22 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 ## Trying it
 
 `dev/lobby/run.sh` plays whole matches with DefiladeSE and made-up copies of the game, also one from a lobby. The others need nothing
-from the game. `rules.gd` puts several made-up PCs in one lobby, `crowd.gd` lets people come and go at random and looks for
+from the game. `rules.gd` puts several made-up PCs in one lobby, `setups.gd` tries players whose set-ups differ (`setups_window.tscn` what they see, also on other screens),
+`crowd.gd` lets people come and go at random and looks for
 anybody who is left without a question or an answer, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same with somebody who clicks twice, has another
 menu open or a tiny window: add whatever a player found to break. `monkey.tscn` clicks at random, with another `SEED` each time.
 
 ```
+godot --headless --script dev/lobby/chat_consent.gd
+godot --headless --script dev/lobby/whole_chat.gd -- 60
+PICTURES=<folder> godot --path dev/consent --script "$PWD/dev/lobby/chat_pictures.gd"
 godot --headless --path dev/consent --script rules.gd
+godot --headless --path dev/consent --script setups.gd
 godot --headless --path dev/consent --script crowd.gd
 PICTURES=<folder> godot --path dev/consent window.tscn
 godot --path dev/consent clumsy.tscn
+godot --path dev/consent setups_window.tscn
 SEED=5 godot --path dev/consent monkey.tscn
 ```
 
