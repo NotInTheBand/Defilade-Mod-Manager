@@ -60,6 +60,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
 - If switching presets or updating DefiladeSE can't finish, for example because another program uses a file, everything goes back to how it was.
 - When the disk is full, the manager says so in plain words. If the computer goes off while a game with mods starts, no odd mod called "dmm_..." stays behind in your list.
+- Opening the manager while it updates itself waits for the new version instead of bringing up the old one.
 - Press **Play** again right after closing Defilade, or if Steam didn't start it. The manager no longer says that the game is already starting.
 - Opening the manager twice brings up the window you already have. If you close it while you play with mods, it comes back as you left it, and you can still add mods to the running game.
 - If your saves can't be copied, for example because the disk is full, you can choose to start Defilade without a copy.

@@ -512,6 +512,21 @@ fn update_manager(app: AppHandle, busy: State<Busy>) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "github")]
+fn updating() -> bool {
+    upgrade::Place::find().is_some_and(|place| upgrade::under_way(&place))
+}
+
+/// Somebody opened the manager while it is being replaced. The new version comes up by itself, and
+/// an old one beside it would be in the way. If it takes too long, any window is better than none.
+#[cfg(feature = "github")]
+fn wait_for_update() {
+    let begun = std::time::Instant::now();
+    while updating() && begun.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 /// Whether this start follows an update, and how that went. Answers once.
 #[cfg(feature = "github")]
 #[tauri::command(async)]
@@ -1855,7 +1870,15 @@ fn main() {
         };
         Arrived(Mutex::new(outcome))
     };
-    let only = match config_dir_without_app().map(|dir| once::start(&dir)) {
+    let mut start = config_dir_without_app().map(|dir| once::start(&dir));
+    #[cfg(feature = "github")]
+    if matches!(start, Ok(once::Start::Only(_))) && std::env::args_os().len() == 1 && updating() {
+        // Not while waiting, or the new version would find that place taken.
+        drop(start);
+        wait_for_update();
+        start = config_dir_without_app().map(|dir| once::start(&dir));
+    }
+    let only = match start {
         Ok(once::Start::Only(only)) => Some(only),
         // An update has to see its new version open, or it takes that for broken.
         Ok(once::Start::Another) if std::env::args_os().len() == 1 => return,
