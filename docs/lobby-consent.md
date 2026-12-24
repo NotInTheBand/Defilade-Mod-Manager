@@ -57,16 +57,27 @@ player mods stay off.
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_round` | On the asker: 8 letters, new after every match |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
-| `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
+| `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n,<id>=a`, what people without the companion said in chat. `a`: asked, no answer yet |
 
 - **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up
   later, they get the pop-up and their chat answer no longer counts.
 - **The asker** is one player: the lobby's owner if they have the companion, else the lowest Steam number among those who
   have it. Only the asker writes in chat and reads answers there. If the asker leaves, the next one goes on with the same round.
   Whoever stops being the asker forgets the answers from chat, because they no longer hear when somebody changes their mind.
+  The next one takes over what the last one had passed on (`dmm_chat`) about the same question, so nobody has to say it twice, and
+  whoever was asked but hasn't answered is only reminded. A no that was written just then counts, whether or not it was passed on.
 - From Start until the match runs, nothing is written in chat, but a no there still counts. Later it doesn't, because it is
   about something else then.
 - Nobody writes a line in chat if everybody has the companion.
+- A clear yes in chat is one of the words in `chat_consent.gd`, in about 25 languages, with nothing else in the line but words
+  like "please". Everything that only might be one ("sounds good", "yse", "ok lets go") is asked back, at most three times.
+  "What mods?" gets an explanation, and "mods" the whole list. Whoever writes in one of 12 languages gets the question back in that language. Nobody who
+  speaks them has read these texts yet.
+- An answer typed while there is no question for a moment, because somebody is coming in or the question is only half
+  written, isn't lost: a no counts for the next question, a yes only if the same question comes back, or it is asked back.
+- People in chat hear when everybody has agreed, and when that no longer holds.
+- For a front that is defended, the game's lobby page has no chat. Then nothing is written, and the pop-up says why somebody
+  can't be asked. If that can't be told, the chat is taken to be there.
 - Lines that the companion writes in chat begin with `[Mods] `. For people with the companion they are taken out of the
   chat box on their own PC, but only if they come from the asker.
 
@@ -122,10 +133,14 @@ question covers what is there now: same round and no other mods. For one's own a
     question(code, mods)              # a new question, or "" when there is none or a match starts. mods: [{id, name, kind, asks}], each once
     heard(id, text)                   # every chat line of anybody, also our own when Steam sends them back
     tick(now)                         # seconds
+    outcome(state)                    # consent.state(), before each tick
+    hidden = bool                     # whether the lobby's page shows no chat just now
     still = func(code) -> bool        # set by asking.gd: whether an answer to that older question would still count
 
     signal say(text)                  # one line of at most 120 letters, already with `[Mods] ` in front
     signal answered(id, "yes" | "no" | "", code)     # "" takes an answer back. code: the question it was an answer to
+    signal asked(ids, code)           # these have the whole question in front of them. Goes to consent.asked_in_chat
+    knows(id, "yes" | "no" | "", code)     # what the last asker passed on. "": asked, but not answered
 
 What was answered goes into `dmm_chat`. `consent.gd` decides whether it still counts.
 
@@ -160,6 +175,9 @@ made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same w
 menu open or a tiny window: add whatever a player found to break. `monkey.tscn` clicks at random, with another `SEED` each time.
 
 ```
+godot --headless --script dev/lobby/chat_consent.gd
+godot --headless --script dev/lobby/whole_chat.gd -- 60
+PICTURES=<folder> godot --path dev/consent --script "$PWD/dev/lobby/chat_pictures.gd"
 godot --headless --path dev/consent --script rules.gd
 godot --headless --path dev/consent --script setups.gd
 godot --headless --path dev/consent --script crowd.gd
