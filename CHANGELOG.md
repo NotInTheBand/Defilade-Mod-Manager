@@ -58,6 +58,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Copying a whole chat with several mod lists takes the last one, and a list still works without its first line.
 - Adding a file that your browser hasn't finished says so, instead of calling it broken.
 - Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
+- When the disk is full, the manager says so in plain words. If the computer goes off while a game with mods starts, no odd mod called "dmm_..." stays behind in your list.
 
 ## 0.6.0 (2026-12-22)
 
