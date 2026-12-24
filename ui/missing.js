@@ -319,8 +319,8 @@ function gameText() {
     closing.length && `${areFew(closing, "runs", "run")} already, so close Defilade before you add the right ${closing.length === 1 ? "one" : "ones"}.`,
     !atEnd ? "" : ready && view.live_busy ? `${count(ready, "mod")} can be loaded into the running game, but not right now. ${view.live_busy}`
       : ready && !loadsOther() && `${count(ready, "mod")} can be loaded into the running game now.`,
-    soon.length && `${someOf(soon.map((q) => q.name))} ${soon.length === 1 ? "waits" : "wait"} for that. Keep the manager open.`,
-    later.length && `${few(later)} can only be replaced once Defilade is closed. The new ${later.length === 1 ? "version goes" : "versions go"} in by ${later.length === 1 ? "itself" : "themselves"} then, if you keep the manager open.`,
+    soon.length && `${someOf(soon.map((q) => q.name))} ${soon.length === 1 ? "waits" : "wait"} for that.`,
+    later.length && `${few(later)} can only be replaced once Defilade is closed. The new ${later.length === 1 ? "version goes" : "versions go"} in by ${later.length === 1 ? "itself" : "themselves"} then.`,
     !getting.list.length ? "No mods are on in this preset."
       : !left && !ready && !restart.length && !other.length && !there.length && !later.length && !soon.length && "All of them are on in the running game. Go back to Defilade.",
     atEnd && getting.unnamed && `The list isn't complete: ${count(getting.unnamed, "more mod is", "more mods are")} on for the others. Ask whoever leads the lobby for their own list: Preset, Copy for Discord.`,
