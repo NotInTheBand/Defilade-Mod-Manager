@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 84
+const ALL := 86
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -401,7 +401,14 @@ func many_come_in() -> void:
 			ok("only number %d is asked" % id, false)
 		says(id, true)
 	ok("20 people, everybody was asked once", all_say("yes") and pcs.size() == 20)
-	come(21, [mod("snow")])
+	come(21, [mod("own", "", 1), mod("maps", "everyone")])
+	run(8)
+	ok("somebody brings mods that can't be on: only they are asked", pcs[21].asks_me() and pcs.keys().all(func(id): return id == 21 or not pcs[id].asks_me()))
+	says(21, true)
+	pcs[1].set_mods([mod("tanks"), mod("maps", "everyone")])
+	run(8)
+	ok("now the owner has one of them: it's asked, but not where it was in the list", pcs[2].asks_me() and not pcs[21].asks_me() and pcs[2].news().mods == ["Maps"])
+	come(22, [mod("snow")])
 	run(8)
 	ok("then somebody brings another mod: everybody is asked", pcs.values().all(func(c): return c.asks_me()))
 
