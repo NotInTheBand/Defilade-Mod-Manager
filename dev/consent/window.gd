@@ -27,6 +27,7 @@ const BO := 31
 const LINK := preload("res://scripts/core/steam_link.gd")
 const LOBBY := preload("res://scripts/core/net_lobby.gd")
 const DOOR := preload("res://scripts/core/lobby_door.gd")
+const HOSTING := preload("res://scripts/core/lobby_host.gd")
 const QUICK := preload("res://scripts/core/quick_match.gd")
 const DEFEND := preload("res://scripts/modes/front_defend.gd")
 
@@ -48,8 +49,12 @@ class Line:                          # Ana's PC, on the same made-up Steam
 	var lb: Node
 	var id := 0
 	func lobby() -> int: return lb.lobby
+	func number() -> int: return lb.lobby
 	func me() -> int: return id
 	func owner() -> int: return lb.owner_id
+	func next_host() -> int: return load("res://scripts/core/lobby_host.gd").chosen(lb)
+	func host() -> int: return next_host()
+	func can_choose() -> bool: return true
 	func phase() -> String: return lb.state
 	func people() -> Array: return lb.members.keys().map(func(p): return {"id": p, "name": lb.members[p].name})
 	func mark_of(who: int, key: String) -> String: return link.data.get(who, {}).get(key, "")
@@ -121,7 +126,7 @@ func run() -> void:
 	await click(page._yes)
 	ok("Agree", asking.consent.mine() == true and not page.is_open())
 	await wait(0.4)
-	ok("the small button waits for Ana", "waiting for Ana" in page._chip.text)
+	ok("the small button waits for Ana", page._chip.text == "Mods: waiting for \u2068Ana\u2069")
 	await picture("4-agreed-waiting")
 	theirs.answer(true, theirs.question)
 	await wait(0.6)
@@ -139,7 +144,7 @@ func run() -> void:
 	await wait(8.0)
 	ok("somebody without the manager comes in: what was answered holds", not page.is_open() and asking.consent.mine() == false and asking.consent.others().any(func(o): return o.number == WORF and o.mods == null))
 	theirs.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1), mod("winter", "Winter Uniforms", "3.1", "everyone", 1), mod("snow", "More Snow", "1", "visual", 1)])
-	await wait(2.5)
+	await wait(5.5)
 	ok("another mod: asked again, and it says which", page.is_open() and page._news.text == "New: More Snow.")
 	ok("no button for mods that can't be on with them", not page._catch_up.visible)
 	await picture("7-with-a-chat-player")
@@ -171,13 +176,47 @@ func run() -> void:
 	lobby.members.erase(BO)
 	await wait(1.5)
 	ok("nor because somebody comes and goes", not page.is_open() and page._chip.text.contains("your answer"))
-	await click(page._chip)
+	lobby.lobby = 0
+	await wait(0.6)
+	lobby.lobby = 7
+	await wait(8)
+	ok("but it asks again in the next lobby", page.is_open())
 	await wait(0.9)
 	for n in 3:                      # Decide later, Keep them off, Agree
 		key(KEY_TAB)
 	key(KEY_ENTER)
 	await wait(0.3)
 	ok("with keys alone", asking.consent.mine() == true)
+
+	# The game may run the match on another player's PC than the owner's.
+	HOSTING.who = WORF
+	await wait(0.5)
+	await click(page._chip)
+	await wait(1)
+	ok("it says that the match would run at somebody without the manager", page._where.visible and "Worf\u2069's PC" in page._where.text and "Ana\u2069 can choose" in page._where.text)
+	HOSTING.fixed = true
+	await wait(0.5)
+	page._fill()
+	ok("and not that Ana can change it where nobody can", "always runs on" in page._where.text)
+	HOSTING.fixed = false
+	page._fill()
+	await picture("10-runs-on-another-pc")
+	HOSTING.who = ME
+	await wait(0.5)
+	ok("and stops saying it", not page._where.visible)
+	theirs.set_mods([mod("cheats", "More Supplies", "1", "host", 1), mod("tanks", "More Tanks", "1.4", "host", 1)])
+	await wait(1)
+	await picture("11-host-only-elsewhere")
+	ok("a mod for the host that the running PC lacks is marked", _says("run on your PC, which doesn't have it"))
+	HOSTING.who = 0
+	await wait(1)
+	ok("and not where it is", not _says("which doesn't have it"))
+	lobby.owner_id = ME
+	await wait(1.9)
+	await click(page._yes)
+	await wait(0.5)
+	ok("the host hears what START does now", page._chip.text.begins_with("No mods at START yet: "))
+	await picture("12-host-waits")
 
 	await click(page._chip)
 	lobby.state = "starting"
@@ -202,9 +241,11 @@ func run() -> void:
 	ok("it goes away when the match runs", not page.is_open() and not page._chip.visible)
 	lobby.state = "open"
 	api.in_match = false
+	await wait(2)
+	ok("not asked again after a match", not page.is_open() and asking.consent.mine() == true)
 	theirs.set_mods(range(24).map(func(n): return mod("m%d" % n, "A mod with quite a long name, as some of them have, number %d" % n, "1.%d" % n, ["host", "visual", "", "everyone"][n % 4], 1)))
-	await wait(3)
-	ok("asked again after the match", page.is_open())
+	await wait(5.5)
+	ok("but for other mods", page.is_open())
 	await picture("8-many-mods")
 	get_window().size = Vector2i(1280, 720)
 	page.update()
@@ -212,9 +253,17 @@ func run() -> void:
 	var box: Rect2 = page._pane.get_global_rect()
 	ok("fits a small window", box.position.y >= 0 and box.end.y <= 720)
 	await picture("9-small-window")
+	# Only one mode of a mod, wanted by the host.
+	get_window().size = Vector2i(1600, 900)
+	asking.set_mods([])
+	theirs.set_mods([mod("scenario_box/gods_eye", "Gods Eye View (The Scenario Box)", "0.1.0", "host", 1)])
+	await wait(2.5)
+	ok("a mode of a mod is told in our own words", page.is_open() and page.find_children("*", "Label", true, false).any(func(l): return "see the whole map" in l.text))
+	await picture("10-one-mode")
 	lobby.lobby = 0
 	await wait(0.4)
 	ok("gone with the lobby", not page.is_open() and not page._chip.visible)
+	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1), mod("rain", "Heavy Rain", "0.9", "visual", 1), mod("hud", "Clean HUD", "2.0", "", 0)])
 	link.of_lobby = {"game": "scenario_box"}
 	lobby.lobby = 8
 	await wait(2.5)
@@ -237,7 +286,10 @@ func run() -> void:
 	await wait(12)
 	ok("nothing is written where the page shows no chat", lobby.said.is_empty() and page.is_open())
 	DEFEND.on = false
-	await wait(5)
+	for n in 40:                     # Three lines, one after the other. A slow PC takes longer.
+		if lobby.said.size() < 3:
+			await wait(0.25)
+	await wait(1.2)                  # Nobody reads that fast, so an answer at once isn't taken for one.
 	ok("asked in chat once it does", lobby.said.size() == 3 and "consent" in lobby.said[2])
 	lobby.link.lobby_message.emit(9, WORF, "yep", 1)
 	await wait(1.5)
@@ -246,8 +298,107 @@ func run() -> void:
 	await wait(4.5)
 	ok("and they hear that everybody agreed", asking.consent.state() == "yes" and "Everybody agreed" in lobby.said[-1])
 	ok("none of it is in the host's own chat box", lobby.lines.is_empty())
+	lobby.state = "playing"
+	await wait(0.6)
+	lobby.link.lobby_message.emit(9, WORF, "no", 1)
+	lobby.link.lobby_message.emit(9, WORF, "no mods next time please", 1)
+	lobby.link.lobby_message.emit(9, WORF, "i dont want mods", 1)
+	await wait(0.6)
+	ok("during a match nothing changes", asking.consent.others()[0].agree == true and asking.consent.state() == "yes")
+	lobby.state = "open"
+	await wait(3)
+	ok("but whoever wrote that they want no mods has taken back their yes", asking.consent.others()[0].agree == false and "Worf: no, noted" in lobby.said[-1])
+	lobby.link.lobby_message.emit(9, WORF, "yes i agree", 1)
+	await wait(1.5)
+	for early in [true, false]:
+		lobby.state = "playing"
+		await wait(0.6)
+		lobby.link.lobby_message.emit(9, WORF, "n", 1)
+		await wait(4.6 if early else 0.4)
+		lobby.state = "open"
+		await wait(2)
+		ok("a bare n during a match %s" % ("is about something else" if early else "counts if the match was just over"), asking.consent.others()[0].agree == early)
+	lobby.lobby = 0
+	lobby.front = false
+	await wait(0.4)
+	lobby.members = {ME: {"name": "NotInTheBand"}}
+	lobby.owner_id = ME
+	lobby.lobby = 10
 	await wait(1)
+	ok("a host who is still alone sees what the others will be asked", page._chip.text == "Your mods: 3. Whoever joins is asked")
+	await click(page._chip)
+	await wait(0.3)
+	ok("and when to change mods", "before anybody joins" in page._about.text and not page._yes.visible)
+	await picture("13-host-alone")
+	key(KEY_ESCAPE)
+	theirs.set_mods([])
+	lobby.members = {ME: {"name": "NotInTheBand"}, WORF: {"name": "Worf"}}
+	link.data.erase(WORF)
+	await wait(1)
+	ok("somebody just came in: START is too early", page._chip.text.begins_with("No mods at START yet: your answer is missing"))
+	lobby.members = {ME: {"name": "NotInTheBand"}, ANA: {"name": "Ana"}}
+	await wait(5)
+	ok("Ana is asked and so is the host", page.is_open() and not page._yes.disabled)
+	await click(page._yes)
+	theirs.answer(true, theirs.question)
+	HOSTING.who = ANA
+	await wait(1)
+	ok("agreed, but not everything can be on", page._chip.text == "Mods: everyone agreed, 1 not on yet")
+	await picture("14-agreed-but")
+	HOSTING.who = 0
+	await wait(1)
+	ok("and all of it on the host's own PC", page._chip.text == "Mods: everyone agreed")
+	theirs.answer(false, theirs.question)
+	await wait(1)
+	await click(page._chip)
+	await wait(0.3)
+	ok("somebody would rather not: the host hears what can be done", "with F9" in page._about.text and not page._yes.visible)
+	await picture("15-host-after-a-no")
+	key(KEY_ESCAPE)
+	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
+	await wait(5)
+	ok("with a mod turned off, Ana is asked about the rest", theirs.asks_me() and theirs.mine() == false)
 	ok("marks are there", link.data[ME].dmm == "2")
+	lobby.members[ANA] = {"name": "Ana"}
+	await wait(1.5)
+	theirs.going_to_restart()
+	await wait(0.7)
+	lobby.members.erase(ANA)
+	lobby.members.erase(WORF)
+	link.data.erase(ANA)
+	lobby.owner_id = ME
+	theirs = null
+	await wait(0.6)
+	ok("alone, but it says who will be back", not page.is_open() and page._chip.visible and page._chip.text.begins_with("Ana is restarting to change mods"))
+	await picture("10-restarting")
+	await click(page._chip)
+	await wait(0.3)
+	ok("also among the people", page.is_open() and page._who.get_child_count() == 2)
+	await picture("11-restarting-open")
+	key(KEY_ESCAPE)
+	await wait(1)
+	# "Decide later", then out and in again: whoever comes in is asked.
+	const BACK := 92
+	lobby.members[BACK] = {"name": "Back"}
+	link.data[BACK] = {"dmm": "2", "dmm_mods": JSON.stringify([["fog", "Fog", "1", "fedcba987654", "visual", 1, 5, ""]])}
+	ok("another mod: asked", await until(func(): return page.is_open(), 8))
+	await wait(1.5)
+	await click(page._later)
+	await wait(1.0)
+	var was_in: int = lobby.lobby
+	lobby.lobby = 0
+	link.data.erase(ME)
+	await wait(0.6)
+	lobby.lobby = was_in
+	ok("asked again after leaving and coming back", await until(func(): return page.is_open(), 8))
+	# The game stands still just as somebody comes in. Their texts are read a moment after that.
+	const LATE_ONE := 91
+	lobby.members[LATE_ONE] = {"name": "Late"}
+	await wait(0.4)
+	var lines_before: int = lobby.said.size()
+	OS.delay_msec(7000)
+	await wait(0.6)
+	ok("while the game stands still, nobody is taken for somebody without the manager", not asking.consent.people().any(func(p): return p.id == LATE_ONE and p.way == "chat") and lobby.said.size() == lines_before)
 	asking.free()
 	ok("and taken away when the mod is unloaded", link.data[ME].values().all(func(t): return t == ""))
 
@@ -276,6 +427,16 @@ func ok(what: String, good: bool) -> void:
 	if not good:
 		failed += 1
 	print(("ok      " if good else "FAILED  ") + what)
+
+func _says(text: String) -> bool:
+	return page._list.find_children("*", "Label", true, false).any(func(l): return text in l.text)
+
+
+func until(what: Callable, longest: float) -> bool:
+	var end := Time.get_ticks_msec() + longest * 1000
+	while not what.call() and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	return what.call()
 
 func wait(seconds: float) -> void:
 	await get_tree().create_timer(seconds).timeout
@@ -333,3 +494,4 @@ func _scenery() -> void:
 	chat = LineEdit.new()
 	chat.placeholder_text = "say something to the others"
 	column.add_child(chat)
+
