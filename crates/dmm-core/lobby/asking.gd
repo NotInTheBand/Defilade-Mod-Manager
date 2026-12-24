@@ -28,7 +28,8 @@ func setup(api) -> void:
 	consent.changed.connect(_on_changed)
 	consent.asks_in_chat.connect(_on_asks_in_chat)
 	line.heard.connect(func(id: int, text: String) -> void:
-		if _chat != null and consent.i_am_asker():
+		# Once the match runs, a "no" in chat is about something else.
+		if _chat != null and consent.i_am_asker() and line.phase() in ["open", "starting"]:
 			_chat.heard(id, text))
 	# Written by its own thread. Without it, people without the manager simply never answer.
 	if FileAccess.file_exists(api.resolve_path("chat_consent.gd")):
@@ -65,9 +66,11 @@ func _process(seconds: float) -> void:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	consent.tick(now)
-	if _chat != null and consent.i_am_asker():
-		_chat.people(consent.chat_people())
-		_chat.tick(now)
+	if _chat != null:
+		# Whoever isn't the asker misses answers, so nothing older may be left if that changes.
+		_chat.people(consent.chat_people() if consent.i_am_asker() else [])
+		if consent.i_am_asker():
+			_chat.tick(now)
 	if _page != null:
 		_page.can_get = not get_missing.get_connections().is_empty()
 		_page.look(not _aside and line.lobby() != 0 and line.phase() == "open" and not _api.is_in_match(), seconds)
@@ -87,4 +90,4 @@ func _on_changed() -> void:
 func _on_asks_in_chat(code: String) -> void:
 	if _chat != null:
 		_chat.people(consent.chat_people())
-		_chat.question(code, consent.all_mods() if code != "" else [])
+		_chat.question(code, consent.rows() if code != "" else [])

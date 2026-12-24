@@ -27,4 +27,9 @@ func _mod_unload() -> void:
 	var late := Node.new()
 	late.name = "BuiltWhileLeaving"
 	_api.get_game().add_child(late)
+	# What the mod had replaced, back in its place.
+	var menu = load("res://scripts/menu.gd").new()
+	menu.name = "GameMenu"
+	menu.add_child(Node.new())
+	_api.get_game().add_child(menu)
 	load("res://scripts/rule.gd").other = 1

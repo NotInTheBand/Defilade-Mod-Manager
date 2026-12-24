@@ -263,7 +263,7 @@ func _unload(id: String, number: int) -> void:
 			node.process_mode = Node.PROCESS_MODE_DISABLED
 	# Some mods build their things anew while they clean up.
 	var made: Array = _made.get(id, [])
-	made.append_array(_new_nodes(there))
+	made.append_array(_not_the_games(_new_nodes(there)))
 	_made.erase(id)
 	_se.mods.erase(id)
 	_se.mod_order.erase(id)
@@ -299,6 +299,21 @@ func _nodes(from: Node = get_tree().root, into := {}) -> Dictionary:
 
 func _new_nodes(before: Dictionary) -> Array:
 	return _nodes().keys().filter(func(n): return not before.has(n))
+
+# A mod that replaced something of the game may build it again while it cleans up, such as a menu.
+# Without that, the player would have none. So what has a script or a scene of the game stays, and
+# everything under it.
+func _not_the_games(nodes: Array) -> Array:
+	return nodes.filter(func(number):
+		var node = instance_from_id(number)
+		while node is Node:
+			var script = node.get_script()
+			if node.scene_file_path.begins_with("res://") or (script is Script and script.resource_path.begins_with("res://")):
+				return false
+			node = node.get_parent()
+			if node != null and not node.get_instance_id() in nodes:
+				break
+		return true)
 
 func _scripts_of(dir: String, texts: Array) -> void:
 	for file in DirAccess.get_files_at(dir):

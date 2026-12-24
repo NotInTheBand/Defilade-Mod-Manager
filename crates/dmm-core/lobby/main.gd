@@ -37,7 +37,8 @@ const START_LIMIT := 900
 ## How old the window's word may get for the battle's process. A window that loads stands still.
 const OLD_WORD := 60
 const WORD_MS := 1000
-## Beside the host's player in the lobby: what the host decided.
+## Beside every player in the lobby during a match: what was decided there. The host's word leads,
+## and a "bad" of anybody counts for all, or a mod would run at some players and not at others.
 const OUTCOME := "dmm_match"
 
 const NET := "res://scripts/core/net.gd"
@@ -57,6 +58,7 @@ const CLIENT := 2
 
 const DIRECT := "it looks at the connection itself"
 const NO_WAY := "Players can only be asked in a normal lobby, or between two copies of Defilade on one PC."
+const FOR_HOST := "Waiting for the host."
 const ELSEWHERE := "it runs in the battle's own process"
 
 var _api
@@ -412,7 +414,7 @@ func _as_guest(now: int) -> void:
 		_waiting_since = now
 	if host.get("state") == "good" and _agree:
 		_judged = _shape()
-		var chosen := for_guest(_mods, host.get("on", {}))
+		var chosen := for_guest(_mods, host.get("on", {}), host)
 		_settle("good", "", chosen["on"], chosen["off"])
 	elif host.get("state") == "bad":
 		_settle("bad", str(host.get("why", "")).left(300))
@@ -439,9 +441,12 @@ func _in_lobby(now: int) -> void:
 			verdict = {"said": "wait", "why": "Somebody came in who wasn't asked." if _was_good else "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _asked, others)
 			if shape.ends_with("true"):
 				verdict = {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
+			if verdict["said"] == "good" and others.any(func(o): return o["number"] != _asking.line.owner() and _asking.line.mark_of(o["number"], OUTCOME) == "bad"):
+				verdict = {"said": "bad", "why": "They stay off in another player's game."}
 			if not leads and verdict["said"] == "good":
 				verdict = _as_host_says(others, verdict)
-		if verdict["said"] != "wait":
+		# The host decides within that time after it is in the match, which can be much later than here.
+		if verdict["said"] != "wait" or verdict["why"] == FOR_HOST:
 			_waiting_since = now
 		match verdict["said"]:
 			"good":
@@ -461,14 +466,13 @@ func _in_lobby(now: int) -> void:
 				# For the rest of this match, so that mods don't come and go in a battle.
 				_refused = true
 				_settle("bad", verdict["why"])
-	if leads:
-		_say_outcome(_state)
-		if _runs_elsewhere():
-			_hand_over(now)
+	_say_outcome(_state)
+	if leads and _runs_elsewhere():
+		_hand_over(now)
 
 func _keep_out(verdict: Dictionary, why: String) -> void:
 	for id in verdict["on"].keys():
-		if _asked.get(id, {}).get("kind") == "host":
+		if id in verdict["at_host"]:
 			verdict["on"].erase(id)
 			verdict["off"][id] = why
 
@@ -482,7 +486,7 @@ func _as_host_says(others: Array, verdict: Dictionary) -> Dictionary:
 			return verdict
 		"bad":
 			return {"said": "bad", "why": "The host's game found that not everybody agreed."}
-	return {"said": "wait", "why": "Waiting for the host."}
+	return {"said": "wait", "why": FOR_HOST}
 
 func _say_outcome(state: String) -> void:
 	if _asking != null and _asking.line.lobby() != 0:
@@ -516,7 +520,8 @@ func _hand_over(now: int) -> void:
 
 func _drop_word() -> void:
 	if _word_file != "":
-		DirAccess.remove_absolute(_word_file)
+		for file in [_word_file, _word_file + ".tmp"]:
+			DirAccess.remove_absolute(file)
 		_word_file = ""
 
 func _as_battle() -> void:
@@ -567,12 +572,18 @@ static func judge(agree: bool, mods: Dictionary, others: Array) -> Dictionary:
 			return {"said": "wait", "why": "Another player hasn't answered."}
 	var on := {}
 	var off := {}
+	var at_host := []
 	for id in mods:
 		var mine: Dictionary = mods[id]
 		if not asks(mine):
 			continue
 		var why := ""
-		if not mine.get("kind") in ["visual", "host"]:
+		var kind := kind_for_all(id, mine, others)
+		if kind == "never":
+			why = "another player's copy of it is not for online"
+		elif kind == "host":
+			at_host.append(id)
+		elif kind != "visual":
 			for other in others:
 				var theirs = other["mods"].get(id) if other["mods"] is Dictionary else null
 				if not theirs is Dictionary:
@@ -585,10 +596,21 @@ static func judge(agree: bool, mods: Dictionary, others: Array) -> Dictionary:
 			on[id] = str(mine.get("print"))
 		else:
 			off[id] = why
-	return {"said": "good", "why": "", "on": on, "off": off}
+	return {"said": "good", "why": "", "on": on, "off": off, "at_host": at_host}
+
+## The label isn't one of the files that `print` covers, so the same mod can have another label at
+## another player. Everybody has to come to the same end then, and the pop-up says it like this too:
+## a no counts for all, and otherwise it is treated like one that nobody has labelled.
+static func kind_for_all(id: String, mine: Dictionary, others: Array) -> String:
+	var kind := str(mine.get("kind", ""))
+	for other in others:
+		var theirs = other["mods"].get(id) if other["mods"] is Dictionary else null
+		if theirs is Dictionary and theirs.get("kind") != kind:
+			kind = "never" if "never" in [kind, theirs.get("kind")] else ""
+	return kind
 
 ## Which mods run at a player who joined. `agreed` is what the host found: id -> fingerprint.
-static func for_guest(mods: Dictionary, agreed) -> Dictionary:
+static func for_guest(mods: Dictionary, agreed, host: Dictionary) -> Dictionary:
 	var on := {}
 	var off := {}
 	for id in mods:
@@ -597,7 +619,9 @@ static func for_guest(mods: Dictionary, agreed) -> Dictionary:
 		if mods[id].get("reached") == false:
 			off[id] = DIRECT
 			continue
-		match mods[id].get("kind"):
+		match kind_for_all(id, mods[id], [host]):
+			"never":
+				off[id] = "another player's copy of it is not for online"
 			"visual":
 				on[id] = str(mods[id].get("print"))
 			"host":
@@ -693,15 +717,19 @@ func _show_card(now: int) -> void:
 func _drop_card() -> void:
 	if _last_card != "":
 		_last_card = ""
-		DirAccess.remove_absolute(_own_file())
+		for file in [_own_file(), _own_file() + ".tmp"]:
+			DirAccess.remove_absolute(file)
 
 # Everybody else's, with every field we use checked: any program can write there.
 func _cards() -> Array:
 	var out := []
 	var own := _own_file().get_file()
-	for file in DirAccess.get_files_at(folder()):
-		if file == own or file.get_extension() != "json" or out.size() >= MAX_CARDS:
+	var seen := {}
+	for found in DirAccess.get_files_at(folder()):
+		var file := found.trim_suffix(".tmp") # See `_read`.
+		if file == own or file.get_extension() != "json" or seen.has(file) or out.size() >= MAX_CARDS:
 			continue
+		seen[file] = true
 		var card := _read(folder().path_join(file))
 		for name_of in ["format", "number", "at"]:
 			card[name_of] = card[name_of] if card.get(name_of) is float else -1.0
@@ -719,6 +747,10 @@ func _cards() -> Array:
 
 func _read(file: String) -> Dictionary:
 	var f := FileAccess.open(file, FileAccess.READ)
+	if f == null:
+		# On Windows, Godot deletes the old file before the new one takes its name. In that moment
+		# the new one is there whole. Without it, mods would go off for a blink in the battle.
+		f = FileAccess.open(file + ".tmp", FileAccess.READ)
 	if f == null or f.get_length() > MAX_CARD:
 		return {}
 	var json := JSON.new()

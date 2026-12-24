@@ -21,6 +21,10 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   or somebody gets a mod that was in the question already: all of that was agreed to. So catching up with "Get missing
   mods" asks nobody again, as long as the files are the same.
 - If somebody comes in and goes again before answering, what the others had agreed to holds again.
+- One's own yes ends with the match, also if the asker never starts a new round.
+- **Two labels for one mod**: the label isn't one of the files in `print`, so players can have the same files and different
+  labels. A `never` then keeps the mod off for everybody, and any other difference counts as `""`. Pop-up, question and `judge`
+  in `main.gd` have to agree on this, or a mod would run at one player and not at the other.
 - During a match nobody is asked. Whoever comes in then has no answer, so nothing is agreed while they are there.
 - Whoever stands at the game's password door isn't in the lobby yet: not counted, not asked, not shown a list.
 - Someone with a changed companion can lie. This helps honest people agree. It is no protection against cheating.
@@ -38,13 +42,16 @@ player mods stay off.
 | `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if there are too many: then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_round` | On the asker: 8 letters, new after every match |
-| `dmm_match` | On the host during a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided there |
+| `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
 
 - **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up
   later, they get the pop-up and their chat answer no longer counts.
 - **The asker** is one player: the lobby's owner if they have the companion, else the lowest Steam number among those who
   have it. Only the asker writes in chat and reads answers there. If the asker leaves, the next one goes on with the same round.
+  Whoever stops being the asker forgets the answers from chat, because they no longer hear when somebody changes their mind.
+- From Start until the match runs, nothing is written in chat, but a no there still counts. Later it doesn't, because it is
+  about something else then.
 - Nobody writes a line in chat if everybody has the companion.
 - Lines that the companion writes in chat begin with `[Mods] `. For people with the companion they are taken out of the
   chat box on their own PC, but only if they come from the asker.
@@ -68,6 +75,7 @@ question covers what is there now: same round, no other people, no other mods.
 | `consent_page.gd` | The pop-up and the small button that opens it again |
 | `asking.gd` | A node that puts these and the chat together. `main.gd` adds it |
 | `chat_consent.gd` | Question, answers and confirmation in chat. Plain data in and out |
+| `parts.gd` | One mode of a mod that is asked about only while the host wants it. See "One part of a mod" |
 | `main.gd` | Whether the lobby is good or bad for mods, and what mods hear. See "In the match" |
 
 ### For `main.gd`
@@ -88,7 +96,7 @@ question covers what is there now: same round, no other people, no other mods.
 `asking.gd` runs it on the asker's PC only and calls
 
     people([{id, name}])              # everybody who has to be asked in chat, whenever that changes
-    question(code, mods)              # a new question, or "" when there is none or a match starts. mods: [{id, name, version, kind, asks}]
+    question(code, mods)              # a new question, or "" when there is none or a match starts. mods: [{id, name, kind, asks}], each once
     heard(id, text)                   # every chat line of anybody, also our own when Steam sends them back
     tick(now)                         # seconds
     still = func(code) -> bool        # set by asking.gd: whether an answer to that older question would still count
@@ -110,11 +118,31 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 
 - The host's window decides, and the others follow `dmm_match`. A joined player's own answers have to be complete as well.
   If the host has no companion, single player mods stay off for everybody.
+- A `bad` of anybody turns mods off for everybody, or a mod would run at some players and not at others. Whoever is in the
+  match before the host waits for the host's word, however long that takes, with their mods off.
 - The host's battle mostly runs in a process of its own, without a lobby. The window hands it the outcome in
-  `<folder for temporary files>/dmm-lobby/<nonce>.battle`, named after the match, again every second. The battle hears the
+  `<folder for temporary files>/dmm-lobby/<nonce>.battle`, named after the match, again every second. On Windows a file is gone for a
+  moment while a newer one takes its place, so whoever reads it then takes the one that ends in `.tmp`. The battle hears the
   truth without that file, when it is older than 60 seconds, and when more players are connected than were in the lobby.
 - Where a mod runs: `host` only where the battle runs, `visual` and the others in every window that has them and in the battle.
 - If somebody comes in, mods go off. If they haven't gone again after 20 seconds, that holds for the rest of the match.
+
+## One part of a mod
+
+A mod can hold back just one mode online, such as Gods Eye View in The Scenario Box. Then nobody is asked about the mod, only
+about that mode, and only while the player whose PC runs the match wants it.
+
+- The mod names it in `mod.json`: `"lobby_parts": {"gods_eye": {"name": "Gods Eye View", "kind": "host"}}`, at most 4. The
+  mod itself then has `asks` 0. In the question the part is an entry of its own, `scenario_box/gods_eye`, with the mod's `print`.
+- The mod says what its player wants with DefiladeSE's event `lobby_part` `{mod, part, on}`. The wish counts for one lobby and
+  can't change during a match. It only turns into a question on the PC that runs the match.
+- We answer with `lobby_part_is` `{mod, part, state, why, yes, all}` after each wish and whenever something changes. `state`: `none` (no
+  lobby, or the match runs elsewhere), `wait`, `yes`, `no`, and in a match `on` or `off`. A mod that gets no answer is without
+  the companion, so the mode has to stay off online.
+- After everybody's yes, `is_online_mp()` answers "not online" to the whole mod, because the question carries no more than the mod's
+  name. So a mod with parts has to ask `get_se().is_online_mp()`, which is always true to fact, about everything else.
+- What a mode does is told by us, in `ABOUT` in `consent_page.gd` and `chat_consent.gd`, and never by the mod: a mod could make
+  itself sound harmless. A part we don't know shows only its name.
 
 ## Trying it
 

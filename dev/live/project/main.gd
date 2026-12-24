@@ -114,6 +114,7 @@ func _taking_out(rule) -> void:
 	Lobby_i().lobby = 0
 	_check("it finds what is left, and only that", _left() == ["rule.gd: kept", "max_fps", "Stray"])
 	_check("and what it surely made is gone", not game.has_node("Made") and not game.has_node("BuiltWhileLeaving"))
+	_check("but not what the mod put back for the game", game.has_node("GameMenu") and game.get_node("GameMenu").get_child_count() == 1)
 	Engine.max_fps = fps
 	game.get_node("Stray").free()
 
