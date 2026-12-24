@@ -110,8 +110,11 @@ func people(list: Array) -> void:
 func heard(id: int, text: String) -> void:
 	if _code == "":
 		# The match is about to start, and nobody is asked any more. A no still counts.
-		if _people.has(id) and _people[id].said == "yes" and _asked(_people[id]) and read(text).says == "no":
-			_take(id, "no")
+		if _people.has(id) and read(text).says == "no":
+			if _people[id].said == "yes" and _asked(_people[id]):
+				_take(id, "no")
+			else:
+				_take_back(id)
 		return
 	_count += 1
 	if is_ours(text) and not _people.has(id):
@@ -121,7 +124,11 @@ func heard(id: int, text: String) -> void:
 	var line := read(text)
 	if line.says != "yes" and line.says != "no":
 		_talk[id] = _count
-	if not _people.has(id) or not _asked(_people[id]):
+	if not _people.has(id):
+		return
+	if not _asked(_people[id]):
+		if line.says == "no":
+			_take_back(id)
 		return
 	var p: Dictionary = _people[id]
 	match line.says:
@@ -302,6 +309,16 @@ func _take(id: int, said: String) -> void:
 	p.past = p.past.filter(func(a: Dictionary) -> bool: return a.code != p.code and (said == "yes" or a.said == "no")).slice(1 - MOST_PAST)
 	p.past.append({"code": p.code, "said": said})
 	answered.emit(id, said, p.code)
+
+
+# A no while they aren't asked anything, as when whoever had the mods has just left. No older yes may
+# come back after that, so they are asked again when there is a question.
+func _take_back(id: int) -> void:
+	var p: Dictionary = _people[id]
+	if p.said != "yes" and not p.past.any(func(a: Dictionary) -> bool: return a.said == "yes"):
+		return
+	answered.emit(id, "", p.code)
+	p.merge({"past": [], "said": "", "code": "", "confirm": false}, true)
 
 
 func _hint(id: int) -> void:

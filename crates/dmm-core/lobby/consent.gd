@@ -401,9 +401,11 @@ func _find_asked() -> Dictionary:
 	for r in rows():
 		if depends(r):
 			kinds[r.id] = r.kind
+	# For a moment it may not be known who the owner is. Then it could be anybody.
+	var owned: bool = _people.has(line.owner())
 	for id in _people:
 		for m in _people[id].mods if _people[id].mods != null else []:
-			if _waits(m) and kinds.has(m.id) and (kinds[m.id] in ["visual", "host"] or id == line.owner()):
+			if _waits(m) and kinds.has(m.id) and (kinds[m.id] in ["visual", "host"] or not owned or id == line.owner()):
 				out[_key(m)] = m.id
 	return out
 

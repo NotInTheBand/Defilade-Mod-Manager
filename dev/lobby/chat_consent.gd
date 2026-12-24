@@ -363,10 +363,22 @@ func test_match() -> void:
 	wait(100)
 	line(BOB, "n")
 	same(ours(before).size(), 0, "quiet during a match")
-	same(said.size(), 1, "and nothing is read")
+	same(said.size(), 2, "and only a no is read")
 	chat.question("two", MODS)
 	wait(15)
 	check("Once more" in lines[-1][1], "another question is asked")
+
+
+func test_no_without_a_question() -> void:
+	ask()
+	line(BOB, "y")
+	chat.still = func(code: String) -> bool: return code == chat._code
+	chat.question("", [])
+	line(BOB, "n")
+	same(said[-1].slice(0, 2), ["Bob", ""], "a no when nothing is asked takes the yes back")
+	chat.question("one", MODS)
+	wait(60)
+	check(chat._people[BOB].said == "" and "[Y]" in ours()[-1], "and they are asked when the mods are back")
 
 
 func test_line_is_lost() -> void:

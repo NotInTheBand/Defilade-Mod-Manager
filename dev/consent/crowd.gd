@@ -13,12 +13,13 @@ class Line:                          # each PC hears of everything a little late
 	var steam: Dictionary
 	var id := 0
 	var lag := 0.0
+	var since := 0.0                 # when they came in, so that they don't see the lobby from before
 	func _then() -> Dictionary:
 		for n in range(steam.past.size() - 1, -1, -1):
 			if steam.past[n].at <= steam.now - lag:
 				return steam.past[n]
 		return steam.past[0]
-	func lobby() -> int: return steam.lobby if _then().people.has(id) else 0
+	func lobby() -> int: return steam.lobby if steam.now - lag >= since and _then().people.has(id) else 0
 	func me() -> int: return id
 	func owner() -> int: return _then().owner
 	func phase() -> String: return _then().phase
@@ -96,6 +97,7 @@ func come(id: int, companion: bool, mods: Array) -> void:
 	consent.line = Line.new()
 	consent.line.steam = steam
 	consent.line.id = id
+	consent.line.since = now
 	consent.line.lag = [0.0, 0.3, 1.0, 3.0].pick_random()
 	consent.set_mods(mods)
 	chat.still = func(code: String) -> bool: return consent.still(code)
@@ -264,7 +266,13 @@ func one_lobby() -> String:
 					var owner: int = steam.owner
 					var yes: Array = gave.get(id, []).duplicate_deep()
 					go(id)
+					if steam.owner == null or owner == id:
+						steam.owner = 0
 					gave[id] = yes   # Until they are back, their last word holds.
+					if place.is_empty():
+						run([0.0, 0.0, 1.0].pick_random())   # Nobody knows for a moment who the owner is.
+					else:
+						steam.people[id] = "Player%d" % id
 					steam.owner = owner
 					steam.data[id] = place
 					run([0.0, 3.0].pick_random() if not place.is_empty() else 0.0)
