@@ -1,9 +1,9 @@
 extends RefCounted
 # Three players who change their mods at random, in the lobby and during matches: on and off under F9,
-# all loaded again, other files, and now and then a manager that brings its list up to date. They
-# press what they like in the pop-up, and agree when it gets quiet. After each round of that, nobody may
-# be left waiting, the lobby has to show what really runs, and a mod that everybody needs runs at all of
-# them or at nobody.
+# all loaded again, other files, leaving and coming back, and now and then a manager that brings its
+# list up to date. They press what they like in the pop-up, and agree when it gets quiet. After each
+# round of that, nobody may be left waiting, the lobby has to show what really runs, and a mod that
+# everybody needs runs at all of them or at nobody.
 
 const PEOPLE := [21, 22, 23]
 const ROUNDS := 3
@@ -83,7 +83,7 @@ func change(seconds: float, asked: bool) -> void:
 	var end := Time.get_ticks_msec() + seconds * 1000
 	while Time.get_ticks_msec() < end:
 		var id: String = ids.pick_random()
-		match randi() % 9:
+		match randi() % 10:
 			0, 1, 2:
 				if not main.se.mods.has(id):
 					continue
@@ -112,9 +112,24 @@ func change(seconds: float, asked: bool) -> void:
 					main.se.set_mod_enabled("dmm_lobby", false)
 					await main._until(func(): return false, randf_range(0.02, 1.5))
 					main.se.set_mod_enabled("dmm_lobby", true)
+			9:
+				if asked and me != PEOPLE[0] and randf() < 0.5:
+					await leave_and_come_back()
 		if asked:
 			answer()
 		await main._until(func(): return false, randf_range(0.02, 0.8))
+
+# On Steam, what a player had written beside them is gone with them.
+func leave_and_come_back() -> void:
+	note("leaves")
+	var lobby = main._lobby()
+	lobby.leave()
+	await main._until(func(): return false, randf_range(0.3, 4.0))
+	note("comes back")
+	lobby.link.mine = {"name": "Player %d" % me}
+	lobby.link.write(me, lobby.link.mine)
+	lobby.lobby = 9
+	was_open = false
 
 # The manager leaves a helper alone that isn't exactly its own, and ours is changed a little for this.
 func refresh() -> void:
