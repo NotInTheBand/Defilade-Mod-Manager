@@ -23,7 +23,7 @@ addEventListener("DOMContentLoaded", () => {
 
   let where = { open: false, alone: false, own: false, back: null };
   let busy = false;
-  const BACK = "You're back in the lobby.";
+  const BACK = ["You're back in the lobby.", "You're back. The match has already begun."];
   // What is still to do once a game that closes slowly is gone.
   let onward = { steps: [], until: 0 };
 
@@ -240,9 +240,9 @@ addEventListener("DOMContentLoaded", () => {
       getting.otherFiles = others;
       if ($("missing").open) keepFocus(drawMissing); // This looks again.
     }
-    if (came && next.back.open) say(BACK);
+    if (came && next.back.open) say(BACK[Number(Boolean(where.begun))]);
     // Old news once the game has closed again.
-    else if (next.back?.step !== "arrived" && $("message-text").textContent === BACK) say("");
+    else if (next.back?.step !== "arrived" && BACK.includes($("message-text").textContent)) say("");
     drawBar();
     drawRow();
     if (next.back?.step === "left" && onward.until && !busy) {
