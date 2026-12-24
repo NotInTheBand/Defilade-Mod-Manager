@@ -83,7 +83,7 @@ func change(seconds: float, asked: bool) -> void:
 	var end := Time.get_ticks_msec() + seconds * 1000
 	while Time.get_ticks_msec() < end:
 		var id: String = ids.pick_random()
-		match randi() % 10:
+		match randi() % 12:
 			0, 1, 2:
 				if not main.se.mods.has(id):
 					continue
@@ -104,6 +104,9 @@ func change(seconds: float, asked: bool) -> void:
 			6, 7:
 				if there(id):
 					take_out(id)
+				elif main.se.mods.has(id):
+					note("%s put back by hand" % id)
+					DirAccess.rename_absolute(off_at(id), main._mods().path_join(id))
 				else:
 					put_in(id)
 			8:
@@ -115,6 +118,17 @@ func change(seconds: float, asked: bool) -> void:
 			9:
 				if asked and me != PEOPLE[0] and randf() < 0.5:
 					await leave_and_come_back()
+			10:
+				if main.se.mods.has(id):
+					note("%s on and off, fast" % id)
+					for n in randi_range(3, 15):
+						main.se.set_mod_enabled(id, main.se.mods[id].status != "loaded")
+						await main._until(func(): return false, randf_range(0.0, 0.2))
+			11:
+				if there(id):
+					note("%s: the folder is moved away by hand" % id)
+					DirAccess.make_dir_recursive_absolute(off_at("").trim_suffix("/"))
+					DirAccess.rename_absolute(main._mods().path_join(id), off_at(id))
 		if asked:
 			answer()
 		await main._until(func(): return false, randf_range(0.02, 0.8))

@@ -14,7 +14,7 @@ const HAS := "dmm"                   # whoever has this gets the pop-up
 const MODS := "dmm_mods"
 const SAID := "dmm_said"
 const CHAT := "dmm_chat"
-const KINDS := ["visual", "host", "everyone", "never", ""]
+const KINDS := ["visual", "host", "everyone", "never", "reload", ""]
 
 const LATE := 6.0                    # seconds after which somebody without the mark has no companion
 const CALM := 1.0                    # so long nothing may change before anybody is asked
@@ -253,7 +253,7 @@ func _find_rows() -> Array:
 			var row: Dictionary = out[m.id]
 			# Two people who say different things about one mod: the more careful one counts.
 			if m.kind != row.kind:
-				row.kind = "never" if "never" in [m.kind, row.kind] else ""
+				row.kind = more_careful(m.kind, row.kind)
 			if m.asks != row.asks:
 				row.asks = 2
 			if m.hint != row.hint:
@@ -265,6 +265,15 @@ func _find_rows() -> Array:
 			else:
 				same[0].who.append(id)
 	return out.values()
+
+
+## Two people say different things about one mod. "reload" is one that has to be loaded again first,
+## because its files changed.
+static func more_careful(a: String, b: String) -> String:
+	for kind in ["never", "reload"]:
+		if kind in [a, b]:
+			return kind
+	return a if a == b else ""
 
 
 ## For the pop-up: [{id, name, me, way, said}]. `way`: "popup", "chat", "unknown" (just came in),
@@ -464,7 +473,7 @@ func _find_asker() -> void:
 
 # Whether an answer can ever turn it on. A new one of the others is no reason to ask again.
 static func _waits(m: Dictionary) -> bool:
-	return m.asks > 0 and m.kind != "never"
+	return m.asks > 0 and not m.kind in ["never", "reload"]
 
 
 # Which mods the question is about: those that would be on if everybody said yes. One that every PC

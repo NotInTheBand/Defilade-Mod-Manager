@@ -334,7 +334,7 @@ func _changes_in_the_lobby() -> void:
 	se.set_mod_enabled("everywhere", false)
 	se.set_mod_enabled("everywhere", true)
 	se.set_mod_enabled("dmm_lobby", true)
-	_check("a mod that asks past us can't be on for anybody", await _until(func(): return _here("everywhere") and _row("everywhere").kind == "never", 3.0))
+	_check("a mod that asks past us can't be on for anybody", await _until(func(): return _here("everywhere") and _row("everywhere").kind == "reload", 3.0))
 	se.reload_all_mods()
 	_check("Reload Mods brings it back", await _until(func(): return _row("everywhere") != null and _row("everywhere").kind == "", 3.0))
 	_check("whoever switched the question off gets it again", await _agree(2))
@@ -361,6 +361,12 @@ func _changes_in_the_lobby() -> void:
 	FileAccess.open(file, FileAccess.WRITE).store_string(before)
 	se.reload_all_mods()
 	_check("and the first one is known again", await _until(func(): return _helper()._mods.looks.print == print_before and _consent().state() == "yes", 3.0))
+
+	var folder := _mods().path_join("everywhere")
+	DirAccess.rename_absolute(folder, _mods().path_join("../elsewhere"))
+	_check("a folder that is gone: the battle wouldn't have it, so it stays off at everybody", await _until(func(): return _row("everywhere").kind == "reload" and _helper()._looked.everywhere.is_gone, 3.0))
+	DirAccess.rename_absolute(_mods().path_join("../elsewhere"), folder)
+	_check("put back: what was agreed holds", await _until(func(): return _row("everywhere").kind == "" and _consent().state() == "yes", 3.0))
 
 func _changes_in_the_match() -> void:
 	se.set_mod_enabled("byhand", true)

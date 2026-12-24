@@ -62,6 +62,7 @@ const CLIENT := 2
 const DIRECT := "it looks at the connection itself"
 const NO_WAY := "Players can only be asked in a normal lobby, or between two copies of Defilade on one PC."
 const FOR_HOST := "Waiting for the host."
+const RELOAD := "a player has to choose Reload Mods in the F9 menu first"
 const MISSING_HERE := "you don't have it, or it is off here"
 const ELSEWHERE := "it runs in the battle's own process"
 
@@ -440,6 +441,9 @@ func _hold(new: Dictionary) -> void:
 func _has_begun() -> bool:
 	return _asking != null and _asking.line.lobby() != 0 and _asking.line.phase() != "open"
 
+func _leads_lobby() -> bool:
+	return _asking != null and _asking.line.lobby() != 0 and _asking.line.owner() == _asking.line.me()
+
 func _running() -> Dictionary:
 	var known = _se.get("mods")
 	var order = _se.get("mod_order")
@@ -466,7 +470,7 @@ func _about(id: String, record: Dictionary) -> Dictionary:
 	# DefiladeSE makes this anew each time it loads a mod.
 	var run: int = record["api"].get_instance_id() if _alive(record.get("api")) else 0
 	if not _looked.has(id) or _looked[id]["run"] != run:
-		_looked[id] = {"run": run, "scripts": scripts_in(str(record.get("dir"))), "about": {}, "word": null, "is_old": false, "is_past": false}
+		_looked[id] = {"run": run, "scripts": scripts_in(str(record.get("dir"))), "about": {}, "word": null, "is_old": false, "is_gone": false, "is_past": false}
 	var found: Dictionary = _looked[id]
 	if _listed.has(id) and found["word"] != _listed[id]:
 		var word: Dictionary = _listed[id]
@@ -477,20 +481,32 @@ func _about(id: String, record: Dictionary) -> Dictionary:
 		found["is_old"] = not found["about"].is_empty() and found["about"] != word
 		if found["is_old"] and asks(found["about"]):
 			# The battle's own process would load the new files, which nobody in the lobby knows of.
-			_show("The files of %s changed while Defilade runs. Choose Reload Mods in the F9 menu. Until then it stays off in matches that you host." % found["about"].get("name", id))
+			_show("The files of %s changed while Defilade runs. Choose Reload Mods in the F9 menu. Until then it stays off in lobbies that you host." % found["about"].get("name", id))
 	if found["about"].is_empty():
 		var manifest: Dictionary = record["manifest"] if record.get("manifest") is Dictionary else {}
 		var kind = _listed[id].get("kind") if _listed.has(id) else manifest.get("lobby_mods", "")
 		found["about"] = {"name": str(manifest.get("name", id)), "version": str(manifest.get("version", "")), "print": print_of(found["scripts"], found["scripts"].keys()).left(12),
 			"kind": kind if kind in ["", "visual", "host", "everyone"] else "never", "hint": "", "asks": 2, "reached": true, "page": 0}
-	if _plain == null or not _alive(record.get("api")) or record["api"].get_script() != _plain or not asks(found["about"]):
+	if not asks(found["about"]):
+		return found["about"]
+	var is_gone := not FileAccess.file_exists(str(record.get("dir")).path_join("mod.json"))
+	if is_gone and not found["is_gone"]:
+		_show("The folder of %s is gone, so it stays off in lobbies that you host. Put it back, or turn it off in the F9 menu." % found["about"].get("name", id))
+	found["is_gone"] = is_gone
+	if _plain == null or not _alive(record.get("api")) or record["api"].get_script() != _plain:
+		# What everybody was asked about holds until the match is over, whatever happens to the files.
+		if _has_begun() and _mods.has(id) and _mods[id].get("print") == found["about"].get("print"):
+			return _mods[id]
+		# The battle's own process wouldn't have it. So it would run at the others and not where the battle is.
+		if (is_gone or found["is_old"]) and found["about"].get("kind") != "visual" and _leads_lobby():
+			return found["about"].merged({"kind": "reload"}, true)
 		return found["about"]
 	# It was turned on while this was switched off under F9, so it asks past us. It would hold back
 	# here and run at the others, so it has to stay off at everybody.
 	if not found["is_past"]:
 		found["is_past"] = true
 		_show("%s was turned on while \"Mods in agreed lobbies\" was off, so it stays off in matches. Choose Reload Mods in the F9 menu." % found["about"].get("name", id))
-	return found["about"].merged({"kind": "never", "reached": false}, true)
+	return found["about"].merged({"kind": "reload", "reached": false}, true)
 
 ## The same as `print_of` in lobby.rs: a fingerprint of these files, whatever else is there.
 static func print_of(scripts: Dictionary, files: Array) -> String:
@@ -747,6 +763,8 @@ static func judge(agree: bool, mods: Dictionary, others: Array) -> Dictionary:
 		var kind := kind_for_all(id, mine, others)
 		if kind == "never":
 			why = "another player's copy of it is not for online"
+		elif kind == "reload":
+			why = RELOAD
 		elif kind == "host":
 			at_host.append(id)
 		elif kind != "visual":
@@ -772,7 +790,8 @@ static func kind_for_all(id: String, mine: Dictionary, others: Array) -> String:
 	for other in others:
 		var theirs = other["mods"].get(id) if other["mods"] is Dictionary else null
 		if theirs is Dictionary and theirs.get("kind") != kind:
-			kind = "never" if "never" in [kind, theirs.get("kind")] else ""
+			var both := [kind, theirs.get("kind")]
+			kind = "never" if "never" in both else "reload" if "reload" in both else ""
 	return kind
 
 ## Which mods run at a player who joined. `agreed` is what the host found: id -> fingerprint.
@@ -788,6 +807,8 @@ static func for_guest(mods: Dictionary, agreed, host: Dictionary) -> Dictionary:
 		match kind_for_all(id, mods[id], [host]):
 			"never":
 				off[id] = "another player's copy of it is not for online"
+			"reload":
+				off[id] = RELOAD
 			"visual":
 				on[id] = str(mods[id].get("print"))
 			"host":
@@ -799,9 +820,10 @@ static func for_guest(mods: Dictionary, agreed, host: Dictionary) -> Dictionary:
 					off[id] = "the host doesn't have the same version on"
 	return {"on": on, "off": off}
 
-## Only these wait for an answer. The others run in any match, and "never" is the author's no.
+## Only these wait for an answer. The others run in any match. "never" is the author's no, and "reload"
+## one whose files changed since it was loaded.
 static func asks(about: Dictionary) -> bool:
-	return float(about.get("asks", 0)) > 0 and about.get("kind") != "never"
+	return float(about.get("asks", 0)) > 0 and not about.get("kind") in ["never", "reload"]
 
 # Not `_set`: Godot calls a function of that name by itself.
 func _settle(state: String, why: String, on := {}, off := {}) -> void:
