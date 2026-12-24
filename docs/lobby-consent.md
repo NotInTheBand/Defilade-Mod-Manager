@@ -47,7 +47,7 @@ player mods stay off.
 | Key | Value |
 | --- | --- |
 | `dmm` | `2`: the version of these rules. Whoever has it gets the pop-up |
-| `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if there are too many: then nobody can agree |
+| `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if those that an answer changes don't fit (about 50): then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_round` | On the asker: 8 letters, new after every match |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
@@ -66,9 +66,19 @@ player mods stay off.
 
 `dmm_mods` is JSON: `[[id, name, version, print, kind, asks, page, hint], ...]`. `print`: the first 12 letters of
 the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never` or `""` (nobody said: shown as "Not tested online", treated like
-`everyone`). `asks`: 1 asks whether it is online, 0 doesn't, 2 can't tell. `page`: number on Nexus Mods or 0. `hint`: `host`,
+`everyone`). `asks`: 1 asks whether it is online, 0 doesn't, 2 can't tell, 3 looks at the connection itself, so that no answer changes it. `page`: number on Nexus Mods or 0. `hint`: `host`,
 `everyone` or `""`, what the manager guesses when nobody gave a label. It is shown as a guess and never counts. If it gets
-too long, the names go first, then the versions.
+too long, the names go first, then the versions, each time first of those that no answer changes. After that these mods
+go, and a number at the end of the list says how many. Mods whose id can't be shown (invisible letters, over 100 letters)
+count there, too, and stay off.
+
+Two players can have different versions of the manager, and then see different things in the same files. For `asks` the
+higher number counts at both. What a Mac leaves in folders (`._main.gd`, `.DS_Store`), our notes for people who make a mod, git's examples and
+how lines end (Windows or not) aren't in `print`.
+
+The list is in load order. Where two mods change the same thing, the order can decide who wins, so the pop-up tells the
+owner and a player who load such mods the other way round (`other_order`). Which mods those are is worked out by the
+manager at Play (`clashes` in `lobby.json`) and isn't sent. It only advises: everybody can still agree.
 
 `code`: 12 letters of a SHA-256 over the round and the mods that the question is about (id, print, kind), sorted. Everybody
 works it out from what they see. Each companion remembers what every code of this lobby stood for. An answer counts if its
@@ -137,16 +147,19 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 ## Trying it
 
 `dev/lobby/run.sh` plays whole matches with DefiladeSE and made-up copies of the game, also one from a lobby. The others need nothing
-from the game. `rules.gd` puts several made-up PCs in one lobby, `crowd.gd` lets people come and go at random and looks for
+from the game. `rules.gd` puts several made-up PCs in one lobby, `setups.gd` tries players whose set-ups differ (`setups_window.tscn` what they see, also on other screens),
+`crowd.gd` lets people come and go at random and looks for
 anybody who is left without a question or an answer, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same with somebody who clicks twice, has another
 menu open or a tiny window: add whatever a player found to break. `monkey.tscn` clicks at random, with another `SEED` each time.
 
 ```
 godot --headless --path dev/consent --script rules.gd
+godot --headless --path dev/consent --script setups.gd
 godot --headless --path dev/consent --script crowd.gd
 PICTURES=<folder> godot --path dev/consent window.tscn
 godot --path dev/consent clumsy.tscn
+godot --path dev/consent setups_window.tscn
 SEED=5 godot --path dev/consent monkey.tscn
 ```
 
