@@ -1,12 +1,14 @@
 //! Walks through the scripts.
 
-use super::places::GAME;
+use super::places::{self, Place, GAME};
 use super::read::{self, Class, Do, Expr, Func, Kind as Is, Stmt, GAP};
 use super::values::*;
 use super::{Asked, Files, Name, Rehearsal};
 use crate::check::Kind;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
 
 /// For the whole mod. Each step takes about 50 ns.
 const MAX_STEPS: u64 = 80_000_000;
@@ -23,6 +25,9 @@ const MAX_NEST: usize = 6000;
 /// Rounds of a loop that nobody knows the end of.
 const ROUNDS: usize = 10;
 const MAX_ASKED: usize = 400;
+/// The steps should end every rehearsal long before this. It is for work that isn't counted in
+/// them as it should be, so that no script can keep the window waiting.
+const MAX_TIME: Duration = Duration::from_secs(if cfg!(debug_assertions) { 200 } else { 20 });
 
 #[derive(Clone, Copy, PartialEq)]
 enum Flow {
@@ -89,6 +94,8 @@ struct Calls {
 pub struct Stage<'a> {
     pub id: String,
     pub files: &'a Files,
+    /// Those that hold a script although their name doesn't say so.
+    scripts: &'a BTreeSet<String>,
     /// By the path of their file.
     pub defs: BTreeMap<String, Rc<Def>>,
     /// By the name every script knows them by.
@@ -119,6 +126,11 @@ pub struct Stage<'a> {
     extra: u64,
     share: u64,
     cut_short: bool,
+    started: Instant,
+    /// When to look at the clock again, in steps and calls.
+    next_look: Cell<u64>,
+    late: Cell<bool>,
+    pub time: Duration,
     /// How much memory texts and lists took, all in all.
     used: usize,
     /// The same for what was done with `EXTRA`.
@@ -128,10 +140,11 @@ pub struct Stage<'a> {
 }
 
 impl Stage<'_> {
-    pub fn new<'a>(id: &str, files: &'a Files) -> Stage<'a> {
+    pub fn new<'a>(id: &str, files: &'a Files, scripts: &'a BTreeSet<String>) -> Stage<'a> {
         Stage {
             id: id.into(),
             files,
+            scripts,
             defs: BTreeMap::new(),
             named: HashMap::new(),
             by_func: HashMap::new(),
@@ -153,6 +166,10 @@ impl Stage<'_> {
             extra: 0,
             share: ROUND_STEPS / 100,
             cut_short: false,
+            started: Instant::now(),
+            next_look: Cell::new(0),
+            late: Cell::new(false),
+            time: MAX_TIME,
             used: 0,
             used_extra: 0,
             nest: 0,
@@ -191,9 +208,25 @@ impl Stage<'_> {
 
     /// Whether to leave this function, or everything.
     pub fn over(&self) -> bool {
+        if self.late() {
+            return true;
+        }
         let entry = self.steps - self.entry_steps;
         let most = self.share * FULL_STOP + (EXTRA - self.extra);
         self.steps - self.extra - self.beyond() > MAX_STEPS || entry > most.min(ROUND_STEPS)
+    }
+
+    /// Whether the time is up. Looking at the clock takes time too, so it isn't done at each step.
+    fn late(&self) -> bool {
+        let look = self.next_look.get();
+        if self.steps >= look || look.is_multiple_of(64) {
+            self.next_look.set(self.steps + 1000);
+            self.late
+                .set(self.late.get() || self.started.elapsed() > self.time);
+        } else {
+            self.next_look.set(look - 1);
+        }
+        self.late.get()
     }
 
     /// How much more than usual this entry has taken. The last step before the end can be big.
@@ -226,9 +259,20 @@ impl Stage<'_> {
 
     /// `entry` is the script that DefiladeSE starts, which can have any name.
     pub fn play(&mut self, entry: &str) {
+        let entry = match places::place(&self.resolve(entry), &self.id) {
+            Place::Own(path) => path,
+            _ => entry.into(),
+        };
         for (path, text) in self.files {
-            let is_script = path.to_ascii_lowercase().ends_with(".gd") || path == entry;
-            if let (true, Some(text), None) = (is_script, text, self.defs.get(path)) {
+            let Some(text) = text else { continue };
+            let is_script = path.to_ascii_lowercase().ends_with(".gd")
+                || path.eq_ignore_ascii_case(&entry)
+                || self.scripts.contains(path);
+            if self.defs.contains_key(path) {
+                continue;
+            }
+            let inside = read::embedded(text);
+            if is_script || !inside.is_empty() {
                 self.add_script(path, text);
             }
         }
@@ -238,6 +282,10 @@ impl Stage<'_> {
         self.share = (ROUND_STEPS / (funcs as u64 + 1)).clamp(4000, ROUND_STEPS / 100);
         for round in 0..2 {
             for def in &all {
+                if self.late() {
+                    self.cut_short = true;
+                    return;
+                }
                 self.go_through(def);
             }
             while let Some(def) = self.waiting.pop() {
@@ -254,10 +302,29 @@ impl Stage<'_> {
     }
 
     pub fn add_script(&mut self, path: &str, text: &str) -> Rc<Def> {
-        let class = Rc::new(read::script(text));
+        let mut inside = read::embedded(text);
+        // A scene or a settings file is no script itself.
+        let text = match inside.is_empty() || path.to_ascii_lowercase().ends_with(".gd") {
+            true => text.to_string(),
+            false => inside.remove(0),
+        };
+        self.steps += text.len() as u64 / 16;
+        let class = Rc::new(read::script(&text));
         let def = self.define(class, path.into(), None, 0);
         self.defs.insert(path.into(), def.clone());
+        for more in inside {
+            let class = Rc::new(read::script(&more));
+            self.define(class, path.into(), None, 0);
+        }
         def
+    }
+
+    /// Scripts that are inside a text of another kind, such as an object written as text.
+    pub fn build_embedded(&mut self, text: &str) -> Vec<Val> {
+        self.steps += text.len() as u64 / 64;
+        let inside = read::embedded(text);
+        let made = inside.iter().filter_map(|t| self.build(t));
+        made.map(|d| Val::new(V::Script(d))).collect()
     }
 
     /// Makes a class of a script that another one put together.
@@ -339,11 +406,11 @@ impl Stage<'_> {
 
     /// Godot loads the scripts in any order, so one can be needed before its turn.
     pub fn own_script(&mut self, path: &str) -> Option<Rc<Def>> {
-        let super::places::Place::Own(path) = super::places::place(&self.resolve(path), &self.id)
-        else {
+        let Place::Own(path) = places::place(&self.resolve(path), &self.id) else {
             return None;
         };
         let path = path.to_ascii_lowercase();
+        self.steps += (self.files.len() + self.defs.len()) as u64 / 8;
         if let Some((_, def)) = self
             .defs
             .iter()
@@ -422,7 +489,8 @@ impl Stage<'_> {
 
     /// Gives an object its variables.
     fn fill(&mut self, def: &Rc<Def>, object: &Rc<Object>) {
-        if self.nest > MAX_NEST {
+        self.steps += 1;
+        if self.nest > MAX_NEST || self.over() {
             return;
         }
         self.nest += 1;
@@ -493,13 +561,16 @@ impl Stage<'_> {
                 let b = b.clone();
                 // Ours gave more than it takes.
                 if let V::Lambda(l) = &b.0.v {
-                    args.truncate(l.func.params.len().saturating_sub(b.1.len()));
+                    if !l.func.rest {
+                        args.truncate(l.func.params.len().saturating_sub(b.1.len()));
+                    }
                 } else if let V::Method(m) = &b.0.v {
                     let def = match &m.0.v {
                         V::Object(o) => o.def.as_ref(),
                         _ => None,
                     };
-                    if let Some((func, _)) = def.and_then(|d| find_func(d, &m.1)) {
+                    let func = def.and_then(|d| find_func(d, &m.1));
+                    if let Some((func, _)) = func.filter(|f| !f.0.rest) {
                         args.truncate(func.params.len().saturating_sub(b.1.len()));
                     }
                 }
@@ -549,7 +620,12 @@ impl Stage<'_> {
         let built = self.inside_built;
         self.inside_built = def.built;
         let mut args = args.into_iter();
-        for (name, default) in &func.params {
+        let single = func.params.len() - usize::from(func.rest);
+        for (name, _) in &func.params[single..] {
+            let rest = Val::array(args.as_slice().iter().skip(single).cloned().collect());
+            frame.locals.borrow_mut().insert(name.clone(), rest);
+        }
+        for (name, default) in &func.params[..single] {
             let value = match (args.next(), default) {
                 (Some(a), _) => a,
                 (None, Some(e)) => self.eval(e, &mut frame),
@@ -722,6 +798,7 @@ impl Stage<'_> {
             }
             Do::If(condition, then, other) => {
                 let condition = self.eval(condition, f);
+                self.steps += weight(&condition);
                 return match condition.truth() {
                     Some(true) => self.block(then, f),
                     Some(false) => self.block(other, f),
@@ -958,6 +1035,7 @@ impl Stage<'_> {
 
     pub fn index(&mut self, object: &Val, key: &Val) -> Val {
         let from = object.from | key.from;
+        self.steps += weight(key);
         let value = match (&object.v, &key.v) {
             (V::Any(_), _) => join(object.each().iter().map(|o| self.index(o, key))),
             (_, V::Any(_)) => join(key.each().iter().map(|k| self.index(object, k))),
@@ -1108,6 +1186,7 @@ impl Stage<'_> {
             Is::Member(object, name) => {
                 let object = self.eval(object, f);
                 self.at(e.line, f);
+                self.steps += weight(&object);
                 self.member(&object, name)
             }
             Is::Index(object, key) => {
@@ -1250,6 +1329,7 @@ impl Stage<'_> {
             }
             def = d.outer.clone();
         }
+        self.steps += args.iter().map(weight).sum::<u64>();
         if let Some(v) = self.global(name, &args) {
             return v;
         }
@@ -1265,7 +1345,7 @@ impl Stage<'_> {
 
     /// Calls a function of an object, whichever way it is written.
     pub fn method(&mut self, object: &Val, name: &str, args: Vec<Val>) -> Val {
-        self.steps += 1;
+        self.steps += 1 + weight(object) + args.iter().map(weight).sum::<u64>();
         if self.nest > MAX_NEST || self.over() {
             return Val::unknown(0);
         }
@@ -1333,6 +1413,21 @@ impl Stage<'_> {
         let value = self.eval(&e, &mut frame);
         self.inside_built -= 1;
         value
+    }
+}
+
+/// Steps for handling a value, which grow with its size. That is little next to going through all
+/// of it, because most functions don't. `MAX_TIME` is there for those that do.
+pub fn weight(v: &Val) -> u64 {
+    let one = |v: &Val| match &v.v {
+        V::Text(t) => t.len() / 1024,
+        V::Array(a) => a.borrow().len() / 64,
+        V::Dict(d) => d.borrow().len() / 32,
+        _ => 0,
+    };
+    match &v.v {
+        V::Any(all) => all.iter().map(one).sum::<usize>() as u64,
+        _ => one(v) as u64,
     }
 }
 

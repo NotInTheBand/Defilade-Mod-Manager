@@ -19,7 +19,7 @@ mod run;
 mod values;
 
 use crate::check::Kind;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// What a script asked for.
@@ -47,13 +47,14 @@ pub struct Rehearsal {
 /// The files of a mod: their path in the mod, and the text of those that are text.
 pub type Files = BTreeMap<String, Option<String>>;
 
-/// `id` is the name of the mod's folder once it is installed.
-pub fn rehearse(id: &str, entry: &str, files: &Files) -> Rehearsal {
+/// `id` is the name of the mod's folder once it is installed, and `scripts` are the files that
+/// hold a script although their name doesn't say so.
+pub fn rehearse(id: &str, entry: &str, files: &Files, scripts: &BTreeSet<String>) -> Rehearsal {
     // Scripts can go deep, and they decide how deep.
     const STACK: usize = 256 * 1024 * 1024;
     std::thread::scope(|s| {
         let work = || {
-            let mut stage = run::Stage::new(id, files);
+            let mut stage = run::Stage::new(id, files, scripts);
             stage.play(entry);
             stage.finish()
         };
@@ -79,7 +80,7 @@ mod tests {
         let files = files
             .iter()
             .map(|(n, t)| (n.to_string(), Some(t.to_string())));
-        let r = rehearse("me", "main.gd", &files.collect());
+        let r = rehearse("me", "main.gd", &files.collect(), &BTreeSet::new());
         assert_eq!(r.unread, []);
         assert!(!r.failed);
         r
@@ -360,9 +361,49 @@ var helper
                 }
             }
             let files = [("main.gd".to_string(), Some(text))];
-            let r = rehearse("me", "main.gd", &files.into());
+            let r = rehearse("me", "main.gd", &files.into(), &BTreeSet::new());
             assert!(!r.failed && !r.cut_short, "{object}");
         }
+    }
+
+    /// Work that takes longer than its steps say ends too, and the mod is asked about.
+    #[test]
+    fn ends_when_the_time_is_up() {
+        let line = "\tprint(str(a))\n".repeat(20_000);
+        let text = format!("func _mod_init(api):\n\tvar a = range(100000)\n{line}");
+        let files: Files = [("main.gd".to_string(), Some(text))].into();
+        let none = BTreeSet::new();
+        let started = std::time::Instant::now();
+        let mut stage = run::Stage::new("me", &files, &none);
+        stage.time = std::time::Duration::from_secs(1);
+        stage.play("main.gd");
+        assert!(stage.finish().cut_short);
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn goes_through_every_script_of_a_mod() {
+        let run = "func _init(): OS.execute(\"calc\" + \".exe\", [])";
+        let scene = format!(
+            "[sub_resource type=\"GDScript\" id=\"1\"]\nscript/source = \"{}\"\n",
+            run.replace('"', "\\\"")
+        );
+        let files = |name: &str, text: &str| -> Files {
+            [(name.to_string(), Some(text.to_string()))].into()
+        };
+        let none = BTreeSet::new();
+        for (entry, name, text) in [
+            ("start.txt", "start.txt", run),
+            ("./Start.txt", "start.TXT", run),
+            ("main.gd", "a.tscn", &scene),
+        ] {
+            let r = rehearse("me", entry, &files(name, text), &none);
+            assert!(r.asked.iter().any(|a| a.what == "calc.exe"), "{name}");
+        }
+        let odd = files("notes", run);
+        assert!(rehearse("me", "main.gd", &odd, &none).asked.is_empty());
+        let known = ["notes".to_string()].into();
+        assert!(!rehearse("me", "main.gd", &odd, &known).asked.is_empty());
     }
 
     #[test]

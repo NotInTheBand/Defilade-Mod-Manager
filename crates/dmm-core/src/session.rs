@@ -15,7 +15,7 @@ use crate::{
     files,
     game::{Build, Game},
     later::{Later, Slow},
-    live, mods, names, newest, report,
+    leftovers, live, mods, names, newest, report,
     saves::{self, LeftOut},
     Result,
 };
@@ -263,6 +263,7 @@ fn restore(game: &Game) -> Result<()> {
     live::clean(game);
     #[cfg(feature = "lobby-mods")]
     crate::lobby::clean(game);
+    leftovers::clear(game);
     if let Some(m) = marker {
         let _ = fs::remove_file(m);
     }

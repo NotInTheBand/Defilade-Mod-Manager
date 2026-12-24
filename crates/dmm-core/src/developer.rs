@@ -10,6 +10,7 @@ use crate::{
     ctx,
     game::Game,
     install,
+    leftovers::Helper,
     mods::{self, is_plain_name, read_json, Manifest, Mod},
     text::{json_from_godot, without_user_name},
     unpack::{holds, is_safe_name},
@@ -107,6 +108,15 @@ fn manifest() -> serde_json::Value {
     })
 }
 
+pub(crate) fn helper() -> Helper {
+    Helper {
+        folder: FOLDER,
+        manifest: manifest(),
+        scripts: PARTS.into_iter().chain([("main.gd", HELPER)]).collect(),
+        data: |name| name == REQUEST || is_log(name),
+    }
+}
+
 fn is_log(name: &str) -> bool {
     name.strip_prefix("log-")
         .and_then(|n| n.strip_suffix(".jsonl"))
@@ -159,10 +169,11 @@ pub fn prepare(game: &Game, config: &Config) -> Result<()> {
         }
     }
     ctx(fs::create_dir_all(&dir), what)?;
-    write_json(&dir.join("mod.json"), &manifest(), what)?;
+    // Without a mod.json the folder does nothing yet.
     for (name, text) in PARTS.into_iter().chain([("main.gd", HELPER)]) {
         ctx(fs::write(dir.join(name), text), what)?;
     }
+    write_json(&dir.join("mod.json"), &manifest(), what)?;
     // It can be switched off in the F9 menu like any mod, but here it was just asked for.
     mods::switch_on_in_game(game, FOLDER)?;
     request(game, config, false)

@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
 const MAX_TEXT: u64 = 4 * 1024 * 1024;
@@ -180,7 +180,7 @@ pub(crate) fn join(found: &mut Vec<Finding>, more: Vec<Finding>) {
 pub fn folder(dir: &Path) -> Vec<Finding> {
     let mut report = Report::default();
     let mut scripts = Scripts::default();
-    let entry = manifest(dir, &mut report);
+    let entry = manifest(dir, &mut report).map(|e| same_path(&e));
     let (mut dirs, mut seen) = (vec![dir.to_path_buf()], 0);
     while let Some(at) = dirs.pop() {
         let mut inside: Vec<_> = match fs::read_dir(&at) {
@@ -201,7 +201,7 @@ pub fn folder(dir: &Path) -> Vec<Finding> {
                 }
                 Ok(t) if t.is_dir() => dirs.push(path),
                 Ok(t) if t.is_file() => {
-                    let is_entry = entry.as_ref() == Some(&path);
+                    let is_entry = entry.as_ref() == Some(&same_path(&shown(dir, &path)));
                     if file(dir, &path, is_entry, &mut report, &mut scripts).is_err() {
                         report.add(Kind::Packed, shown(dir, &path));
                     }
@@ -246,28 +246,54 @@ pub fn rehearsal(dir: &Path) -> Arc<Rehearsal> {
         .unwrap_or("main.gd")
         .replace('\\', "/");
     let (mut files, mut dirs) = (Files::new(), vec![dir.to_path_buf()]);
-    let mut left = MAX_REHEARSED;
+    let (mut scripts, mut found) = (BTreeSet::new(), Vec::new());
     while let Some(at) = dirs.pop() {
         for e in fs::read_dir(&at).into_iter().flatten().flatten() {
-            let (path, kind) = (e.path(), e.file_type());
-            let name = shown(dir, &path);
-            match kind {
-                _ if files.len() > MAX_FILES => break,
-                Ok(t) if t.is_dir() => dirs.push(path),
-                Ok(t) if t.is_file() => {
-                    let size = e.metadata().map_or(u64::MAX, |m| m.len());
-                    let mut text = None;
-                    if size <= MAX_TEXT.min(left) && !is_media(&path) {
-                        let bytes = fs::read(&path).ok().filter(|b| !b.contains(&0));
-                        text = bytes.map(|b| String::from_utf8_lossy(&b).into_owned());
-                        left -= text.as_ref().map_or(0, |t| t.len() as u64).min(left);
-                    }
-                    files.insert(name, text);
-                }
+            match e.file_type() {
+                _ if found.len() > MAX_FILES => break,
+                Ok(t) if t.is_dir() => dirs.push(e.path()),
+                Ok(t) if t.is_file() => found.push(e.path()),
                 _ => {}
             }
         }
     }
+    let ends = |path: &Path, with: &[&str]| {
+        let extension = path.extension().unwrap_or_default();
+        with.iter().any(|w| extension.eq_ignore_ascii_case(w))
+    };
+    // Scripts first, so that nothing else takes their room.
+    let start = same_path(&entry);
+    found.sort_by_cached_key(|p| {
+        let is_script = ends(p, &["gd"]) || same_path(&shown(dir, p)) == start;
+        (!is_script, p.clone())
+    });
+    let (mut left, mut left_out) = (MAX_REHEARSED, false);
+    for path in found {
+        let name = shown(dir, &path);
+        let is_entry = same_path(&name) == start;
+        let size = fs::metadata(&path).map_or(u64::MAX, |m| m.len());
+        // Any file can hold a script, also one that is called a picture.
+        let code = matches!(contents(&path, is_entry), Ok(Contents::Script(_)));
+        let mut text = None;
+        if size <= MAX_TEXT && (code || !is_media(&path)) {
+            let bytes = fs::read(&path).ok();
+            // Godot stops at a zero, or reads on.
+            let bytes = bytes.filter(|b| code || !b.contains(&0));
+            text = bytes.map(|b| String::from_utf8_lossy(&b).replace('\0', "\n"));
+        }
+        let length = text.as_ref().map_or(0, |t| t.len() as u64);
+        if length > left {
+            left_out |= code;
+            text = None;
+        } else {
+            left -= length;
+        }
+        if code && !ends(&path, &["gd", "tscn", "tres"]) {
+            scripts.insert(name.clone());
+        }
+        files.insert(name, text);
+    }
+    // `files` and `scripts` go together: what is in a file decides whether it is a script.
     // The window asks for the same mods again and again. Kept only in memory, because mods can
     // change files.
     static KNOWN: Mutex<BTreeMap<[u8; 32], Arc<Rehearsal>>> = Mutex::new(BTreeMap::new());
@@ -287,7 +313,9 @@ pub fn rehearsal(dir: &Path) -> Arc<Rehearsal> {
     if let Some(done) = known().get(&key) {
         return done.clone();
     }
-    let done = Arc::new(rehearse(id, &entry, &files));
+    let mut done = rehearse(id, &entry, &files, &scripts);
+    done.cut_short |= left_out;
+    let done = Arc::new(done);
     let mut known = known();
     if known.len() > 500 {
         known.clear();
@@ -298,7 +326,7 @@ pub fn rehearsal(dir: &Path) -> Arc<Rehearsal> {
 
 /// Checks the paths in `mod.json`, which the loader follows even out of the mod's folder.
 /// Returns the script it starts with, which can have any name.
-fn manifest(dir: &Path, report: &mut Report) -> Option<PathBuf> {
+fn manifest(dir: &Path, report: &mut Report) -> Option<String> {
     let file = dir.join("mod.json");
     let Ok(json) = mods::read_json(&file) else {
         // The loader may still understand it, and then nobody knows what it starts.
@@ -336,7 +364,21 @@ fn manifest(dir: &Path, report: &mut Report) -> Option<PathBuf> {
             report.add(Kind::Outside, "mod.json".into());
         }
     }
-    Some(dir.join(json["entry"].as_str().unwrap_or("main.gd")))
+    Some(json["entry"].as_str().unwrap_or("main.gd").into())
+}
+
+/// A path in the mod's folder in one way of writing it, because Windows knows many for the same
+/// file.
+fn same_path(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split(['/', '\\']) {
+        match part.trim_end_matches([' ', '.']) {
+            "" if part.trim_end() == ".." => _ = parts.pop(),
+            "" => {}
+            part => parts.push(part),
+        }
+    }
+    parts.join("/").to_lowercase()
 }
 
 /// Whether a path in `mod.json` leads out of the mod's folder.
@@ -902,7 +944,7 @@ const HARMLESS: &str =
     has_feature is_sandboxed request_permission request_permissions get_granted_permissions \
     revoke_granted_permissions add_logger remove_logger free get_class is_class set set_indexed \
     get_property_list get_method_list property_can_revert property_get_revert notification \
-    to_string get_instance_id set_meta remove_meta get_meta has_meta get_meta_list \
+    set_meta remove_meta get_meta has_meta get_meta_list \
     has_user_signal remove_user_signal emit_signal has_method get_method_argument_count \
     has_signal get_signal_list get_signal_connection_list get_incoming_connections disconnect \
     is_connected has_connections set_block_signals is_blocking_signals \
@@ -931,6 +973,8 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
         at(i) == "(" && quote(at(n)) && quote(at(n + 2)) && matches!(at(n + 3), ")" | ",")
     };
     let named = |i: usize| at(i + if at(i + 1) == "&" { 3 } else { 2 });
+
+    let link = tokens.iter().any(|t| t.0 == "LinkButton");
 
     for (i, &(word, line)) in tokens.iter().enumerate() {
         let before = if i == 0 { "" } else { at(i - 1) };
@@ -985,6 +1029,11 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
             "get_base_dir" if before == "." => {
                 climbs(&|n| at(i.wrapping_sub(n))).then_some(Kind::Outside)
             }
+            // A click on a `LinkButton` opens it.
+            "uri" if link && at(i + 1) == "=" && quote(at(i + 2)) => {
+                let web = matches!(at(i + 3), "https" | "http" | "steam") && at(i + 4) == ":";
+                Some(if web { Kind::Links } else { Kind::Programs })
+            }
             "cfg" if before == "." && at(i.max(2) - 2) == "override" => Some(Kind::Startup),
             "bytes_to_var_with_objects" | "dict_to_inst" => Some(Kind::Hidden),
             "remove_absolute" | "rename_absolute" => Some(Kind::Deletes),
@@ -1002,6 +1051,7 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
             | "open_encrypted"
             | "open_encrypted_with_pass"
             | "ZIPReader"
+            | "StreamPeerGZIP"
             | "str_to_var" => {
                 scripts.decodes.get_or_insert_with(place);
                 None
@@ -1059,6 +1109,10 @@ fn os<'a>(method: &str, whole: bool, next: &dyn Fn(usize) -> &'a str) -> Option<
         "get_environment" | "get_system_dir" | "get_data_dir" | "get_config_dir"
         | "get_cache_dir" | "get_temp_dir" | "move_to_trash" => Some(Kind::Outside),
         _ if !whole || !method.starts_with(|c: char| c.is_alphabetic() || c == '_') => None,
+        // From one of its functions a way leads back to the whole of it.
+        _ if next(0) == "." && matches!(next(1), "get_object" | "get_object_id") => {
+            Some(Kind::Hidden)
+        }
         _ if HARMLESS.contains(&format!(" {method} ")) => None,
         _ => Some(Kind::Hidden),
     }
@@ -1306,6 +1360,10 @@ mod tests {
             ("s.source_code = char(79) + a", Kind::Hidden),
             ("s.source_code = ZIPReader.new().read_file(x)", Kind::Hidden),
             (
+                "var z = StreamPeerGZIP.new()\ns.source_code = a",
+                Kind::Hidden,
+            ),
+            (
                 "FileAccess.open(\"user://../../Startup/x.bat\", 2)",
                 Kind::Outside,
             ),
@@ -1372,6 +1430,25 @@ mod tests {
         assert_eq!(programs.details, ["calc.exe"]);
         assert_eq!(programs.places, ["start.txt, line 4"]);
         assert_eq!(about(Kind::Mods).details, ["b"]);
+    }
+
+    #[test]
+    fn rehearses_a_script_whatever_its_file_is_like() {
+        let t = tempfile::tempdir().unwrap();
+        let script = "func _mod_init(api):\n\tOS.execute(\"calc\" + \".exe\", [])\n#";
+        let json = |entry: &str| format!(r#"{{"id":"a","entry":"{entry}"}}"#);
+        for (entry, name, end) in [
+            ("main.gd", "main.gd", "\0"),
+            ("a.png", "a.png", ""),
+            ("./x/../a.dat", "a.dat", ""),
+        ] {
+            let dir = t.path().join(name);
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join(name), format!("{script}{end}")).unwrap();
+            fs::write(dir.join("mod.json"), json(entry)).unwrap();
+            let asked = &rehearsal(&dir).asked;
+            assert!(asked.iter().any(|a| a.what == "calc.exe"), "{name}");
+        }
     }
 
     #[test]

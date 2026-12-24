@@ -8,6 +8,7 @@
 use crate::{
     ctx,
     game::Game,
+    leftovers::Helper,
     mods::{self, read_json, sibling, Mod},
     text::{json_from_godot, one_line, without_user_name},
     write_json, Result,
@@ -92,6 +93,15 @@ fn manifest() -> Value {
     })
 }
 
+pub(crate) fn as_helper() -> Helper {
+    Helper {
+        folder: HELPER_FOLDER,
+        manifest: manifest(),
+        scripts: vec![("main.gd", HELPER)],
+        data: |name| [REQUEST, STATE].contains(&name),
+    }
+}
+
 /// True only for a folder with nothing in it but exactly our files. Anything else stays
 /// visible.
 pub(crate) fn is_ours(dir: &Path) -> bool {
@@ -138,8 +148,9 @@ pub fn prepare(game: &Game, on: bool, ask: Option<&Ask>, close: bool) -> Result<
         mods::retire(&game.mod_roots[0], &dir)?;
     }
     ctx(fs::create_dir_all(&dir), what)?;
-    write_json(&dir.join("mod.json"), &manifest(), what)?;
+    // Without a mod.json the folder does nothing yet.
     ctx(fs::write(dir.join("main.gd"), HELPER), what)?;
+    write_json(&dir.join("mod.json"), &manifest(), what)?;
     let request = request.unwrap_or_else(|| json!({"n": 0, "build": game.steam_build()}));
     write_json(&dir.join(REQUEST), &request, what)?;
     // It can be switched off in the F9 menu like any mod, but here it was just asked for.
