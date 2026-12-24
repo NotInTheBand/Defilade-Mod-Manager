@@ -434,10 +434,13 @@ fn names_in_folder(dir: &Path) -> Vec<(String, String)> {
         let folders = all.filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
         folders.map(|e| e.path()).collect()
     };
+    // A link could lead to another computer.
     let mut dirs = vec![dir.to_path_buf()];
     dirs.extend(inside(dir));
-    dirs.extend(inside(&dir.join("mods")));
-    // A link could lead to another computer.
+    let mods = dir.join("mods");
+    if fs::symlink_metadata(&mods).is_ok_and(|m| m.is_dir()) {
+        dirs.extend(inside(&mods));
+    }
     dirs.retain(|d| fs::symlink_metadata(d.join("mod.json")).is_ok_and(|m| m.is_file()));
     let read = dirs.iter().filter_map(|d| mods::Manifest::read(d).ok());
     read.filter(|m| !m.id.is_empty())
@@ -1232,6 +1235,17 @@ mod tests {
         std::os::unix::fs::symlink("/etc/passwd", d.join("a/data.json")).unwrap();
         assert!(add(&g, &d.join("a"), None).unwrap_err().contains("links"));
         assert!(mods::list(&g).is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_folder_of_mods_behind_a_link_is_left_alone() {
+        let t = tempfile::tempdir().unwrap();
+        crate::mods::tests::add(&t.path().join("real/mods"), "a", "");
+        assert_eq!(names_in_folder(&t.path().join("real")).len(), 1);
+        fs::create_dir(t.path().join("pack")).unwrap();
+        std::os::unix::fs::symlink(t.path().join("real/mods"), t.path().join("pack/mods")).unwrap();
+        assert!(names_in_folder(&t.path().join("pack")).is_empty());
     }
 
     #[test]
