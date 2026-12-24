@@ -112,6 +112,8 @@ pub struct Back {
     pub preset: String,
     /// The one to go back to in the end. Empty if there is nothing to go back to.
     pub was: String,
+    /// The lobby's preset and `was` of the restart before this one, if there was one.
+    before: Option<(String, String)>,
     /// What the preset has and wasn't there at the last start.
     pub lacked: Vec<String>,
     /// Nobody else was in it, so it closed.
@@ -200,6 +202,30 @@ impl Back {
             at: now,
             ..Back::default()
         }
+    }
+
+    /// The second restart in one evening. The player's own preset is still the one from before
+    /// the first.
+    pub fn after(mut self, last: Option<&Back>) -> Back {
+        self.before = last.and_then(|b| match b.was.is_empty() {
+            true => b.before.clone(),
+            false => Some((b.preset.clone(), b.was.clone())),
+        });
+        self
+    }
+
+    /// `name` is the preset that was in use until now. Nothing if it is the lobby's already.
+    pub fn came_from(&mut self, name: Option<String>) {
+        if !self.was.is_empty() {
+            return;
+        }
+        let own = self.before.take().filter(|(lobby, _)| {
+            name.as_ref().is_none_or(|n| {
+                let rest = n.strip_prefix(lobby.as_str());
+                rest.is_some_and(|r| r.is_empty() || r.starts_with(" (unsaved"))
+            })
+        });
+        self.was = own.map(|(_, own)| own).or(name).unwrap_or_default();
     }
 
     /// Nothing if there is none, or if the file isn't ours any more.
@@ -553,6 +579,25 @@ mod tests {
         assert_eq!(b.look(&seen(false, false, None), 1030), Some(Step::After));
         assert!(!b.open());
         assert_eq!(b.forget(false), None);
+    }
+
+    #[test]
+    fn the_own_preset_is_the_one_from_before_the_first_restart() {
+        let new = |preset: &str| Back::new(&place(NUMBER), preset, None, 1000);
+        let mut first = new("Ann").after(None);
+        first.came_from(Some("Mine".into()));
+        assert_eq!(first.was, "Mine");
+        for now in [Some("Ann"), Some("Ann (unsaved)"), None] {
+            // Asked twice, because the first time the game didn't close.
+            let second = new("Ann 2").after(Some(&first));
+            let mut second = new("Ann 2").after(Some(&second));
+            second.came_from(now.map(String::from));
+            assert_eq!(second.was, "Mine");
+        }
+        // They changed over to another one in between.
+        let mut second = new("Ann 2").after(Some(&first));
+        second.came_from(Some("Night".into()));
+        assert_eq!(second.was, "Night");
     }
 
     #[test]

@@ -126,13 +126,14 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
     let running = seen.running || seen.guarded;
     let lobby = seen.here.as_ref().filter(|p| running && !p.begun);
     let lobby = lobby.map(|p| (p.people == 1, p.own, p.clone()));
+    let last = ways.back.clone();
     if seen.running {
         // Also once they have left it, or its match has begun. While the guard cleans up after
         // the game, the lobby is no longer named, which means nothing.
         ways.maybe = lobby
             .as_ref()
             .filter(|_| !preset.is_empty())
-            .map(|(.., p)| Back::new(p, &preset, game.steam_build(), now()));
+            .map(|(.., p)| Back::new(p, &preset, game.steam_build(), now()).after(last.as_ref()));
     } else if let Some(back) = ways.maybe.take_if(|_| !running) {
         ways.keep(Some(back), &file);
     }
@@ -184,7 +185,7 @@ pub fn lobby_leave(app: AppHandle, left: State<Left>, preset: String) -> Result<
     catchup::leave(&game, |place| {
         let (mut ways, file) = left.ways(&app)?;
         ways.maybe = None;
-        let back = Back::new(place, &preset, game.steam_build(), now());
+        let back = Back::new(place, &preset, game.steam_build(), now()).after(ways.back.as_ref());
         ways.keep(Some(back), &file);
         Ok(())
     })
@@ -226,9 +227,7 @@ pub fn lobby_return(
             was = p.step_aside(&back.preset, &back.lacked, &game)?;
             Ok(())
         })?;
-        if let Some(was) = was.filter(|_| back.was.is_empty()) {
-            back.was = was;
-        }
+        back.came_from(was);
         let there = mods::list(&game);
         let lacked = items.into_iter().map(|i| i.id);
         let lacked = lacked.filter(|id| !there.iter().any(|m| m.id == *id));
@@ -260,8 +259,8 @@ pub fn lobby_use(app: AppHandle, left: State<Left>, preset: String, was: String)
     let Some(mut back) = ways.back.clone().filter(|_| there(&preset)) else {
         return Ok(());
     };
-    if back.was.is_empty() && was != preset && there(&was) {
-        back.was = was;
+    if was != preset && there(&was) {
+        back.came_from(Some(was));
     }
     back.preset = preset;
     back.lacked.clear();
