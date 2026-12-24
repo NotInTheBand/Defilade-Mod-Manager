@@ -435,6 +435,9 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .page-tabs button { height: 32px; padding: 0; font-weight: 500; color: var(--muted); background: none; border: 0; border-radius: 0; }
 .page-tabs button:hover:enabled { background: none; color: var(--text); }
 .page-tabs button[aria-selected=true] { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
+/* A mod writes these, so one can be longer than the window is wide. */
+:is(.page-tabs, #page .buttons, .page-table) button { max-width: 100%; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-table button { max-width: 200px; }
 .page-title { margin: 4px 0 -6px; font-size: 13px; color: var(--text); }
 .page-text { font-size: 14px; line-height: 1.45; white-space: pre-line; }
 .page-text.note { margin: 0; font-size: 12px; }
@@ -453,7 +456,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .page-table thead th { position: static; }
 .page-table tbody tr { cursor: default; }
 .page-table tbody tr:last-child td { border-bottom: 0; }
-.page-table td { max-width: 300px; }
+.page-table :is(th, td) { max-width: 300px; }
 .page-table .number { font-variant-numeric: tabular-nums; }
 .page-table .end { text-align: right; }
 .page-table button { height: 25px; display: inline-flex; vertical-align: middle; }

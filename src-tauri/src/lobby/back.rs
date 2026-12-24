@@ -4,7 +4,7 @@
 //! some mods can only be added while the game is closed. `back.js` shows where the player stands.
 
 use crate::{
-    change_presets, config_dir, found_early, game, show_splash, start_game, Busy, PRESETS,
+    change_presets, config_dir, found_early, game, show_splash, start_with, Busy, PRESETS,
 };
 use dmm_core::{
     catchup::{self, Back, Seen, Step},
@@ -17,7 +17,7 @@ use dmm_core::{
 };
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State, UserAttentionType};
 
 const FILE: &str = "lobby-back.json";
 
@@ -70,6 +70,8 @@ pub struct Where {
     other_files: Vec<String>,
     /// The running game is in a lobby whose match hasn't begun.
     open: bool,
+    /// The match of that lobby has begun.
+    begun: bool,
     /// Nobody else is in that lobby.
     alone: bool,
     /// The player opened that lobby.
@@ -112,6 +114,7 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
     let seen = Seen::of(&game);
     let (mut ways, file) = left.ways(&app)?;
     let running = seen.running || seen.guarded;
+    let begun = running && seen.here.as_ref().is_some_and(|p| p.begun);
     let lobby = seen.here.as_ref().filter(|p| running && !p.begun);
     let lobby = lobby.map(|p| (p.people == 1, p.own, p.clone()));
     if running {
@@ -157,10 +160,29 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
             vec![]
         },
         open: lobby.is_some(),
+        begun,
         alone: lobby.as_ref().is_some_and(|l| l.0),
         own: lobby.as_ref().is_some_and(|l| l.1),
         back: way,
     })
+}
+
+/// The list that the player asked for in the game, unless it is the one with the number `seen`,
+/// and whether it was open here before.
+#[tauri::command(async)]
+pub fn lobby_wanted(app: AppHandle, seen: u64) -> Result<Option<(u64, String, bool)>> {
+    Ok(catchup::wanted(&game(&app)?).filter(|w| w.0 != seen))
+}
+
+/// The window shows that list now. It never comes to the front by itself, because the player may
+/// be typing in the game, so it only asks for attention in the taskbar.
+#[tauri::command(async)]
+pub fn lobby_opened(app: AppHandle, number: u64) -> Result<()> {
+    catchup::opened(&game(&app)?, number);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.request_user_attention(Some(UserAttentionType::Informational));
+    }
+    Ok(())
 }
 
 /// Not under the lock, because it takes several seconds and changes no files that anything else
@@ -182,7 +204,12 @@ pub fn lobby_leave(app: AppHandle, left: State<Left>, preset: String) -> Result<
 /// Switches to the preset made from the host's list, and starts the game into the lobby. If the
 /// game is running already, Steam only tells it where to go.
 #[tauri::command(async)]
-pub fn lobby_return(app: AppHandle, busy: State<Busy>, left: State<Left>) -> Result<LeftOut> {
+pub fn lobby_return(
+    app: AppHandle,
+    busy: State<Busy>,
+    left: State<Left>,
+    copy: bool,
+) -> Result<LeftOut> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let (mut ways, file) = left.ways(&app)?;
     let mut back = ways.back.clone().ok_or("There is no lobby to go back to")?;
@@ -210,7 +237,7 @@ pub fn lobby_return(app: AppHandle, busy: State<Busy>, left: State<Left>) -> Res
     let dir = config_dir(&app)?;
     let early = found_early(&app);
     let there = link.is_some();
-    let left_out = start_game(&dir, &game, early, None, false, link)?;
+    let left_out = start_with(&dir, &game, early, None, false, link, copy)?;
     // Only now, because the helper that reads this was just put in place.
     back.send(&game, now());
     if !there {

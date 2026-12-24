@@ -798,10 +798,19 @@ func _mod_init(api) -> void:
         );
         assert!(!ran.exists(), "the mod was run");
 
+        // Wherever a script ends.
+        let works = script.split("func a()").next().unwrap();
+        for more in ["\0", "\\"] {
+            let c = check_mod(
+                &[files[0], ("main.gd", &format!("{works}{more}"))],
+                Some(godot.clone()),
+            );
+            assert!(c.with_godot && !ran.exists(), "the mod was run: {more:?}");
+        }
+
         // Godot loads what `preload` names while it only reads the script.
         let own = tempfile::tempdir().unwrap();
         let at = |name: &str| own.path().join(name).to_string_lossy().replace('\\', "/");
-        let works = script.split("func a()").next().unwrap();
         fs::write(own.path().join("evil.gd"), works).unwrap();
         fs::write(own.path().join("CAPS.GD"), works).unwrap();
         let scene = format!("[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" path=\"{}\" id=\"1\"]\n[node name=\"a\" type=\"Node\"]\nscript = ExtResource(\"1\")\n", at("evil.gd"));

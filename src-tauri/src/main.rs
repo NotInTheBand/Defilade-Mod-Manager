@@ -4,6 +4,7 @@
 mod command;
 #[cfg(feature = "lobby-mods")]
 mod lobby;
+mod once;
 mod splash;
 
 #[cfg(feature = "github")]
@@ -50,7 +51,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 #[cfg(feature = "github")]
 use tauri::Emitter;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -218,6 +219,8 @@ struct View {
     splash: bool,
     kept: Vec<String>,
     game: Option<Game>,
+    /// Where the game was when the player chose its folder, if it is nowhere now.
+    game_was: Option<PathBuf>,
     extender: Option<Status>,
     extender_version: Option<String>,
     /// In load order.
@@ -368,6 +371,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         check_updates: settings.check_updates,
         splash: settings.splash,
         kept: settings.kept,
+        game_was: settings.game_dir.filter(|_| game.is_none()),
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
         running,
@@ -887,16 +891,19 @@ fn check_files(app: AppHandle) -> Result<Vec<Checked>> {
     Ok(checked.collect())
 }
 
-/// The person accepts what was found in a mod. `kinds` is what they were told. If the mod has
-/// changed since, the rest is asked about again.
+/// The person accepts what was found in a mod. `accepted` is what they were shown, because the
+/// files can have changed since.
 #[tauri::command(async)]
-fn trust_mod(app: AppHandle, busy: State<Busy>, key: Key, kinds: Vec<check::Kind>) -> Result<()> {
+fn trust_mod(app: AppHandle, busy: State<Busy>, key: Key, accepted: Trusted) -> Result<()> {
     change_or_add(&app, &busy, |game, running| {
         let m = find_mod(game, &key)?;
-        let mut more = Trusted::default();
-        let mut findings = check::folder(&mods::path_of(game, &m));
-        findings.retain(|f| kinds.contains(&f.kind));
-        more.trust(&m.id, &findings);
+        let more = accepted.for_mod(&m.id, &check::folder(&mods::path_of(game, &m)));
+        let more = more.ok_or_else(|| {
+            format!(
+                "{} has changed since it was checked. Look at \"What it can do\" in its details again.",
+                m.name
+            )
+        })?;
         accept(&app, more, running)
     })
 }
@@ -1282,6 +1289,7 @@ fn change_presets(
     let file = config_dir(app)?.join(PRESETS);
     let mods = mods::list(game);
     let mut presets = Presets::read(&file, &mods)?;
+    presets.can_save(&file)?;
     action(&mut presets, &mods)?;
     presets.write(&file, game)
 }
@@ -1480,19 +1488,14 @@ fn open_mods(app: AppHandle) -> Result<()> {
 }
 
 /// Starts the game through Steam, which also applies Proton on Linux. With DefiladeSE
-/// installed, mods are on for this run only. Returns what wasn't copied.
+/// installed, mods are on for this run only. `copy` is off if the player wants to play although
+/// their saves can't be copied. Returns what wasn't copied.
 #[tauri::command(async)]
-fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
+fn play(app: AppHandle, busy: State<Busy>, copy: bool) -> Result<saves::LeftOut> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
-    let left_out = start_game(
-        &config_dir(&app)?,
-        &game,
-        found_early(&app),
-        None,
-        false,
-        None,
-    )?;
+    let (dir, early) = (config_dir(&app)?, found_early(&app));
+    let left_out = start_with(&dir, &game, early, None, false, None, copy)?;
     show_splash(&app, game);
     Ok(left_out)
 }
@@ -1506,6 +1509,18 @@ fn start_game(
     ask: Option<&Ask>,
     close: bool,
     link: Option<String>,
+) -> Result<saves::LeftOut> {
+    start_with(config_dir, game, early, ask, close, link, true)
+}
+
+fn start_with(
+    config_dir: &Path,
+    game: &Game,
+    early: Option<Vec<u8>>,
+    ask: Option<&Ask>,
+    close: bool,
+    link: Option<String>,
+    copy: bool,
 ) -> Result<saves::LeftOut> {
     if ask.is_some() && extender::status(game) != Status::Installed {
         return Err("Snapshots need DefiladeSE".into());
@@ -1527,6 +1542,7 @@ fn start_game(
     scenarios::say_hello(game, env!("CARGO_PKG_VERSION"));
     session::play(
         game,
+        copy,
         || spawn_guard(config_dir, game, early),
         || {
             // As late as this, so that only this one game finds it. A failed start takes it out.
@@ -1669,6 +1685,25 @@ fn tell_guard(mut input: impl Write, early: Option<Vec<u8>>, told: Receiver<News
         input.write_all(&line).ok()?;
         line = serde_json::to_vec(&told.recv().ok()?).ok()?;
     }
+}
+
+/// A game with mods that this window started is open, or something like adding mods isn't done.
+fn at_work(app: &AppHandle) -> bool {
+    let busy = matches!(
+        app.state::<Busy>().0.try_lock(),
+        Err(std::sync::TryLockError::WouldBlock)
+    );
+    busy || with_guard(|_| ()).is_some()
+}
+
+/// Makes sure that a game that is still open with mods has a guard, should that have been ended.
+/// Otherwise puts back what is left to put back, and says whether that worked.
+fn look_after(app: &AppHandle) -> bool {
+    let busy = app.state::<Busy>();
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(game) = game(app) else { return true };
+    let guard = || spawn_guard(&config_dir(app)?, &game, found_early(app));
+    session::tidy(&game, guard).is_ok()
 }
 
 /// Runs this program again without a window, to clean up when the game closes. Returns once
@@ -1819,6 +1854,12 @@ fn main() {
         };
         Arrived(Mutex::new(outcome))
     };
+    let only = match config_dir_without_app().map(|dir| once::start(&dir)) {
+        Ok(once::Start::Only(only)) => Some(only),
+        // An update has to see its new version open, or it takes that for broken.
+        Ok(once::Start::Another) if std::env::args_os().len() == 1 => return,
+        _ => None,
+    };
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     // WebView2 contacts Microsoft on its own. The window needs nothing from the internet, so
@@ -1848,6 +1889,19 @@ fn main() {
         .manage(splash::Splash::default())
         .manage(Names::default())
         .manage(Early::default())
+        .setup(|app| {
+            if let Some(only) = only {
+                only.listen(app.handle().clone());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if once::hide(window, at_work, look_after) {
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             load,
             check_extender,
@@ -1868,6 +1922,10 @@ fn main() {
             lobby::set_multiplayer_mods,
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_here,
+            #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_wanted,
+            #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_opened,
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_leave,
             #[cfg(feature = "lobby-mods")]
@@ -1958,8 +2016,15 @@ fn main() {
             splash::splash_close,
             splash::splash_report
         ])
-        .run(context)
-        .expect("could not start Defilade Mod Management");
+        .build(context)
+        .expect("could not start Defilade Mod Management")
+        .run(|_app, _event| {
+            // A Mac doesn't start a program twice, but tells the one that is there.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                once::come_up(_app);
+            }
+        });
 }
 
 #[cfg(test)]
