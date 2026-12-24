@@ -35,9 +35,11 @@ func enter(number: int) -> void:
 
 func until(what: Callable, longest: float) -> bool:
 	var end := Time.get_ticks_msec() + longest * 1000
-	while not what.call() and Time.get_ticks_msec() < end:
+	while not what.call():
+		if Time.get_ticks_msec() > end:
+			return false
 		await get_tree().process_frame
-	return what.call()
+	return true
 
 func twice() -> void:
 	await enter(1)
