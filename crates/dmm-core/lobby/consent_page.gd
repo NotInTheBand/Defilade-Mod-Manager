@@ -330,7 +330,8 @@ static func _some(names: Array) -> String:
 func _update_chip() -> void:
 	var rows: Array = consent.rows()
 	var people: Array = consent.people()
-	if is_open() or not _may or rows.is_empty() or people.size() < 2:
+	var away: Array = consent.away()
+	if is_open() or not _may or (away.is_empty() and (rows.is_empty() or people.size() < 2)):
 		_chip.hide()
 		return
 	var text := "Mods in this lobby: %d" % rows.size()
@@ -358,6 +359,10 @@ func _update_chip() -> void:
 				colour = GOLD
 			else:
 				text = "Mods: waiting for %s" % (_short(waiting[0].name) if waiting.size() == 1 else "%d players" % waiting.size())
+	# Unless something is wanted from this player.
+	if not away.is_empty() and colour != GOLD:
+		text = "%s to change mods" % (_short(away[0].name) + " is restarting" if away.size() == 1 else "%d players are restarting" % away.size())
+		colour = SOFT
 	_chip.text = text
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)
@@ -387,6 +392,8 @@ func _fill() -> void:
 	_clear(_who)
 	for line in _lines(people):
 		_who.add_child(_person(line))
+	for p in consent.away():
+		_who.add_child(_person({"who": [p.name], "text": "is restarting Defilade to change mods, and means to come back", "colour": FAINT}))
 	# Only what would change something.
 	_yes.visible = asks and said != true and not blocked
 	_no.visible = asks and said != false and not blocked

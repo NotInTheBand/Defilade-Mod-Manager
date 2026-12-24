@@ -23,6 +23,8 @@ const MOST_MODS := 500
 const LONGEST := 80
 const LONGEST_ID := 100
 const ROWS := 12
+# So long the others' games get to hear that this player is coming back.
+const NOTICE := 0.7
 # A second click or Escape right after closing was still meant for this window.
 const AFTER := 0.4
 # The colours of the pop-up.
@@ -100,8 +102,9 @@ func _process(_delta: float) -> void:
 	var why := "The match has begun, so Defilade stays open." if here.match else ""
 	_write(LEFT, JSON.stringify({"number": number, "problem": why}))
 	if why == "":
-		# As its own Quit button does.
-		get_tree().quit()
+		_asking.consent.going_to_restart()
+		# As the game's own Quit button does.
+		get_tree().create_timer(NOTICE).timeout.connect(get_tree().quit)
 
 # ---- Coming back after a restart ----
 
@@ -506,7 +509,7 @@ func _here() -> Dictionary:
 	var lobby = lobbies.get("lobby") if lobbies != null else 0
 	var there: bool = lobby is int and lobby != 0
 	var begun: bool = _api.is_in_match() or _api.is_online_mp() or (there and lobbies.get("state") != "open")
-	var here := {"lobby": str(lobby) if there else "", "owner": str(lobbies.get("owner_id")) if there else "", "match": begun, "people": 0, "own": false, "with": "", "seat": ""}
+	var here := {"lobby": str(lobby) if there else "", "owner": str(lobbies.get("owner_id")) if there else "", "match": begun, "people": 0, "own": false, "with": "", "seat": "", "away": ""}
 	if there:
 		if lobbies.get("members") is Dictionary:
 			here.people = lobbies.members.size()
@@ -516,6 +519,9 @@ func _here() -> Dictionary:
 			here.with = str(lobbies.members.keys().filter(func(id): return id != link.get("my_id"))[0])
 		if lobbies.has_method("my_seat"):
 			here.seat = str(lobbies.my_seat())
+		var away: Array = _asking.consent.away()
+		if not away.is_empty():
+			here.away = str(away[0].name)
 	return here
 
 func _plain(text: String, longest: int) -> String:

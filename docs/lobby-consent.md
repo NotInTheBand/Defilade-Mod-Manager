@@ -51,6 +51,7 @@ player mods stay off.
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_round` | On the asker: 8 letters, new after every match |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
+| `dmm_back` | `1` from the moment the manager closes the game to bring in other mods. Whoever leaves with it is shown as "restarting" for 5 minutes. It changes nothing about who is asked or what counts |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
 
 - **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up

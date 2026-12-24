@@ -1537,10 +1537,7 @@ fn start_with(
     if ask.is_some() && extender::status(game) != Status::Installed {
         return Err("Snapshots need DefiladeSE".into());
     }
-    let open = || open_link(link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}")));
-    if ask.is_none() && session::make_ready(game)? {
-        return open().map(|()| saves::LeftOut::default());
-    }
+    session::let_close(game);
     if !session::active(game) {
         let config = Config::read(&config_dir.join(DEVELOPER));
         developer::prepare(game, &config)?;
@@ -1556,6 +1553,13 @@ fn start_with(
         return Err("Defilade is already running or starting".into());
     }
     scenarios::say_hello(game, env!("CARGO_PKG_VERSION"));
+    #[cfg(feature = "lobby-mods")]
+    let (again, link) = {
+        // Play while the way back to a lobby is already asked for asks for the same again.
+        let again = session::waiting(game);
+        let asked = || lobby::back::asked(config_dir).filter(|_| again);
+        (again, link.or_else(asked))
+    };
     session::play(
         game,
         copy,
@@ -1563,10 +1567,10 @@ fn start_with(
         || {
             // As late as this, so that only this one game finds it. A failed start takes it out.
             #[cfg(feature = "lobby-mods")]
-            if read_settings_in(config_dir).multiplayer_mods {
+            if !again && read_settings_in(config_dir).multiplayer_mods {
                 dmm_core::lobby::prepare(game)?;
             }
-            open()
+            open_link(link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}")))
         },
     )
 }
@@ -1952,6 +1956,8 @@ fn main() {
             lobby::back::lobby_return,
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_forget,
+            #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_use,
             #[cfg(feature = "lobby-mods")]
             lobby::mod_marks,
             changelog,

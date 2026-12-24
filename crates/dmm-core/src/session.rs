@@ -25,7 +25,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
 
 /// What the window tells the guard while a game runs, a line of JSON each. It comes through the
@@ -39,17 +39,17 @@ pub enum News {
     Added(altered::Added),
 }
 
-/// Holds the id of the process that will put things back.
+/// Holds the id of the process that will put things back, and `SEEN` once the game was there.
 const MARKER: &str = "dmm-session";
+const SEEN: &str = "seen";
+/// How long Steam gets before it can be asked again.
+const ASK_AGAIN: Duration = Duration::from_secs(15);
 /// Tells the guard that the person ended the game with the Stop button.
 /// How the error begins if `play` stopped because of the saves. The window then offers to start
 /// without a copy.
 pub const NOT_COPIED: &str = "Your saves weren't copied.";
 const STOPPED: &str = "dmm-stopped";
-/// Left by Play while a guard still waits for a game that Steam didn't start. The guard takes
-/// it away and then waits as long as at first.
-const AGAIN: &str = "dmm-again";
-/// How long Play waits for a guard to answer, or to finish with the last game.
+/// How long Play waits for a guard that is still putting things back.
 const READY_LIMIT: Duration = Duration::from_secs(20);
 /// How long the system gets to end the game.
 const STOP_LIMIT: Duration = Duration::from_secs(10);
@@ -59,11 +59,12 @@ fn marker(game: &Game) -> Option<PathBuf> {
 }
 
 fn mark(game: &Game) -> Result<()> {
+    mark_as(game, &std::process::id().to_string())
+}
+
+fn mark_as(game: &Game, text: &str) -> Result<()> {
     let path = marker(game).ok_or("DefiladeSE isn't installed")?;
-    ctx(
-        write_mark(&path, &std::process::id().to_string()),
-        "Could not start a modded game",
-    )
+    ctx(write_mark(&path, text), "Could not start a modded game")
 }
 
 /// Whatever else is at this name makes way.
@@ -186,13 +187,9 @@ fn take_stopped(game: &Game) -> bool {
 
 /// True while a guard, or an app about to start one, is looking after a modded game.
 pub fn guarded(game: &Game) -> bool {
-    let Some(pid) = marker(game)
-        .and_then(|m| fs::read_to_string(m).ok())
-        .and_then(|t| t.trim().parse::<u32>().ok())
-    else {
+    let Some(pid) = holder(game).map(Pid::from_u32) else {
         return false;
     };
-    let pid = Pid::from_u32(pid);
     let Ok(mut system) = System::new() else {
         return false;
     };
@@ -217,6 +214,37 @@ fn holder(game: &Game) -> Option<u32> {
     text.split_whitespace().next()?.parse().ok()
 }
 
+fn seen_by_us() -> String {
+    format!("{} {SEEN}", std::process::id())
+}
+
+/// Whether the game was there since the last Play, as far as the marker says.
+fn seen(game: &Game) -> bool {
+    let text = marker(game).and_then(|m| fs::read_to_string(m).ok());
+    text.is_some_and(|t| t.split_whitespace().nth(1).is_some())
+}
+
+/// Whether the guard still waits for Steam to start the game. Afterwards it cleans up, and a game
+/// that started just then could end up with half of what it needs.
+pub fn waiting(game: &Game) -> bool {
+    !seen(game) && guarded(game) && !game_running(game.build)
+}
+
+/// Steam can lose a start, such as when the player closes its question. `launch` asks it again
+/// for the game that is `waiting`.
+pub fn ask_again(game: &Game, launch: impl FnOnce() -> Result<()>) -> Result<()> {
+    let path = marker(game).ok_or("DefiladeSE isn't installed")?;
+    let asked = fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let since = asked.and_then(|t| t.elapsed().ok());
+    if since.is_some_and(|s| s < ASK_AGAIN) {
+        return Err("Defilade is starting. If it doesn't open, try again in a moment.".into());
+    }
+    // The guard then waits from now on. The text stays, because the guard may change it.
+    let file = fs::File::options().write(true).open(&path);
+    let _ = file.and_then(|f| f.set_modified(SystemTime::now()));
+    launch()
+}
+
 /// Whether the guard this process started is at work. Only then can the game start with mods,
 /// because nothing else would take them out again.
 pub fn taken_over(game: &Game) -> bool {
@@ -231,40 +259,17 @@ fn is_manager(program: &OsStr, own: Option<&OsStr>) -> bool {
     letters.starts_with("defilademodmanage") || own == Some(program)
 }
 
-/// Before a start. True if a guard already waits for the game, so that only Steam has to be
-/// asked once more: its first try can end at a message that the player closed. If the guard is
-/// still busy with the last game, this waits until everything is back.
-pub fn make_ready(game: &Game) -> Result<bool> {
-    ready_when(game, || game_running(game.build), READY_LIMIT)
+/// Before a start. If the last game has only just closed, this waits until its guard has put
+/// everything back. A guard that waits for Steam goes on doing so.
+pub fn let_close(game: &Game) {
+    close_within(game, READY_LIMIT);
 }
 
-fn ready_when(game: &Game, running: impl Fn() -> bool, limit: Duration) -> Result<bool> {
-    let Some(again) = extender::folder(game).map(|d| d.join(AGAIN)) else {
-        return Ok(false);
-    };
+fn close_within(game: &Game, limit: Duration) {
     let begun = Instant::now();
-    let mut asked = false;
-    let answer = loop {
-        if running() {
-            break Err("Defilade is already running or starting".into());
-        }
-        if asked && !again.exists() {
-            return Ok(true);
-        }
-        if !guarded(game) {
-            break Ok(false);
-        }
-        if begun.elapsed() > limit {
-            break Err(
-                "The manager is still putting Defilade's own files back. Try again in a moment"
-                    .into(),
-            );
-        }
-        asked = asked || fs::write(&again, "").is_ok();
+    while begun.elapsed() < limit && guarded(game) && !waiting(game) && !game_running(game.build) {
         std::thread::sleep(Duration::from_millis(100));
-    };
-    let _ = fs::remove_file(&again);
-    answer
+    }
 }
 
 pub fn active(game: &Game) -> bool {
@@ -290,7 +295,8 @@ fn tidy_when(game: &Game, running: bool, spawn_guard: impl FnOnce() -> Result<()
         return Ok(());
     }
     extender::adopt(game)?;
-    mark(game)?;
+    // The game can close before the guard has looked. It mustn't wait for it to start then.
+    mark_as(game, &seen_by_us())?;
     let started = spawn_guard();
     if let (Err(_), Some(m)) = (&started, marker(game)) {
         let _ = fs::remove_file(m);
@@ -323,8 +329,14 @@ pub fn play(
     spawn_guard: impl FnOnce() -> Result<()>,
     launch: impl FnOnce() -> Result<()>,
 ) -> Result<LeftOut> {
+    if waiting(game) {
+        return ask_again(game, launch).map(|()| LeftOut::default());
+    }
     if active(game) {
-        return Err("Defilade is already running or starting".into());
+        return Err(match game_running(game.build) {
+            true => "Defilade is already running".into(),
+            false => "Defilade has just closed. Try again in a few seconds.".into(),
+        });
     }
     if extender::status(game) != Status::Installed {
         return launch().map(|()| LeftOut::default());
@@ -374,8 +386,9 @@ pub fn guard(
     news: Option<Receiver<News>>,
 ) -> Result<()> {
     let game = Game::at(dir).ok_or("Defilade isn't in that folder")?;
-    // Before `play` hears from us and starts the game, so before any mod runs.
-    let late = game_running(game.build);
+    // Before `play` hears from us and starts the game, so before any mod runs. Unless this
+    // replaces a guard that has ended.
+    let late = seen(&game) || game_running(game.build);
     let before = RefCell::new(Before::take(&game, late));
     let beside = RefCell::new(Beside::take(&game));
     let altered = RefCell::new(altered::Mods::take(&game));
@@ -383,7 +396,10 @@ pub fn guard(
     let accepted = accepted.map(|file| Accepted::new(file, late));
     let accepted = RefCell::new(accepted);
     let played = newest::lineup(&game, &mods::list(&game));
-    mark(&game)?;
+    match late {
+        true => mark_as(&game, &seen_by_us())?,
+        false => mark(&game)?,
+    }
     // When the game started, and which version of it. Steam may update it before that.
     let first = OnceCell::new();
     // Whether another guard looks after this game, and was here before it.
@@ -409,6 +425,7 @@ pub fn guard(
         found.retain(|p| !p.itself || watcher.see(p.pid, p.started));
         let since = found.iter().map(|p| p.started).min();
         if let Some(since) = since {
+            let new = first.get().is_none();
             let since = if since > 0 { since } else { report::now() };
             first.get_or_init(|| {
                 if let Some(before) = before.borrow_mut().as_mut() {
@@ -423,8 +440,10 @@ pub fn guard(
                 if late && guarded(&game) {
                     second.set(true);
                 } else {
-                    let _ = mark(&game);
+                    let _ = mark_as(&game, &seen_by_us());
                 }
+            } else if new {
+                let _ = mark_as(&game, &seen_by_us());
             }
         }
         if let Some(accepted) = accepted.borrow_mut().as_mut() {
@@ -437,19 +456,22 @@ pub fn guard(
         // Not being able to read it for a moment means nothing.
         there && holder(&game).is_none_or(|pid| pid == std::process::id())
     };
-    let stopped = || extender::folder(&game).is_some_and(|d| d.join(STOPPED).is_file());
-    // Only a guard that still waits takes it, so Play knows that the game will have its mods.
-    let again = || extender::folder(&game).is_some_and(|d| fs::remove_file(d.join(AGAIN)).is_ok());
+    let stopped = || late || extender::folder(&game).is_some_and(|d| d.join(STOPPED).is_file());
+    let asked = || fs::metadata(marker(&game)?).ok()?.modified().ok();
     wait_for_end(
         running,
         wanted,
         stopped,
-        again,
+        asked,
         Duration::from_secs(300),
         Duration::from_secs(2),
     );
     if first.get().is_none() && holder(&game).is_some() && !wanted() {
         return Ok(()); // Starting the game failed, and another guard has the next try.
+    }
+    // From here on, a game that Steam starts wouldn't have its mods.
+    if wanted() {
+        let _ = mark_as(&game, &seen_by_us());
     }
     let mut changed = Vec::new();
     let mut put_back = || {
@@ -511,20 +533,22 @@ pub fn guard(
 }
 
 /// `start_limit` is how long Steam may take to start the game before giving up. Until then it
-/// also stops once this isn't `wanted` any more. A game that the person `stopped` did start,
-/// even if it was gone again before anyone here saw it. `again` starts the wait anew.
+/// also stops once this isn't `wanted` any more. It counts from when Steam was last `asked`. A
+/// game that the person `stopped` did start, even if it was gone again before anyone here saw it.
 fn wait_for_end(
     running: impl Fn() -> bool,
     wanted: impl Fn() -> bool,
     stopped: impl Fn() -> bool,
-    again: impl Fn() -> bool,
+    asked: impl Fn() -> Option<SystemTime>,
     start_limit: Duration,
     step: Duration,
 ) {
     let mut begun = Instant::now();
+    let mut last = asked();
     while !running() && !stopped() {
-        if again() {
-            begun = Instant::now();
+        let now = asked();
+        if now != last {
+            (begun, last) = (Instant::now(), now);
         }
         if begun.elapsed() > start_limit || !wanted() {
             return;
@@ -609,6 +633,22 @@ mod tests {
         assert_eq!(live(&g), "game");
         assert_eq!(extender::status(&g), Status::Installed);
         tidy_when(&g, true, || panic!("already vanilla")).unwrap();
+    }
+
+    #[test]
+    fn a_new_guard_does_not_wait_for_a_game_that_has_closed() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        for name in ["Defilade.exe", "Defilade.pck"] {
+            fs::write(g.dir.join(name), "").unwrap();
+        }
+        tidy_when(&g, true, || Ok(())).unwrap();
+        assert!(!waiting(&g));
+        let begun = Instant::now();
+        guard(&g.dir, None, None, None).unwrap();
+        assert!(begun.elapsed() < Duration::from_secs(60));
+        assert_eq!(live(&g), "game");
+        assert!(!guarded(&g));
     }
 
     #[test]
@@ -800,55 +840,87 @@ mod tests {
             matches!(step.get(), 3..=5 | 7..=9)
         };
         let never = || false;
-        wait_for_end(running, || true, never, never, ms(5000), ms(1));
+        wait_for_end(running, || true, never, || None, ms(5000), ms(1));
         assert_eq!(step.get(), 12);
-        wait_for_end(never, || true, never, never, ms(5), ms(1));
-        wait_for_end(never, never, never, never, ms(60_000), ms(1));
+        wait_for_end(never, || true, never, || None, ms(5), ms(1));
+        wait_for_end(never, never, never, || None, ms(60_000), ms(1));
     }
 
     #[test]
-    fn asking_steam_again_starts_the_wait_anew() {
-        let ms = Duration::from_millis;
-        let begun = Instant::now();
-        let asked = Cell::new(false);
-        let again = || begun.elapsed() > ms(100) && !asked.replace(true);
-        wait_for_end(|| false, || true, || false, again, ms(200), ms(5));
-        assert!(begun.elapsed() >= ms(300));
-    }
-
-    #[test]
-    fn play_asks_the_guard_that_still_waits() {
+    fn steam_can_be_asked_again_until_the_game_was_there() {
         let t = tempfile::tempdir().unwrap();
         let g = by_hand(t.path());
-        let again = extender::folder(&g).unwrap().join(AGAIN);
-        let ready = |running: bool| ready_when(&g, || running, Duration::from_millis(400));
-        assert_eq!(ready(false), Ok(false));
+        restore(&g).unwrap();
+        let asked = Cell::new(0);
+        let ask = || {
+            asked.set(asked.get() + 1);
+            Ok(())
+        };
+        play(&g, false, || Ok(()), ask).unwrap();
+        assert!(waiting(&g));
+        let again = play(&g, false, || panic!("a second guard"), ask);
+        assert!(again.unwrap_err().contains("is starting"));
+        let file = marker(&g).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(60);
+        let set = |t| fs::File::options().write(true).open(&file)?.set_modified(t);
+        set(old).unwrap();
+        play(&g, false, || panic!("a second guard"), ask).unwrap();
+        assert_eq!(asked.get(), 2);
+        // The guard waits from then on, and may still clean up.
+        assert!(fs::metadata(&file).unwrap().modified().unwrap() > old);
+        assert!(guarded(&g));
 
+        mark_as(&g, &seen_by_us()).unwrap();
+        set(old).unwrap();
+        assert!(guarded(&g) && !waiting(&g));
+        let closed = play(&g, false, || Ok(()), ask);
+        assert!(closed.unwrap_err().contains("just closed"));
+        assert_eq!(asked.get(), 2);
+    }
+
+    #[test]
+    fn a_start_waits_for_the_last_game_to_be_put_away() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        let ms = Duration::from_millis;
+        let within = |limit| {
+            let begun = Instant::now();
+            close_within(&g, ms(limit));
+            begun.elapsed()
+        };
+        assert!(within(5000) < ms(2000));
+        // Steam hasn't started it yet.
         mark(&g).unwrap();
-        assert!(ready(true).is_err());
-        // This guard has stopped waiting, and is still putting things back.
-        assert!(ready(false).is_err());
-        assert!(!again.exists());
+        assert!(within(5000) < ms(2000));
 
-        std::thread::scope(|s| {
-            s.spawn(|| while fs::remove_file(&again).is_err() {});
-            assert_eq!(ready(false), Ok(true));
-        });
+        mark_as(&g, &seen_by_us()).unwrap();
+        assert!(within(300) >= ms(300));
         std::thread::scope(|s| {
             s.spawn(|| {
-                std::thread::sleep(Duration::from_millis(150));
+                std::thread::sleep(ms(200));
                 fs::remove_file(marker(&g).unwrap()).unwrap();
             });
-            assert_eq!(ready(false), Ok(false));
+            assert!((ms(200)..ms(5000)).contains(&within(10_000)));
         });
-        assert!(!again.exists());
+    }
+
+    #[test]
+    fn asking_again_gives_steam_the_whole_time_again() {
+        let ms = Duration::from_millis;
+        let begun = Instant::now();
+        let asked = || {
+            let second = u64::from(begun.elapsed() > ms(100));
+            Some(SystemTime::UNIX_EPOCH + ms(second))
+        };
+        wait_for_end(|| false, || true, || false, asked, ms(200), ms(1));
+        assert!(begun.elapsed() >= ms(300));
     }
 
     #[test]
     fn a_stop_right_after_the_start_ends_the_wait() {
         let ms = Duration::from_millis;
         let begun = Instant::now();
-        wait_for_end(|| false, || true, || true, || false, ms(60_000), ms(1));
+        wait_for_end(|| false, || true, || true, || None, ms(60_000), ms(1));
         assert!(begun.elapsed() < ms(30_000));
         // Should the game come back all the same, this still waits for its end.
         let step = Cell::new(0);
@@ -856,7 +928,7 @@ mod tests {
             step.set(step.get() + 1);
             matches!(step.get(), 3..=5)
         };
-        wait_for_end(running, || true, || true, || false, ms(60_000), ms(1));
+        wait_for_end(running, || true, || true, || None, ms(60_000), ms(1));
         assert_eq!(step.get(), 8);
     }
 

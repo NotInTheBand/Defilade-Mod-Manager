@@ -20,8 +20,11 @@ class Consent:
 	func rows() -> Array: return here.map(func(m): return {"id": m.id, "versions": [{"version": m.version, "who": [1]}]})
 	var lacking := []
 	var people := []
+	var told := 0
 	func missing() -> Array: return lacking
 	func others() -> Array: return people
+	func away() -> Array: return []
+	func going_to_restart() -> void: told = Time.get_ticks_msec()
 
 class Asking extends Node:
 	signal changed
@@ -43,13 +46,14 @@ const HOST := [
 var failed := 0
 var args := OS.get_cmdline_user_args()
 var api := Api.new()
+var asking: Asking
 
 func _ready() -> void:
 	api.dir = args[0]
 	var Lobby = load("res://scripts/core/net_lobby.gd")
 	Lobby.i = Lobby.new()
 	add_child(Lobby.i)
-	var asking := Asking.new()
+	asking = Asking.new()
 	add_child(asking)
 	_put("leave.json", {"number": 4})
 	var script := GDScript.new()
@@ -65,7 +69,7 @@ func _ready() -> void:
 	Lobby.i.members = {76561198000000001: {}, 76561198000000002: {}}
 	Lobby.i.seats.a2 = 76561198000000002
 	await _wait()
-	_check("the lobby is told with every digit", _got("here.json") == {"lobby": "109775241234567890", "owner": "76561198000000001", "match": false, "people": 2.0, "own": false, "with": "76561198000000001", "seat": "a2", "other_files": []})
+	_check("the lobby is told with every digit", _got("here.json") == {"lobby": "109775241234567890", "owner": "76561198000000001", "match": false, "people": 2.0, "own": false, "with": "76561198000000001", "seat": "a2", "other_files": [], "away": ""})
 	Lobby.i.owner_id = 76561198000000002
 	await _wait()
 	_check("whoever leads the lobby comes back through somebody else", _got("here.json").own and _got("here.json").with == "76561198000000001")
@@ -240,6 +244,8 @@ func _click(at: Vector2) -> void:
 func _exit_tree() -> void:
 	if _got("left.json") == {"number": 6.0, "problem": ""}:
 		print("ok      the game closes when the manager asks")
+		var since: int = Time.get_ticks_msec() - asking.consent.told
+		print("%s  the others have a moment to hear that this player comes back" % ("ok    " if asking.consent.told > 0 and since >= 600 else "FAILED"))
 
 func _button(from: Node, text: String) -> Button:
 	for b in from.find_children("*", "Button", true, false):

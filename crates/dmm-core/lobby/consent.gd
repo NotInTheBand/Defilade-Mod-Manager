@@ -15,6 +15,7 @@ const MODS := "dmm_mods"
 const SAID := "dmm_said"
 const ROUND := "dmm_round"
 const CHAT := "dmm_chat"
+const BACK := "dmm_back"              # "1" from whoever restarts the game and means to come back
 const KINDS := ["visual", "host", "everyone", "never", ""]
 
 const LATE := 6.0                    # seconds after which somebody without the mark has no companion
@@ -26,6 +27,7 @@ const MOST_KNOWN := 200
 const MOST_ANSWERS := 50
 const FILLING := 5.0                  # after somebody came in, others may be right behind them
 const FILLING_MOST := 15.0
+const AWAY := 300.0                   # so long the others are told that somebody is restarting
 
 var line                             # lobby_line.gd
 var question := ""                   # code of what is asked now, "" if there is nothing to ask
@@ -36,6 +38,8 @@ var _lobby := 0
 var _now := 0.0
 var _next := 0.0
 var _people := {}                    # id -> {name, since, has, raw, mods: Array or null}
+var _away := {}                      # id -> {name, until} of those who left with BACK
+var _leaving := false
 var _asker := 0
 var _round := ""
 var _ran := false                    # a match really began in this round
@@ -270,6 +274,17 @@ func people() -> Array:
 	return out
 
 
+## [{id, name}] of those who are restarting the game to come back with other mods.
+func away() -> Array:
+	return _away.keys().map(func(id): return {"id": id, "name": _away[id].name})
+
+
+## This player's game is about to close for that. The others need a moment to hear of it.
+func going_to_restart() -> void:
+	_leaving = true
+	look()
+
+
 # --- For the chat -------------------------------------------------------------------------------
 
 func i_am_asker() -> bool:
@@ -318,6 +333,7 @@ func look() -> void:
 		return
 	line.set_mark(HAS, RULES)
 	line.set_mark(MODS, _packed)
+	line.set_mark(BACK, "1" if _leaving else "")
 	_look_at_people()
 	_notice_changes()
 	_find_asker()
@@ -332,6 +348,7 @@ func _forget(lobby: int) -> void:
 	_lobby = lobby
 	question = ""
 	_people = {}
+	_away = {}
 	_worked_out = {}
 	_last_look = []
 	_asker = 0
@@ -368,6 +385,7 @@ func _look_at_people() -> void:
 		if mark == "" and one.has:
 			one.since = _now         # their mods are being reloaded, so it's too early to ask them in chat
 		one.has = mark == RULES
+		one.back = line.mark_of(id, BACK) == "1"
 		one.other = mark != "" and mark != RULES
 		var raw: String = line.mark_of(id, MODS) if one.has else ""
 		if raw != one.raw:
@@ -375,8 +393,13 @@ func _look_at_people() -> void:
 			one.mods = unpack(raw)
 	for id in _people.keys():
 		if not there.has(id):
+			if _people[id].get("back", false):
+				_away[id] = {"name": _people[id].name, "until": _now + AWAY}
 			_people.erase(id)
 			_chat.erase(id)
+	for id in _away.keys():
+		if there.has(id) or _now > _away[id].until:
+			_away.erase(id)
 	for id in _people:
 		_people[id].way = _find_way(id)
 
@@ -384,7 +407,7 @@ func _look_at_people() -> void:
 # With 20 people and their mods, working all of it out takes some milliseconds. That would be felt
 # in a match if it was done in every look.
 func _notice_changes() -> void:
-	var now := [line.owner(), _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw])]
+	var now := [line.owner(), _away.keys(), _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw])]
 	if now != _last_look:
 		_last_look = now
 		_worked_out = {}

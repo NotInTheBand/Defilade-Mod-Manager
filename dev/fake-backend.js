@@ -535,7 +535,7 @@ const commands = {
     const mark = JSON.stringify([files, wanted, mods.map((m) => m.version)]);
     return { mark, files: mark === seen ? null : files, unfinished: window.unfinished };
   },
-  lobby_here: () => ({ running, other_files: running ? window.otherFiles : [], open: running && inLobby, alone: state === "lobbyalone", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {
+  lobby_here: () => ({ running, other_files: running ? window.otherFiles : [], open: running && inLobby, alone: state === "lobbyalone", away: "", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {
     why: "", was: "Everyday", open: state !== "lobbyalone", own: state === "lobbyhost", updated: false, ...wayBack,
     mods: presets.find((p) => p.name === wayBack.preset)?.on.map((id) => ({ id, name: mods.find((m) => m.id === id)?.name ?? listed[id]?.name ?? id, version: listed[id]?.version ?? "", mod_id: listed[id]?.mod_id ?? null })) ?? null } }),
   lobby_leave: ({ preset }) => {
