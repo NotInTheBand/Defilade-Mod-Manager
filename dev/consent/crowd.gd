@@ -36,6 +36,7 @@ class Line:                          # each PC hears of everything a little late
 
 var Consent: GDScript
 var Chat: GDScript
+var Main: GDScript
 var steam := {}
 var pcs := {}                        # id -> {consent, chat, mods}
 var plain := {}                      # id -> when they answer, 0 for nothing to answer
@@ -50,6 +51,7 @@ var log := []
 
 func _init() -> void:
 	Consent = part("consent.gd")
+	Main = part("main.gd")
 	Chat = part("chat_consent.gd")
 	var args := OS.get_cmdline_user_args()
 	var first := int(args[0]) if args.size() > 0 else 1
@@ -75,7 +77,7 @@ func part(name: String) -> GDScript:
 
 
 func mod(n: int) -> Dictionary:
-	return {"id": "m%d" % n, "name": "Mod %d" % n, "version": "1", "print": str(n).sha256_text().left(12), "kind": ["host", "visual", ""][n % 3], "asks": 1 if n < 3 else 0, "page": 7, "hint": ""}
+	return {"id": "m%d" % n, "name": "Mod %d" % n, "version": "1", "print": str(n).sha256_text().left(12), "kind": ["host", "visual", "", "everyone"][n % 4], "asks": 1 if n < 4 else 0, "page": 7, "hint": ""}
 
 
 func note(text: String) -> void:
@@ -121,14 +123,34 @@ func answer(id: int, yes: bool) -> void:
 			take_back(id)
 
 
+# What a yes in chat was about: the question that the asker had put to them there.
+func in_chat(id: int, yes: bool) -> void:
+	if not yes:
+		take_back(id)
+		return
+	for one in pcs.values():
+		var theirs: Dictionary = one.chat._people.get(id, {})
+		if one.consent.i_am_asker() and one.consent._known.has(theirs.get("code", "")):
+			gave.get_or_add(id, []).append({"mods": one.consent._known[theirs.code].mods.keys(), "until": INF})
+
+
 # Whether somebody counts as agreed at `id` who never said so.
 func look_for_lies(id: int) -> void:
 	var c = pcs[id].consent
 	if c.question == "":
 		return
+	var about: Array = c._known[c.question].mods.keys()
+	if c.state() == "yes":
+		# What really goes on has to be in the question.
+		var mine := {}
+		for m in c._mods:
+			mine[m.id] = m
+		for on in Main.judge(true, mine, c.others()).on:
+			if not on in c._known[c.question].mods.values():
+				wrong = "%.1f: %s is on at %d, and nobody was asked about it" % [now, on, id]
 	for p in c.people():
-		if p.said == true and p.way == "popup" and not gave.get(p.id, []).any(func(y): return y.until >= now \
-				and c.all_mods().filter(Consent._waits).all(func(m): return Consent._key(m) in y.mods)):
+		if p.said == true and not gave.get(p.id, []).any(func(y): return y.until >= now \
+				and about.all(func(key): return key in y.mods)):
 			wrong = "%.1f: at %d, %d counts as agreed and never was" % [now, id, p.id]
 
 
@@ -163,6 +185,8 @@ func run(seconds: float) -> void:
 			if not steam.people.has(l[0]):
 				continue
 			note("%d: %s" % l)
+			if plain.has(l[0]):
+				in_chat(l[0], l[1] == "y")
 			for id in pcs:
 				if pcs[id].consent.i_am_asker() and pcs[id].consent.line.phase() in ["open", "starting"]:
 					pcs[id].chat.heard(l[0], l[1])
@@ -202,7 +226,7 @@ func one_lobby() -> String:
 	var mods := {50: [mod(0), mod(1)]}
 	for id in range(41, 60):
 		has[id] = has.get(id, randf() < 0.6)
-		mods[id] = mods.get(id, range(randi() % 4).map(func(k): return mod(k)))
+		mods[id] = mods.get(id, range(5).filter(func(_k): return randf() < 0.4).map(func(k): return mod(k)))
 	come(50, true, mods[50])
 	for turn in 40:
 		run([0.5, 2, 5, 12, 40].pick_random())
@@ -218,7 +242,7 @@ func one_lobby() -> String:
 			5:
 				if not pcs.is_empty():
 					var id: int = pcs.keys().pick_random()
-					mods[id] = range(4).filter(func(_k): return randf() < 0.5).map(func(k): return mod(k))
+					mods[id] = range(5).filter(func(_k): return randf() < 0.5).map(func(k): return mod(k))
 					note("%d has %s now" % [id, str(mods[id].map(func(m): return m.id))])
 					pcs[id].consent.set_mods(mods[id])
 			6:

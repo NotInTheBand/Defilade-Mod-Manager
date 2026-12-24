@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 84
+const ALL := 88
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -44,6 +44,7 @@ func _init() -> void:
 	coming_back()
 	coming_back_with_chat()
 	many_come_in()
+	another_lobby()
 	at_random()
 	a_mod_goes_and_comes_back()
 	# A mistake in here ends a test early without a word.
@@ -401,7 +402,14 @@ func many_come_in() -> void:
 			ok("only number %d is asked" % id, false)
 		says(id, true)
 	ok("20 people, everybody was asked once", all_say("yes") and pcs.size() == 20)
-	come(21, [mod("snow")])
+	come(21, [mod("own", "", 1), mod("maps", "everyone")])
+	run(8)
+	ok("somebody brings mods that can't be on: only they are asked", pcs[21].asks_me() and pcs.keys().all(func(id): return id == 21 or not pcs[id].asks_me()))
+	says(21, true)
+	pcs[1].set_mods([mod("tanks"), mod("maps", "everyone")])
+	run(8)
+	ok("now the owner has one of them: it's asked, but not where it was in the list", pcs[2].asks_me() and not pcs[21].asks_me() and pcs[2].news().mods == ["Maps"])
+	come(22, [mod("snow")])
 	run(8)
 	ok("then somebody brings another mod: everybody is asked", pcs.values().all(func(c): return c.asks_me()))
 
@@ -445,6 +453,19 @@ func coming_back_with_chat() -> void:
 	chat.heard(8, "y")
 	run(1)
 	ok("and a yes", all_say("yes"))
+
+# A host leaves and opens a new lobby. There, nobody is asked in chat about what was on in the old one.
+func another_lobby() -> void:
+	start([5, 8], {5: [mod("tanks")]})
+	var told := []
+	pcs[5].asks_in_chat.connect(func(code: String) -> void: told.append(code))
+	run(8)
+	ok("the chat hears of a question", told.size() == 1 and told[0] != "")
+	pcs[5].set_mods([])
+	steam.lobby = 78
+	steam.data = {}
+	run(8)
+	ok("and in the next lobby that there is none", told.size() == 2 and told[1] == "")
 
 # People come, go, change mods and answer. "yes" may only ever be there if everybody who is in said
 # yes to at least these mods, together in one question, since the last match and
