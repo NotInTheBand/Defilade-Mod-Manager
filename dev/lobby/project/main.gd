@@ -50,6 +50,11 @@ func _ready() -> void:
 	print("%s: %s" % [who, "All good." if failed == 0 else "%d failed." % failed])
 	get_tree().quit(mini(failed, 1))
 
+func _random() -> void:
+	var players = load("res://random.gd").new()
+	players.main = self
+	await players.play()
+
 func _mods() -> String:
 	return OS.get_executable_path().get_base_dir().path_join("mods")
 

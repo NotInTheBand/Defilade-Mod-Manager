@@ -440,26 +440,36 @@ func answer_of(id: int) -> Variant:
 		return _said(_mine)
 	match _way(id):
 		"popup":
-			return _read_answer(line.mark_of(id, SAID))
+			return _read_answer(id, line.mark_of(id, SAID))
 		"chat":
 			if _asker == line.me():
 				return _said(_chat.get(id, []))
 			var text: String = line.mark_of(_asker, CHAT)
 			var code := text.get_slice(";", 0)
-			if text.length() > 2000 or not ";" in text or not _covers(code):
+			if text.length() > 2000 or not ";" in text:
 				return null
 			for part in text.get_slice(";", 1).split(","):
 				if part == "%d=y" % id:
-					return true
+					return _heard(id, true, code)
 				if part == "%d=n" % id:
-					return false
+					return _heard(id, false, code)
 	return null
 
 
-func _read_answer(text: String) -> Variant:
-	if text.length() != 14 or not text.substr(0, 2) in ["y.", "n."] or not _covers(text.substr(2)):
+func _read_answer(id: int, text: String) -> Variant:
+	if text.length() != 14 or not text.substr(0, 2) in ["y.", "n."]:
 		return null
-	return text[0] == "y"
+	return _heard(id, text[0] == "y", text.substr(2))
+
+
+# Everybody puts their answer under the question they see, and not everybody sees a change in the same
+# moment. So what somebody said before counts as well, as long as they still say the same. Otherwise a
+# mod that is turned off during a match would turn off everybody's for a moment.
+func _heard(id: int, yes: bool, code: String) -> Variant:
+	var said: Array = _people[id].get_or_add("said", [])
+	if said.is_empty() or said[-1].code != code or said[-1].said != yes:
+		_remember(said, yes, code)
+	return yes if _said(said) == yes else null
 
 
 # Always under the newest code, so that people who never saw the older question can read it.

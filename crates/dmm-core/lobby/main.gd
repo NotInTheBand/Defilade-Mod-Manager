@@ -175,7 +175,7 @@ func _hand_on() -> void:
 	_asking.waits = true
 	remove_child(_catchup)
 	remove_child(_asking)
-	_se.set_meta(HANDED, {"asking": _asking, "catchup": _catchup, "match": _match, "refused": _refused, "why": _why, "was_good": _was_good, "word_file": _word_file, "mods": _mods})
+	_se.set_meta(HANDED, {"asking": _asking, "catchup": _catchup, "match": _match, "refused": _refused, "why": _why, "told": _told, "waiting_since": _waiting_since, "was_good": _was_good, "word_file": _word_file, "mods": _mods})
 	_word_file = ""
 	# If nobody comes, they go too, and the others in the lobby see it.
 	get_tree().create_timer(1.0).timeout.connect(_asking.nobody_came.bind(_catchup))
@@ -196,10 +196,13 @@ func _take_over(wanted: bool) -> bool:
 	add_child(_catchup)
 	_match = handed["match"]
 	_refused = handed["refused"]
-	_why = handed["why"]
+	_told = handed["told"]
+	_waiting_since = handed["waiting_since"]
 	_was_good = handed["was_good"]
 	_word_file = handed["word_file"]
 	_mods = handed["mods"]
+	if _refused:
+		_settle("bad", handed["why"])
 	return true
 
 func _give_back() -> void:
