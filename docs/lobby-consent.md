@@ -15,6 +15,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   taking a seat, having agreed yesterday or having the manager isn't one.
 - **A no** leaves the mods off. Everybody can still play, and the pop-up has a calm line for it, no reproach.
 - **No answer** is never a yes. There is no time limit, the host can start whenever they like, and then the mods stay off.
+  If everybody had agreed and somebody turns on one more mod just before the start, only that one stays off (`_remember_agreed`
+  in `main.gd`): whoever has it lets it wait for the next match, so the question is again the one that everybody answered.
 - Everybody can change their answer as long as they are in the lobby.
 - **Everybody in the lobby** has to agree. Whoever comes in is asked, and until they have answered the mods stay off.
 - **Only whoever came in** is asked then, not the others (the user's choice, December 2026): their yes goes on counting as
@@ -83,9 +85,11 @@ What is known about each mod comes from the manager, in `lobby.json`: at Play fo
 manager's window looks and something there has changed. `scripts` in it says which files it is about. `main.gd` compares that
 with the scripts at the moment DefiladeSE loaded the mod. Without a match, the mod counts as one that can't be told (`asks` 2) with
 a fingerprint of its own, until the manager has looked. So a file that changes under a running mod means nothing until the mod is loaded again.
+Only at the lobby's owner the mod then is `reload` and stays off at everybody, also if its folder is gone: the battle's own process
+would load other files than the others have agreed to, or none.
 
 `dmm_mods` is JSON: `[[id, name, version, print, kind, asks, page, hint], ...]`. `print`: the first 12 letters of
-the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never` or `""` (nobody said: shown as "Not tested online", treated like
+the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never`, `reload` (its owner has to choose Reload Mods first) or `""` (nobody said: shown as "Not tested online", treated like
 `everyone`). `asks`: 1 asks whether it is online, 0 doesn't, 2 can't tell. `page`: number on Nexus Mods or 0. `hint`: `host`,
 `everyone` or `""`, what the manager guesses when nobody gave a label. It is shown as a guess and never counts. If it gets
 too long, the names go first, then the versions.

@@ -34,6 +34,12 @@ func play() -> void:
 	for n in ROUNDS:
 		await change(randf_range(2, 12), true)
 		await calm("%d lobby" % n, n)
+		if randf() < 0.5:
+			var one: String = ids.pick_random()
+			if main.se.mods.has(one):
+				note("%s just before the start" % one)
+				main.se.set_mod_enabled(one, main.se.mods[one].status != "loaded")
+			await main._until(func(): return false, randf_range(0.0, 1.5))
 		if me == PEOPLE[0]:
 			main.net.host(port)
 			main._lobby().phase("ready")

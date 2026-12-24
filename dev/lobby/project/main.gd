@@ -246,6 +246,8 @@ func _window() -> void:
 	_check("nothing changes before a match", _state() == "off" and _all(false))
 	await _changes_in_the_lobby()
 	await _heard("battle-up")
+	se.set_mod_enabled("byhand", true)
+	_check("one more mod just before the start", await _until(func(): return _consent().state() == "wait", 3.0))
 	_start(Split)
 	_say("ready")
 	_check("a good lobby", await _until(func(): return _state() == "good"))

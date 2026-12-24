@@ -80,6 +80,9 @@ var _looked := {}
 var _agree := false
 var _scripts := {}
 # id -> print of what came in during this match and waits for the next one.
+var _agreed := {}                   # our mods when everybody had last said yes
+var _agreed_in := 0                 # the lobby that was in
+var _was_open := false
 var _held := {}
 var _broken := ""
 # asking.gd. Not in the battle's process, where there is nobody to ask.
@@ -181,7 +184,8 @@ func _hand_on() -> void:
 	_asking.waits = true
 	remove_child(_catchup)
 	remove_child(_asking)
-	_se.set_meta(HANDED, {"asking": _asking, "catchup": _catchup, "match": _match, "refused": _refused, "why": _why, "told": _told, "waiting_since": _waiting_since, "was_good": _was_good, "word_file": _word_file, "mods": _mods, "held": _held})
+	_se.set_meta(HANDED, {"asking": _asking, "catchup": _catchup, "match": _match, "refused": _refused, "why": _why, "told": _told, "waiting_since": _waiting_since, "was_good": _was_good, "word_file": _word_file, "mods": _mods, "held": _held,
+		"agreed": _agreed, "agreed_in": _agreed_in, "was_open": _was_open})
 	_word_file = ""
 	# If nobody comes, they go too, and the others in the lobby see it.
 	get_tree().create_timer(1.0).timeout.connect(_asking.nobody_came.bind(_catchup))
@@ -208,6 +212,9 @@ func _take_over(wanted: bool) -> bool:
 	_word_file = handed["word_file"]
 	_mods = handed["mods"]
 	_held = handed["held"]
+	_agreed = handed["agreed"]
+	_agreed_in = handed["agreed_in"]
+	_was_open = handed["was_open"]
 	if _refused:
 		_settle("bad", handed["why"])
 	return true
@@ -404,6 +411,7 @@ func _look_at_list() -> void:
 # What counts is what DefiladeSE really runs. Its F9 menu can switch a mod on or off at any time,
 # and a mod can fail to load. If that changes anything, everybody has to agree again.
 func _look_at_mods() -> void:
+	_remember_agreed()
 	var now := _running()
 	if not _has_begun():
 		_held = {}
@@ -424,6 +432,33 @@ func _look_at_mods() -> void:
 	if _match != "" and _match != "lobby":
 		_forget()
 		_settle("off", "")
+
+# The host can start just as somebody turns on one more mod. Nobody has answered about that one, but it
+# doesn't take back what they said about the others. So whoever has it lets it wait for the next match,
+# as if it had been turned on a moment later.
+func _remember_agreed() -> void:
+	var lobby: int = _asking.line.lobby() if _asking != null else 0
+	if lobby != _agreed_in:
+		_agreed_in = lobby
+		_agreed = {}
+	if lobby == 0:
+		return
+	var state: String = _asking.consent.state()
+	if not _has_begun():
+		_was_open = true
+		if state in ["yes", "none"]:
+			_agreed = _mods
+	elif _was_open:
+		_was_open = false
+		if state != "wait" or _agreed.is_empty():
+			return
+		var kept := {}
+		for id in _mods:
+			if _agreed.has(id) and _agreed[id].get("print") == _mods[id].get("print"):
+				kept[id] = _mods[id]
+		if kept.size() < _mods.size():
+			_mods = kept
+			_tell_mods()
 
 # F9 says that they are on, so without a word nobody would know why they do nothing.
 func _hold(new: Dictionary) -> void:
