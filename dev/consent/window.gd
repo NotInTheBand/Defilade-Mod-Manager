@@ -7,10 +7,12 @@ class Api:                           # what DefiladeSE gives a mod, as far as as
 	var in_match := false
 	var se: Node                     # DefiladeSE itself
 	var warned := []
+	var told := []
 	func resolve_path(name: String) -> String: return (OS.get_user_data_dir() if name.get_extension() == "json" else parts).path_join(name)
 	func is_online_mp() -> bool: return in_match
 	func is_in_match() -> bool: return in_match
 	func log_warn(text: String) -> void: warned.append(text)
+	func notify(text: String, _kind: String, _seconds: float) -> void: told.append(text)
 	func get_se() -> Node: return se
 	func load_script(name: String) -> GDScript:
 		var made := GDScript.new()
@@ -245,6 +247,16 @@ func run() -> void:
 	ok("while the game stands still, nobody is taken for somebody without the manager", not asking.consent.people().any(func(p): return p.id == LATE_ONE and p.way == "chat") and lobby.said.size() == lines_before)
 	asking.free()
 	ok("and taken away when the mod is unloaded", link.data[ME].values().all(func(t): return t == ""))
+
+	var late: Node = api.load_script("asking.gd").new()
+	late.setup(api)
+	late.line.problem = "steam_link.gd: member_data"
+	add_child(late)
+	await wait(0.2)
+	ok("an update of the game broke it: the log says what", api.warned.size() == 1 and "member_data" in api.warned[0])
+	await wait(6.0)
+	ok("and the player hears once what to do", api.told.size() == 1 and "Look for updates" in api.told[0])
+	late.free()
 
 func _process(_seconds: float) -> void:
 	if theirs != null:

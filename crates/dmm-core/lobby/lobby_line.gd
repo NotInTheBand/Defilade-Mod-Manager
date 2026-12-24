@@ -14,6 +14,8 @@ const LINK_NEEDS := ["my_id"]
 const LINK_CALLS := ["member_data", "set_member_data", "lobby_data"]
 const SIGN := "[Mods] "              # what the companion's lines in chat begin with
 
+const AGAIN_MS := 5000               # Steam may take that long to give back what was written
+
 signal heard(id: int, text: String)
 
 var problem := ""                    # what an update of the game took away. Then nothing here does anything
@@ -24,6 +26,7 @@ var _door: Script
 var _quick: Script
 var _defend: Script
 var _hiding := false
+var _written := {}                   # key -> [lobby, text, when]
 
 
 ## Finds the game's lobby. Call it before anything else in a frame, because it can come and go.
@@ -80,6 +83,7 @@ func let_go() -> void:
 ## brings strangers together who should just play, and whoever is still at the password door isn't in.
 func lobby() -> int:
 	if not find() or int(_lb.lobby) == 0 or _link.lobby_data(_lb.lobby, "game") != "defilade" or _is_quick() or not _is_in(me()):
+		_written = {}                # Steam forgets it when somebody leaves
 		return 0
 	return int(_lb.lobby)
 
@@ -116,9 +120,16 @@ func mark_of(id: int, key: String) -> String:
 
 
 func set_mark(key: String, value: String) -> void:
-	# Everybody in the lobby hears of each change, so only real ones are written.
-	if mark_of(me(), key) != value:
-		_link.set_member_data(_lb.lobby, key, value)
+	# Everybody in the lobby hears of each change, so only real ones are written. Reading gives the
+	# old text until Steam has answered, so what was written last counts more than that.
+	var last: Array = _written.get(key, [0, "", 0])
+	var here := int(_lb.lobby)
+	var now := Time.get_ticks_msec()
+	if last[0] == here and last[1] == value and now - last[2] < AGAIN_MS:
+		return
+	if mark_of(me(), key) != value or (last[0] == here and last[1] != value):
+		_written[key] = [here, value, now]
+		_link.set_member_data(here, key, value)
 
 
 func say(text: String) -> void:
