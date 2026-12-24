@@ -5,7 +5,7 @@ Only versions that players could download are listed, newest first. The manager 
 ## 0.6.1
 
 - Turn on a mod while Defilade is running, without a restart: at the main menu, or in a lobby before the match starts. The mods it needs come with it. In a battle, the manager offers to load it once the battle is over. Most mods then count from your next battle.
-- Take a mod out of the running game the same way. The manager tells you if it finds something the mod left behind.
+- Take a mod out of the running game the same way. It puts back some of what a mod forgets to undo, and tells you if it finds something that is left.
 - Add mods you just downloaded while Defilade is running, and update most mods without a restart. A mod that replaces files of the game is updated once Defilade is closed.
 - Choose another preset or paste a list of mods while Defilade is running. You see which mods to get, which you can load right away and which need a restart. Mods you loaded for a list don't slip into your own preset.
 - See which mods are on but couldn't start in the running game, with the reason, and try them again.
