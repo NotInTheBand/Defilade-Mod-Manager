@@ -7,10 +7,11 @@ const NAMES := ["Ana", "Bo", "Cy", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "晴れ"]
 
 var others := {}                     # id -> their consent.gd
 var ground: Button                   # everything of the game under the pop-up
-var agreed := {}                     # what was on the screen at the last press on Agree
+var agreed := []                     # which mods were on the screen at each press on Agree since the last no
 var shut_at := 0.0
 var was_open := false
 var lost_since := 0.0
+var wrong_since := 0.0
 var problems := {}
 var log_of := []
 var presses := 0
@@ -39,8 +40,8 @@ func run() -> void:
 	LOBBY.i = lobby
 	page._yes.pressed.connect(func() -> void:
 		presses += 1
-		agreed = {"people": lobby.members.keys(), "mods": asking.consent.all_mods().map(asking.consent._key)})
-	page._no.pressed.connect(func() -> void: agreed = {})
+		agreed.append(asking.consent.all_mods().map(asking.consent._key)))
+	page._no.pressed.connect(func() -> void: agreed = [])
 	come(ANA)
 	lobby.members[ME] = {"name": "NotInTheBand"}
 	lobby.owner_id = ANA
@@ -159,8 +160,13 @@ func _process(_seconds: float) -> void:
 		shut_at = now()
 	was_open = page.is_open()
 	var c = asking.consent
-	if c.mine() == true and (agreed.is_empty() or not c.all_mods().all(func(m): return c._key(m) in agreed.mods) or not c._people.keys().all(func(p): return p in agreed.people)):
-		bad("a yes that nobody gave")
+	# A change counts from the next look at the lobby.
+	if c.mine() == true and not agreed.any(func(then): return c.all_mods().filter(c._waits).all(func(m): return c._key(m) in then)):
+		wrong_since = now() if wrong_since == 0.0 else wrong_since
+		if now() - wrong_since > 0.4:
+			bad("a yes that nobody gave")
+	else:
+		wrong_since = 0.0
 	if was_open:
 		var pane: Rect2 = page._pane.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, page._pane.size)
 		if not Rect2(Vector2(-1, -1), get_viewport().get_visible_rect().size + Vector2(2, 2)).encloses(pane):

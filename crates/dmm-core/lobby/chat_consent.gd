@@ -191,7 +191,7 @@ func _plan() -> void:
 			for id in ids:
 				_people[id].confirm = false
 				_people[id].confirmed_at = _now
-			_put("confirm", ids, ": yes, noted. Type N to change your mind." if said == "yes"
+			_put("confirm", ids, ": yes, noted, also if others join. Type N to change your mind." if said == "yes"
 				else ": no, noted. These mods stay off, everybody can still play. Type Y to change your mind.")
 			return
 	var unclear := _those(func(p: Dictionary) -> bool: return p.hint)
@@ -235,7 +235,7 @@ func _ask(ids: Array) -> void:
 	# Whoever has read about these mods already gets one line. The others see it too, but it's meant for all of them.
 	var all := ids.size() == _people.size()
 	if ids.all(func(id: int) -> bool: return _people[id].saw == _mods):
-		var again := "nce more, because the players or mods have changed: do you consent to the mods? Type [Y] or [N]."
+		var again := "nce more, because a mod changed or a match ended: do you consent to the mods? Type [Y] or [N]."
 		if all:
 			_put("asked", [], " O" + again, ids)
 		else:
