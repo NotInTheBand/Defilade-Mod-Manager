@@ -117,6 +117,10 @@ func others() -> Array:
 func answer(yes: bool, code: String) -> bool:
 	look()
 	if question == "" or not _covers(code):
+		if not yes and not _mine.is_empty():
+			# The mods changed at that very moment. Whoever says no doesn't want their old yes to count.
+			_mine = []
+			look()
 		return false
 	# What was in the list for a moment counts too, so that nobody is asked again once everybody has it.
 	var seen := {}

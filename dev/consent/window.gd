@@ -7,7 +7,8 @@ class Api:                           # what DefiladeSE gives a mod, as far as as
 	var in_match := false
 	var se: Node                     # DefiladeSE itself
 	var warned := []
-	func resolve_path(name: String) -> String: return parts.path_join(name)
+	func resolve_path(name: String) -> String: return (OS.get_user_data_dir() if name.get_extension() == "json" else parts).path_join(name)
+	func is_online_mp() -> bool: return in_match
 	func is_in_match() -> bool: return in_match
 	func log_warn(text: String) -> void: warned.append(text)
 	func get_se() -> Node: return se

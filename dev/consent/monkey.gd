@@ -15,6 +15,7 @@ var wrong_since := 0.0
 var problems := {}
 var log_of := []
 var presses := 0
+var catchup: Node                    # the real window for missing mods
 
 func now() -> float:
 	return Time.get_ticks_msec() / 1000.0
@@ -38,10 +39,21 @@ func run() -> void:
 		if was_open or now() - shut_at < 0.3:
 			bad("a click went through"))
 	LOBBY.i = lobby
+	api.se = Se.new()
+	api.se._mod_menu = Menu.new()
+	api.se.add_child(api.se._mod_menu)
+	add_child(api.se)
+	catchup = api.load_script("catchup.gd").new()
+	catchup.setup(api, asking)
+	add_child(catchup)
 	page._yes.pressed.connect(func() -> void:
 		presses += 1
-		agreed.append(asking.consent.all_mods().map(asking.consent._key)))
-	page._no.pressed.connect(func() -> void: agreed = [])
+		agreed.append(files(asking.consent.rows())))
+	page._no.pressed.connect(func() -> void:
+		if asking.consent.mine() == true and not page.is_open():
+			bad("a no didn't count")
+		if asking.consent.mine() == false:
+			agreed = [])
 	come(ANA)
 	lobby.members[ME] = {"name": "NotInTheBand"}
 	lobby.owner_id = ANA
@@ -64,6 +76,8 @@ func agree_all() -> void:
 	lobby.state = "open"
 	api.in_match = false
 	asking.aside(false)
+	catchup.close()
+	api.se._mod_menu._is_open = false
 	chat.release_focus()
 	for id in lobby.members.keys():
 		if id != ME and not others.has(id):
@@ -100,11 +114,18 @@ func go(id: int) -> void:
 	link.data.erase(id)
 	others.erase(id)
 
+func files(rows: Array) -> Array:
+	var out := []
+	for row in rows:
+		for v in row.versions:
+			out.append(row.id + v.print)
+	return out
+
 func some() -> Array:
 	return range([1, 1, 2, 3, 30].pick_random()).map(func(n): return mod("m%d" % (n + randi() % 3 * 100), "Mod with a name %d" % n, "1", ["host", "visual", "everyone", "", "never"].pick_random(), randi() % 3))
 
 func step() -> void:
-	var what := randi() % 22
+	var what := randi() % 27
 	log_of.append(str(what) + ("*" if page.is_open() else ""))
 	match what:
 		0:
@@ -141,6 +162,23 @@ func step() -> void:
 		20:
 			var place := Vector2(randf() * 1200, randf() * 700)
 			click_at(place)
+		22: OS.delay_msec([50, 400].pick_random())
+		23: api.se._mod_menu._is_open = randi() % 3 == 0
+		24:
+			press(KEY_ESCAPE, true)      # let go somewhere else
+		25:
+			for b in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_A]:
+				var e := InputEventJoypadButton.new()
+				e.button_index = b
+				e.pressed = true
+				Input.parse_input_event(e)
+				Input.flush_buffered_events()
+		26:
+			if page._catch_up.is_visible_in_tree():
+				await tap(page._catch_up)
+				await wait(0.3)
+				if catchup.is_open() and randi() % 2 == 0:
+					key(KEY_ESCAPE)
 		21:
 			for c in others.values():
 				c.answer(randi() % 4 > 0, c.question)
@@ -161,7 +199,7 @@ func _process(_seconds: float) -> void:
 	was_open = page.is_open()
 	var c = asking.consent
 	# A change counts from the next look at the lobby.
-	if c.mine() == true and not agreed.any(func(then): return c.all_mods().filter(c._waits).all(func(m): return c._key(m) in then)):
+	if c.mine() == true and not agreed.any(func(then): return files(c.rows().filter(c.depends)).all(func(f): return f in then)):
 		wrong_since = now() if wrong_since == 0.0 else wrong_since
 		if now() - wrong_since > 0.4:
 			bad("a yes that nobody gave")
@@ -174,9 +212,13 @@ func _process(_seconds: float) -> void:
 			if now() - lost_since > 0.2:
 				bad("not all of it in the window")
 			return
-	elif c.question != "" and lobby.state == "open" and not api.in_match and not asking._aside and not page._chip.visible:
+	elif c.question != "" and lobby.state == "open" and not api.in_match and not asking._aside and not catchup.is_open() and not page._chip.visible:
 		lost_since = now() if lost_since == 0.0 else lost_since
 		if now() - lost_since > 0.5:
 			bad("no way to answer")
 		return
 	lost_since = 0.0
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.keycode != KEY_F9 and page != null and page.is_open() and not api.se._mod_menu._is_open:
+		bad("a key went through")
