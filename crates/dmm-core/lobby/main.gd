@@ -48,7 +48,7 @@ const SOLO_SPLIT := "res://scripts/core/solo_split.gd"
 const NEEDS := {
 	NET: ["session", "role"],
 	LOBBY: ["i"],
-	MP_SPLIT: ["i", "child", "owner_joining", "nonce"],
+	MP_SPLIT: ["i", "child", "owner_joining", "nonce", "child_pid"],
 	SOLO_SPLIT: ["i", "is_child", "nonce"],
 }
 const SESSION_NEEDS := ["bind_ip", "clients", "stage", "_address", "_peer"]
@@ -59,7 +59,11 @@ const CLIENT := 2
 const DIRECT := "it looks at the connection itself"
 const NO_WAY := "Players can only be asked in a normal lobby, or between two copies of Defilade on one PC."
 const FOR_HOST := "Waiting for the host."
+# Two reasons that aren't "it stays off": the battle runs them, there or on another player's PC.
 const ELSEWHERE := "it runs in the battle's own process"
+const AT_HOST := "it runs on the host's PC"
+## How long a pause has to last before anybody is told. Somebody whose game crashed is often back in a blink.
+const PAUSE_MS := 1500
 
 var _api
 var _se: Node
@@ -94,6 +98,13 @@ var _match := ""
 var _refused := false
 # In a match from a lobby: everybody had agreed to this one.
 var _was_good := false
+# How many were in the lobby then, who, and which mods. Only what was on then may be on later in the same match.
+var _room := 0
+var _agreed := {}
+var _first = null
+var _frozen := []
+var _paused := ""
+var _role := OFF
 var _seen_players := ""
 var _waiting_since := 0
 var _next_tick := 0
@@ -190,14 +201,17 @@ func is_online_mp() -> bool:
 
 ## Whether this mod hears "not online" right now. Mods ask in every frame, so this is short.
 func allows(id: String) -> bool:
-	if _on.is_empty() or not _on.has(id):
-		return false
 	# Once a frame, look whether it is still the match everybody agreed to. Somebody may just
 	# have come in.
 	if OS.get_thread_caller_id() == OS.get_main_thread_id() and Engine.get_process_frames() != _checked_frame:
 		_checked_frame = Engine.get_process_frames()
+		# A match has just begun or ended. Without this, a mod would hear "online" for the first
+		# moment of a match, and some ask only then.
+		if _value(NET, "role") != _role and _broken == "":
+			_look(Time.get_ticks_msec())
+			_checked_frame = Engine.get_process_frames()
 		_good_now = _judged != "" and _shape() == _judged
-	return _good_now
+	return _good_now and _on.has(id)
 
 
 # ---- The match, as the game sees it. Nothing here changes anything. ----
@@ -228,16 +242,22 @@ func _value(path: String, name_of: String) -> Variant:
 static func _alive(x) -> bool:
 	return x is Object and is_instance_valid(x)
 
-# "" with no match. Between copies on this PC "host" or "guest". From a lobby "window" (the host's,
+# "" with no match, also while the lobby is open again and the joined players are still connected
+# to the host of the last one. Between copies on this PC "host" or "guest". From a lobby "window" (the host's,
 # whether or not the battle runs in it) or "joined", and "battle" for the process of its own.
 # "far" in any other match.
 func _where() -> String:
 	var role = _value(NET, "role")
 	var session = _value(NET, "session")
-	if not role is int or role == OFF or not _alive(session):
+	if not role is int or not _alive(session):
 		return ""
-	if _value(SOLO_SPLIT, "is_child") == true or _value(MP_SPLIT, "child") == true:
-		return "battle" if role == HOST and _value(MP_SPLIT, "child") == true and session.get("clients") is Dictionary else "far"
+	# Before anybody can connect, the map is built and the first units come. Mods are asked for that already.
+	if _value(MP_SPLIT, "child") == true:
+		return "battle" if role != CLIENT and session.get("clients") is Dictionary else "far"
+	if role == OFF:
+		return "window" if _builds() else ""
+	if _value(SOLO_SPLIT, "is_child") == true:
+		return "far"
 	var solo = _value(SOLO_SPLIT, "i")
 	if _alive(solo) and solo.has_method("joined") and solo.call("joined") == true:
 		return ""
@@ -249,6 +269,8 @@ func _where() -> String:
 	if lobby.get("lobby") != 0:
 		if _asking == null or _asking.line.lobby() == 0:
 			return "far"
+		if _asking.line.phase() == "open":
+			return ""
 		# Not the lobby's owner: the game may run the match on another player's PC.
 		var leads: bool = _asking.line.host() == _asking.line.me()
 		if role == HOST:
@@ -267,10 +289,19 @@ func _where() -> String:
 		return "host" if session.get("bind_ip") == HERE and session.get("clients") is Dictionary else "far"
 	return "guest" if role == CLIENT and session.get("_address") == HERE else "far"
 
-# Whether this window's online battle runs in a process of its own.
+# Whether this PC is about to run the match of its lobby and has nobody connected yet.
+func _builds() -> bool:
+	var lobby = _value(LOBBY, "i")
+	if not _alive(lobby) or not lobby.get("lobby") is int or lobby.get("lobby") == 0:
+		return false
+	if _asking == null or _asking.line.lobby() == 0 or _asking.line.host() != _asking.line.me():
+		return false
+	return _asking.line.phase() == "starting" or (_asking.line.phase() != "open" and _runs_elsewhere())
+
+# Whether this window's online battle runs in a process of its own, or that one is just starting.
 func _runs_elsewhere() -> bool:
 	var split = _value(MP_SPLIT, "i")
-	return _value(MP_SPLIT, "owner_joining") == true or (_alive(split) and split.get("active") != false)
+	return _value(MP_SPLIT, "owner_joining") == true or (_alive(split) and (split.get("active") != false or (split.get("child_pid") is int and split.get("child_pid") > 0)))
 
 func _players() -> Array:
 	var out := []
@@ -289,9 +320,10 @@ func _shape() -> String:
 			return "guest %d" % _own_number()
 		"window", "joined":
 			# Whoever has a connection but isn't among those who were asked counts as somebody new.
-			var asked: int = _asking.line.people().size()
+			# The connection of somebody whose game crashed can outlast their place in the lobby.
+			var asked: int = maxi(_asking.line.people().size(), _room)
 			var extra: bool = _value(NET, "role") == HOST and _players().size() >= asked
-			return "%s %d %s %s" % [where, _asking.line.lobby(), _asking.consent.state(), extra]
+			return "%s %d %s %s %s" % [where, _asking.line.lobby(), _asking.consent.state(), _newcomers().size(), extra]
 		"battle":
 			# The window is one of the players here.
 			return "battle %s" % (_players().size() <= int(_word.get("people", 0)))
@@ -310,7 +342,11 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if now < _next_tick or _broken != "":
 		return
+	_look(now)
+
+func _look(now: int) -> void:
 	_next_tick = now + TICK_MS
+	_role = _value(NET, "role") if _value(NET, "role") is int else OFF
 	if now >= _next_list:
 		_next_list = now + LIST_MS
 		_look_at_list()
@@ -358,6 +394,11 @@ func _forget() -> void:
 	_match = ""
 	_refused = false
 	_was_good = false
+	_room = 0
+	_agreed = {}
+	_first = null
+	_frozen = []
+	_paused = ""
 	_seen_players = ""
 
 func _as_host(now: int) -> void:
@@ -419,25 +460,23 @@ func _in_lobby(now: int) -> void:
 	if not _refused:
 		var shape := _shape()
 		var others: Array = consent.others()
-		var verdict := {"said": "off", "why": "There is nothing to ask."}
-		if consent.state() != "none":
-			verdict = {"said": "wait", "why": "Somebody came in who wasn't asked." if _was_good else "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _mods, others)
-			if shape.ends_with("true"):
-				verdict = {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
-			if verdict["said"] == "good" and others.any(func(o): return o["number"] != _asking.line.host() and _asking.line.mark_of(o["number"], OUTCOME) == "bad"):
-				verdict = {"said": "bad", "why": "They stay off in another player's game."}
-			if not leads and verdict["said"] == "good":
-				verdict = _as_host_says(others, verdict)
+		var verdict := _verdict(shape, others, leads)
 		# The host decides within that time after it is in the match, which can be much later than here.
 		if verdict["said"] != "wait" or verdict["why"] == FOR_HOST:
 			_waiting_since = now
 		match verdict["said"]:
 			"good":
-				_judged = shape
+				if not _was_good:
+					_first = verdict["on"].duplicate()
 				_was_good = true
+				_room = maxi(_room, _asking.line.people().size())
+				for one in _asking.line.people():
+					_agreed[int(one["id"])] = true
+				_judged = _shape()
+				_stay_off(verdict, leads)
 				# Mods for the host run where the battle runs.
 				if not leads:
-					_keep_out(verdict, "only runs at the host")
+					_keep_out(verdict, AT_HOST)
 				elif _runs_elsewhere():
 					_keep_out(verdict, ELSEWHERE)
 				_settle("good", "", verdict["on"], verdict["off"])
@@ -445,13 +484,67 @@ func _in_lobby(now: int) -> void:
 				_settle("off", verdict["why"])
 			"wait" when now - _waiting_since < PATIENCE_MS:
 				_settle("wait", verdict["why"])
+				if _was_good and _paused == "" and now - _waiting_since >= PAUSE_MS:
+					_paused = verdict["why"]
+					_tell("Single player mods are paused. %s They come back on if that player leaves soon." % _paused)
 			_:
 				# For the rest of this match, so that mods don't come and go in a battle.
 				_refused = true
 				_settle("bad", verdict["why"])
-	_say_outcome(_state)
+	_say_outcome(_state + (JSON.stringify(_frozen) if _state == "good" and not _frozen.is_empty() else ""))
 	if leads and _runs_elsewhere():
 		_hand_over(now)
+
+func _verdict(shape: String, others: Array, leads: bool) -> Dictionary:
+	var consent = _asking.consent
+	var new := _newcomers()
+	if not new.is_empty() and (consent.state() == "none" or consent.mine() == null):
+		return {"said": "wait", "why": "%s came in and wasn't asked." % ", ".join(new)}
+	if shape.ends_with("true"):
+		return {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
+	var verdict := {}
+	if consent.state() == "none":
+		if not _was_good:
+			return {"said": "off", "why": "There is nothing to ask."}
+		# Only people who agreed are left, perhaps just this one.
+		verdict = {"said": "good", "why": "", "on": _first.duplicate(), "off": {}, "at_host": _first.keys().filter(func(id): return kind_for_all(id, _mods[id], others) == "host")}
+	elif consent.mine() == null:
+		return {"said": "wait", "why": "You haven't answered, or the players or mods changed after you did."}
+	else:
+		verdict = judge(consent.mine(), _mods, others)
+	if verdict["said"] == "good" and others.any(func(o): return o["number"] != _asking.line.host() and _asking.line.mark_of(o["number"], OUTCOME) == "bad"):
+		verdict = {"said": "bad", "why": "They stay off in another player's game."}
+	if not leads and verdict["said"] == "good":
+		verdict = _as_host_says(others, verdict)
+	return verdict
+
+# Names of those who came into the lobby after it was found good.
+func _newcomers() -> Array:
+	if not _was_good:
+		return []
+	return _asking.line.people().filter(func(p): return not _agreed.has(int(p["id"]))).map(func(p): return _asking.consent.plain(p["name"], 32))
+
+# Somebody who leaves can make a mod possible that wasn't until then. In the middle of a battle it
+# stays off, and it has to do so for everybody, also for somebody who comes back and knows only
+# what is so now. So the host names those beside its "good".
+func _stay_off(verdict: Dictionary, leads: bool) -> void:
+	var off := {}
+	for id in verdict["on"]:
+		if not _first.has(id):
+			off[id] = true
+	if leads:
+		_frozen = off.keys()
+	else:
+		for id in _frozen_at_host():
+			off[id] = true
+	for id in off:
+		if verdict["on"].erase(id):
+			verdict["off"][id] = "it was off when the match began"
+
+func _frozen_at_host() -> Array:
+	var json := JSON.new()
+	var text: String = _asking.line.mark_of(_asking.line.host(), OUTCOME).trim_prefix("good")
+	return json.data if text.length() < 8000 and text.begins_with("[") and json.parse(text) == OK and json.data is Array else []
 
 func _keep_out(verdict: Dictionary, why: String) -> void:
 	for id in verdict["on"].keys():
@@ -464,7 +557,7 @@ func _as_host_says(others: Array, verdict: Dictionary) -> Dictionary:
 	var host: int = _asking.line.host()
 	if not others.any(func(o): return o["number"] == host and o["mods"] is Dictionary):
 		return {"said": "bad", "why": "The match runs on the PC of a player who doesn't have \"Allow Multiplayer Mods\" on."}
-	match _asking.line.mark_of(host, OUTCOME):
+	match _asking.line.mark_of(host, OUTCOME).get_slice("[", 0):
 		"good":
 			return verdict
 		"bad":
@@ -485,7 +578,7 @@ func _hand_over(now: int) -> void:
 	var file := word_file(str(split.get("nonce"))) if _alive(split) else ""
 	if file == "":
 		return
-	var word := {"format": FORMAT, "state": _state, "why": _why, "people": _asking.line.people().size(), "on": _on.keys()}
+	var word := {"format": FORMAT, "state": _state, "why": _why, "people": maxi(_asking.line.people().size(), _room), "on": _on.keys()}
 	if _state == "good":
 		for id in _left_out:
 			if _left_out[id] == ELSEWHERE:
@@ -630,20 +723,42 @@ func _settle(state: String, why: String, on := {}, off := {}) -> void:
 	if state != "good":
 		_judged = ""
 	_write_state()
+	if state == "off":
+		_told = ""
 	if state in ["off", "wait"]:
-		if state == "off":
-			_told = ""
 		return
 	var text := ""
 	if state == "bad":
 		text = "Single player mods stay off in this match. " + why
-	elif on.is_empty():
-		text = "Everyone agreed, but no single player mod can run in this match."
 	else:
-		text = "Single player mods on in this match: %s." % _names(on)
-	if state == "good":
+		# Those that run in the battle are on, too.
+		var here := on.duplicate()
 		for id in off:
-			text += " %s stays off: %s." % [_name_of(id), off[id]]
+			if off[id] == ELSEWHERE:
+				here[id] = true
+		if not here.is_empty():
+			text = ("Single player mods are on again: %s." if _paused != "" else "Single player mods on in this match: %s.") % _names(here)
+		elif AT_HOST in off.values() or _host_runs():
+			text = "Everyone agreed. The single player mods of this match run on the host's PC."
+		else:
+			text = "Everyone agreed, but no single player mod can run in this match."
+		for id in off:
+			if off[id] not in [ELSEWHERE, AT_HOST]:
+				text += " %s stays off: %s." % [_name_of(id), off[id]]
+		_paused = ""
+	_tell(text)
+
+# Whether the player who runs the battle has something on that runs only there.
+func _host_runs() -> bool:
+	if _asking == null or _where() != "joined":
+		return false
+	var others: Array = _asking.consent.others()
+	for other in others:
+		if other["number"] == _asking.line.host() and other["mods"] is Dictionary:
+			return other["mods"].values().any(func(m): return asks(m) and kind_for_all(m["id"], m, others) == "host")
+	return false
+
+func _tell(text: String) -> void:
 	if text != _told:
 		_told = text
 		_say(text)
