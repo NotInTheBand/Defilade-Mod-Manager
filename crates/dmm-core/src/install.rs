@@ -89,6 +89,21 @@ pub(crate) fn look<T>(
     then(&contents(game, &staging.0, Some(&staging.0))?)
 }
 
+/// Id and version of the mods in an archive. Quick, because nothing but their `mod.json` is
+/// unpacked.
+pub(crate) fn names_in(game: &Game, archive: &Path) -> Result<Vec<(String, String)>> {
+    const MAX: u64 = 16 * 1024 * 1024;
+    let staging = Staging::new(game)?;
+    let wanted = |path: &Path| path.file_name().is_some_and(|n| n == "mod.json");
+    unpack_some(archive, &staging.0, &wanted, MAX)?;
+    let found = contents(game, &staging.0, Some(&staging.0))?;
+    Ok(found
+        .mods
+        .into_iter()
+        .map(|(_, m)| (m.id, m.version))
+        .collect())
+}
+
 /// The same, with every file unpacked, for comparing them.
 pub(crate) fn look_at_all<T>(
     game: &Game,

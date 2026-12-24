@@ -27,11 +27,11 @@ use dmm_core::{
     order::{self, Key},
     pack::{self, Packed},
     pages,
-    presets::{self, Presets},
+    presets::{self, KeptList, Presets},
     removed::{self, Place, Removed},
     report::{self, LastGame},
     saves::{self, Saves},
-    scan::{self, Candidate, Download, Scan},
+    scan::{self, Candidate, Download, InDownloads, Scan, Wanted},
     scenarios::{self, Scenario, Seen, Wish},
     session::{self, News},
     settings::{self, Setting, Switch},
@@ -41,7 +41,7 @@ use dmm_core::{
     Result,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -637,13 +637,40 @@ fn new_downloads(app: AppHandle, busy: State<Busy>) -> Result<Vec<Download>> {
     };
     change_or_add(&app, &busy, |game, running| {
         let mut found = scan::downloads(game, &dir);
-        // The game may be using the installed copy of any other.
-        found.retain(|d| !running || d.found.state == scan::State::New);
+        // The game may be using an installed copy that is on.
+        let mods = if running { mods::list(game) } else { vec![] };
+        let used =
+            |id: &str| (mods.iter()).any(|m| m.active_folder && m.id.eq_ignore_ascii_case(id));
+        found.retain(|d| !used(&d.found.id));
         for d in &mut found {
             d.found.trusted = is_trusted(&d.found, &trusted);
         }
         Ok(found)
     })
+}
+
+/// Which mods of a list wait in the downloads folder. Installs nothing. `seen` is the mark of the
+/// answer before, so that nothing is looked at twice.
+#[tauri::command(async)]
+fn listed_downloads(
+    app: AppHandle,
+    busy: State<Busy>,
+    wanted: Vec<Wanted>,
+    seen: String,
+) -> Result<InDownloads> {
+    let dir = dirs::download_dir().ok_or("There is no downloads folder")?;
+    change_or_add(&app, &busy, |game, _| {
+        Ok(scan::arrived(game, &dir, &wanted, &seen))
+    })
+}
+
+/// Which pages of a pasted list are closed. Asks Nexus Mods, so not if the player turned that off.
+#[tauri::command(async)]
+fn closed_pages(app: AppHandle, pages: Vec<u32>) -> Result<HashMap<u32, Trouble>> {
+    if !read_settings(&app).check_updates {
+        return Ok(HashMap::new());
+    }
+    nexus::closed(&pages, env!("CARGO_PKG_VERSION"))
 }
 
 #[tauri::command(async)]
@@ -1377,15 +1404,16 @@ fn preset_keep_list(
     busy: State<Busy>,
     text: String,
     name: String,
-) -> Result<String> {
+    instead: Option<String>,
+) -> Result<KeptList> {
     let list = share::read(&text)?;
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
-    let mut kept = String::new();
+    let mut kept = None;
     change_presets(&app, &game(&app)?, |p, _| {
-        kept = p.keep_list(&name, list)?;
+        kept = Some(p.keep_list(&name, list, instead.as_deref())?);
         Ok(())
     })?;
-    Ok(kept)
+    kept.ok_or_else(|| "Could not keep the list".into())
 }
 
 /// Takes a mod that isn't installed out of the current preset.
@@ -1531,10 +1559,13 @@ fn start_game(
             if read_settings_in(config_dir).multiplayer_mods {
                 dmm_core::lobby::prepare(game)?;
             }
-            let link = link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}"));
-            tauri_plugin_opener::open_url(link, None::<&str>).map_err(|e| e.to_string())
+            open_link(link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}")))
         },
     )
+}
+
+fn open_link(link: String) -> Result<()> {
+    tauri_plugin_opener::open_url(link, None::<&str>).map_err(|e| e.to_string())
 }
 
 fn show_splash(app: &AppHandle, game: Game) {
@@ -1580,9 +1611,13 @@ fn scenario_wish(app: AppHandle, busy: State<Busy>, wish: Wish) -> Result<()> {
 /// Opens a page for Defilade on Nexus Mods. The number may come from a stranger's lobby, so it
 /// can be the wrong mod, but never another website.
 #[tauri::command(async)]
-fn open_need_page(app: AppHandle, page: u32) -> Result<()> {
+fn open_need_page(app: AppHandle, page: u32, files: Option<bool>) -> Result<()> {
+    let url = match files {
+        Some(true) => nexus::files(page),
+        _ => nexus::page(page),
+    };
     app.opener()
-        .open_url(nexus::page(page), None::<&str>)
+        .open_url(url, None::<&str>)
         .map_err(|e| e.to_string())
 }
 
@@ -1863,6 +1898,8 @@ fn main() {
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_return,
             #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_forget,
+            #[cfg(feature = "lobby-mods")]
             lobby::mod_marks,
             changelog,
             open_mod_page,
@@ -1905,6 +1942,8 @@ fn main() {
             lobby_list,
             scenario_wish,
             open_need_page,
+            listed_downloads,
+            closed_pages,
             snapshot_list,
             snapshot_ask,
             snapshot_delete,

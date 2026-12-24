@@ -26,6 +26,8 @@ pub(crate) const RECORD: &str = "dmm-source.json";
 const PAGE: &str = "https://www.nexusmods.com/defilade/mods/";
 /// Mods asked about in one request.
 const AT_ONCE: usize = 10;
+/// Far more than anybody downloads by hand for one lobby.
+const MOST_PAGES: usize = 100;
 /// Requests on top, for finding the mods that Nexus can't answer for.
 const EXTRA: usize = 40;
 
@@ -187,6 +189,21 @@ pub fn check(game: &Game, app_version: &str) -> Result<Vec<Found>> {
         Some(Found { key, details })
     });
     Ok(found.collect())
+}
+
+/// Which of these pages can't be downloaded from any more, and why. For mods on a pasted list, so
+/// that nobody looks for a page that is closed.
+pub fn closed(ids: &[u32], app_version: &str) -> Result<HashMap<u32, Trouble>> {
+    let ids: BTreeSet<u32> = ids.iter().copied().filter(|id| *id > 0).collect();
+    let ids: Vec<u32> = ids.into_iter().take(MOST_PAGES).collect();
+    let pages = look_up(&ids, |query| ask(query, app_version))?;
+    Ok(closed_of(&pages))
+}
+
+fn closed_of(pages: &Pages) -> HashMap<u32, Trouble> {
+    let why =
+        |(id, (_, status, _)): (&u32, &(_, String, _))| Some((*id, Trouble::of(status, None)?));
+    pages.iter().filter_map(why).collect()
 }
 
 /// Author, status and files of each page.
@@ -484,5 +501,22 @@ mod tests {
             file("Mod V1.1", "MAIN", 2, 2),
         ];
         assert!(judge("A", "published", &both, 1).unwrap().update.is_some());
+    }
+
+    #[test]
+    fn tells_which_pages_of_a_list_are_closed() {
+        let pages = [
+            (1, "published"),
+            (2, "wastebinned"),
+            (3, "removed"),
+            (4, ""),
+            (5, "under_moderation"),
+        ];
+        let pages = pages.map(|(id, status)| (id, (String::new(), status.into(), vec![])));
+        let closed = closed_of(&Pages::from(pages));
+        assert_eq!(closed.len(), 3);
+        assert_eq!(closed[&2], Trouble::Staff);
+        assert_eq!(closed[&3], Trouble::Gone);
+        assert_eq!(closed[&5], Trouble::Review);
     }
 }
