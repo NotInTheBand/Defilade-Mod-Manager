@@ -873,3 +873,10 @@ func test_careful_people() -> void:
 		line(BOB, t)
 		wait(8)
 		check(ours()[-1].begins_with("[Mods] Bob: [Y]"), "%s: %s" % [t, ours()[-1]])
+
+
+func test_yes_about_something_else() -> void:
+	for t in ["y do you do that", "you sure", "you ok", "i am fine", "all ok", "sure is", "yes thats me", "yes i have it", "yes my man", "yes it is", "y is that", "y me", "give me y"]:
+		check(chat.read(t).says == "yes?", "%s: %s" % [t, chat.read(t).says])
+	for t in ["yes i do", "yes i would", "yes to all", "yes thank you", "i will allow it", "im fine with that", "yes for me", "yes i want", "yes you can use the mods", "i agree to that", "sure by me"]:
+		check(chat.read(t).says == "yes", "%s: %s" % [t, chat.read(t).says])

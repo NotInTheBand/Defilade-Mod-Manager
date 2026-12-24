@@ -104,6 +104,9 @@ const WORRIED := ["is", "are", "wil", "can", "do", "does", "could", "would", "ge
 const WHAT_LINES := ["what does it do", "what do they do", "what does this do", "what do these do", "which ones", "which one", "what ones", "list", "show me", "how does this work", "how does it work", "tell me more", "more info", "consent to what", "agree to what", "yes to what", "to what"]
 # Whoever is tired of us. Then nobody reminds them, and nothing counts as an answer.
 const ENOUGH := ["stop", "stop it", "stop spamming", "stop spam", "stop asking", "shut up", "shut up bot", "stfu", "leave me alone", "fk off", "fuck off", "piss off", "go away", "bot stop", "enough"]
+# With these a yes may be about something else: "yes thats me", "you sure", "y do you do that". Not if the line names the
+# mods or says "agree", and not in "im fine with it".
+const ELSEWHERE := ["you", "my", "give", "have", "are", "is", "am", "that", "thats", "this", "these", "those", "them", "it", "its", "any", "of", "can", "may", "use"]
 const NEITHER := ["not sure", "no sure", "no idea"]
 # Mostly a yes, a slip of the finger, or a key of another keyboard. Never an answer, but worth asking back.
 const PERHAPS := "maybe,yes1,good,cool,alright,aight,bet,gladly,deal,roger,np,idc,idm,whatever,yse,ys,yed,yers,yesh,yeas,yex,yws,yrs,ues,tes,eys,mo,bo,ni,nk,on," \
@@ -827,6 +830,10 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 	# "im fine" and "thats ok" are also what somebody says who'd rather not.
 	if words[0] in ASKING or (yes and words[0] in ["im", "its", "it", "thats", "that"] and not "with" in words and not about):
 		return unclear
+	if yes and not about and not "with" in words and not words.any(func(w: String) -> bool: return w != "y" and _words.sure.has(w) or w in ["alow", "alowed"]):
+		var elsewhere := words.any(func(w: String) -> bool: return w in ELSEWHERE) and not (words.has("thank") and words.count("you") == 1)
+		if elsewhere or words[0] == "al" or whole == "y me":
+			return unclear
 	return "no" if no else "yes"
 
 
