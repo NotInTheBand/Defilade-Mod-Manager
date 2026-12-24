@@ -96,7 +96,7 @@ question covers what is there now: same round and no other mods. For one's own a
     asking.consent.state()            # "none" no question, "wait", "yes" everybody agreed, "no"
     asking.consent.mine()             # true, false, null: what this player said
     asking.consent.others()           # [{number, name, agree, mods}]. `number` is the Steam number
-    asking.consent.missing()          # mods of kind everyone or "" that others have and this PC doesn't, or has with other files
+    asking.consent.missing()          # mods of kind everyone or "" that others have and this PC doesn't, or has with other files, and those of kind host that it lacks if it runs the match
 
 `others()` has `agree` as true, false or null for no answer, and `mods` as `id -> mod`, or null for people without the companion.
 

@@ -227,7 +227,9 @@ func _find_missing() -> Array:
 	var out := {}
 	for id in _owner_first():
 		for m in _people[id].mods if _people[id].mods != null else []:
-			if id != line.me() and m.kind in ["everyone", ""] and (m.asks == 0 or depends(m)) and here.get(m.id) != m.print and not out.has(m.id):
+			# What runs at the host is only missing if this PC runs the match.
+			var needed: bool = m.kind in ["everyone", ""] or m.kind == "host" and _host == line.me() and not here.has(m.id)
+			if id != line.me() and needed and (m.asks == 0 or depends(m)) and here.get(m.id) != m.print and not out.has(m.id):
 				out[m.id] = m
 	return out.values().filter(func(m): return not _somebody_has_ours(m.id, here.get(m.id, "")))
 
@@ -412,7 +414,7 @@ func _look_at_people() -> void:
 # With 20 people and their mods, working all of it out takes some milliseconds. That would be felt
 # in a match if it was done in every look.
 func _notice_changes() -> void:
-	var now := [line.owner(), _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw])]
+	var now := [line.owner(), _host, _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw])]
 	if now != _last_look:
 		_last_look = now
 		_worked_out = {}

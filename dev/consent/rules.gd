@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 94
+const ALL := 96
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -362,6 +362,12 @@ func what_is_missing() -> void:
 	var of := func(id): return pcs[id].missing().map(func(m): return m.id)
 	ok("what everybody needs is missing", of.call(3) == ["maps", "untold", "own"])
 	ok("the owner's files come first", pcs[9].missing()[0].print == mod("maps").print and of.call(5) == ["own"])
+	steam.host = 9
+	run(1)
+	ok("whose PC runs the match needs what runs there, too", of.call(9) == ["maps", "tanks", "untold"] and of.call(3) == ["maps", "untold", "own"])
+	steam.erase("host")
+	run(1)
+	ok("and nobody else does", of.call(9) == ["maps", "untold"])
 	ok("each mod once, with both versions", pcs[3].rows().size() == 4 and pcs[3].rows()[0].versions.size() == 2)
 
 func many_mods() -> void:
