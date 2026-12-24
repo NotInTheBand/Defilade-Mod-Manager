@@ -81,6 +81,23 @@ const tries = {
     await made(listOf("Lobby of Ann", SIGHT, NIGHT), async () => {});
     t.is(await lobbies(), "Lobby of Ann,Lobby of Ann (2)");
   },
+  "a mod of the list needs one that isn't on it": async (t) => {
+    await t.page.evaluate(() => { mods.find((m) => m.id === "night").needs = ["lamps"]; return refresh(); });
+    await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT.with(2, "0.4.0")));
+    await t.use();
+    await t.has("#missing-list", "Night Battles needs it, and it isn't on the list");
+    await t.has("#missing-next", "Search Nexus Mods");
+    await t.hidden("#missing-on");
+    await t.has("#missing-list", "Needs lamps");
+    await t.picture("needed");
+    await t.arrive("lamps@1.0");
+    await t.click("#missing-found");
+    await t.confirmReview();
+    await t.has("#missing-on", "Load 2 mods");
+    await t.click("#missing-on");
+    await t.has("#missing-note", "Loaded lamps and Night Battles");
+    await t.hasNot("#missing-about", "lamps");
+  },
   "only the Enter key": async (t) => {
     const enter = async () => { await t.page.waitForTimeout(500); await t.page.keyboard.press("Enter"); };
     const at = (id) => t.page.waitForFunction((id) => document.activeElement?.id === id && !document.body.inert, id, { timeout: 6000 });

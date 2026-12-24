@@ -21,6 +21,23 @@ const toGet = () => getting.list.filter((i) => !copyOf(i));
 const canGet = () => toGet().filter((i) => !getting.closed.has(i.page));
 const toTurnOn = () => canTurnOn(getting.list.map(copyOf).filter(Boolean));
 
+// What a mod of the list can't load without comes along, also if the list doesn't have it. Whoever
+// made the list may have taken it out, or have a version of the mod that didn't need it.
+function addNeeded() {
+  const listed = getting.list.filter((i) => !i.by);
+  const before = getting.list.filter((i) => i.by);
+  const more = [];
+  for (const mod of listed.map(copyOf).filter(Boolean))
+    for (const id of mod.needs) {
+      if ([...listed, ...more].some((i) => i.id === id)) continue;
+      const had = before.find((i) => i.id === id);
+      if (had || !copyOf({ id })) more.push(had ?? { id, name: nameOf(id), version: "", page: null, by: mod.name });
+    }
+  if (more.length === before.length && more.every((i) => before.includes(i))) return;
+  getting.list = [...listed, ...more];
+  getting.shown = [...more.filter((i) => !getting.shown.includes(i)), ...getting.shown.filter((i) => getting.list.includes(i))];
+}
+
 function getMissing(title, list, preset = "", made = false, unnamed = 0) {
   closeMenus();
   const before = getting;
@@ -84,9 +101,11 @@ const isChosen = (item) => Boolean(copyOf(item) && queued(copyOf(item))?.items);
 const atClose = () => otherOn().filter((i) => isChosen(i) && queued(copyOf(i)).closed);
 // Those that only a closed game lets go.
 const toSwapClosed = () => otherOn().filter((i) => !isChosen(i) && (!canSwap() || held.has(i.id)));
+// What has to be added before this mod can load.
+const lacksFor = (mod) => mod.needs.filter((id) => !copyOf({ id }));
 const toLoad = () => {
   if (view.live_problem) return [];
-  const off = getting.list.filter((i) => copyOf(i) && !copyOf(i).enabled);
+  const off = getting.list.filter((i) => copyOf(i) && !copyOf(i).enabled && !lacksFor(copyOf(i)).length);
   const right = off.filter((i) => !isOther(i, copyOf(i)));
   // Another version doesn't count for the others, but whoever wants it can have it.
   return (right.length ? right : off).map(copyOf);
@@ -96,7 +115,8 @@ const loadsOther = () => toLoad().some((m) => getting.list.some((i) => i.id === 
 const toRestart = () => getting.list.filter((i) => copyOf(i)
   && (copyOf(i).enabled ? view.partly.includes(i.id) : view.live_problem));
 // Nobody can say that of a list with something missing.
-const notListed = () => (getting.unnamed ? [] : view.mods).filter((m) => m.enabled && !getting.list.some((i) => i.id === m.id));
+const notListed = () => (getting.unnamed ? [] : view.mods).filter((m) => m.enabled
+  && !getting.list.some((i) => i.id === m.id || copyOf(i)?.needs.includes(m.id)));
 
 function showMissing() {
   drawMissing();
@@ -185,7 +205,7 @@ function missingRow(item) {
   const mod = copyOf(item);
   if (mod) return hereRow(item, mod);
   const file = waitingFor(item);
-  const about = [item.version, !item.page && "no link known", CLOSED[getting.closed.get(item.page)],
+  const about = [item.version, item.by ? `${item.by} needs it, and it isn't on the list` : !item.page && "no link known", CLOSED[getting.closed.get(item.page)],
     file ? (item.version && plainVersion(file.version) !== plainVersion(item.version) ? `${file.version || "another version"} is downloaded` : "downloaded")
       : getting.opened.has(item.id) && "page opened"].filter(Boolean).join(", ");
   return el("li", "", icon(getting.closed.has(item.page) ? "warn" : "get"),
@@ -204,6 +224,7 @@ function hereRow(item, mod) {
     : mod.enabled ? "On"
     : view.live_problem ? "Needs a restart"
     : queued(mod) ? "Waits"
+    : lacksFor(mod).length ? `Needs ${named(lacksFor(mod).map(nameOf))}`
     : other ? "Off" : "Ready to load";
   return el("li", other ? "" : "got", icon(other ? "warn" : "tick"),
     el("span", "", mod.name, about && el("small", "", about)), el("span", "muted", state), ...(other ? openButton(item) : []));
@@ -305,6 +326,7 @@ function listText() {
 }
 
 function drawMissing() {
+  addNeeded();
   const left = canGet().length;
   const live = forRunning();
   const off = live ? toLoad().length : getting.preset ? 0 : toTurnOn().length;
