@@ -39,8 +39,8 @@ var _last := 0
 var _told := ""
 # What was missing since the window opened, so that it can be ticked off.
 var _wanted: Array = []
-# The text in the clipboard, to notice when the host's mods have changed since.
-var _copied := ""
+# What is in the clipboard, to notice when something else is missing since.
+var _copied: Array = []
 var _shield: ColorRect
 var _closed_at := -1.0
 var _by_key := false
@@ -207,7 +207,7 @@ func open(missing: Array) -> void:
 	if _wanted.is_empty():
 		return
 	close()
-	_copied = ""
+	_copied = []
 	_asking.aside(true)
 	_build()
 	_show_rows()
@@ -349,7 +349,7 @@ func _label(text: String, size: int, colour := INK) -> Label:
 func _on_copy() -> void:
 	var host := _host()
 	var said := copy(host[0], host[1])
-	_copied = list_text(host[0], host[1]) if said == "" else ""
+	_copied = host[0] if said == "" else []
 	_show_rows()
 	if said != "":
 		_say.text = said
@@ -392,14 +392,13 @@ func _show_rows() -> void:
 	if _wanted.size() > ROWS:
 		_rows.add_child(_label("and %d more" % (_wanted.size() - ROWS), 16))
 	_copy.show()
-	_copy.text = "COPY THE MOD LIST" if _copied == "" else "COPY AGAIN"
-	var host := _host()
+	_copy.text = "COPY THE MOD LIST" if _copied.is_empty() else "COPY AGAIN"
 	if left.is_empty():
 		_say.text = "You have all of them now. Close this to answer the question about the mods."
 		_copy.hide()
-	elif _copied == "":
+	elif _copied.is_empty():
 		_say.text = "Copy the list, then paste it into Defilade Mod Management. Nothing is downloaded or turned on until you say so there."
-	elif _copied != list_text(host[0], host[1]):
+	elif left.values().any(func(m): return not _copied.any(func(c): return c[0] == m[0] and c[2] == m[2])):
 		_say.text = "The mods in this lobby have changed since you copied the list. Copy it again and paste it into Defilade Mod Management once more. What you have already got stays."
 	else:
 		_say.text = "Copied. Go to Defilade Mod Management and press Ctrl+V (Cmd+V on a Mac). It shows what to download and loads it into this game. You stay in the lobby."
@@ -444,14 +443,26 @@ func _other_files() -> Array:
 	var left := _left()
 	return left.keys().filter(func(id): return mine.has(id) and _same(mine[id], left[id][2]))
 
-# The whole list of the lobby's owner, so that the preset is the same as theirs, and a title.
-# If the owner doesn't have the companion mod, or is us, only what is missing here.
+# The whole list of the lobby's owner, so that the preset is the same as theirs, and a title. If the
+# owner doesn't have the companion mod, or is us, the mods that are on here. What only others have
+# and is missing comes on top, or the manager would say that all is there.
 func _host() -> Array:
+	var from := _owners()
+	var list: Array = from[0].duplicate()
+	for m in _left().values():
+		var at := list.find_custom(func(l): return l[0] == m[0])
+		if at < 0:
+			list.append(m)
+		else:
+			list[at] = m
+	return [list.slice(0, MOST_MODS), from[1]]
+
+func _owners() -> Array:
 	var owner_id: String = _here().owner
 	for other in _asking.consent.others():
 		if str(other.get("number")) == owner_id and not clean(other.get("mods")).is_empty():
 			return [clean(other.mods), "Lobby of %s" % str(other.get("name", ""))]
-	return [_wanted, "Mods for this lobby"]
+	return [clean(_asking.consent.my_mods()), "Mods for this lobby"]
 
 # [[id, name, version, page], ...] of what the consent part knows about others' mods, cut to what a
 # list can hold. The page is 0 if unknown.

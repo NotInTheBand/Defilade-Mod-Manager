@@ -136,6 +136,11 @@ func is_calm() -> bool:
 	return _now - _calm_since >= CALM
 
 
+## The mods that are on here, as they were given.
+func my_mods() -> Array:
+	return _mods.duplicate()
+
+
 ## What others have that is needed on every PC, as far as anybody knows, and that isn't here with
 ## the same files. The lobby's owner comes first. Not what can't be on in this lobby anyway.
 func missing() -> Array:
