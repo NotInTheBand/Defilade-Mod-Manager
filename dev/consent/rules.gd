@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 84
+const ALL := 86
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -43,6 +43,7 @@ func _init() -> void:
 	a_file_changes()
 	coming_back()
 	coming_back_with_chat()
+	many_come_in()
 	at_random()
 	a_mod_goes_and_comes_back()
 	# A mistake in here ends a test early without a word.
@@ -152,14 +153,13 @@ func who_is_asked_again() -> void:
 	pcs[3].tick(now + 1)
 	ok("somebody comes in: the old yes is over at once", pcs[5].state() != "yes" and pcs[3].state() != "yes")
 	run(4)
-	ok("and all three are asked", all_say("wait") and pcs.values().all(func(c): return c.asks_me()))
+	ok("only they are asked", all_say("wait") and pcs[9].asks_me() and not pcs[5].asks_me() and not pcs[3].asks_me())
 	go(9)
 	run(2)
 	ok("they go before anybody answered: the old yes holds again", all_say("yes"))
 	come(9, [])
 	run(3)
-	for p in [5, 3, 9]:
-		says(p, true)
+	says(9, true)
 	steam.phase = "playing"
 	run(2)
 	ok("a match keeps the answers", all_say("yes"))
@@ -180,7 +180,7 @@ func who_is_asked_again() -> void:
 func chat() -> void:
 	start([5, 3, 8], {5: [mod("tanks"), mod("maps", "everyone")], 3: []})
 	run(3)
-	ok("whoever just came in is waited for", pcs[5].question == "" and pcs[5].chat_people().is_empty())
+	ok("whoever just came in is waited for", not pcs[5].asks_me() and pcs[5].chat_people().is_empty())
 	run(5)
 	ok("then the owner asks in chat", pcs[5].i_am_asker() and not pcs[3].i_am_asker() and pcs[5].chat_people().map(func(p): return p.id) == [8])
 	says(5, true)
@@ -351,7 +351,7 @@ func coming_back() -> void:
 		run(3)
 		come(9, [mod("rain")])
 		run(3)
-	ok("back again: only whoever left is asked", pcs[9].asks_me() and not pcs[5].asks_me() and not pcs[3].asks_me() and all_say("wait"))
+	ok("back again with a mod: only whoever left is asked", pcs[9].asks_me() and not pcs[5].asks_me() and not pcs[3].asks_me() and all_say("wait"))
 	says(9, true)
 	ok("and with their yes everybody has agreed", all_say("yes"))
 	go(9)
@@ -369,6 +369,7 @@ func coming_back() -> void:
 	run(2)
 	come(9, [mod("rain")])
 	run(3)
+	says(9, true)
 	ok("a no isn't asked about again either", not pcs[5].asks_me() and pcs[5].mine() == false and all_say("no"))
 	go(9)
 	run(2)
@@ -376,7 +377,7 @@ func coming_back() -> void:
 	come(9, [mod("rain")])
 	run(3)
 	says(9, true)
-	ok("the no to those three isn't turned into a yes by one to two", pcs[5].mine() != true and not all_say("yes"))
+	ok("a yes without that mod isn't one with it", pcs[5].mine() != true and not all_say("yes"))
 	says(5, true)
 	ok("until they say so", all_say("yes"))
 	says(3, false)
@@ -386,6 +387,23 @@ func coming_back() -> void:
 	run(3)
 	says(9, true)
 	ok("a yes that was taken back doesn't return", pcs[3].mine() != true and not all_say("yes"))
+
+# The user's choice: whoever joins is asked, the others only about another mod.
+func many_come_in() -> void:
+	start([1, 2], {1: [mod("tanks")], 2: []})
+	run(2)
+	says(1, true)
+	says(2, true)
+	for id in range(3, 21):
+		come(id, [mod("hud", "", 0), mod("cheat", "never")] if id % 2 else [mod("tanks")])
+		run(1.5)
+		if pcs[1].asks_me() or pcs[2].asks_me() or not pcs[id].asks_me() or pcs[1].state() == "yes" or pcs[id].state() == "yes":
+			ok("only number %d is asked" % id, false)
+		says(id, true)
+	ok("20 people, everybody was asked once", all_say("yes") and pcs.size() == 20)
+	come(21, [mod("snow")])
+	run(8)
+	ok("then somebody brings another mod: everybody is asked", pcs.values().all(func(c): return c.asks_me()))
 
 # The same with somebody who is asked in chat: chat_consent.gd as asking.gd runs it.
 func coming_back_with_chat() -> void:
@@ -429,7 +447,7 @@ func coming_back_with_chat() -> void:
 	ok("and a yes", all_say("yes"))
 
 # People come, go, change mods and answer. "yes" may only ever be there if everybody who is in said
-# yes to at least these mods and these people, together in one question, since the last match and
+# yes to at least these mods, together in one question, since the last match and
 # since they last said no.
 func at_random() -> void:
 	seed(4)
@@ -437,7 +455,7 @@ func at_random() -> void:
 	var yes := 0
 	for game in 25:
 		start([5, 3], {5: [mod("m0")], 3: []})
-		var agreed := {}             # id -> [[people, mods], ...] of every yes since the last no
+		var agreed := {}             # id -> the mods of every yes since the last no
 		for turn in 80:
 			var who: int = pcs.keys().pick_random()
 			match randi() % 10:
@@ -464,13 +482,13 @@ func at_random() -> void:
 					for id in pcs:
 						if pcs[id].asks_me():
 							pcs[id].answer(true, pcs[id].question)
-							agreed.get_or_add(id, []).append([steam.people.keys(), pcs[id].all_mods().map(Consent._key)])
+							agreed.get_or_add(id, []).append(pcs[id].all_mods().map(Consent._key))
 			run(1)
 			for id in pcs:
 				if pcs[id].state() == "yes":
 					yes += 1
 					for p in steam.people:
-						if not agreed.get(p, []).any(func(there): return steam.people.keys().all(func(x): return x in there[0]) and pcs[id].all_mods().all(func(m): return Consent._key(m) in there[1])):
+						if not agreed.get(p, []).any(func(there): return pcs[id].all_mods().filter(Consent._waits).all(func(m): return Consent._key(m) in there)):
 							bad += 1
 	ok("%d times agreed at random, never without everybody's yes" % yes, bad == 0 and yes > 1000)
 
@@ -490,7 +508,7 @@ func a_mod_goes_and_comes_back() -> void:
 	run(1)
 	pcs[5].set_mods([mod("tanks"), mod("rain", "host", 1, "b")])
 	run(2)
-	ok("but not with other files", all_say("wait") and pcs[3].news() == {"people": [], "mods": [], "changed": ["Rain"], "gone": []})
+	ok("but not with other files", all_say("wait") and pcs[3].news() == {"mods": [], "changed": ["Rain"], "gone": []})
 	start([5, 3], {5: [mod("tanks"), mod("rain")], 3: []})
 	run(2)
 	says(5, true)
@@ -503,7 +521,7 @@ func a_mod_goes_and_comes_back() -> void:
 	come(9, [])
 	pcs[5].set_mods([mod("tanks"), mod("snow")])
 	run(3)
-	ok("it says who and what is new", all_say("wait") and pcs[3].news() == {"people": ["Player 9"], "mods": ["Snow"], "changed": [], "gone": []})
+	ok("it says what is new", all_say("wait") and pcs[3].news() == {"mods": ["Snow"], "changed": [], "gone": []})
 	start([5, 3, 9], {5: [mod("tanks"), mod("rain")], 3: [], 9: []})
 	run(2)
 	for p in [5, 3, 9]:

@@ -12,6 +12,7 @@ use crate::{
     check::Trusted,
     closing, ctx, exits,
     extender::{self, Before, Status},
+    files,
     game::{Build, Game},
     later::{Later, Slow},
     live, mods, names, newest, report,
@@ -19,7 +20,7 @@ use crate::{
     Result,
 };
 use serde::{Deserialize, Serialize};
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -52,9 +53,15 @@ fn marker(game: &Game) -> Option<PathBuf> {
 fn mark(game: &Game) -> Result<()> {
     let path = marker(game).ok_or("DefiladeSE isn't installed")?;
     ctx(
-        fs::write(path, std::process::id().to_string()),
+        write_mark(&path, &std::process::id().to_string()),
         "Could not start a modded game",
     )
+}
+
+/// Whatever else is at this name makes way.
+fn write_mark(path: &Path, text: &str) -> std::io::Result<()> {
+    files::make_way(path)?;
+    files::replace(path, |f| std::io::Write::write_all(f, text.as_bytes()))
 }
 
 fn is_game(arg: &OsStr, build: Build) -> bool {
@@ -104,8 +111,10 @@ fn each_process<T>(build: Build, look: impl FnMut(&sysinfo::Process) -> T) -> Ve
         .with_cmd(UpdateKind::Always)
         .with_exe(UpdateKind::Always);
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, what);
-    // On Mac only the program itself counts, not something that was given its path.
+    // Only the program itself counts, not something that was given its path. Steam's wrappers
+    // under Proton do, because they live as long as the game.
     let args = match build {
+        Build::Windows if cfg!(windows) => 1,
         Build::Windows => usize::MAX,
         Build::Mac => 1,
     };
@@ -129,10 +138,8 @@ pub fn stop(game: &Game) -> Result<()> {
         return Err("Defilade isn't running".into());
     }
     // First, because the guard may notice the end before this gets any further.
-    ctx(
-        fs::write(folder.join(STOPPED), ""),
-        "Could not stop Defilade",
-    )?;
+    // It is only for the report, so without it the game is stopped all the same.
+    let _ = write_mark(&folder.join(STOPPED), "");
     if end_all(game.build, STOP_LIMIT) {
         return Ok(());
     }
@@ -305,16 +312,19 @@ pub fn guard(
 ) -> Result<()> {
     let game = Game::at(dir).ok_or("Defilade isn't in that folder")?;
     // Before `play` hears from us and starts the game, so before any mod runs.
-    let before = Before::take(&game);
-    let beside = Beside::take(&game);
+    let late = game_running(game.build);
+    let before = RefCell::new(Before::take(&game, late));
+    let beside = RefCell::new(Beside::take(&game));
     let altered = RefCell::new(altered::Mods::take(&game));
     let later = Later::take(early);
-    let accepted = accepted.map(|file| Accepted::new(file, game_running(game.build)));
+    let accepted = accepted.map(|file| Accepted::new(file, late));
     let accepted = RefCell::new(accepted);
     let played = newest::lineup(&game, &mods::list(&game));
     mark(&game)?;
     // When the game started, and which version of it. Steam may update it before that.
     let first = OnceCell::new();
+    // Whether another guard looks after this game, and was here before it.
+    let second = Cell::new(false);
     let watcher = RefCell::new(exits::Watcher::default());
     let hear = || {
         for said in news.iter().flat_map(|n| n.try_iter()) {
@@ -337,7 +347,22 @@ pub fn guard(
         let since = found.iter().map(|p| p.started).min();
         if let Some(since) = since {
             let since = if since > 0 { since } else { report::now() };
-            first.get_or_init(|| (since, game.steam_build()));
+            first.get_or_init(|| {
+                if let Some(before) = before.borrow_mut().as_mut() {
+                    before.game_started(&game);
+                }
+                beside.borrow_mut().game_started(&game);
+                (since, game.steam_build())
+            });
+            // Without its mark, a window starts another guard, which knows nothing from before
+            // the game.
+            if holder(&game) != Some(std::process::id()) {
+                if late && guarded(&game) {
+                    second.set(true);
+                } else {
+                    let _ = mark(&game);
+                }
+            }
         }
         if let Some(accepted) = accepted.borrow_mut().as_mut() {
             accepted.look(since.is_some());
@@ -362,11 +387,12 @@ pub fn guard(
     }
     let mut changed = Vec::new();
     let mut put_back = || {
-        if let Some(before) = &before {
+        let mut before = before.borrow_mut();
+        if let Some(before) = before.as_mut() {
             before.repair_library(&game, &mut changed)?;
         }
         extender::disarm(&game, false)?;
-        match &before {
+        match before.as_ref() {
             Some(before) => before.repair_rest(&game, &mut changed),
             None => Ok(()),
         }
@@ -379,6 +405,9 @@ pub fn guard(
         std::thread::sleep(Duration::from_secs(2));
         result = put_back();
     }
+    if second.get() {
+        return result; // The one that was here before the game knows more and does the rest.
+    }
     // Only now, because this reads what mods wrote and nothing in there may get in the way of
     // the above. The window goes on watching until the marker is gone.
     let stopped = take_stopped(&game);
@@ -386,6 +415,12 @@ pub fn guard(
     if let Some((started, build)) = first.into_inner() {
         let loaded = live::loaded(&game);
         let _ = names::played(&game, build.as_deref());
+        let mut beside = beside.borrow().changes(&game);
+        beside
+            .different
+            .extend(before.into_inner().into_iter().flat_map(|b| b.left));
+        beside.different.sort();
+        beside.different.dedup();
         let seen = report::Seen {
             started,
             build,
@@ -393,7 +428,7 @@ pub fn guard(
             played,
             stopped,
             changed,
-            beside: beside.changes(&game),
+            beside,
             altered: altered.borrow().changes(&game, &loaded),
             loaded,
             later: later.changes(started),
@@ -434,7 +469,6 @@ mod tests {
     use super::*;
     use crate::extender::{DLL, EXTENDER_FOLDER, MAC_DYLIB, MAC_FRAMEWORKS};
     use crate::mods::tests::{game, mac_game};
-    use std::cell::Cell;
 
     const LOADER: &str = "DefiladeSE -> libsentry_orig";
 

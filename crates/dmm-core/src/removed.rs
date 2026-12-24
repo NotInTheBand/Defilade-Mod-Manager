@@ -77,7 +77,7 @@ pub fn list(game: &Game) -> Vec<Removed> {
             if !install::is_usable(&id) {
                 continue;
             }
-            let installed = now.iter().find(|o| o.id.eq_ignore_ascii_case(&id));
+            let installed = mods::copy_of(&now, &id);
             found.push((
                 time,
                 Removed {
@@ -124,7 +124,7 @@ pub fn put_back(game: &Game, place: &Place, trusted: &Trusted) -> Result<String>
     install::refuse_unless(trusted, &found.id, &found.name, &found.findings)?;
 
     let all = mods::list(game);
-    let old = all.iter().find(|o| o.id.eq_ignore_ascii_case(&found.id));
+    let old = mods::copy_of(&all, &found.id);
     let Some(old) = old else {
         let root = &game.mod_roots[place.root];
         let (off, name) = (mods::disabled_dir(root), own_name(&from));

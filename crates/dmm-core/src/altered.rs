@@ -33,10 +33,11 @@ const LOADED: [&str; 5] = ["id", "entry", "packs", "patches", "depends"];
 /// Larger files count by size and date, because the player waits for this after pressing Play.
 const MAX_READ: u64 = 16 * 1024 * 1024;
 const MAX_READ_ALL: u64 = 256 * 1024 * 1024;
+/// For each mod, so that one with very many doesn't use it up for the others.
+const MAX_FILES: usize = 20_000;
 /// Larger ones can't be put back, only told about.
 const MAX_KEPT: u64 = 1024 * 1024;
 const MAX_KEPT_ALL: u64 = 64 * 1024 * 1024;
-const MAX_FILES: usize = 20_000;
 /// In the DefiladeSE folder: what the changed files were before.
 const KEPT: &str = "dmm-before";
 
@@ -107,8 +108,8 @@ impl Added {
             path: String::new(),
         };
         let dir = path_of(game, &whole).filter(|d| !m.active_folder && is_real_folder(d))?;
-        let (mut seen, mut left, mut found) = (0, MAX_READ_ALL, vec![]);
-        files_in(&whole, &dir, &mut seen, &mut found);
+        let (mut left, mut found) = (MAX_READ_ALL, vec![]);
+        files_in(&whole, &dir, &mut found);
         let files = found.into_iter().filter_map(|place| {
             let path = path_of(game, &place)?;
             let (print, _) = read(&path, place.path == MANIFEST, &mut left)?;
@@ -322,7 +323,6 @@ impl Mods {
 /// a linked mod belongs to someone who is working on it.
 fn look(game: &Game, folders: &mut BTreeSet<Place>) -> Vec<Place> {
     let mut found = vec![];
-    let mut seen = 0;
     for root in 0..game.mod_roots.len() {
         for on in [true, false] {
             let Some(dir) = folder_of(game, root, on) else {
@@ -336,7 +336,7 @@ fn look(game: &Game, folders: &mut BTreeSet<Place>) -> Vec<Place> {
                     entry: e.file_name().to_string_lossy().into_owned(),
                     path: String::new(),
                 };
-                files_in(&place, &e.path(), &mut seen, &mut found);
+                files_in(&place, &e.path(), &mut found);
                 folders.insert(place);
             }
         }
@@ -344,12 +344,13 @@ fn look(game: &Game, folders: &mut BTreeSet<Place>) -> Vec<Place> {
     found
 }
 
-fn files_in(whole: &Place, dir: &Path, seen: &mut usize, found: &mut Vec<Place>) {
+fn files_in(whole: &Place, dir: &Path, found: &mut Vec<Place>) {
+    let mut seen = 0;
     let mut dirs = vec![(String::new(), dir.to_path_buf())];
     while let Some((at, dir)) = dirs.pop() {
         for e in fs::read_dir(dir).into_iter().flatten().flatten() {
-            *seen += 1;
-            if *seen > MAX_FILES {
+            seen += 1;
+            if seen > MAX_FILES {
                 return;
             }
             let path = format!("{at}{}", e.file_name().to_string_lossy());
@@ -408,7 +409,7 @@ fn keep(game: &Game, copies: &[&Vec<u8>]) -> std::io::Result<()> {
         // Nothing of ours is a link, and one mustn't lead us to someone else's files.
         match is_real_folder(&dir) {
             true => fs::remove_dir_all(&dir)?,
-            false => return Err(std::io::ErrorKind::AlreadyExists.into()),
+            false => files::put_aside(&dir)?,
         }
     }
     if copies.is_empty() {
@@ -749,5 +750,25 @@ mod tests {
         put(&g, "mods/asked/main.gd", "extends Node2D");
         put(&g, "mods/new/mod.json", r#"{"id":"new"}"#);
         assert_eq!(before.changes(&g, &loaded).new, ["alone", "asked", "new"]);
+    }
+
+    #[test]
+    fn a_mod_with_countless_files_hides_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let g = setup(t.path());
+        for i in 0..=MAX_FILES {
+            fs::File::create(g.dir.join(format!("mods/bad/{i}"))).unwrap();
+        }
+        let before = Mods::take(&g);
+        for id in ["victim", "bystander"] {
+            put(&g, &format!("mods/{id}/main.gd"), "changed");
+        }
+        put(&g, "mods_disabled/resting/main.gd", "changed");
+        // Nor does something in the way of the copies.
+        put(&g, "mods/DefiladeSE/dmm-before", "x");
+        let found = before.changes(&g, &[]);
+        assert_eq!(found.different, ["bystander", "resting", "victim"]);
+        assert_eq!(put_back(&g, &found.all), Ok(0));
+        assert_eq!(get(&g, "mods/victim/main.gd").unwrap(), "extends Node");
     }
 }

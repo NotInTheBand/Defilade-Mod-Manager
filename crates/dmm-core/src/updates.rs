@@ -42,13 +42,13 @@ struct Reply<T> {
     data: T,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Uploads {
     pub mod_files: Vec<Upload>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Upload {
     pub name: String,
@@ -87,16 +87,45 @@ fn agent(redirects: u32) -> ureq::Agent {
         .into()
 }
 
+/// Why Nexus Mods gave nothing to work with.
+#[derive(Debug)]
+pub(crate) enum Failed {
+    /// It answered, but not to this query. Another one can still work.
+    Refused(String),
+    /// It can't be reached or is busy, so there is no use in asking again now.
+    Down(String),
+}
+
+impl From<ureq::Error> for Failed {
+    fn from(e: ureq::Error) -> Failed {
+        let text = format!("Could not check Nexus Mods: {e}");
+        match e {
+            ureq::Error::StatusCode(400) | ureq::Error::Json(_) => Failed::Refused(text),
+            _ => Failed::Down(text),
+        }
+    }
+}
+
+impl From<Failed> for String {
+    fn from(failed: Failed) -> String {
+        match failed {
+            Failed::Refused(text) | Failed::Down(text) => text,
+        }
+    }
+}
+
 /// Sends one public query to Nexus Mods.
-pub(crate) fn ask<T: DeserializeOwned>(query: &str, app_version: &str) -> Result<T> {
+pub(crate) fn ask<T: DeserializeOwned>(
+    query: &str,
+    app_version: &str,
+) -> std::result::Result<T, Failed> {
     // None, because we say that nothing but Nexus Mods is asked.
     let reply: Reply<T> = agent(0)
         .post(API)
         .header("Application-Name", "Defilade Mod Management")
         .header("Application-Version", app_version)
         .send_json(serde_json::json!({ "query": query }))
-        .and_then(|mut r| r.body_mut().read_json())
-        .map_err(|e| format!("Could not check Nexus Mods: {e}"))?;
+        .and_then(|mut r| r.body_mut().read_json())?;
     Ok(reply.data)
 }
 
@@ -112,7 +141,12 @@ pub(crate) fn get<T: DeserializeOwned>(url: &str) -> Result<T> {
         .map_err(|e| format!("Could not check GitHub: {e}"))
 }
 
-/// Opens a file of a release on GitHub, for `upgrade`. Reading more than `size` fails.
+/// How long a download may go without anything arriving.
+#[cfg(feature = "github")]
+const PATIENCE: Duration = Duration::from_secs(30);
+
+/// Opens a file of a release on GitHub, for `upgrade`. Reading more than `size` fails, and so
+/// does a connection that has gone quiet.
 #[cfg(feature = "github")]
 pub(crate) fn fetch(url: &str, size: u64) -> Result<impl std::io::Read> {
     // GitHub keeps the files on another address and sends us on to it.
@@ -130,7 +164,56 @@ pub(crate) fn fetch(url: &str, size: u64) -> Result<impl std::io::Read> {
         .header("User-Agent", "Defilade-Mod-Management")
         .call()
         .map_err(|e| format!("Could not download the update: {e}"))?;
-    Ok(reply.into_body().into_with_config().limit(size).reader())
+    let body = reply.into_body().into_with_config().limit(size).reader();
+    Ok(Steady::new(body, PATIENCE))
+}
+
+/// Reads on a thread of its own, because `ureq` only limits how long a whole download takes.
+/// The window waits for the update, so a dead connection may not hold it that long.
+#[cfg(feature = "github")]
+struct Steady {
+    parts: std::sync::mpsc::Receiver<std::io::Result<Vec<u8>>>,
+    /// What has arrived but wasn't read yet.
+    part: std::io::Cursor<Vec<u8>>,
+    patience: Duration,
+}
+
+#[cfg(feature = "github")]
+impl Steady {
+    fn new(mut from: impl std::io::Read + Send + 'static, patience: Duration) -> Steady {
+        let (send, parts) = std::sync::mpsc::sync_channel(4);
+        std::thread::spawn(move || loop {
+            let mut part = vec![0; 64 << 10];
+            let read = from.read(&mut part).map(|n| {
+                part.truncate(n);
+                part
+            });
+            // An empty part is the end.
+            let last = !read.as_ref().is_ok_and(|p| !p.is_empty());
+            if send.send(read).is_err() || last {
+                break;
+            }
+        });
+        Steady {
+            parts,
+            part: Default::default(),
+            patience,
+        }
+    }
+}
+
+#[cfg(feature = "github")]
+impl std::io::Read for Steady {
+    fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+        if self.part.position() == self.part.get_ref().len() as u64 {
+            let next = self.parts.recv_timeout(self.patience).map_err(|_| {
+                let what = "the connection went quiet. Try again.";
+                std::io::Error::new(std::io::ErrorKind::TimedOut, what)
+            })?;
+            self.part = std::io::Cursor::new(next?);
+        }
+        self.part.read(to)
+    }
 }
 
 pub fn check(game: &Game, app_version: &str) -> Result<Check> {
@@ -189,6 +272,48 @@ mod tests {
             size_in_bytes: Some(size.into()),
             scan: None,
         }
+    }
+
+    #[test]
+    fn tells_a_refused_query_from_a_site_that_is_down() {
+        let not_json = serde_json::from_str::<Uploads>("<html>").unwrap_err();
+        for e in [ureq::Error::StatusCode(400), ureq::Error::Json(not_json)] {
+            assert!(matches!(Failed::from(e), Failed::Refused(_)));
+        }
+        for code in [429, 500, 503] {
+            let e = ureq::Error::StatusCode(code);
+            assert!(matches!(Failed::from(e), Failed::Down(_)));
+        }
+    }
+
+    #[cfg(feature = "github")]
+    #[test]
+    fn gives_up_on_a_download_that_stalls() {
+        use std::io::Read;
+        let long = Duration::from_secs(60);
+        let bytes: Vec<u8> = (0..300_000).map(|i| i as u8).collect();
+        let mut got = vec![];
+        let whole = std::io::Cursor::new(bytes.clone());
+        Steady::new(whole, long).read_to_end(&mut got).unwrap();
+        assert_eq!(got, bytes);
+
+        /// Never says anything while the other end is there.
+        struct Quiet(std::sync::mpsc::Receiver<()>);
+        impl Read for Quiet {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                let _ = self.0.recv();
+                Ok(0)
+            }
+        }
+        let (_open, quiet) = std::sync::mpsc::channel();
+        let from = std::io::Cursor::new(b"start").chain(Quiet(quiet));
+        let mut from = Steady::new(from, Duration::from_millis(50));
+        let mut got = vec![];
+        let e = from.read_to_end(&mut got).unwrap_err();
+        assert_eq!(
+            (got.as_slice(), e.kind()),
+            (&b"start"[..], std::io::ErrorKind::TimedOut)
+        );
     }
 
     #[test]

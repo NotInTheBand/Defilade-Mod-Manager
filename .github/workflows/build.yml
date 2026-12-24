@@ -50,6 +50,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+      - name: Get the checked tools that pack the AppImage
+        if: matrix.name == 'linux'
+        run: .github/appimage-tools.sh fetch >> "$GITHUB_ENV"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: lts/*
@@ -72,6 +75,9 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets --features lobby-mods -- -D warnings
       - run: cargo test --locked -p dmm-core --features lobby-mods lobby
       - run: npx tauri build ${{ matrix.args }} -- --locked
+      - name: Check that the AppImage was packed with them
+        if: matrix.name == 'linux'
+        run: .github/appimage-tools.sh check target/release/bundle/appimage/*.AppImage
       # First shows on a program that has it that the search finds it.
       - name: Check that mods in agreed lobbies are left out
         shell: bash
@@ -211,6 +217,7 @@ jobs:
           esac
           python=$(command -v python3 || command -v python)
           $python .github/no-lobby-mods.py ${{ matrix.program }}
+          if [ ${{ matrix.name }} = linux ]; then .github/appimage-tools.sh check $file; fi
           $python .github/nexus-zip.py ${{ matrix.name }} $file nexus
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
