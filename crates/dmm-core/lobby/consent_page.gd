@@ -651,8 +651,11 @@ func _who_has(ids: Array, names: Dictionary) -> String:
 # [{who, text, colour}]: a line for each player, or for each answer if there are many.
 func _lines(people: Array) -> Array:
 	var out := []
+	var blocked := _blocked(people)
 	for p in people:
 		var line := _line(p)
+		if line.text == "" and blocked:
+			continue                 # only those who are the reason
 		line.who = ["You" if p.me else p.name]
 		var same: Array = out.filter(func(l): return l.text == line.text) if people.size() > FEW and not p.me else []
 		if same.is_empty() or same[0].me:

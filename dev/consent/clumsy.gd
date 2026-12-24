@@ -408,6 +408,7 @@ func unreadable() -> void:
 	await click(page._chip)
 	await wait(0.9)
 	ok("it says so and offers no answer", "too many mods" in names_shown() and not "answered" in names_shown() and not "?" in page._title.text and not page._yes.visible and not page._no.visible)
+	ok("only the player who is the reason stands there", page._who.get_children().filter(func(c): return not c.is_queued_for_deletion()).size() == 1)
 	await picture("too-many")
 	page._decide_later()
 	link.data[ANA]["dmm"] = "99"
