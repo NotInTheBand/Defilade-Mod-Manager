@@ -99,8 +99,9 @@ const tries = {
     await t.has("#issues", "run in another order than after a restart");
     await t.picture("out-of-order");
     await t.click("[data-focus='put-in-order']");
+    // The message can still be the one from before.
+    await t.page.waitForFunction(() => !document.body.inert && !$("issues").textContent.includes("another order"), null, { timeout: 5000 });
     await t.has("#message-text", "started again");
-    await t.hasNot("#issues", "another order");
   },
   "one that the game holds on to needs a restart, and the manager only says so": async (t) => {
     await t.page.evaluate(() => { order = ["winter", "tunnel"]; return refresh(); });
