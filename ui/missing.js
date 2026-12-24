@@ -312,18 +312,19 @@ const howToGet = () => [
   mayAsk() && "If it doesn't get any further, look at the downloads in your browser. It may be asking whether to keep the file.",
 ].filter(Boolean).join(" ");
 
-// Places of mods that went into or out of the game for a list, while the preset was as it was saved.
+// Ids of mods that went into or out of the game for a list, while the preset was as it was saved.
 // The preset counts as changed since, but the player never meant to change it.
-const borrowed = new Set();
-const borrow = (mods) => { if (borrowed.size || !view.presets?.edited) for (const m of mods) borrowed.add(m.id); };
-const isBorrowed = () => borrowed.size > 0 && Boolean(view.presets?.edited);
+// With whether they were turned on. The player can still say no, so only what happened counts.
+const borrowed = new Map();
+const borrow = (mods, on) => { if (borrowed.size || !view.presets?.edited) for (const m of mods) borrowed.set(m.id, on); };
+const isBorrowed = () => Boolean(view.presets?.edited) && view.mods.some((m) => borrowed.get(m.id) === m.enabled);
 // Those that are still on, once the game is closed.
-const stillOn = () => (isBorrowed() && !view.running ? view.mods.filter((m) => m.enabled && borrowed.has(m.id)) : []);
+const stillOn = () => (isBorrowed() && !view.running ? view.mods.filter((m) => m.enabled && borrowed.get(m.id)) : []);
 
 // Takes out what the list doesn't name.
 async function takeOutOthers() {
   $("missing").close();
-  borrow(notListed());
+  borrow(notListed(), false);
   if (view.live_busy) await putInQueue(notListed(), false);
   else {
     const mods = await sureToTakeOut(notListed());
@@ -478,7 +479,7 @@ async function usePreset() {
 async function loadListed() {
   $("missing").close();
   await checkFiles();
-  borrow(withNeeds(toLoad()).filter((m) => !m.enabled));
+  borrow(withNeeds(toLoad()).filter((m) => !m.enabled), true);
   if (view.live_busy) {
     await putInQueue(toLoad(), true);
     return showMissing();

@@ -166,6 +166,19 @@ const tries = {
     t.is((await t.calls("preset_save")).length, 0);
     await t.hasNot("#issues", "still on from");
   },
+  "a change of the player's own is still asked about": async (t) => {
+    await t.set("failing", { load_now: "It didn't work." });
+    await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT.with(2, "0.4.0")));
+    await t.use();
+    await t.click("#missing-on");
+    await t.has("#missing-note", "It didn't work");
+    await t.click("#missing-close");
+    await t.page.evaluate(() => { closeGame(); return refresh(); });
+    await t.page.evaluate(() => setEnabled(view.mods.find((m) => m.id === "radio"), false));
+    await t.click("#get-link");
+    await t.click("#missing-use", 450);
+    await t.has("#confirm-text", "Your changes to Everyday aren't saved.");
+  },
   "a lobby's mods can be put away with one press": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT.with(2, "0.4.0")));
     await t.use();
