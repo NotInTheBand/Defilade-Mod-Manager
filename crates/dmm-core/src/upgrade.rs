@@ -485,9 +485,13 @@ fn put_back(place: &Place) -> Result<()> {
     match place.kind {
         // Copied, because the helper runs from it.
         Kind::Windows => {
-            let mut from = ctx(fs::File::open(old), WHAT)?;
+            let mut from = ctx(fs::File::open(&old), WHAT)?;
             let copy = |to: &mut fs::File| std::io::copy(&mut from, to).map(drop);
-            ctx(crate::files::replace(&place.target, copy), WHAT)
+            let copied = crate::files::replace(&place.target, copy);
+            // On a full disk, which may be why the installer stopped. A program that runs can
+            // still be moved.
+            let put = copied.or_else(|e| fs::rename(&old, &place.target).map_err(|_| e));
+            ctx(put, WHAT)
         }
         Kind::AppImage => ctx(fs::rename(old, &place.target), WHAT),
         // It never moved, if that was what failed.
