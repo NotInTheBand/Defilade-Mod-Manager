@@ -41,6 +41,7 @@ var came := {}                       # who -> when they last came in
 var lag := 0.0                       # the longest that any PC hears late
 var way := []                        # lines on their way: [when, from, text]
 var slow := 0.3
+var lose := 0.0                      # how many of our lines never arrive
 var last := {}                       # who -> [when, "yes" or "no"], their last clear word since they came in
 var ours := 0
 var show := false
@@ -116,7 +117,10 @@ func _companion(id: int) -> void:
 	chat.still = func(code: String) -> bool: return consent.still(code)
 	chat.say.connect(func(text: String) -> void:
 		ours += 1
-		_write(id, text))
+		if randf() >= lose:
+			_write(id, text)
+		else:
+			_tell("(lost: %s)" % text))
 	chat.answered.connect(func(who: int, said: String, code: String) -> void: consent.heard_in_chat(who, said, code))
 	chat.asked.connect(func(ids: Array, code: String) -> void: consent.asked_in_chat(ids, code))
 	consent.asks_in_chat.connect(func(code: String) -> void:
@@ -235,6 +239,7 @@ func _start() -> void:
 	last = {}
 	now = 0.0
 	ours = 0
+	lose = 0.0
 	told = []
 
 
@@ -242,6 +247,7 @@ func _evening() -> void:
 	_start()
 	slow = [0.05, 0.3, 2.0][randi() % 3]
 	lag = [0.0, 0.5, 3.0][randi() % 3]
+	lose = [0.0, 0.0, 0.1, 0.4][randi() % 4]
 	past.clear()
 	came = {}
 	_tell("--- evening %d" % evening)
@@ -289,6 +295,7 @@ func _evening() -> void:
 		_wrong("too many lines in chat")
 	for id in pcs:
 		pcs[id].chat.hidden = false
+	lose = 0.0
 	# Now it's quiet, and everybody wants to play with the mods.
 	_come(1)
 	for id in pcs:

@@ -26,6 +26,9 @@ var show := false
 
 func _init() -> void:
 	show = "show" in OS.get_cmdline_user_args()
+	fresh()
+	if chat == null:
+		return
 	for m in get_method_list():
 		if m.name.begins_with("test_"):
 			if show:
@@ -40,8 +43,9 @@ func fresh() -> void:
 	var script := GDScript.new()
 	script.source_code = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("crates/dmm-core/lobby/chat_consent.gd"))
 	if script.reload() != OK:
-		print("The script doesn't compile")
+		print("FAILED  the script doesn't compile")
 		quit(1)
+		return
 	chat = script.new()
 	now = 1000.0
 	lines = []
