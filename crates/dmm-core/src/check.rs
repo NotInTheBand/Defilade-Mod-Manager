@@ -44,6 +44,8 @@ pub enum Kind {
     Drops,
     Mods,
     Long,
+    /// Lines of a script that our reader doesn't understand.
+    Unread,
     /// Its name, or who it says made it.
     Imitates,
 }
@@ -59,7 +61,7 @@ impl Kind {
     pub fn unreadable(self) -> bool {
         matches!(
             self,
-            Kind::Loader | Kind::Native | Kind::Hidden | Kind::Packed | Kind::Long
+            Kind::Loader | Kind::Native | Kind::Hidden | Kind::Packed | Kind::Long | Kind::Unread
         )
     }
 
@@ -79,6 +81,7 @@ impl Kind {
             Kind::Drops => "Can put program files on your computer",
             Kind::Mods => "Can change other mods",
             Kind::Long => "Has code that takes too long to check, so parts were left out",
+            Kind::Unread => "Has lines this check couldn't read, so it may have missed something. That can also be a simple mistake in the script",
             Kind::Imitates => "Has a name that is easy to mistake for another one",
             Kind::Deletes => "Can delete or rename files. Many mods do this with their own saves",
         }
@@ -228,6 +231,13 @@ pub fn folder(dir: &Path) -> Vec<Finding> {
         if !asked.what.is_empty() {
             let details = &mut report.0.entry(asked.kind).or_default().details;
             details.push(asked.what.clone());
+        }
+    }
+    // Only in scripts, because notes with a few lines of code in them are no scripts as a whole.
+    for (name, line) in &rehearsed.unread {
+        let is_script = name.to_ascii_lowercase().ends_with(".gd");
+        if is_script || entry.as_ref() == Some(&same_path(name)) {
+            report.add(Kind::Unread, format!("{name}, line {line}"));
         }
     }
     if rehearsed.cut_short || rehearsed.failed {
@@ -1243,8 +1253,15 @@ mod tests {
         folder(t.path()).iter().map(|f| f.kind).collect()
     }
 
+    /// Without what is said about the samples, many of which are only a part of a script.
+    fn check_part(files: &[(&str, &[u8])]) -> Vec<Kind> {
+        let mut found = check(files);
+        found.retain(|k| *k != Kind::Unread);
+        found
+    }
+
     fn script(text: &str) -> Vec<Kind> {
-        check(&[("main.gd", text.as_bytes())])
+        check_part(&[("main.gd", text.as_bytes())])
     }
 
     #[test]
@@ -1403,7 +1420,10 @@ mod tests {
         // The function can be in another file, or in a script that is built.
         let here = ("main.gd", r#"b.find("\\\\")"#.as_bytes());
         for other in ["func find(a): pass", "var s = \"func find(a): pass\""] {
-            assert_eq!(check(&[here, ("b.gd", other.as_bytes())]), [Kind::Outside]);
+            assert_eq!(
+                check_part(&[here, ("b.gd", other.as_bytes())]),
+                [Kind::Outside]
+            );
         }
     }
 
@@ -1445,12 +1465,30 @@ mod tests {
     }
 
     #[test]
+    fn says_which_lines_it_cannot_read() {
+        let odd = b"func a():\n\tpass\n\tvar = = 3\n";
+        let t = tempfile::tempdir().unwrap();
+        fs::write(t.path().join("main.gd"), odd).unwrap();
+        let found = folder(t.path());
+        assert_eq!((found.len(), found[0].kind), (1, Kind::Unread));
+        assert!(found[0].asks);
+        assert_eq!(found[0].places, ["main.gd, line 3"]);
+        // Notes, and a script by its place in `mod.json`.
+        assert_eq!(check(&[("notes.md", odd)]), []);
+        let json = br#"{"id":"a","entry":"start.txt"}"#;
+        let files: &[(&str, &[u8])] = &[("mod.json", json), ("start.txt", odd)];
+        assert_eq!(check(files), [Kind::Unread]);
+    }
+
+    #[test]
     fn names_the_right_line_in_a_long_text() {
         let t = tempfile::tempdir().unwrap();
         let text =
             "var a = \"x\\ny\"\nvar b = \"\"\"\n# no\nOS.execute(x)\"\"\"\nHTTPRequest.new()";
         fs::write(t.path().join("main.gd"), text).unwrap();
-        let places: Vec<_> = folder(t.path()).into_iter().map(|f| f.places).collect();
+        let found = folder(t.path()).into_iter();
+        let read = found.filter(|f| f.kind != Kind::Unread);
+        let places: Vec<_> = read.map(|f| f.places).collect();
         assert_eq!(places, [["main.gd, line 4"], ["main.gd, line 5"]]);
     }
 
@@ -1461,7 +1499,7 @@ mod tests {
         assert_eq!(check(&[("readme.md", b"Doesn't use OS.execute")]), []);
         let json = br#"{"id":"a","entry":"start.dat"}"#;
         let files: &[(&str, &[u8])] = &[("mod.json", json), ("start.dat", b"OS.execute(x)")];
-        assert_eq!(check(files), [Kind::Programs]);
+        assert_eq!(check_part(files), [Kind::Programs]);
         let hidden = b"func _init(): OS.execute(x)";
         assert_eq!(check(&[("notes.txt", hidden)]), [Kind::Programs]);
         let broken = b"extends Node\n# \xff\nvar x = OS.execute(x)";
