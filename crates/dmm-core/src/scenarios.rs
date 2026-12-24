@@ -8,6 +8,7 @@
 use crate::{
     ctx,
     game::Game,
+    manager::version,
     mods::{self, read_json, Mod},
     order::Key,
     text::{one_line, paragraphs},
@@ -234,7 +235,15 @@ pub fn list(game: &Game) -> Vec<Scenario> {
             out.extend(pack(&dir, "Made by you", &mods, None));
         }
     }
+    let added = added(game, &mods);
+    for dir in &added {
+        out.extend(pack(dir, "Added in the game", &mods, None));
+    }
+    let twice = |m: &Mod| added.iter().any(|dir| dir.ends_with(&m.id));
     for m in mods.iter().filter(|m| m.id != BOX && m.problem.is_none()) {
+        if twice(m) {
+            continue;
+        }
         // Only one copy of a mod can be on.
         if copy_of(&mods, &m.id).is_some_and(|c| Key::of(c) == Key::of(m)) {
             out.extend(pack(&mods::path_of(game, m), &m.name, &mods, Some(m)));
@@ -244,6 +253,29 @@ pub fn list(game: &Game) -> Vec<Scenario> {
         out.extend(pack(&dir, "The Scenario Box", &mods, None));
     }
     out
+}
+
+/// What the player added in the game, on the mod's Scenarios page. If the same one is among the
+/// mods too, only the newer copy counts, and this one if both are the same, as in the game.
+fn added(game: &Game, mods: &[Mod]) -> Vec<PathBuf> {
+    let Some(user) = user_data(game) else {
+        return vec![];
+    };
+    let counts = |dir: &PathBuf| {
+        let Some(id) = dir.file_name().and_then(|n| n.to_str()) else {
+            return false;
+        };
+        let Some(other) = copy_of(mods, id).filter(|m| m.problem.is_none()) else {
+            return true;
+        };
+        let own = mods::Manifest::read(dir).unwrap_or_default().version;
+        match (version(&other.version), version(&own)) {
+            (Some(other), Some(own)) => other <= own,
+            _ => true,
+        }
+    };
+    let all = folders(&user.join("scenario_box/added"));
+    all.into_iter().filter(counts).collect()
 }
 
 fn folders(dir: &Path) -> Vec<PathBuf> {
@@ -400,6 +432,34 @@ mod tests {
         assert_eq!(needs, expected);
         assert!(all[2].unfinished);
         assert_eq!(all[2].needs.len(), 1);
+    }
+
+    #[test]
+    fn lists_what_was_added_in_the_game_once() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let root = &g.mod_roots[0];
+        add(root, BOX, "");
+        // Its version among the mods, the one added in the game, and which counts.
+        let cases = [
+            ("a", "1.10", "1.9", "a"),
+            ("b", "1.9", "1.10", "Added in the game"),
+            ("c", "1.0", "1.0", "Added in the game"),
+            ("d", "", "1.0", "Added in the game"),
+        ];
+        for (id, among_mods, in_game, _) in cases {
+            let added = t.path().join("user/scenario_box/added").join(id);
+            for (dir, version) in [(root.join(id), among_mods), (added, in_game)] {
+                scenario(&dir, "one", &json!({"title": id}));
+                let about = json!({"id": id, "name": id, "version": version});
+                put(&dir.join("mod.json"), &about);
+            }
+        }
+        let mut all = list(&g);
+        all.sort_by(|a, b| a.pack.cmp(&b.pack));
+        let got: Vec<_> = all.iter().map(|s| (&*s.pack, &*s.group)).collect();
+        let expected: Vec<_> = cases.iter().map(|c| (c.0, c.3)).collect();
+        assert_eq!(got, expected);
     }
 
     #[test]
