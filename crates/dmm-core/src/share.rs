@@ -30,7 +30,7 @@ pub struct Item {
     pub mod_id: Option<u32>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct List {
     pub name: String,
     /// In load order.

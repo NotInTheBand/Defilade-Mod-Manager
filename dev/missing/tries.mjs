@@ -21,7 +21,7 @@ const GONE = ["taken", "Taken Down", "1.0", 66];
 const NOWHERE = ["home", "Homemade", "1.0", null];
 
 // The other states of dev/fake-backend.js that some of them begin in.
-const begins = { "coming back later still shows what is missing": "lobbylacks", "the game that started meanwhile counts": "none" };
+const begins = { "coming back later still shows what is missing": "lobbylacks", "the game that started meanwhile counts": "none", "lists of the same friend don't pile up": "none" };
 
 const tries = {
   "coming back later still shows what is missing": async (t) => {
@@ -51,6 +51,28 @@ const tries = {
     await t.has("#missing-about", "All of them are on");
     await t.click("#missing-close");
     await t.hidden("#get-link");
+  },
+  "lists of the same friend don't pile up": async (t) => {
+    const lobbies = () => t.page.evaluate(() => view.presets.list.map((p) => p.name).filter((n) => n.startsWith("Lobby")).join());
+    const made = async (list, press) => {
+      await t.paste(list);
+      await t.page.waitForSelector("#paste-use:enabled");
+      await press();
+      await t.page.click("#paste-use");
+      await t.page.waitForSelector("#paste:not([open])", { state: "attached" });
+      await t.page.waitForFunction(() => !document.body.inert);
+      await t.page.keyboard.press("Escape");
+    };
+    await made(listOf("Lobby of Ann", SIGHT), () => t.has("#paste-use", "Make preset"));
+    await made(listOf("Lobby of Ann", SIGHT), () => t.has("#paste-use", "Switch to it"));
+    await made(listOf("Lobby of Ann", SIGHT, WINTER), async () => {
+      await t.picture("earlier-list");
+      await t.click("[data-focus='paste instead']");
+      await t.has("#paste-notes", "takes the place of the earlier one");
+    });
+    t.is(await lobbies(), "Lobby of Ann");
+    await made(listOf("Lobby of Ann", SIGHT, NIGHT), async () => {});
+    t.is(await lobbies(), "Lobby of Ann,Lobby of Ann (2)");
   },
   "a list without its first line still counts": async (t) => {
     await t.paste(listOf("Lobby of Ann", ROADS, SMOKE).split("\n").slice(2, 4).join("\n"));

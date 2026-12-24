@@ -1390,10 +1390,18 @@ fn read_list(app: AppHandle, busy: State<Busy>, text: String) -> Result<presets:
 }
 
 #[tauri::command(async)]
-fn preset_add_list(app: AppHandle, busy: State<Busy>, text: String, name: String) -> Result<()> {
+fn preset_add_list(
+    app: AppHandle,
+    busy: State<Busy>,
+    text: String,
+    name: String,
+    instead: Option<String>,
+) -> Result<()> {
     let list = share::read(&text)?;
     change(&app, &busy, |game| {
-        change_presets(&app, game, |p, _| p.add_list(&name, list, game))
+        change_presets(&app, game, |p, _| {
+            p.add_list(&name, list, instead.as_deref(), game)
+        })
     })
 }
 

@@ -1849,6 +1849,10 @@ async function copyList() {
 let reads = 0;
 // Whether the list on the screen would only be kept, because the game runs.
 let pasteLater = false;
+// The preset whose place the list takes, if the player said so.
+let pasteInstead = null;
+// The preset that was made of the same list before.
+let pasteSame = null;
 
 // `sameList` keeps a name that somebody may have typed.
 async function readList({ sameList = false } = {}) {
@@ -1889,7 +1893,19 @@ async function readList({ sameList = false } = {}) {
   // The next list of the same lobby takes the place of the one before.
   const again = replaces() && list.name.startsWith(getting.preset);
   if (!sameList) $("paste-name").value = again ? getting.preset : list.name;
+  if (!sameList) pasteInstead = null;
   pasteLater = view.running;
+  pasteSame = pasteLater ? null : list.same;
+  const earlier = list.earlier && !again && !(pasteLater && current?.name === list.earlier) && list.earlier;
+  if (earlier && pasteInstead !== earlier) {
+    const line = note(`You have an earlier list called ${plain(earlier)}. `);
+    line.append(button("paste instead", "link", () => {
+      pasteInstead = earlier;
+      $("paste-name").value = earlier;
+      line.replaceChildren(`This list takes the place of the earlier one, ${plain(earlier)}.`);
+    }, "Replace it"));
+    notes.push(line);
+  } else if (earlier) notes.push(note(`This list takes the place of the earlier one, ${plain(earlier)}.`));
   if (view.running) {
     $("paste-use").textContent = missing.length ? "Get these mods" : "Continue";
     notes.push(note("Defilade is running, so nothing is switched yet. The list is kept as a preset, and next you see what you can load into the game."));
@@ -1899,7 +1915,11 @@ async function readList({ sameList = false } = {}) {
   const ids = new Set(list.mods.map((m) => m.id));
   const risky = view.mods.filter((m) => !m.enabled && !m.problem && ids.has(m.id) && unasked(checkOf(m)).length);
   if (risky.length) notes.push(el("li", "warn", `This turns on ${risky.map((m) => m.name).join(", ")}, which can do things outside the game. Open ${risky.length === 1 ? "it" : "them"} in the list of mods first to see what.`));
-  $("paste-use").textContent = risky.length ? "Make preset anyway" : "Make preset";
+  $("paste-use").textContent = `${pasteSame ? "Switch to it" : "Make preset"}${risky.length ? " anyway" : ""}`;
+  if (pasteSame) {
+    $("paste-name").value = pasteSame;
+    notes.unshift(note(`You have this list already, as the preset ${pasteSame}.`));
+  }
   if (view.presets.edited) {
     const save = button("save first", "link", async () => {
       try {
@@ -1961,6 +1981,10 @@ document.addEventListener("paste", (e) => {
 });
 $("paste-close").onclick = () => $("paste").close();
 $("paste-text").oninput = () => readList();
+// With another name it becomes a preset of its own after all.
+$("paste-name").oninput = () => {
+  if (pasteSame) $("paste-use").textContent = $("paste-use").textContent.replace(/^(Switch to it|Make preset)/, $("paste-name").value.trim() === pasteSame ? "Switch to it" : "Make preset");
+};
 $("paste-form").onsubmit = async (e) => {
   e.preventDefault();
   if ($("paste-use").disabled) return;
@@ -1974,8 +1998,9 @@ $("paste-form").onsubmit = async (e) => {
   let kept;
   try {
     list = await invoke("read_list", { text });
-    if (later) kept = await invoke("preset_keep_list", { text, name, instead: replaces() });
-    else await invoke("preset_add_list", { text, name });
+    if (later) kept = await invoke("preset_keep_list", { text, name, instead: pasteInstead ?? replaces() });
+    else if (pasteSame && name === pasteSame) await invoke("preset_switch", { name });
+    else await invoke("preset_add_list", { text, name, instead: pasteInstead });
   } catch (error) {
     $("paste-problem").textContent = String(error);
     $("paste-problem").hidden = false;
@@ -1990,7 +2015,7 @@ $("paste-form").onsubmit = async (e) => {
     return getForGame(kept, list.mods, list.lost + list.unnamed);
   }
   picked = null;
-  await run(async () => {}, () => `Made the preset ${name}`);
+  await run(async () => {}, () => (pasteSame && name === pasteSame ? `Switched to ${name}` : `Made the preset ${name}`));
   if (gone().length) getForPreset();
   else if ($("missing").open) $("missing").close();
 };

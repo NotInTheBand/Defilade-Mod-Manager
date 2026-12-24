@@ -64,6 +64,13 @@ const notInstalled = () => {
   return list;
 };
 const freeName = (name) => { let n = 1; while (presets.some((p) => p.name === (n > 1 ? `${name} (${n})` : name))) n++; return n > 1 ? `${name} (${n})` : name; };
+// Presets made of the same list, or of an earlier one with its name.
+const earlierList = (text) => {
+  const ids = listItems(text).map((i) => i.id).join();
+  const same = presets.find((p) => p.list && p.on.join() === ids)?.name ?? null;
+  const name = text.match(/mod list "(.*?)"/)?.[1];
+  return { same, earlier: same ? null : presets.find((p) => p.list && p.name === name)?.name ?? null };
+};
 const listItems = (text) => {
   const items = [...text.matchAll(/^\d+\. (.+?) \| (.+?) \| (.+?) \| (?:.*?(\d+)|no link)$/gm)].map(([, name, version, id, page]) => ({ id, name, version, mod_id: page ? Number(page) : null }));
   if (!items.length) throw "There is no mod list in that text.";
@@ -518,15 +525,17 @@ const commands = {
     return { text, too_long: state === "many", no_link: on.filter((m) => !m.source).map((m) => m.name), left_out: [] };
   },
   read_list: ({ text }) => ({
+    ...earlierList(text),
     name: freeName(text.match(/mod list "(.*?)"/)?.[1] ?? "Shared list"), lost: 0, unnamed: Number(text.match(/^And (\d+) more/m)?.[1] ?? 0), mods: listItems(text).map((i) => {
       const m = mods.find((x) => x.id === i.id);
       return { ...i, name: m?.name ?? i.name, installed: Boolean(m), have: m && m.version !== i.version ? m.version : null };
     }),
   }),
-  preset_add_list: change(({ text, name }) => {
+  preset_add_list: change(({ text, name, instead }) => {
     const items = listItems(text);
     for (const i of items) listed[i.id] = i;
-    presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
+    presets = presets.filter((p) => p.name !== instead);
+    presets.push({ name, list: true, on: items.map((i) => i.id), order: items.map((i) => i.id) });
     commands.preset_switch({ name });
   }),
   preset_keep_list: ({ text, name, instead }) => {
@@ -536,7 +545,7 @@ const commands = {
     if (same) return { name: same.name, made: false };
     presets = presets.filter((p) => p === preset || p.name !== instead);
     if (presets.some((p) => p.name === name)) throw `There is already a preset called ${name}`;
-    presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
+    presets.push({ name, list: true, on: items.map((i) => i.id), order: items.map((i) => i.id) });
     return { name, made: true };
   },
   closed_pages: ({ pages }) => { if (!checkUpdates) return {}; return pages.includes(66) ? { 66: "staff" } : {}; },
