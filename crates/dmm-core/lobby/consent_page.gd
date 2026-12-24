@@ -38,6 +38,7 @@ const KIND := {
 }
 
 var consent                          # consent.gd
+var _chat_shown := true
 var can_get := false                 # whether "Get missing mods" leads anywhere
 var is_covered := func() -> bool: return false    # whether another menu lies over this one
 var menu_key: int = KEY_F9           # opens DefiladeSE's menu, so it always gets through
@@ -145,6 +146,13 @@ func look(may: bool) -> void:
 		_dress(_yes, not _first_catch_up)
 	for b in [_yes, _no]:
 		b.disabled = _hold > 0.0 or consent.question == "" or not consent.is_calm()
+
+
+## Whether people without the manager can see the question in chat at all.
+func show_chat(on: bool) -> void:
+	if on != _chat_shown:
+		_chat_shown = on
+		update()
 
 
 ## After `consent.changed`.
@@ -574,7 +582,8 @@ func _line(p: Dictionary) -> Dictionary:
 		# Nobody has to explain themselves here, so it doesn't stand out.
 		text = "would rather play without them"
 	elif p.way == "chat":
-		text = "is asked in chat, because they play without the mod manager"
+		text = "is asked in chat, because they play without the mod manager" if _chat_shown \
+			else "can't be asked now: they play without the mod manager, and this kind of battle has no chat in the lobby"
 	return {"text": text, "colour": colour, "me": false}
 
 

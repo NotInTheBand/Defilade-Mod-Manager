@@ -29,14 +29,19 @@ func setup(api) -> void:
 	consent.asks_in_chat.connect(_on_asks_in_chat)
 	line.heard.connect(func(id: int, text: String) -> void:
 		# Once the match runs, a "no" in chat is about something else.
-		if _chat != null and consent.i_am_asker() and line.phase() in ["open", "starting"]:
-			_chat.heard(id, text))
+		if _chat == null or not line.phase() in ["open", "starting"]:
+			return
+		if consent.i_am_asker():
+			_chat.heard(id, text)
+		elif _chat.read(text).says == "no":
+			consent.overheard_no(id))
 	# Written by its own thread. Without it, people without the manager simply never answer.
 	if FileAccess.file_exists(api.resolve_path("chat_consent.gd")):
 		_chat = api.load_script("chat_consent.gd").new()
 		_chat.still = func(code: String) -> bool: return consent.still(code)
 		_chat.say.connect(func(text: String) -> void: line.say(text))
 		_chat.answered.connect(func(id: int, said: String, code: String) -> void: consent.heard_in_chat(id, said, code))
+		_chat.asked.connect(func(ids: Array, code: String) -> void: consent.asked_in_chat(ids, code))
 	# Online battles of a host can run in a process without a window. There is nobody to ask.
 	if DisplayServer.get_name() != "headless":
 		_page = api.load_script("consent_page.gd").new()
@@ -71,9 +76,12 @@ func _process(_seconds: float) -> void:
 	if _chat != null:
 		# Whoever isn't the asker misses answers, so nothing older may be left if that changes.
 		_chat.people(consent.chat_people() if consent.i_am_asker() else [])
+		_chat.hidden = not line.shows_chat()
 		if consent.i_am_asker():
+			_chat.outcome(consent.state())
 			_chat.tick(now)
 	if _page != null:
+		_page.show_chat(line.shows_chat())
 		_page.menu_key = _menu_key()
 		_page.can_get = not get_missing.get_connections().is_empty()
 		_page.look(not _aside and line.lobby() != 0 and line.phase() == "open" and not _api.is_in_match())
@@ -116,3 +124,8 @@ func _on_asks_in_chat(code: String) -> void:
 	if _chat != null:
 		_chat.people(consent.chat_people())
 		_chat.question(code, consent.rows() if code != "" else [])
+		for p in consent.people() if code != "" else []:
+			if p.way == "chat" and p.said != null:
+				_chat.knows(p.id, "yes" if p.said else "no", code)
+			elif p.way == "chat" and consent.was_asked(p.id) != "":
+				_chat.knows(p.id, "", consent.was_asked(p.id))

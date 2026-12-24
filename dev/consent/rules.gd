@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 98
+const ALL := 100
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -280,20 +280,34 @@ func different_labels() -> void:
 	ok("needed by everyone and nobody said are treated alike", runs.call(5) == ["maps"] and runs.call(3) == ["maps"])
 
 func asker_comes_back() -> void:
-	start([5, 3, 8], {5: [mod("tanks")], 3: []})
+	start([5, 3, 8], {5: [mod("tanks")], 3: [mod("tanks")]})
 	run(8)
 	for p in [5, 3]:
 		says(p, true)
+	pcs[5].asked_in_chat([8], pcs[5].question)
+	run(1)
+	steam.owner = 3
+	run(1)
+	ok("another asker knows who has read the question", pcs[3].was_asked(8) == pcs[3].question and pcs[3].mine() == true)
+	steam.owner = 5
+	run(1)
 	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
 	run(1)
 	steam.owner = 3
 	run(1)
-	ok("another asker doesn't know the answers from chat", pcs[3].i_am_asker() and all_say("wait"))
+	ok("another asker takes over the answers from chat", pcs[3].i_am_asker() and all_say("yes"))
 	pcs[3].heard_in_chat(8, "no", pcs[3].question)
 	run(1)
 	steam.owner = 5
 	run(1)
-	ok("the first asker is back: the old yes from chat is over", pcs[5].i_am_asker() and pcs.values().all(func(c): return c.state() != "yes"))
+	ok("the first asker is back: the no holds, not their old yes from chat", pcs[5].i_am_asker() and all_say("no"))
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	pcs[3].overheard_no(8)
+	go(5)
+	steam.owner = 3
+	run(1)
+	ok("a no that the asker didn't pass on before leaving isn't lost", pcs[3].i_am_asker() and all_say("no"))
 
 func match_is_over() -> void:
 	start([5, 3], {5: [mod("tanks")], 3: []})
