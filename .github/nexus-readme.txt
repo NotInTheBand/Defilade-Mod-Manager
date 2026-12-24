@@ -25,19 +25,22 @@ FIRST USE
      On Mac, pick the MacOS file under Optional files.
   3. Choose Add mods and pick that file. Add other mods the same way.
      Don't rename the files, because the name tells which page a mod is from.
-  4. Choose Play with mods, then press F9 in the game to see your mods.
+  4. New mods start turned off. Tick the ones you want to play with.
+  5. Choose Play with mods, then press F9 in the game to see your mods.
      Starting Defilade from Steam still plays without mods.
 
 UPDATES
   When it opens, the manager asks Nexus Mods if there are newer versions
   of itself, DefiladeSE and your mods. It asks about your mods again
   when you add or remove one. It sends the page numbers of your mods and
-  the manager's own version, and nothing about you. It never downloads
-  anything by itself. To turn this off, open Options and untick "Look
-  for updates by itself".
+  the manager's own version, and nothing about you. For a list you paste,
+  it also sends the page numbers of the mods you still need. It never
+  downloads anything by itself. To turn this off, open Options and
+  untick "Look for updates by itself".
 
-To update, replace the program with the newer one. Your presets and
-settings stay. To remove it, delete the program.
+To update, close Defilade and the manager, then replace the program with
+the newer one. Your mods, presets and settings stay. To remove it, close
+Defilade, open the manager once, then delete the program.
 
 LICENCE AND SOURCE
   GNU General Public License 3.0, see LICENSE.txt. The licences of the
