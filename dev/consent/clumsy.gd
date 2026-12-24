@@ -207,6 +207,18 @@ func sizes() -> void:
 	theirs.answer(true, theirs.question)
 	await wait(0.6)
 	ok("an answer of somebody else doesn't move the list", at > 0 and page._scroll.scroll_vertical == at and "Ana" in names_shown())
+	theirs.set_mods(theirs._mods + [mod("zz", "One more", "1", "host", 1)])
+	await wait(0.6)
+	ok("nor does a new mod", page._scroll.scroll_vertical == at)
+	page._decide_later()
+	await wait(0.6)
+	for n in 12:                     # clicks all over in one second
+		await click(page._chip if page._chip.visible else page._no)
+		await wait(0.08)
+	await wait(1.2)
+	ok("nobody gets stuck by clicking wildly", page.is_open() != page._chip.visible)
+	if not page.is_open():
+		page._open(true)
 	var from := Time.get_ticks_usec()
 	theirs.set_mods([])
 	asking.set_mods(range(70).map(func(n): return mod("x%d" % n, "X", "1", "host", 1)))
