@@ -5,7 +5,7 @@
 //! button that starts `upgrade`.
 
 use crate::{
-    updates::{ask, Uploads},
+    updates::{ask, Upload, Uploads},
     Result,
 };
 use semver::Version;
@@ -14,7 +14,7 @@ use serde::Serialize;
 pub const NEXUS_PAGE: &str = "https://www.nexusmods.com/defilade/mods/208?tab=files";
 pub const GITHUB_PAGE: &str = "https://github.com/NotInTheBand/Defilade-Mod-Manager/releases";
 const NEXUS_QUERY: &str =
-    "{ modFiles(modId: 208, gameId: 11349) { name version category date sizeInBytes } }";
+    "{ modFiles(modId: 208, gameId: 11349) { name version category date sizeInBytes scannedV2 } }";
 #[cfg(feature = "github")]
 const GITHUB_API: &str =
     "https://api.github.com/repos/NotInTheBand/Defilade-Mod-Manager/releases?per_page=20";
@@ -97,7 +97,9 @@ fn newest_upload(uploads: &Uploads, os: &str) -> Option<Version> {
         let name = name.to_lowercase();
         name.contains(ours) || !["windows", "mac", "linux"].iter().any(|s| name.contains(s))
     };
-    let live = uploads.mod_files.iter().filter(|u| u.is_live());
+    // Nobody can download a file that the virus scan holds back.
+    let there = |u: &&Upload| u.is_live() && !u.is_quarantined();
+    let live = uploads.mod_files.iter().filter(there);
     live.filter(|u| fits(&u.name))
         .filter_map(|u| released(u.version.as_deref()?))
         .max()
@@ -160,7 +162,6 @@ pub(crate) fn version(text: &str) -> Option<Version> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::updates::Upload;
 
     fn v(text: &str) -> Version {
         version(text).unwrap()
@@ -194,7 +195,7 @@ mod tests {
             size_in_bytes: None,
             scan: None,
         };
-        let uploads = Uploads {
+        let mut uploads = Uploads {
             mod_files: vec![
                 upload("0.5.0 Windows", "0.5.0", "OLD_VERSION"),
                 upload("0.10.0 Windows", "0.10.0", "MAIN"),
@@ -206,6 +207,8 @@ mod tests {
         assert_eq!(newest_upload(&uploads, "windows"), Some(v("0.10.0")));
         assert_eq!(newest_upload(&uploads, "macos"), Some(v("0.9.0")));
         assert_eq!(newest_upload(&uploads, "linux"), None);
+        uploads.mod_files[1].scan = Some("QUARANTINED".into());
+        assert_eq!(newest_upload(&uploads, "windows"), None);
     }
 
     #[cfg(feature = "github")]
