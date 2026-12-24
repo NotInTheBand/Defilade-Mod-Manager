@@ -5,7 +5,7 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
 
 ## The rules in words
 
-- **The question** is always the same: "May these mods be on in this match?" It is about the exact files of the mods that would
+- **The question** is always the same: "May these mods be on in this lobby's matches?" It is about the exact files of the mods that would
   be on if everybody agreed: `visual` and `host` ones of anybody, and those that every PC needs if the lobby's owner has them. The game's version is the same for all of them anyway.
 - **It is only asked** when at least two people are in the lobby and an answer decides something: at least one mod asks
   whether it is online, or can't be told (`asks` 1 or 2), isn't `never`, and could be on. Mods of kind `everyone` or
@@ -20,16 +20,17 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
 - **Only whoever came in** is asked then, not the others (the user's choice, December 2026): their yes goes on counting as
   long as the mods are the same, and the pop-up says so.
 - **Asked again** when a mod is there that wasn't in the question (also other files of the same mod, or another label),
-  and after a match that really began. **Not** asked again when somebody joins or leaves, a mod is turned off, somebody
+  or another lobby. **Not** asked again after a match, when somebody joins or leaves, a mod is turned off, somebody
   gets a mod that was in the list already, or somebody brings a mod that can't be on because the owner doesn't have it. So catching up with "Get missing
   mods" asks nobody again, as long as the files are the same.
-- Every answer is kept with the question it was given to, until the match is over. So when a mod is turned off and on
+- Every answer is kept with the question it was given to, for all matches in this lobby (the user's choice, December 2026). So when a mod is turned off and on
   again, or whoever has it leaves and comes back, the others aren't asked: they have agreed to exactly that.
-- An answer ends with leaving, so whoever comes back is asked. A no takes back every yes before it.
+- An answer ends with leaving, so whoever comes back is asked. A no takes back every yes before it. So
+  does a clear no in chat while there is no question, as when whoever has the mods has just left.
 - A no holds, too, when a mod it may have been about is gone. But they are shown the question once more.
 - If several come in one after the other and bring mods, whoever had answered before is asked once after the last of
-  them, at most 15 seconds later. "Decide later" holds until there is another mod or a match was played.
-- One's own yes ends with the match, also if the asker never starts a new round.
+  them, at most 15 seconds later. The same when they come one after the other and it isn't known
+  yet who has the companion: nobody waits longer than 15 seconds for that. "Decide later" holds until there is another mod or a match has begun.
 - **Two labels for one mod**: the label isn't one of the files in `print`, so players can have the same files and different
   labels. A `never` then keeps the mod off for everybody, and any other difference counts as `""`. Pop-up, question and `judge`
   in `main.gd` have to agree on this, or a mod would run at one player and not at the other.
@@ -53,18 +54,28 @@ player mods stay off.
 | `dmm` | `2`: the version of these rules. Whoever has it gets the pop-up |
 | `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if there are too many: then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
-| `dmm_round` | On the asker: 8 letters, new after every match |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
-| `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
+| `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n,<id>=a`, what people without the companion said in chat. `a`: asked, no answer yet |
 
 - **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up
   later, they get the pop-up and their chat answer no longer counts.
 - **The asker** is one player: the lobby's owner if they have the companion, else the lowest Steam number among those who
-  have it. Only the asker writes in chat and reads answers there. If the asker leaves, the next one goes on with the same round.
+  have it. Only the asker writes in chat and reads answers there. If the asker leaves, the next one goes on.
   Whoever stops being the asker forgets the answers from chat, because they no longer hear when somebody changes their mind.
+  The next one takes over what the last one had passed on (`dmm_chat`) about the same question, so nobody has to say it twice, and
+  whoever was asked but hasn't answered is only reminded. A no that was written just then counts, whether or not it was passed on.
 - From Start until the match runs, nothing is written in chat, but a no there still counts. Later it doesn't, because it is
   about something else then.
 - Nobody writes a line in chat if everybody has the companion.
+- A clear yes in chat is one of the words in `chat_consent.gd`, in about 25 languages, with nothing else in the line but words
+  like "please". Everything that only might be one ("sounds good", "yse", "ok lets go") is asked back, at most three times.
+  "What mods?" gets an explanation, and "mods" the whole list. Whoever writes in one of 12 languages gets the question back in that language. Nobody who
+  speaks them has read these texts yet.
+- An answer typed while there is no question for a moment, because somebody is coming in or the question is only half
+  written, isn't lost: a no counts for the next question, a yes only if the same question comes back, or it is asked back.
+- People in chat hear when everybody has agreed, and when that no longer holds.
+- For a front that is defended, the game's lobby page has no chat. Then nothing is written, and the pop-up says why somebody
+  can't be asked. If that can't be told, the chat is taken to be there.
 - Lines that the companion writes in chat begin with `[Mods] `. For people with the companion they are taken out of the
   chat box on their own PC, but only if they come from the asker.
 
@@ -79,9 +90,9 @@ the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `nev
 `everyone` or `""`, what the manager guesses when nobody gave a label. It is shown as a guess and never counts. If it gets
 too long, the names go first, then the versions.
 
-`code`: 12 letters of a SHA-256 over the round and the mods that the question is about (id, print, kind), sorted. Everybody
+`code`: 12 letters of a SHA-256 over the lobby's number and the mods that the question is about (id, print, kind), sorted. Everybody
 works it out from what they see. Each companion remembers what every code of this lobby stood for. An answer counts if its
-question covers what is there now: same round and no other mods. For one's own answer, everything counts that was in the list.
+question covers what is there now: no other mods. For one's own answer, everything counts that was in the list.
 
 ## Parts, all in `crates/dmm-core/lobby/`
 
@@ -115,10 +126,14 @@ question covers what is there now: same round and no other mods. For one's own a
     question(code, mods)              # a new question, or "" when there is none or a match starts. mods: [{id, name, kind, asks}], each once
     heard(id, text)                   # every chat line of anybody, also our own when Steam sends them back
     tick(now)                         # seconds
+    outcome(state)                    # consent.state(), before each tick
+    hidden = bool                     # whether the lobby's page shows no chat just now
     still = func(code) -> bool        # set by asking.gd: whether an answer to that older question would still count
 
     signal say(text)                  # one line of at most 120 letters, already with `[Mods] ` in front
     signal answered(id, "yes" | "no" | "", code)     # "" takes an answer back. code: the question it was an answer to
+    signal asked(ids, code)           # these have the whole question in front of them. Goes to consent.asked_in_chat
+    knows(id, "yes" | "no" | "", code)     # what the last asker passed on. "": asked, but not answered
 
 What was answered goes into `dmm_chat`. `consent.gd` decides whether it still counts.
 
@@ -151,16 +166,21 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 from the game. `rules.gd` puts several made-up PCs in one lobby, `crowd.gd` lets people come and go at random and looks for
 anybody who is left without a question or an answer, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same with somebody who clicks twice, has another
-menu open or a tiny window: add whatever a player found to break.
+menu open or a tiny window: add whatever a player found to break. `monkey.tscn` clicks at random, with another `SEED` each time.
 
 ```
+godot --headless --script dev/lobby/chat_consent.gd
+godot --headless --script dev/lobby/whole_chat.gd -- 60
+PICTURES=<folder> godot --path dev/consent --script "$PWD/dev/lobby/chat_pictures.gd"
 godot --headless --path dev/consent --script rules.gd
 godot --headless --path dev/consent --script crowd.gd
 PICTURES=<folder> godot --path dev/consent window.tscn
 godot --path dev/consent clumsy.tscn
+SEED=5 godot --path dev/consent monkey.tscn
 ```
 
 ## Not tried yet
 
-The real game and Steam. To look at first: whether the small button lies over something of the game's lobby page, whether a
-quick match really stays without a question, and how fast Steam passes the marks on.
+Tried in the real game (24 December 2026) with one player and a made-up second one: the pop-up, its answers and the small
+button, which covers nothing of the game's page at 1600x900. Not tried: a second real player, other sizes of the window,
+whether a quick match really stays without a question, and how fast Steam passes the marks on.

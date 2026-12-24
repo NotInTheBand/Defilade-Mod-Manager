@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 92
+const ALL := 104
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -45,6 +45,9 @@ func _init() -> void:
 	coming_back_with_chat()
 	many_come_in()
 	another_lobby()
+	owner_starts_anew()
+	no_at_the_wrong_moment()
+	mods_reloaded()
 	at_random()
 	a_mod_goes_and_comes_back()
 	# A mistake in here ends a test early without a word.
@@ -117,7 +120,7 @@ func everybody_agrees() -> void:
 	start([5], {5: [mod("tanks")]})
 	run(8)
 	ok("nobody is asked alone", pcs[5].state() == "none")
-	ok("the lobby hears nothing new without a reason", pcs[5].line.writes == 3)
+	ok("the lobby hears nothing new without a reason", pcs[5].line.writes == 2)
 
 func who_is_asked_again() -> void:
 	start([5, 3, 9], {5: [mod("tanks"), mod("rain")], 3: [], 9: []})
@@ -172,7 +175,10 @@ func who_is_asked_again() -> void:
 	ok("gone again: what was agreed holds", all_say("yes"))
 	steam.phase = "open"
 	run(2)
-	ok("after a match: asked again", all_say("wait") and pcs.values().all(func(c): return c.asks_me()))
+	ok("after a match: nobody is asked again", all_say("yes") and pcs.values().all(func(c): return not c.asks_me()))
+	says(3, false)
+	ok("but everybody can still change their mind", all_say("no"))
+	says(3, true)
 	var old: String = pcs[5].question
 	pcs[3].set_mods([mod("other")])
 	run(1)
@@ -222,7 +228,7 @@ func asker_goes() -> void:
 	go(5)
 	steam.owner = 3
 	run(1)
-	ok("the asker goes: the next one keeps the round", all_say("yes") and pcs[3].i_am_asker())
+	ok("the asker goes: what was answered holds", all_say("yes") and pcs[3].i_am_asker())
 
 func strangers() -> void:
 	start([5, 3], {5: [mod("tanks")], 3: []})
@@ -277,35 +283,56 @@ func different_labels() -> void:
 	ok("needed by everyone and nobody said are treated alike", runs.call(5) == ["maps"] and runs.call(3) == ["maps"])
 
 func asker_comes_back() -> void:
-	start([5, 3, 8], {5: [mod("tanks")], 3: []})
+	start([5, 3, 8], {5: [mod("tanks")], 3: [mod("tanks")]})
 	run(8)
 	for p in [5, 3]:
 		says(p, true)
+	pcs[5].asked_in_chat([8], pcs[5].question)
+	run(1)
+	steam.owner = 3
+	run(1)
+	ok("another asker knows who has read the question", pcs[3].was_asked(8) == pcs[3].question and pcs[3].mine() == true)
+	steam.owner = 5
+	run(1)
 	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
 	run(1)
 	steam.owner = 3
 	run(1)
-	ok("another asker doesn't know the answers from chat", pcs[3].i_am_asker() and all_say("wait"))
+	ok("another asker takes over the answers from chat", pcs[3].i_am_asker() and all_say("yes"))
 	pcs[3].heard_in_chat(8, "no", pcs[3].question)
 	run(1)
 	steam.owner = 5
 	run(1)
-	ok("the first asker is back: the old yes from chat is over", pcs[5].i_am_asker() and pcs.values().all(func(c): return c.state() != "yes"))
+	ok("the first asker is back: the no holds, not their old yes from chat", pcs[5].i_am_asker() and all_say("no"))
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	pcs[3].overheard_no(8)
+	go(5)
+	steam.owner = 3
+	run(1)
+	ok("a no that the asker didn't pass on before leaving isn't lost", pcs[3].i_am_asker() and all_say("no"))
 
 func match_is_over() -> void:
 	start([5, 3], {5: [mod("tanks")], 3: []})
 	run(2)
 	for p in [5, 3]:
 		says(p, true)
-	var round_before: String = pcs[5].line.mark_of(5, "dmm_round")
-	steam.phase = "playing"
-	run(2)
-	pcs.erase(5)                     # It never makes a new round.
-	steam.phase = "open"
-	run(1)
-	ok("one's own yes ends with the match, whatever the asker says", pcs[3]._round == round_before and pcs[3].mine() == null and not pcs[3].asks_me())
+	for n in 3:
+		steam.phase = "playing"
+		run(2)
+		if n == 1:
+			steam.owner = 3          # Whoever asks may change meanwhile.
+		steam.phase = "open"
+		run(5)
+	ok("a yes holds for every match in this lobby", all_say("yes") and not pcs[3].asks_me() and not pcs[5].asks_me())
+	pcs[5].set_mods([mod("tanks", "host", 1, "b")])
+	run(3)
+	ok("but not for other files", all_say("wait") and pcs[3].asks_me() and pcs[5].asks_me())
+	pcs[5].set_mods([mod("tanks")])
+	steam.lobby = 78
+	steam.data = {}
 	run(4)
-	ok("and they are asked again", pcs[3].asks_me())
+	ok("and not in the next lobby", all_say("wait") and pcs[3].asks_me() and pcs[5].asks_me())
 
 # On Windows, a file is gone for a moment while a newer one takes its place.
 func a_file_changes() -> void:
@@ -413,6 +440,15 @@ func many_come_in() -> void:
 	run(8)
 	ok("then somebody brings another mod: everybody is asked", pcs.values().all(func(c): return c.asks_me()))
 
+	start([1, 2], {1: [mod("tanks")], 2: []})
+	var asked_after := 0.0
+	for id in range(3, 21):
+		come(id, null)
+		run(4)
+		if asked_after == 0.0 and pcs[1].asks_me() and pcs[2].asks_me():
+			asked_after = (id - 2) * 4.0
+	ok("one after the other comes in without the companion: nobody waits for the last", asked_after > 6.0 and asked_after <= 20.0)
+
 # The same with somebody who is asked in chat: chat_consent.gd as asking.gd runs it.
 func coming_back_with_chat() -> void:
 	var Chat := GDScript.new()
@@ -467,9 +503,56 @@ func another_lobby() -> void:
 	run(8)
 	ok("and in the next lobby that there is none", told.size() == 2 and told[1] == "")
 
+# The owner's game crashes and is back before Steam has noticed, or DefiladeSE loads all mods anew.
+func owner_starts_anew() -> void:
+	start([5, 3, 8], {5: [mod("tanks")], 3: [], 8: []})
+	run(2)
+	for id in [5, 3, 8]:
+		says(id, true)
+	pcs.erase(5)
+	run(3)
+	come(5, [mod("tanks")])
+	run(3)
+	ok("back after a crash: only the owner is asked", all_say("wait") and pcs[5].asks_me() and not pcs[3].asks_me() and not pcs[8].asks_me())
+	says(5, true)
+	ok("and all have agreed again", all_say("yes"))
+	pcs.erase(5)
+	steam.data.erase(5)
+	come(5, [mod("tanks")])
+	pcs[5].tick(now)
+	run(4)
+	ok("the same after all mods were loaded anew", all_say("wait") and pcs[5].asks_me() and not pcs[3].asks_me() and not pcs[8].asks_me())
+
+# They had agreed to both mods, one goes, they look again and say no, and at that moment it's back.
+func no_at_the_wrong_moment() -> void:
+	start([5, 3], {5: [mod("tanks"), mod("rain")], 3: []})
+	run(2)
+	says(3, true)
+	pcs[5].set_mods([mod("tanks")])
+	run(2)
+	var seen: String = pcs[3].question
+	pcs[5].set_mods([mod("tanks"), mod("rain")])
+	pcs[5].tick(now + 1)
+	ok("a no to a question that just changed isn't heard as a no to the new one", not pcs[3].answer(false, seen))
+	run(1)
+	ok("but it ends the yes from before", pcs[3].mine() != true)
+
+# "Reload mods" takes the companion away for a moment, with all it wrote.
+func mods_reloaded() -> void:
+	start([5, 3], {5: [mod("tanks")], 3: []})
+	run(20)
+	says(5, true)
+	says(3, true)
+	pcs.erase(3)
+	steam.data.erase(3)
+	run(2)
+	ok("somebody whose mods are being reloaded isn't asked in chat", pcs[5].chat_people().is_empty() and pcs[5].state() != "yes")
+	come(3, [])
+	run(2)
+	ok("they get the pop-up again, and nobody else does", pcs[3].asks_me() and pcs[5].mine() == true)
+
 # People come, go, change mods and answer. "yes" may only ever be there if everybody who is in said
-# yes to at least these mods, together in one question, since the last match and
-# since they last said no.
+# yes to at least these mods, together in one question, since they last said no.
 func at_random() -> void:
 	seed(4)
 	var bad := 0
@@ -491,8 +574,6 @@ func at_random() -> void:
 				2:
 					pcs[who].set_mods(range(randi() % 3).map(func(n): return mod("m%d" % n, "host", 1, ["a", "a", "a", "b"].pick_random())))
 				3:
-					if steam.phase == "playing":
-						agreed.clear()
 					steam.phase = "playing" if steam.phase == "open" and randi() % 3 == 0 else "open"
 				4:
 					run(1.5)

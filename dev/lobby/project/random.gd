@@ -175,7 +175,7 @@ func answer(calm := false) -> void:
 		note("it opens: %s %s" % [page._chip.text, page._news.text])
 		# A question once more has to say what is new, or it looks as if the answer was lost.
 		var before: Array = main._consent()._mine
-		if not page._by_hand and not before.is_empty() and before[-1].round == main._consent()._round:
+		if not page._by_hand and not before.is_empty():
 			check("asked again only for a reason", page._news.visible, main._consent().news())
 	var can := [page._yes, page._yes, page._yes, page._no, page._later].filter(func(b): return b.visible and not b.disabled)
 	var button = page._later if can.is_empty() else can.pick_random()

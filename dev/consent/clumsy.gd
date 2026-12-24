@@ -20,12 +20,15 @@ func run() -> void:
 	await busy()
 	await other_menus()
 	await back_to_the_window()
+	await odd_games()
 	await sizes()
+	await lacking()
 	await unreadable()
 
 func enter(number: int) -> void:
 	lobby.lobby = 0
 	await wait(0.6)
+	lobby.link.data.clear()          # Steam keeps them for one lobby only.
 	lobby.lobby = number
 	theirs.look()
 	await until(func(): return page.is_open(), 4.0)
@@ -68,20 +71,47 @@ func twice() -> void:
 	press(KEY_ESCAPE, true, true)
 	ok("nor does one that is held down", escapes == 0)
 	press(KEY_ESCAPE, false)
+	await enter(31)
+	press(KEY_ESCAPE, true)          # and let go in another window
+	await wait(0.6)
+	escapes = 0
+	key(KEY_ESCAPE)
+	ok("Escape isn't lost if it was let go elsewhere", escapes == 1)
+	await enter(32)
+	for b in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_A]:
+		for down in [true, false]:
+			var e := InputEventJoypadButton.new()
+			e.button_index = b
+			e.pressed = down
+			Input.parse_input_event(e)
+			Input.flush_buffered_events()
+	ok("with a gamepad", not page.is_open())
 
 func busy() -> void:
 	chat.grab_focus()
 	chat.text = "I'll be right b"
+	chat.caret_column = 99
 	page._since_key = 0.0
 	await enter(4)
 	ok("a line that was left half written doesn't keep the question away for ever", await until(func(): return page.is_open(), 3.0))
 	await wait(0.9)
 	await click(page._yes)
-	chat.edit()
 	type("a")
-	ok("and the player can go on writing", chat.text.contains("a") and get_viewport().gui_get_focus_owner() == chat)
+	ok("and the player can go on writing", chat.text == "I'll be right ba" and get_viewport().gui_get_focus_owner() == chat)
 	chat.text = ""
 	chat.release_focus()
+	var beside := Window.new()       # of another mod, always there
+	beside.position = Vector2i(900, 600)
+	beside.size = Vector2i(100, 60)
+	add_child(beside)
+	await enter(33)
+	ok("a small window of another mod doesn't keep it away", page.is_open())
+	beside.free()
+	lobby.members[ANA].name = "W".repeat(32)
+	await click(page._yes)
+	await wait(0.4)
+	ok("a long name doesn't stretch the small button over the page", page._chip.size.x < 340)
+	lobby.members[ANA].name = "Ana"
 	var list := OptionButton.new()
 	for n in 5:
 		list.add_item("Map %d" % n)
@@ -137,6 +167,27 @@ func back_to_the_window() -> void:
 	key(KEY_ENTER)
 	ok("Alt and Tab chooses no button", asking.consent.mine() == null and page.is_open())
 
+func odd_games() -> void:
+	await enter(40)
+	page._decide_later()
+	Engine.time_scale = 0.0          # a mod or the game stopped its clock
+	await until(func(): return page._after <= 0.0, 2.0)
+	await click(page._chip)
+	ok("it works while the game's clock stands still", await until(func(): return page.is_open() and not page._yes.disabled, 3.0))
+	Engine.time_scale = 1.0
+	page._decide_later()
+	await wait(0.6)
+	page._open(true)
+	OS.delay_msec(1500)              # the game hangs for a moment
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok("a hitch isn't time to read", page._yes.disabled)
+	page._decide_later()
+	TranslationServer.set_locale("ar")
+	await wait(0.6)
+	ok("the small button stays on the right in Arabic", page._chip.visible and page._chip.get_global_rect().position.x > 1000)
+	TranslationServer.set_locale("en")
+
 func sizes() -> void:
 	var before: Dictionary = lobby.members
 	lobby.members = lobby.members.duplicate()
@@ -167,6 +218,23 @@ func sizes() -> void:
 
 func names_shown() -> String:
 	return " ".join(page._who.find_children("*", "Label", true, false).map(func(l): return l.text))
+
+func lacking() -> void:
+	asking.get_missing.connect(func(_list) -> void: pass)
+	theirs.set_mods([mod("winter", "Winter Uniforms", "3.1", "everyone", 1)])
+	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
+	await enter(19)
+	ok("a mod that is missing here isn't among those that will be on", "Off until everyone has them" in " ".join(page._list.find_children("*", "Label", true, false).map(func(l): return l.text)))
+	ok("and getting it comes before Agree", page._first_catch_up)
+	await picture("lacking")
+	await click(page._yes)
+	theirs.answer(true, theirs.question)
+	await wait(0.6)
+	ok("a yes doesn't hide that it is missing", "everyone agreed, 1 missing here" in page._chip.text)
+	await picture("lacking-agreed")
+	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1), mod("winter", "Winter Uniforms", "3.1", "everyone", 1)])
+	await wait(0.6)
+	ok("until it is there", page._chip.text.ends_with("everyone agreed"))
 
 func unreadable() -> void:
 	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
