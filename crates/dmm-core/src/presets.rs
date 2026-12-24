@@ -14,7 +14,8 @@ use crate::{
     game::Game,
     is_damaged,
     mods::{self, Mod},
-    nexus, order,
+    nexus,
+    order::{self, Key},
     settings::{self, Kind, Saved},
     share::{self, Item, List, Shared},
     write_json, Result,
@@ -82,6 +83,8 @@ pub struct Summary {
     pub on: usize,
     pub current: bool,
     pub own_settings: bool,
+    /// The installed mods that are on after switching to it.
+    pub mods: Vec<Key>,
 }
 
 /// What the window shows.
@@ -308,6 +311,7 @@ impl Presets {
             on: p.mods.iter().filter(|e| e.on).count(),
             current: i == self.current,
             own_settings: p.settings.is_some(),
+            mods: p.on_after(mods).into_iter().map(Key::of).collect(),
         };
         let saved = &self.list[self.current].mods;
         let now = snapshot(mods);
@@ -687,12 +691,28 @@ impl Preset {
         }
     }
 
-    fn apply(&self, game: &Game) -> Result<()> {
-        let wants = |m: &Mod| self.mods.iter().any(|e| e.on && e.id == m.id);
-        let mods = mods::list(game);
+    fn wants(&self, m: &Mod) -> bool {
+        self.mods.iter().any(|e| e.on && e.id == m.id)
+    }
+
+    /// The copies that stay on or get turned on. With two of a mod, one of them being on is
+    /// enough.
+    fn on_after<'a>(&self, mods: &'a [Mod]) -> Vec<&'a Mod> {
         let mods: Vec<&Mod> = mods.iter().filter(|m| m.problem.is_none()).collect();
+        let stays = |i: usize, m: &Mod| {
+            let twin = |(j, o): (usize, &&Mod)| o.id == m.id && (o.enabled || j < i);
+            m.enabled || !mods.iter().enumerate().any(twin)
+        };
+        let on = mods.iter().enumerate();
+        let on = on.filter(|(i, m)| self.wants(m) && stays(*i, m));
+        on.map(|(_, m)| *m).collect()
+    }
+
+    fn apply(&self, game: &Game) -> Result<()> {
+        let all = mods::list(game);
+        let mods: Vec<&Mod> = all.iter().filter(|m| m.problem.is_none()).collect();
         // Before anything moves, so that this can't stop halfway.
-        let off = mods.iter().filter(|m| m.enabled && !wants(m));
+        let off = mods.iter().filter(|m| m.enabled && !self.wants(m));
         for m in off.clone() {
             let same = |o: &&&Mod| o.root == m.root && o.entry == m.entry && !o.active_folder;
             if mods.iter().any(|o| same(&o)) {
@@ -705,16 +725,8 @@ impl Preset {
         for m in off {
             mods::set_enabled(game, m.root, &m.entry, m.active_folder, false)?;
         }
-        for (i, m) in mods
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| !m.enabled && wants(m))
-        {
-            // With two copies of a mod, one of them being on is enough.
-            let twin = |(j, o): (usize, &&Mod)| o.id == m.id && (o.enabled || j < i);
-            if !mods.iter().enumerate().any(twin) {
-                mods::set_enabled(game, m.root, &m.entry, m.active_folder, true)?;
-            }
+        for m in self.on_after(&all).into_iter().filter(|m| !m.enabled) {
+            mods::set_enabled(game, m.root, &m.entry, m.active_folder, true)?;
         }
         let ids: Vec<&str> = self.mods.iter().map(|e| e.id.as_str()).collect();
         order::set_ids(game, &ids)
@@ -1095,8 +1107,17 @@ mod tests {
         for root in [0, 1] {
             mods::set_enabled(&g, root, "a", true, false).unwrap();
         }
+        // The window asks about exactly the copy that gets turned on.
+        let on = |p: &Presets| {
+            let mods = p.view(&mods::list(&g)).list.remove(0).mods;
+            mods.iter()
+                .map(|k| (k.root, k.active_folder))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(on(&p), [(0, false)]);
         p.switch("Default", &g).unwrap();
         assert_eq!(state(&g), "a+ a-");
+        assert_eq!(on(&p), [(0, true)]);
         assert!(!p.view(&mods::list(&g)).edited);
     }
 
