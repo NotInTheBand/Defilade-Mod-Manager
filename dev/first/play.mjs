@@ -484,7 +484,7 @@ const ways = {
     const back = async () => (await manager.text("#message")).includes("You're back in the lobby.");
     check("the bar says what happens", await until(async () => (await bar()).includes("Going back to the lobby"), 30), await bar());
     check("the manager says when it is done", await until(back, 40), await manager.text());
-    check("the question comes again", await screen.shows("May these mods be on in this match?"));
+    check("the question comes again", await screen.shows("May these mods be on in this lobby's matches?"));
     check("one press is enough then", (await follow(all)) === 1);
     await match(all, ["Rain", "Snow"], ["Roads"]);
     all.tell("end");
