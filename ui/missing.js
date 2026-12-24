@@ -65,7 +65,7 @@ for (const what of ["click", "keydown"]) $("missing").addEventListener(what, (e)
 
 // Mods that are on in another version than the list of this preset had count too, because in a lobby
 // everybody needs the same one.
-const inOtherVersion = () => view.mods.filter((m) => m.enabled && !m.problem && otherVersion(m));
+const inOtherVersion = () => view.mods.filter((m) => m.enabled && copyOf(m) === m && otherVersion(m));
 function getForPreset() {
   getMissing(`Get the mods for ${$("preset-name").textContent}`, [
     ...gone().map((g) => ({ id: g.id, name: g.name, version: g.version, page: g.mod_id })),
@@ -236,7 +236,10 @@ function hereRow(item, mod) {
   const other = isOther(item, mod);
   const file = waitingFor(item);
   const unfit = other && !file && unfitting(item, mod);
+  const twin = other && item.version && !getting.otherFiles.has(item.id)
+    && view.mods.some((m) => m !== mod && m.id === item.id && !m.problem && plainVersion(m.version) === plainVersion(item.version));
   const about = !other ? versionOf(mod)
+    : twin ? `You have ${mod.version || "another version"} and ${item.version}, and only one of them can be on. Remove ${mod.version || "the other one"} in the list of mods`
     : [getting.otherFiles.has(item.id) ? `You have ${mod.version || "it"}, too, but with other files than the others in the lobby`
       : `You have ${mod.version || "another version"}, the list has ${item.version}`, file && "downloaded", unfit && `and your download is ${unfit.version || "another one"}`].filter(Boolean).join(", ");
   const state = mod.enabled && view.partly.includes(item.id) ? "Partly on until a restart"

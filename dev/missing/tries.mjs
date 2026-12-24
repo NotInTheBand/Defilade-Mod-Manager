@@ -31,6 +31,7 @@ const begins = {
   "somebody new learns that mods need DefiladeSE": "first",
   "another version counts before the game starts, too": "none",
   "the way back follows a preset with another name": "lobbylacks",
+  "two copies of a mod are one line": "twice",
 };
 
 const tries = {
@@ -539,6 +540,13 @@ const tries = {
     await t.has("#missing-about", "without a restart");
     await t.hidden("#missing-back");
     await t.picture("other-files");
+  },
+  "two copies of a mod are one line": async (t) => {
+    await t.page.evaluate(() => closeGame());
+    await t.paste(listOf("Lobby of Ann", WINTER));
+    await t.use();
+    await t.has("#missing-list", "You have 1.2.0 and 1.1.0");
+    t.is(await t.page.$$eval("#missing-list li", (all) => all.length), 1);
   },
   "a second download of the same name counts": async (t) => {
     const winter = ["winter", "Winter Camouflage", "1.0.2", 6];
