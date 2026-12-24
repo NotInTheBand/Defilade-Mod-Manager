@@ -42,6 +42,7 @@ var _chat := {}                      # on the asker: id -> {said: bool, code}
 var _calm_since := 0.0
 var _seen := ""                      # what the last `changed` was about
 var _told_chat := ""
+var _looked_at := []                 # see `_from_steam`
 
 
 # --- What others use ---------------------------------------------------------------------------
@@ -73,7 +74,21 @@ func tick(now: float) -> void:
 	if now < _next or line == null:
 		return
 	_next = now + EVERY
-	look()
+	# A look with many mods takes a few milliseconds, which a battle would feel.
+	var there := _from_steam()
+	if there != _looked_at or line.phase() != "playing" or _people.keys().any(func(id): return _way(id) == "unknown"):
+		_looked_at = there
+		look()
+
+
+# Everything that can change what a look finds, except time.
+func _from_steam() -> Array:
+	if line.lobby() == 0:
+		return []
+	var out := [line.lobby(), line.owner(), line.phase(), _packed]
+	for p in line.people():
+		out.append([p, line.mark_of(int(p.id), HAS), line.mark_of(int(p.id), MODS), line.mark_of(int(p.id), SAID), line.mark_of(int(p.id), ROUND), line.mark_of(int(p.id), CHAT)])
+	return out
 
 
 ## "none": nothing to ask, "wait", "yes": everybody agreed, "no": somebody didn't.
@@ -173,9 +188,6 @@ func rows() -> Array:
 			# Two people who say different things about one mod: the more careful one counts.
 			if m.kind != row.kind:
 				row.kind = "never" if "never" in [m.kind, row.kind] else ""
-			if m.asks != row.asks:
-				# Another version of the manager can see more in the same files.
-				row.asks = 3 if 3 in [m.asks, row.asks] and row.versions.any(func(v): return v.print == m.print) else 2
 			if row.name == row.id and m.name != "":
 				row.name = m.name        # left out where a list was long
 			if m.hint != row.hint:
@@ -183,9 +195,15 @@ func rows() -> Array:
 			row.here = row.here or id == line.me()
 			var same: Array = row.versions.filter(func(v): return v.print == m.print)
 			if same.is_empty():
-				row.versions.append({"version": m.version, "print": m.print, "who": [id]})
+				row.versions.append({"version": m.version, "print": m.print, "who": [id], "asks": m.asks})
 			else:
 				same[0].who.append(id)
+				# Another version of the manager can see more in the same files.
+				same[0].asks = maxi(same[0].asks, m.asks)
+	for row in out.values():
+		row.asks = row.versions[0].asks
+		if row.versions.any(func(v): return v.asks != row.asks):
+			row.asks = 2
 	return out.values()
 
 

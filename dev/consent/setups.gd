@@ -28,6 +28,7 @@ func _init() -> void:
 	alone()
 	other_asks()
 	names()
+	at_random()
 	print("All good" if failed == 0 else "%d failed" % failed)
 	quit(1 if failed > 0 else 0)
 
@@ -70,11 +71,13 @@ func agree() -> bool:
 	run(1)
 	return pcs.values().all(func(c): return c.state() == "yes")
 
-func on(id: int) -> Array:
-	var mine := {}
-	for m in pcs[id]._mods:
-		mine[m.id] = m
-	var out: Array = Main.judge(true, mine, pcs[id].others()).get("on", {}).keys()
+# What runs there, worked out by the same function as in a match.
+func on(id: int, mods: Array = pcs[id]._mods) -> Array:
+	var main = Main.new()
+	for m in mods:
+		main._mods[m.id] = m
+	var out: Array = main._judge_shown(pcs[id], pcs[id].others()).get("on", {}).keys()
+	main.free()
 	out.sort()
 	return out
 
@@ -115,3 +118,43 @@ func names() -> void:
 	steam.people = {5: "you", 3: "", 8: "\u200b"}
 	run(1)
 	ok("nobody is called like this player, or nothing", pcs[3].people().map(func(p): return p.name) == ["\"you\"", "A player", "A player"])
+
+# Everything mixed. Whatever each of them has, a mod that everybody needs is on for all or for none, and what is on
+# anywhere was shown to everybody as waiting for their answer.
+func at_random() -> void:
+	seed(11)
+	var bad := {}
+	var agreed := 0
+	var ran := 0
+	var ids := range(12).map(func(n): return "m%d" % n) + ["odd\u200b", "x".repeat(130), "模组", " edge"]
+	for game in 300:
+		var with := {}
+		var lots: int = [0, 0, 0, 0, 80].pick_random()
+		var labels := {}
+		for id in ids:
+			labels[id] = ["", "", "everyone", "host", "visual", "never"].pick_random()
+		for p in [5, 3, 8].slice(0, randi_range(2, 3)):
+			with[p] = range(lots).map(func(n): return mod("filler_with_a_name_%d" % n, "", 0))
+			for id in ids:
+				if randf() < 0.8:
+					var kind: String = labels[id] if randf() < 0.9 else ["", "everyone", "host", "visual", "never"].pick_random()
+					with[p].insert(randi_range(0, with[p].size()), mod(id, kind, [0, 1, 1, 1, 2, 3].pick_random(), ["a", "a", "a", "a", "b"].pick_random()))
+		start(with)
+		if not agree():
+			if pcs[5].state() != "none":
+				bad["nobody could agree"] = game
+			continue
+		agreed += 1
+		var on_at := {}
+		for p in pcs:
+			on_at[p] = on(p, with[p])
+			ran += on_at[p].size()
+		for p in pcs:
+			for id in on_at[p]:
+				for q in pcs:
+					var row: Array = pcs[q].rows().filter(func(r): return r.id == id)
+					if row.is_empty() or not pcs[q].depends(row[0]):
+						bad["on without being asked about"] = [game, id]
+					elif row[0].kind in ["", "everyone"] and not id in on_at[q]:
+						bad["on at one and off at another"] = [game, id]
+	ok("%d lobbies at random, %d agreed, %d mods on: the same for all of them %s" % [300, agreed, ran, bad], bad.is_empty() and agreed > 200 and ran > 1000)
