@@ -399,10 +399,22 @@ func test_match() -> void:
 	wait(100)
 	line(BOB, "n")
 	same(ours(before).size(), 0, "quiet during a match")
-	same(said.size(), 1, "and nothing is read")
+	same(said.size(), 2, "and only a no is read")
 	chat.question("two", MODS)
 	wait(15)
-	check(ours().any(func(l: String) -> bool: return l.begins_with("[Mods] Once more")), "asked again afterwards")
+	check(ours().any(func(l: String) -> bool: return l.begins_with("[Mods] Once more")), "another question is asked")
+
+
+func test_no_without_a_question() -> void:
+	ask()
+	line(BOB, "y")
+	chat.still = func(code: String) -> bool: return code == chat._code
+	chat.question("", [])
+	line(BOB, "n")
+	same(said[-1].slice(0, 2), ["Bob", ""], "a no when nothing is asked takes the yes back")
+	chat.question("one", MODS)
+	wait(2)
+	same(chat._people[BOB].said, "no", "and it is a no once the mods are back")
 
 
 func test_line_is_lost() -> void:
@@ -581,7 +593,7 @@ func test_how_it_ended() -> void:
 	wait(5)
 	chat.outcome("yes")
 	wait(20)
-	check("Everybody agreed" in ours()[-1], ours()[-1])
+	check(" agreed, so " in ours()[-1], ours()[-1])
 	var so_far := ours().size()
 	wait(100)
 	same(ours().size(), so_far, "once")
@@ -603,7 +615,7 @@ func test_all_agreed_at_once() -> void:
 	chat.outcome("yes")
 	wait(60)
 	same(ours().size(), 4, "one line says both")
-	check("Everybody agreed" in ours()[-1], ours()[-1])
+	check(" agreed, so " in ours()[-1], ours()[-1])
 
 
 func test_page_without_a_chat() -> void:
@@ -648,7 +660,7 @@ func test_long_evening() -> void:
 						line(id, text)
 						var means: String = chat.read(text).says
 						for s in said.slice(before):
-							check(s[0] == names[id] and s[1] == means, "%s wrote '%s' and it counted as %s" % [names[id], text, s])
+							check(s[0] == names[id] and (s[1] == means or (s[1] == "" and means == "no" and not asked)), "%s wrote '%s' and it counted as %s" % [names[id], text, s])
 						if asked and means == "no":
 							check(chat._people[id].said == "no", "a no was lost: " + text)
 						if asked and not other and means == "yes" and text in ["y", "Y"] and chat._now - chat._people[id].asked_at > 1.0:

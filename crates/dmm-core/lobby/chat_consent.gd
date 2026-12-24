@@ -274,6 +274,8 @@ func heard(id: int, text: String) -> void:
 			return
 		# There is no question just now, because somebody is coming in, or it's only half written.
 		p.early = {"line": line, "alone": not _others_talked(id), "at": _now, "half": p.half}
+		if line.says == "no":
+			_take_back(id)
 
 
 func _weigh(id: int, line: Dictionary, alone: bool) -> void:
@@ -356,7 +358,7 @@ func _take_early() -> void:
 		if not p.early.is_empty() and _asked(p):
 			var early: Dictionary = p.early
 			p.early = {}
-			if _now - early.at <= EARLY:
+			if _now - early.at <= EARLY or early.line.says == "no":
 				_weigh(id, early.line, early.alone)
 
 
@@ -470,11 +472,11 @@ func _confirm(ids: Array, said: String) -> void:
 	if said == "no":
 		_put("confirm", ids, ": no, noted. These mods stay off, everybody can still play. Type Y to change your mind.")
 		return
-	var so: String = {"yes": " Everybody agreed, so they can be on.", "no": " Somebody said no, so they stay off.",
+	var so: String = {"yes": " All agreed, so they can be on.", "no": " Somebody said no, so they stay off.",
 		"wait": " Others still have to answer."}.get(_state, "")
 	if _state == "yes":
 		_news = "yes"
-	_put("confirm", ids, ": yes, noted, also if others join.%s Type N to change your mind." % so)
+	_put("confirm", ids, ": yes, noted, for every match in this lobby.%s Type N to change your mind." % so)
 
 
 # People without the manager don't see what the others answered, so they hear how it ended.
@@ -552,7 +554,7 @@ func _ask(ids: Array) -> void:
 	# Whoever has read about these mods already gets one line. The others see it too, but it's meant for all of them.
 	var all := ids.size() == _people.size()
 	if ids.all(func(id: int) -> bool: return _people[id].saw == _mods):
-		var again := "nce more, after a match or a change: do you consent to %s? Type [Y] or [N]."
+		var again := "nce more, because a mod changed: do you consent to %s? Type [Y] or [N]."
 		if all:
 			_put("asked", [], " O" + again, ids)
 		else:
@@ -670,6 +672,16 @@ func _take(id: int, said: String) -> void:
 	p.past = p.past.filter(func(a: Dictionary) -> bool: return a.code != p.code and (said == "yes" or a.said == "no")).slice(1 - MOST_PAST)
 	p.past.append({"code": p.code, "said": said})
 	answered.emit(id, said, p.code)
+
+
+# A no while they aren't asked anything, as when whoever had the mods has just left. No older yes may
+# come back after that.
+func _take_back(id: int) -> void:
+	var p: Dictionary = _people[id]
+	if p.said != "yes" and not p.past.any(func(a: Dictionary) -> bool: return a.said == "yes"):
+		return
+	answered.emit(id, "", p.code)
+	p.merge({"past": [], "said": "", "confirm": false}, true)
 
 
 func _hint(id: int, after := HINT_AFTER, most := MOST_HINTS) -> void:

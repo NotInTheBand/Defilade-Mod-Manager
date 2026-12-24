@@ -689,6 +689,7 @@ pub fn restore(game: &Game, id: &str, kinds: &[Kind], seen: &str) -> Result<Vec<
     }
     let (kept, before) = copy_all(root, now, &folder, Reason::Restore, &paths, MAX_BYTES)?;
     apply(root, &folder, &then, &paths).map_err(|e| {
+        let e = e.trim_end_matches('.');
         // Don't leave a mix of old and new files.
         match apply(root, &folder, &before, &paths) {
             Ok(()) => format!("{e}. Your saves are as they were."),

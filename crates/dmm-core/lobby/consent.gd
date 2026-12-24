@@ -1,7 +1,7 @@
 extends RefCounted
 # dmm-lobby-mods-not-for-release
 #
-# "May these mods be on in this match?" Who has to answer, what they answered, and whether it still
+# "May these mods be on in this lobby's matches?" Who has to answer, what they answered, and whether it still
 # counts. It knows neither Steam nor the game nor a window: `line` (lobby_line.gd) reads and writes
 # the short texts that each player has in the lobby. Strangers write those, so all of them are
 # checked here. Someone with a changed copy of this can lie: it helps honest people agree.
@@ -13,7 +13,6 @@ const RULES := "2"
 const HAS := "dmm"                   # whoever has this gets the pop-up
 const MODS := "dmm_mods"
 const SAID := "dmm_said"
-const ROUND := "dmm_round"
 const CHAT := "dmm_chat"
 const KINDS := ["visual", "host", "everyone", "never", ""]
 
@@ -38,11 +37,9 @@ var _now := 0.0
 var _next := 0.0
 var _people := {}                    # id -> {name, since, has, raw, mods: Array or null}
 var _asker := 0
-var _round := ""
-var _ran := false                    # a match really began in this round
-var _known := {}                     # code -> {round, mods: {key: id}}
+var _known := {}                     # code -> {mods: {key: id}}
 var _names := {}                     # id -> name of every mod that was ever in a question here
-var _mine := []                      # [{said: bool, code, round, asked, listed}], the newest last. See `_remember`
+var _mine := []                      # [{said: bool, code, asked, listed}], the newest last. See `_remember`
 var _chat := {}                      # on the asker: id -> the same for somebody in chat
 var _listed := {}                    # key -> since when a mod is in the list that the pop-up shows
 var _worked_out := {}                # what `rows` and the like found, until people or mods change
@@ -50,6 +47,7 @@ var _last_look := []
 var _filling_since := 0.0
 var _came := 0.0                     # when somebody last came in
 var _calm_since := 0.0
+var _unknown_since := -1.0           # since when somebody or other has been unknown, -1 for nobody
 var _seen := ""                      # what the last `changed` was about
 var _told_chat := ""
 var _handed := ""                    # what another asker wrote last about the answers from chat
@@ -164,7 +162,7 @@ func still(code: String) -> bool:
 
 ## Whether the pop-up should ask this player now.
 func asks_me() -> bool:
-	return question != "" and line.phase() == "open" and not _somebody_unknown() and (mine() == null or no_was_for_more()) and is_calm() and _can_agree()
+	return question != "" and line.phase() == "open" and not _waits_for_unknown() and (mine() == null or no_was_for_more()) and is_calm() and _can_agree()
 
 
 ## Whether this player said no when there were more mods than now. That no still counts, but it may
@@ -180,17 +178,17 @@ func _is_gone(id: String) -> bool:
 
 ## What is new since the question `code`, or since this player's last answer: {mods: [names],
 ## changed: [names], gone: [names]}. `changed`: other files or another label. Empty if that
-## question isn't known or was for another match.
+## question isn't known.
 func news(code := "") -> Dictionary:
 	var then := {}
 	if question == "":
 		return {}
 	if code != "":
-		if not _known.has(code) or _known[code].round != _round:
+		if not _known.has(code):
 			return {}
 		then = _known[code].mods
 	else:
-		if _mine.is_empty() or _mine[-1].round != _round:
+		if _mine.is_empty():
 			return {}
 		then = _mine[-1].asked.merged(_mine[-1].listed)
 	var out := {"mods": [], "changed": [], "gone": []}
@@ -335,7 +333,7 @@ func _take_over() -> void:
 	var code := _handed.get_slice(";", 0)
 	var list := _handed.get_slice(";", 1).split(",") if _handed.length() <= 2000 and ";" in _handed else PackedStringArray()
 	_handed = ""
-	if not _known.has(code) or _known[code].round != _round:
+	if not _known.has(code):
 		return
 	for id in _people:
 		if _way(id) != "chat":
@@ -380,8 +378,6 @@ func _forget(lobby: int) -> void:
 	_worked_out = {}
 	_last_look = []
 	_asker = 0
-	_round = ""
-	_ran = false
 	_known = {}
 	_listed = {}
 	_mine = []
@@ -391,6 +387,7 @@ func _forget(lobby: int) -> void:
 	_asked_there = {}
 	_nos = {}
 	_calm_since = _now
+	_unknown_since = -1.0
 	_filling_since = _now
 	_came = _now
 
@@ -428,6 +425,10 @@ func _look_at_people() -> void:
 			_nos.erase(id)
 	for id in _people:
 		_people[id].way = _find_way(id)
+	if not _people.keys().any(func(id): return _way(id) == "unknown"):
+		_unknown_since = -1.0
+	elif _unknown_since < 0.0:
+		_unknown_since = _now
 
 
 # With 20 people and their mods, working all of it out takes some milliseconds. That would be felt
@@ -445,34 +446,11 @@ func _once(what: String, find: Callable) -> Variant:
 	return _worked_out[what]
 
 
-# One player writes in chat and names the round. Everybody finds the same one without a word.
+# One player writes in chat. Everybody finds the same one without a word.
 func _find_asker() -> void:
 	var with := _people.keys().filter(func(id): return _people[id].has)
 	with.sort()
 	_asker = line.owner() if line.owner() in with else (with[0] if not with.is_empty() else 0)
-	var running: bool = line.phase() in ["ready", "playing"]
-	if _asker == line.me():
-		if _round == "":
-			# Somebody else may have been the asker before we came in.
-			for id in with:
-				if id != line.me() and _is_round(line.mark_of(id, ROUND)):
-					_round = line.mark_of(id, ROUND)
-					break
-		if _round == "" or (_ran and not running):
-			_round = "%08x" % randi()
-			_ran = false
-		line.set_mark(ROUND, _round)
-	elif _asker != 0:
-		var theirs: String = line.mark_of(_asker, ROUND)
-		if _is_round(theirs) and theirs != _round:
-			_round = theirs
-			_ran = false
-		elif _ran and not running:
-			# One's own yes was for that match, whatever the asker says. A new round comes in a moment.
-			_mine = []
-			_ran = false
-			_calm_since = _now + 3.0
-	_ran = _ran or running
 
 
 # Whether an answer can ever turn it on. A new one of the others is no reason to ask again.
@@ -489,9 +467,11 @@ func _find_asked() -> Dictionary:
 	for r in rows():
 		if depends(r):
 			kinds[r.id] = r.kind
+	# For a moment it may not be known who the owner is. Then it could be anybody.
+	var owned: bool = _people.has(line.owner())
 	for id in _people:
 		for m in _people[id].mods if _people[id].mods != null else []:
-			if _waits(m) and kinds.has(m.id) and (kinds[m.id] in ["visual", "host"] or id == line.owner()):
+			if _waits(m) and kinds.has(m.id) and (kinds[m.id] in ["visual", "host"] or not owned or id == line.owner()):
 				out[_key(m)] = m.id
 	return out
 
@@ -513,13 +493,13 @@ func _find_question() -> void:
 		_names[all[key].id] = all[key].name if all[key].name != "" else all[key].id
 	_listed = now
 	var ids: Dictionary = _once("asked", _find_asked)
-	if _people.size() >= 2 and _round != "" and not ids.is_empty():
+	if _people.size() >= 2 and not ids.is_empty():
 		var mods := ids.keys()
 		mods.sort()
-		question = JSON.stringify([_round, mods]).sha256_text().left(12)
+		question = JSON.stringify([str(_lobby), mods]).sha256_text().left(12)
 		if not _known.has(question) and _known.size() >= MOST_KNOWN:
 			_known.erase(_known.keys()[0])
-		_known[question] = {"round": _round, "mods": ids}
+		_known[question] = {"mods": ids}
 	if question != was:
 		_calm_since = _now
 
@@ -534,11 +514,11 @@ func _covers(code: String) -> bool:
 		return true
 	var then: Dictionary = _known[code]
 	var now: Dictionary = _known[question]
-	return then.round == now.round and then.mods.has_all(now.mods.keys())
+	return then.mods.has_all(now.mods.keys())
 
 
 func _is_enough(answer: Dictionary) -> bool:
-	return question != "" and answer.round == _round and _known[question].mods.keys().all(func(k): return answer.asked.has(k) or answer.listed.has(k))
+	return question != "" and _known[question].mods.keys().all(func(k): return answer.asked.has(k) or answer.listed.has(k))
 
 
 # The newest answer that covers what is asked now, or null. The older ones are kept, because a yes
@@ -560,7 +540,7 @@ func _said(answers: Array) -> Variant:
 # pop-up showed beside that. Both keep on counting, whatever is asked meanwhile.
 func _remember(answers: Array, yes: bool, code: String, listed: Dictionary) -> void:
 	answers.assign(answers.filter(func(a): return a.code != code and (yes or not a.said)).slice(1 - MOST_ANSWERS))
-	answers.append({"said": yes, "code": code, "round": _known[code].round, "asked": _known[code].mods, "listed": listed})
+	answers.append({"said": yes, "code": code, "asked": _known[code].mods, "listed": listed})
 
 
 ## true, false, or null if there is no answer that counts.
@@ -642,17 +622,18 @@ func _find_way(id: int) -> String:
 	return "chat" if _now - one.since >= LATE else "unknown"
 
 
+# Not before it is known who has the companion and which mods they bring. But when one after the other
+# comes in, those who are there don't wait for the last of them.
+func _waits_for_unknown() -> bool:
+	return _unknown_since >= 0.0 and _now - _unknown_since < FILLING_MOST
+
+
 func _why_unreadable(id: int) -> String:
 	if _way(id) != "unreadable":
 		return ""
 	if _people[id].get("other", false):
 		return "version"
 	return "many" if id == line.me() or _people[id].raw == "!" else "broken"
-
-
-# Not before it is known who has the companion and which mods they bring.
-func _somebody_unknown() -> bool:
-	return _people.keys().any(func(id): return _way(id) == "unknown")
 
 
 # As long as somebody's mods can't be read, nobody can say yes to them.
@@ -679,10 +660,6 @@ func _somebody_has_ours(id: String, print_here: String) -> bool:
 
 static func _key(m: Dictionary) -> String:
 	return JSON.stringify([m.id, m.print, m.kind]).sha256_text().left(16)
-
-
-static func _is_round(text: String) -> bool:
-	return text.length() == 8 and text.is_valid_hex_number()
 
 
 ## This PC's mods as the text for others. Names go first if it gets too long, then versions.
