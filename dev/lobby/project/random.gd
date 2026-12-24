@@ -15,6 +15,7 @@ var put := ""                        # the example that writes the manager's lis
 var log := []
 var bad := 0
 var seen := {}
+var ids := []                       # of all mods that were there at the start
 var was_open := false
 
 func play() -> void:
@@ -26,6 +27,7 @@ func play() -> void:
 			port = 24800 + int(arg.trim_prefix("--seed="))
 		if arg.begins_with("--put="):
 			put = arg.trim_prefix("--put=")
+	ids = main.se.mods.keys().filter(func(id): return not id.begins_with("dmm_"))
 	main._lobby().enter(main.sync.path_join("steam"), me, PEOPLE[0])
 	if not await together("in"):
 		return
@@ -80,7 +82,7 @@ func file(id: String) -> String:
 func change(seconds: float, asked: bool) -> void:
 	var end := Time.get_ticks_msec() + seconds * 1000
 	while Time.get_ticks_msec() < end:
-		var id: String = ["everywhere", "looks", "hosted", "differs", "refuses"].pick_random()
+		var id: String = ids.pick_random()
 		match randi() % 9:
 			0, 1, 2:
 				if not main.se.mods.has(id):
@@ -218,7 +220,7 @@ func tell(what: String, about: Dictionary) -> void:
 func same(what: String, n: int, which: String) -> void:
 	var all := PEOPLE.map(func(id): return JSON.parse_string(FileAccess.get_file_as_string(main.sync.path_join("%d %s %d.json" % [n, which, id]))))
 	check(what + ": all decided the same", all.all(func(a): return (a.state == "good") == (all[0].state == "good")), all.map(func(a): return a.state))
-	for id in ["everywhere", "differs"]:
+	for id in ids.filter(func(id): return not id in ["hosted", "looks", "refuses"]):
 		var on := all.map(func(a): return id in a.on)
 		check("%s: %s runs at all or at nobody" % [what, id], on.all(func(o): return o == on[0]), on)
 		if on[0]:

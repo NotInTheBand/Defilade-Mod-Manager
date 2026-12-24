@@ -2,6 +2,7 @@
 # Three copies of the made-up game whose players change their mods at random, in the lobby and during
 # matches (project/random.gd). About a minute for each two seeds.
 #   dev/lobby/random.sh <Godot 4.7.1 editor> <release template> <unpacked DefiladeSE folder> [seed...]
+# MODS=<folder> takes other mods than the made-up ones, such as real ones.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 dir=$(mktemp -d)
@@ -24,7 +25,7 @@ one() {
     ln "$template" "$at/$me/game" 2>/dev/null || cp "$template" "$at/$me/game"
     chmod +x "$at/$me/game"
     ln "$dir/game.pck" "$at/$me/game.pck"
-    cp -r "$here/mods" "$at/$me/mods"
+    cp -r "${MODS:-$here/mods}" "$at/$me/mods"
     cp -r "$loader" "$at/$me/mods/DefiladeSE"
     touch "$at/$me/Defilade.exe" "$at/$me/Defilade.pck"
     APPDATA="$at/$me/appdata" "$dir/put" "$at/$me"
