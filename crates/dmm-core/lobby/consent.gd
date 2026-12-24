@@ -118,6 +118,10 @@ func others() -> Array:
 func answer(yes: bool, code: String) -> bool:
 	look()
 	if question == "" or not _covers(code):
+		if not yes and not _mine.is_empty():
+			# The mods changed at that very moment. Whoever says no doesn't want their old yes to count.
+			_mine = []
+			look()
 		return false
 	# What was in the list for a moment counts too, so that nobody is asked again once everybody has it.
 	var seen := {}
@@ -135,17 +139,22 @@ func depends(m: Dictionary) -> bool:
 	return _waits(m) and (m.kind in ["visual", "host"] or not somebody_without())
 
 
-## Whether a row of `rows` can't be on in the next match although everybody agrees: somebody lacks
-## what every PC needs, or the PC that runs the match lacks what runs there.
+## Whether this row can't be on yet, although everybody could agree to it: somebody lacks it or has
+## other files.
+func lacks(row: Dictionary) -> bool:
+	return depends(row) and row.kind in ["everyone", ""] and (row.versions.size() > 1 or not lacking(row).is_empty())
+
+
+## Who is known not to have it at all.
+func lacking(row: Dictionary) -> Array:
+	return _people.keys().filter(func(id): return _people[id].mods != null and not row.versions.any(func(v): return id in v.who))
+
+
+## The same, or the PC that runs the match lacks what runs there.
 func is_stuck(row: Dictionary) -> bool:
-	if not depends(row):
-		return false
-	match row.kind:
-		"visual":
-			return false
-		"host":
-			return _people.has(_host) and _people[_host].mods != null and not row.versions.any(func(v): return _host in v.who)
-	return row.versions.size() > 1 or row.versions[0].who.size() < _people.size()
+	if row.kind == "host":
+		return depends(row) and _people.has(_host) and _people[_host].mods != null and not row.versions.any(func(v): return _host in v.who)
+	return lacks(row)
 
 
 func somebody_without() -> bool:
@@ -400,6 +409,8 @@ func _look_at_people() -> void:
 			one.mods = _mods if _packed != "!" else null
 			continue
 		var mark: String = line.mark_of(id, HAS)
+		if mark == "" and one.has:
+			one.since = _now         # their mods are being reloaded, so it's too early to ask them in chat
 		one.has = mark == RULES
 		one.other = mark != "" and mark != RULES
 		var raw: String = line.mark_of(id, MODS) if one.has else ""
@@ -621,17 +632,17 @@ func _find_way(id: int) -> String:
 	return "chat" if _now - one.since >= LATE else "unknown"
 
 
-# Not before it is known who has the companion and which mods they bring.
-func _somebody_unknown() -> bool:
-	return _people.keys().any(func(id): return _way(id) == "unknown")
-
-
 func _why_unreadable(id: int) -> String:
 	if _way(id) != "unreadable":
 		return ""
 	if _people[id].get("other", false):
 		return "version"
 	return "many" if id == line.me() or _people[id].raw == "!" else "broken"
+
+
+# Not before it is known who has the companion and which mods they bring.
+func _somebody_unknown() -> bool:
+	return _people.keys().any(func(id): return _way(id) == "unknown")
 
 
 # As long as somebody's mods can't be read, nobody can say yes to them.

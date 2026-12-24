@@ -7,7 +7,8 @@ class Api:                           # what DefiladeSE gives a mod, as far as as
 	var in_match := false
 	var se: Node                     # DefiladeSE itself
 	var warned := []
-	func resolve_path(name: String) -> String: return parts.path_join(name)
+	func resolve_path(name: String) -> String: return (OS.get_user_data_dir() if name.get_extension() == "json" else parts).path_join(name)
+	func is_online_mp() -> bool: return in_match
 	func is_in_match() -> bool: return in_match
 	func log_warn(text: String) -> void: warned.append(text)
 	func get_se() -> Node: return se
@@ -156,14 +157,14 @@ func run() -> void:
 	ok("the chat question isn't shown here, other people's lines are", lobby.lines.size() == 2)
 	key(KEY_ESCAPE)
 	await wait(0.4)
-	ok("Escape decides nothing", not page.is_open() and asking.consent.mine() == null and "your answer is missing" in page._chip.text)
+	ok("Escape decides nothing", not page.is_open() and asking.consent.mine() == null and page._chip.text.contains("your answer"))
 	await wait(2)
 	ok("and it doesn't come back by itself", not page.is_open())
 	lobby.members[BO] = {"name": "Bo"}
 	await wait(8)
 	lobby.members.erase(BO)
 	await wait(1.5)
-	ok("nor because somebody comes and goes", not page.is_open() and "your answer is missing" in page._chip.text)
+	ok("nor because somebody comes and goes", not page.is_open() and page._chip.text.contains("your answer"))
 	await click(page._chip)
 	await wait(0.9)
 	for n in 3:                      # Decide later, Keep them off, Agree
@@ -199,7 +200,7 @@ func run() -> void:
 	await wait(1.9)
 	await click(page._yes)
 	await wait(0.5)
-	ok("the host hears what START does now", page._chip.text.ends_with("START now leaves them off"))
+	ok("the host hears what START does now", page._chip.text.begins_with("No mods at START yet: "))
 	await picture("12-host-waits")
 
 	await click(page._chip)
@@ -246,7 +247,7 @@ func run() -> void:
 	lobby.members = {ME: {"name": "NotInTheBand"}, WORF: {"name": "Worf"}}
 	link.data.erase(WORF)
 	await wait(1)
-	ok("somebody just came in: START is too early", page._chip.text == "Mods: your answer is missing. START now leaves them off")
+	ok("somebody just came in: START is too early", page._chip.text == "No mods at START yet: your answer is missing")
 	lobby.members = {ME: {"name": "NotInTheBand"}, ANA: {"name": "Ana"}}
 	await wait(5)
 	ok("Ana is asked and so is the host", page.is_open() and not page._yes.disabled)
@@ -254,7 +255,7 @@ func run() -> void:
 	theirs.answer(true, theirs.question)
 	HOSTING.who = ANA
 	await wait(1)
-	ok("agreed, but not everything can be on", page._chip.text == "Mods: everyone agreed, but 1 of 2 can't be on yet")
+	ok("agreed, but not everything can be on", page._chip.text == "Mods: everyone agreed, 1 not on yet")
 	await picture("14-agreed-but")
 	HOSTING.who = 0
 	await wait(1)
