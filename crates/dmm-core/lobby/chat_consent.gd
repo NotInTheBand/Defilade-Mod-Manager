@@ -88,7 +88,7 @@ func question(code: String, mods: Array) -> void:
 		_sent = {}
 	# Without the mod on their own PC, they can only play along with these two kinds. And what runs online
 	# anyway isn't up to them. If that can't be told, their yes counts for it, so they have to hear of it.
-	var theirs := mods.filter(func(m: Dictionary) -> bool: return m.kind in ["visual", "host"] and int(m.asks) > 0)
+	var theirs := mods.filter(func(m: Dictionary) -> bool: return m.kind in ["visual", "host"] and int(m.asks) in [1, 2])
 	_mods = theirs.map(func(m: Dictionary) -> String:
 		# A part of a mod has the mod's name behind its own.
 		var shown := str(m.name).get_slice(" (", 0) if "/" in str(m.id) else str(m.name)

@@ -20,6 +20,7 @@ const WIDE := 680.0
 const MOST_LIST := 360.0
 const HOLD := 0.7                    # seconds in which a press doesn't count, after it opened or changed
 const MOST_ROWS := 250
+const MOST_ORDERS := 3
 const AFTER := 0.4                   # seconds in which clicks and keys still stay here after it closed
 const WRITING := 4.0                 # seconds since the last key, after which nobody is writing any more
 const FEW := 6                       # so many players get a line each
@@ -383,12 +384,14 @@ func _fill() -> void:
 		_about.text = "There is nothing to decide right now."
 	var names := {}
 	for p in people:
-		names[p.id] = "You" if p.me else p.name
+		# Kept apart, or a name in Arabic would turn the rest of the sentence around.
+		names[p.id] = "You" if p.me else "\u2068%s\u2069" % p.name
 	var rows: Array = consent.rows()
-	var shows := JSON.stringify([rows, names, consent.somebody_without(), blocked])
+	var more := people.filter(func(p): return p.more > 0)
+	var shows := JSON.stringify([rows, names, more.map(func(p): return [p.id, p.more]), consent.somebody_without(), blocked, consent.other_order()])
 	if shows != _listed:
 		_listed = shows
-		_fill_list(rows, names, blocked)
+		_fill_list(rows, names, blocked, more)
 	_clear(_who)
 	for line in _lines(people):
 		_who.add_child(_person(line))
@@ -403,15 +406,18 @@ func _blocked(people: Array) -> bool:
 	return consent.question != "" and people.any(func(p): return p.way == "unreadable")
 
 
-func _fill_list(rows: Array, names: Dictionary, blocked: bool) -> void:
+func _fill_list(rows: Array, names: Dictionary, blocked: bool, more: Array) -> void:
 	_clear(_list)
 	var on := []
 	var late := []
 	var anyway := []
 	var off := []
+	var alone := []
 	for row in rows:
 		if row.asks == 0:
 			anyway.append(row)
+		elif row.asks == 3 and row.kind != "never":
+			alone.append(row)
 		elif consent.lacks(row):
 			late.append(row)
 		elif consent.depends(row):
@@ -420,8 +426,19 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool) -> void:
 			off.append(row)
 	_section("Stay off for now" if blocked else "If everyone agrees", "", on, names)
 	_section("Off until everyone has them", "" if blocked else "Your answer counts for these too, but they can only be on once everyone has them.", late, names)
+	var order: Array = consent.other_order()
+	for one in order.slice(0, MOST_ORDERS):
+		_list.add_child(_wrapped(_other_order(one, rows, names), 13, WARN))
+	if order.size() > MOST_ORDERS:
+		_list.add_child(_wrapped("That goes for %d more pairs of mods." % (order.size() - MOST_ORDERS) if order.size() > MOST_ORDERS + 1 else "That goes for 1 more pair of mods.", 13, WARN))
+	if not order.is_empty():
+		_list.add_child(_wrapped("A mod that was loaded during the game comes last until Defilade is restarted. Otherwise, use the same mod list in the mod manager, which sets the order too.", 13, SOFT))
 	_section("On whatever you answer", "These mods don't check whether a match is online, so your answer doesn't change them.", anyway, names)
+	_section("Decide for themselves", "These mods look at the connection themselves. They hold back in a match as they always do, whatever you answer.", alone, names)
 	_section("Off in this match", "", off, names)
+	for p in more:
+		_list.add_child(_wrapped("%s %s %s that the list has no room for. Your answer doesn't change %s." % [names[p.id], "have" if p.me else "has",
+			"1 more mod" if p.more == 1 else "%d more mods" % p.more, "it" if p.more == 1 else "them"], 13, SOFT))
 
 
 # What isn't the list keeps its size, and the list gets the rest. In every frame, because labels
@@ -473,15 +490,29 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 	out.add_child(_wrapped(about, 13, SOFT))
 	var have := PackedStringArray()
 	for v in row.versions:
-		have.append(_who_has(v.who, names) + (" version " + v.version if v.version != "" else " it"))
+		var who := _who_has(v.who, names)
+		if not have.is_empty() and who.begins_with("You"):
+			who = "you" + who.substr(3)
+		have.append(who + (" version " + v.version if v.version != "" else " it"))
 	out.add_child(_wrapped("; ".join(have) + ".", 13, FAINT))
 	if row.versions.size() > 1:
-		out.add_child(_wrapped("The files differ between players." + (" It stays off until they are the same." if row.kind in ["", "everyone"] else ""), 13, WARN))
+		var text := "The files differ between players."
+		var numbers: Array = row.versions.map(func(v): return v.version)
+		if numbers.any(func(n): return n != "" and numbers.count(n) > 1):
+			text = "The files differ between players, although the version number is the same. Whoever changed theirs or has an older download can get it again from its page."
+		if row.kind in ["", "everyone"]:
+			text += " It stays off until they are the same."
+		out.add_child(_wrapped(text, 13, WARN))
 	elif consent.lacks(row):
 		out.add_child(_wrapped(_who_lacks(consent.lacking(row), names), 13, WARN))
-	elif row.kind in ["", "everyone"] and row.asks > 0 and consent.somebody_without():
+	elif row.kind in ["", "everyone"] and row.asks in [1, 2] and consent.somebody_without():
 		out.add_child(_wrapped("Somebody here plays without the mod manager, so it can't be on.", 13, WARN))
 	return out
+
+
+func _other_order(one: Dictionary, rows: Array, names: Dictionary) -> String:
+	var called: Array = one.mods.map(func(id): return rows.filter(func(r): return r.id == id)[0].name)
+	return "%s and %s change the same things, and %s loads them the other way round. The match can turn out differently for you two." % [called[0], called[1], names[one.who]]
 
 
 func _who_lacks(ids: Array, names: Dictionary) -> String:
@@ -524,8 +555,10 @@ func _line(p: Dictionary) -> Dictionary:
 		colour = WARN
 		if p.why == "many":
 			text = "%s too many mods on to show them all, so nobody can agree to them. Fewer mods would help." % ("have" if p.me else "has")
-		elif p.why == "version":
-			text = "has another version of the mod manager. It works once both have the newest one."
+		elif p.why == "newer":
+			text = "has a newer version of the mod manager. Update yours, then you can agree."
+		elif p.why == "older":
+			text = "has an older version of the mod manager. Nobody can agree until they update it."
 		else:
 			text = "has a list of mods that can't be read, so nobody can agree to it"
 	elif p.way == "unknown":
@@ -653,6 +686,7 @@ func _label(text: String, size: int, colour: Color, weight := 450) -> Label:
 	var made := Label.new()
 	made.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	made.text = text
+	made.text_direction = Control.TEXT_DIRECTION_LTR
 	made.add_theme_font_override("font", _font(weight))
 	made.add_theme_font_size_override("font_size", size)
 	made.add_theme_color_override("font_color", colour)
