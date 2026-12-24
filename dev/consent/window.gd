@@ -172,6 +172,13 @@ func run() -> void:
 	var box: Rect2 = page._pane.get_global_rect()
 	ok("fits a small window", box.position.y >= 0 and box.end.y <= 720)
 	await picture("9-small-window")
+	# Only one mode of a mod, wanted by the host.
+	get_window().size = Vector2i(1600, 900)
+	asking.set_mods([])
+	theirs.set_mods([mod("scenario_box/gods_eye", "Gods Eye View (The Scenario Box)", "0.1.0", "host", 1)])
+	await wait(2.5)
+	ok("a mode of a mod is told in our own words", page.is_open() and page.find_children("*", "Label", true, false).any(func(l): return "see the whole map" in l.text))
+	await picture("10-one-mode")
 	lobby.lobby = 0
 	await wait(0.4)
 	ok("gone with the lobby", not page.is_open() and not page._chip.visible)
