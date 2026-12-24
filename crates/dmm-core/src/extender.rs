@@ -208,7 +208,7 @@ fn replaced(result: std::io::Result<()>, to: &Path) -> Result<()> {
     let what = format!("Could not replace {} (is the game running?)", name_of(to));
     let result = ctx(result, what);
     if cfg!(target_os = "macos") && blocked {
-        return result.map_err(|e| format!("{e}. If macOS blocked it, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Management."));
+        return result.map_err(|e| format!("{}. If macOS blocked it, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Management.", e.trim_end_matches('.')));
     }
     result
 }

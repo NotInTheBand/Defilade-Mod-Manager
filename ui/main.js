@@ -1125,9 +1125,10 @@ function drawTable() {
 const isStart = () => !view.mods.length && !gone().length;
 
 function drawStart() {
-  const { game, extender } = view;
+  const { game, game_was, extender } = view;
   const steps = [
     game ? ["Defilade found", game.dir]
+      : game_was ? ["Find Defilade again", `It was in ${game_was}, but isn't there now. If that is on another drive, connect it and press Refresh. If you moved Defilade, choose its new folder.`, "Choose folder", chooseGame]
       : ["Find Defilade", "Choose the folder it is installed in. To see where that is, right-click Defilade in Steam, then choose Manage and Browse local files.", "Choose folder", chooseGame],
     extender === "installed" ? ["DefiladeSE is installed", "It loads your mods."]
       : ["Get DefiladeSE", "It loads your mods. On its page, choose Manual download. Then drop the file here, or choose Add mods.", "Open its page", getExtender],
@@ -2166,6 +2167,7 @@ function draw() {
   $("stop").hidden = !$("play").hidden;
   $("open").disabled = !game;
   $("install").disabled = !game || !view.adding;
+  $("install").title = !view.adding && view.live ? "This window opened after the game started, so it can't add mods to it. Close Defilade first." : "";
   $("count").textContent = game ? `${mods.length} installed, ${on} on${gone().length ? `, ${gone().length} to download` : ""}` : "";
   $("steam-note").textContent = modded ? "Starting from Steam plays without mods" : "";
   $("version").textContent = `Version ${versionText()}`;
@@ -2275,13 +2277,25 @@ function withoutMods() {
   return { missing: " without mods, because DefiladeSE isn't installed", needs_reinstall: " without mods, because part of DefiladeSE is missing" }[view.extender] ?? "";
 }
 
+const askWithoutCopy = (problem) => ask(`${problem.replace(/\.?$/, ".")} If a mod spoils them while you play, the manager can't put them back as they are now.`, "Start without a copy");
+// The same as in session.rs.
+const NOT_COPIED = "Your saves weren't copied.";
 async function start(first = async () => {}) {
   if (queue.length) await workOffQueue();
   if (!(await checkedToPlay())) return;
-  run(async () => {
-    await first();
-    return invoke("play");
-  }, ({ battles, unread }) => {
+  let notCopied = "";
+  const play = (copy) => run(async () => {
+    if (copy) await first();
+    try {
+      return await invoke("play", { copy });
+    } catch (e) {
+      if (!String(e).startsWith(NOT_COPIED)) throw e;
+      notCopied = String(e);
+      return null;
+    }
+  }, (left) => {
+    if (!left) return "";
+    const { battles, unread } = left;
     let text = `Starting Defilade${withoutMods()}`;
     if (battles) text += `. Your ${battles === 1 ? "oldest saved battle wasn't" : `${battles} oldest saved battles weren't`} copied, because the copies would take too much space`;
     if (unread.length) {
@@ -2292,6 +2306,10 @@ async function start(first = async () => {}) {
     startNote = { text, at: Date.now() };
     return text;
   });
+  await play(true);
+  if (!notCopied) return;
+  if (await askWithoutCopy(notCopied)) await play(false);
+  else say(notCopied, true);
 }
 $("play").onclick = () => start();
 $("stop").onclick = async () => {

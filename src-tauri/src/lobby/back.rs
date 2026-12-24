@@ -4,7 +4,7 @@
 //! some mods can only be added while the game is closed. `back.js` shows where the player stands.
 
 use crate::{
-    change_presets, config_dir, found_early, game, show_splash, start_game, Busy, PRESETS,
+    change_presets, config_dir, found_early, game, show_splash, start_with, Busy, PRESETS,
 };
 use dmm_core::{
     catchup::{self, Back, Seen, Step},
@@ -200,7 +200,12 @@ pub fn lobby_leave(app: AppHandle, left: State<Left>, preset: String) -> Result<
 /// Switches to the preset made from the host's list, and starts the game into the lobby. If the
 /// game is running already, Steam only tells it where to go.
 #[tauri::command(async)]
-pub fn lobby_return(app: AppHandle, busy: State<Busy>, left: State<Left>) -> Result<LeftOut> {
+pub fn lobby_return(
+    app: AppHandle,
+    busy: State<Busy>,
+    left: State<Left>,
+    copy: bool,
+) -> Result<LeftOut> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let (mut ways, file) = left.ways(&app)?;
     let mut back = ways.back.clone().ok_or("There is no lobby to go back to")?;
@@ -228,7 +233,7 @@ pub fn lobby_return(app: AppHandle, busy: State<Busy>, left: State<Left>) -> Res
     let dir = config_dir(&app)?;
     let early = found_early(&app);
     let there = link.is_some();
-    let left_out = start_game(&dir, &game, early, None, false, link)?;
+    let left_out = start_with(&dir, &game, early, None, false, link, copy)?;
     // Only now, because the helper that reads this was just put in place.
     back.send(&game, now());
     if !there {
