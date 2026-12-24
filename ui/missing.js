@@ -171,6 +171,9 @@ const waitingFor = (item) => {
   // One wrong version for another would be no help.
   return file && !(mod && item.version && plainVersion(file.version) !== plainVersion(item.version)) ? file : null;
 };
+// A newer download is what most people take first, and it wouldn't help.
+const unfitting = (item, mod) => getting.waiting.find((f) => f.id === item.id && !getting.tried.has(f.path) && item.version
+  && ![item.version, mod.version].some((v) => plainVersion(v) === plainVersion(f.version)));
 const waitingFiles = () => (canAddNow() ? [...new Set(getting.list.map(waitingFor).filter(Boolean).map((f) => f.path))] : []);
 
 let opening = 0;
@@ -215,9 +218,10 @@ function missingRow(item) {
 function hereRow(item, mod) {
   const other = isOther(item, mod);
   const file = waitingFor(item);
+  const unfit = other && !file && unfitting(item, mod);
   const about = !other ? versionOf(mod)
     : [getting.otherFiles.has(item.id) ? `You have ${mod.version || "it"}, too, but with other files than the others in the lobby`
-      : `You have ${mod.version || "another version"}, the list has ${item.version}`, file && "downloaded"].filter(Boolean).join(", ");
+      : `You have ${mod.version || "another version"}, the list has ${item.version}`, file && "downloaded", unfit && `and your download is ${unfit.version || "another one"}`].filter(Boolean).join(", ");
   const state = mod.enabled && view.partly.includes(item.id) ? "Partly on until a restart"
     : !getting.preset ? (mod.enabled ? "Added, on" : "Added, off")
     : !view.running ? "Added"

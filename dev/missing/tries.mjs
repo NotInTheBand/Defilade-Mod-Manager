@@ -98,6 +98,17 @@ const tries = {
     await t.has("#missing-note", "Loaded lamps and Night Battles");
     await t.hasNot("#missing-about", "lamps");
   },
+  "the newest download isn't always the right one": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
+    await t.use();
+    await t.arrive("winter@1.3.0");
+    await t.has("#missing-list", "You have 1.2.0, the list has 1.1.0, and your download is 1.3.0");
+    await t.hidden("#missing-found");
+    await t.has("#missing-about", "Old files");
+    await t.arrive("winter@1.1.0", "winter@1.3.0");
+    await t.has("#missing-list", "the list has 1.1.0, downloaded");
+    await t.has("#missing-found", "Add 1 download");
+  },
   "only the Enter key": async (t) => {
     const enter = async () => { await t.page.waitForTimeout(500); await t.page.keyboard.press("Enter"); };
     const at = (id) => t.page.waitForFunction((id) => document.activeElement?.id === id && !document.body.inert, id, { timeout: 6000 });
