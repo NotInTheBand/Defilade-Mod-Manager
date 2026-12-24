@@ -175,6 +175,8 @@ function canDo(finding, fresh = []) {
   const more = all.length > 3 ? ` and ${all.length - 3} more` : "";
   return `${finding.text}${all.length ? `: ${all.slice(0, 3).join(", ")}${more}` : ""}`;
 }
+// What to do about it, where that isn't plain.
+const advice = (finding) => finding.kind === "sign_in" && "Never type the password of an account into a mod's window. Neither Defilade nor this app asks for one during a game.";
 const unasked = (found) => (found && !found.trusted ? found.findings.filter((f) => f.asks) : []);
 const checkOf = (mod) => checks.mods.get(placeOf(mod));
 const lowerFirst = (text) => text[0].toLowerCase() + text.slice(1);
@@ -969,7 +971,7 @@ function review({ mods, failed, other }) {
           ...found.map((f) => {
             const fresh = (mod.changes?.new_details ?? []).filter(([kind]) => kind === f.kind).map(([, what]) => what);
             const isNew = fresh.length || mod.changes?.new_kinds.includes(f.kind);
-            return el("small", "warn", icon("warn"), el("span", "", `${isNew ? "New in this version: " : ""}${canDo(f, fresh)} (${f.places.join("; ")})`));
+            return el("small", "warn", icon("warn"), el("span", "", `${isNew ? "New in this version: " : ""}${canDo(f, fresh)} (${f.places.join("; ")})`, advice(f) && el("small", "", advice(f))));
           })),
         el("span", "flags", repeat, known, !repeat && !known && el("span", "muted", "New"))));
     li.title = mod.path;
@@ -1444,7 +1446,7 @@ function checkSection(mod) {
   if (!found) section.append(el("p", "muted", "Checking its files…"));
   else if (!found.findings.length) section.append(el("p", "", "Nothing found that reaches beyond the game."));
   else section.append(el("ul", "can", ...found.findings.map((f) =>
-    el("li", f.asks && !found.trusted ? "warn" : "", icon(f.asks ? "warn" : "info"), el("span", "", canDo(f), el("small", "", f.places.join("; ")))))));
+    el("li", f.asks && !found.trusted ? "warn" : "", icon(f.asks ? "warn" : "info"), el("span", "", canDo(f), el("small", "", f.places.join("; ")), advice(f) && el("small", "", advice(f)))))));
   if (unasked(found).length) {
     const kinds = kindsOf(mod);
     const accept = button("trust", "", () => run(() => trust(mod, kinds)), icon("tick"), "I trust this mod");
@@ -1519,7 +1521,9 @@ async function drawSettings(mod, box) {
 
 // `changed` is told the new value instead of leaving the row as it is.
 function settingRow(mod, setting, box, changed = null) {
-  const row = el("label", "setting", el("span", "", setting.label, setting.description && el("small", "", setting.description)));
+  // It stands in our window, but it is the mod that asks.
+  const beware = setting.asks_password && el("small", "warn", "This field is from the mod. Neither Defilade nor this app ever needs the password of an account, so don't type one here.");
+  const row = el("label", "setting", el("span", "", setting.label, setting.description && el("small", "", setting.description), beware));
   if (setting.kind === "action") {
     row.append(el("small", "", "A button in the F9 menu"));
     return row;

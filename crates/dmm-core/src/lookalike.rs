@@ -10,7 +10,7 @@ const SHORTEST: usize = 4;
 const LONGEST_SHOWN: usize = 60;
 
 /// The letter that `c` can be mistaken for, from the ones in use as disguises.
-fn looks_like(c: char) -> char {
+pub(crate) fn looks_like(c: char) -> char {
     match c {
         'i' | 'l' | '1' | '|' | 'ı' | 'í' | 'ì' | 'î' | 'ï' | 'ł' | 'і' | 'ї' | 'ӏ' | 'ι' => {
             'l'

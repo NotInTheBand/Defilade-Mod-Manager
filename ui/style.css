@@ -188,6 +188,7 @@ h3 { margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted);
 .setting { min-height: 34px; display: flex; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid #30353d; }
 .setting > span { flex: 1; min-width: 0; }
 .setting small { display: block; font-size: 12px; color: var(--muted); }
+.setting small.warn { color: var(--warn); }
 .setting input:not([type=checkbox]), .setting select { height: 26px; padding: 0 6px; border-color: var(--edge); }
 .setting input[type=number] { width: 72px; }
 .setting input[type=text], .setting select { width: 150px; }

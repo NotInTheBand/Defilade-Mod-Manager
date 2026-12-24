@@ -1,0 +1,9 @@
+{
+  "about": "Words of a sign-in, for signin.rs. secret: what only its owner may know. alone: enough by itself. own, just before it, and whose, in the same sentence, make it that of an account. label: what stands beside a password in a sign-in. shared: passwords that players give each other, such as a lobby's.",
+  "secret": ["password", "pass word", "passwd", "passphrase", "passcode", "verification code", "authentication code", "authenticator code", "sign in code", "login code", "backup code", "recovery code", "two factor code", "2fa code", "passwort", "kennwort", "mot de passe", "contraseña", "senha", "wachtwoord", "hasło", "heslo", "lösenord", "passord", "adgangskode", "salasana", "jelszó", "parola", "пароль", "пароля", "密码", "密碼", "パスワード", "비밀번호"],
+  "alone": ["steam guard", "card number", "credit card", "debit card", "iban", "kreditkarte", "kartennummer", "carte bancaire", "tarjeta de crédito", "номер карты", "银行卡"],
+  "own": ["your", "dein", "deine", "ihr", "votre", "ton", "tu", "su", "seu", "sua", "uw", "je", "twoje", "ваш", "твой", "您的", "你的"],
+  "whose": ["account", "steam", "discord", "windows", "microsoft", "google", "paypal", "nexus mods", "epic games", "bank", "email", "e mail", "konto", "compte", "cuenta", "conta", "аккаунт", "аккаунта", "账号", "帐号", "アカウント", "계정"],
+  "label": ["username", "user name", "account name", "email", "e mail", "email address", "sign in", "signin", "log in", "login", "log on", "benutzername", "anmelden", "anmeldung", "einloggen", "nom d utilisateur", "se connecter", "connexion", "usuario", "iniciar sesión", "usuário", "entrar", "nome utente", "accedi", "gebruikersnaam", "inloggen", "zaloguj", "логин", "войти", "имя пользователя", "用户名", "登录", "登入", "ログイン", "로그인"],
+  "shared": ["lobby", "lobbies", "room", "match", "server", "host", "party", "raum", "salon", "partida", "лобби", "сервер", "房间", "ロビー"]
+}

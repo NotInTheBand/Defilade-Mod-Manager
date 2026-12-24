@@ -6,10 +6,35 @@ use super::run::{weight, Stage};
 use super::values::*;
 use super::Name;
 use crate::check::{self, Kind};
+use crate::signin::FIELDS;
 use std::rc::Rc;
 
 /// Longest text shown for one thing a script asked for.
 const MAX_SHOWN: usize = 70;
+
+/// Where a text goes that players then see.
+pub const SHOWN: [&str; 6] = [
+    "text",
+    "placeholder_text",
+    "title",
+    "dialog_text",
+    "tooltip_text",
+    "ok_button_text",
+];
+/// Functions that show a text.
+const SHOW: [&str; 11] = [
+    "set_text",
+    "set_placeholder",
+    "set_title",
+    "add_text",
+    "append_text",
+    "parse_bbcode",
+    "add_item",
+    "add_button",
+    "draw_string",
+    "draw_multiline_string",
+    "register_setting",
+];
 
 fn shown(text: &str) -> String {
     let text = text.replace(GAP, "…");
@@ -444,6 +469,7 @@ impl Stage<'_> {
             (_, "source_code") if object.native.contains("Script") => {}
             // A click on it opens this like `OS.shell_open` does.
             ("LinkButton", "uri") => self.opens(value),
+            (_, name) if SHOWN.contains(&name) => self.shows(value),
             _ => self.call_later(std::slice::from_ref(value), 0),
         }
     }
@@ -684,6 +710,18 @@ impl Stage<'_> {
         if let Some(v) = self.any_object(object, name, &args) {
             return v;
         }
+        let on_screen = matches!(object.v, V::Object(_) | V::Unknown);
+        if on_screen && SHOW.contains(&name) {
+            for arg in &args {
+                self.shows(arg);
+                // A setting is described by a dictionary.
+                let V::Dict(d) = &arg.v else { continue };
+                let inside: Vec<_> = d.borrow().iter().take(50).map(|p| p.1.clone()).collect();
+                inside.iter().for_each(|v| self.shows(v));
+            }
+        } else if on_screen && name == "set_secret" {
+            self.hides(object, args.first().unwrap_or(&Val::null()));
+        }
         let from = object.from;
         match &object.v {
             V::Text(t) => {
@@ -907,6 +945,9 @@ impl Stage<'_> {
         }
         if check::NATIVE.contains(&class) {
             self.ask(Kind::Native, String::new());
+        }
+        if FIELDS.contains(&class) {
+            self.field();
         }
         Val::new(V::Object(self.object(None, class.into())))
     }
