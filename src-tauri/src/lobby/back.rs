@@ -17,7 +17,7 @@ use dmm_core::{
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State, UserAttentionType};
 
 const FILE: &str = "lobby-back.json";
 
@@ -74,6 +74,8 @@ pub struct Where {
     other_files: Vec<String>,
     /// The running game is in a lobby whose match hasn't begun.
     open: bool,
+    /// The match of that lobby has begun.
+    begun: bool,
     /// Nobody else is in that lobby.
     alone: bool,
     /// Somebody who is restarting and means to come back to it, or nothing.
@@ -124,15 +126,17 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
     let seen = Seen::of(&game);
     let (mut ways, file) = left.ways(&app)?;
     let running = seen.running || seen.guarded;
+    let begun = running && seen.here.as_ref().is_some_and(|p| p.begun);
     let lobby = seen.here.as_ref().filter(|p| running && !p.begun);
     let lobby = lobby.map(|p| (p.people == 1, p.own, p.clone()));
+    let last = ways.back.clone();
     if seen.running {
         // Also once they have left it, or its match has begun. While the guard cleans up after
         // the game, the lobby is no longer named, which means nothing.
         ways.maybe = lobby
             .as_ref()
             .filter(|_| !preset.is_empty())
-            .map(|(.., p)| Back::new(p, &preset, game.steam_build(), now()));
+            .map(|(.., p)| Back::new(p, &preset, game.steam_build(), now()).after(last.as_ref()));
     } else if let Some(back) = ways.maybe.take_if(|_| !running) {
         ways.keep(Some(back), &file);
     }
@@ -169,11 +173,30 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
             vec![]
         },
         open: lobby.is_some(),
+        begun,
         alone: lobby.as_ref().is_some_and(|l| l.0),
         away: lobby.as_ref().map_or(String::new(), |l| l.2.away.clone()),
         own: lobby.as_ref().is_some_and(|l| l.1),
         back: way,
     })
+}
+
+/// The list that the player asked for in the game, unless it is the one with the number `seen`,
+/// and whether it was open here before.
+#[tauri::command(async)]
+pub fn lobby_wanted(app: AppHandle, seen: u64) -> Result<Option<(u64, String, bool)>> {
+    Ok(catchup::wanted(&game(&app)?).filter(|w| w.0 != seen))
+}
+
+/// The window shows that list now. It never comes to the front by itself, because the player may
+/// be typing in the game, so it only asks for attention in the taskbar.
+#[tauri::command(async)]
+pub fn lobby_opened(app: AppHandle, number: u64) -> Result<()> {
+    catchup::opened(&game(&app)?, number);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.request_user_attention(Some(UserAttentionType::Informational));
+    }
+    Ok(())
 }
 
 /// Not under the lock, because it takes several seconds and changes no files that anything else
@@ -184,7 +207,7 @@ pub fn lobby_leave(app: AppHandle, left: State<Left>, preset: String) -> Result<
     catchup::leave(&game, |place| {
         let (mut ways, file) = left.ways(&app)?;
         ways.maybe = None;
-        let back = Back::new(place, &preset, game.steam_build(), now());
+        let back = Back::new(place, &preset, game.steam_build(), now()).after(ways.back.as_ref());
         ways.keep(Some(back), &file);
         Ok(())
     })
@@ -227,9 +250,7 @@ pub fn lobby_return(
             was = p.step_aside(&back.preset, &back.lacked, &game)?;
             Ok(())
         })?;
-        if let Some(was) = was.filter(|_| back.was.is_empty()) {
-            back.was = was;
-        }
+        back.came_from(was);
         let there = mods::list(&game);
         let lacked = items.into_iter().map(|i| i.id);
         let lacked = lacked.filter(|id| !there.iter().any(|m| m.id == *id));
@@ -251,8 +272,8 @@ pub fn lobby_return(
     Ok(left_out)
 }
 
-/// The player pasted a newer list while the game was closed, and is using it. `was` is what they
-/// had before that.
+/// The player switched to the lobby's preset themselves, or pasted a newer list while the game was
+/// closed. `was` is what they had before that.
 #[tauri::command(async)]
 pub fn lobby_use(app: AppHandle, left: State<Left>, preset: String, was: String) -> Result<()> {
     let game = game(&app)?;
@@ -261,11 +282,13 @@ pub fn lobby_use(app: AppHandle, left: State<Left>, preset: String, was: String)
     let Some(mut back) = ways.back.clone().filter(|_| there(&preset)) else {
         return Ok(());
     };
-    if back.was.is_empty() && was != preset && there(&was) {
-        back.was = was;
+    if was != preset && there(&was) {
+        back.came_from(Some(was));
     }
-    back.preset = preset;
-    back.lacked.clear();
+    if back.preset != preset {
+        back.preset = preset;
+        back.lacked.clear();
+    }
     ways.keep(Some(back), &file);
     Ok(())
 }

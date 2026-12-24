@@ -80,9 +80,13 @@ func _ready() -> void:
 	asking.get_missing.emit(asking.consent.lacking)
 	_check("the pop-up steps aside", window.is_open() and asking.is_aside)
 	await _picture("open")
-	window._copy.pressed.emit()
 	_check("the clipboard has what the manager reads", DisplayServer.clipboard_get() == FileAccess.get_file_as_string(args[2]))
 	_check("and the player hears what is next", "Ctrl+V" in window._say.text)
+	var wanted: Dictionary = _got("wanted.json")
+	_check("the manager gets the same list", wanted.text == DisplayServer.clipboard_get() and wanted.number > 1e12)
+	_put("opened.json", {"number": wanted.number - 1})
+	await _wait()
+	_check("an earlier list doesn't count as open", "Ctrl+V" in window._say.text)
 	_check("no Enter presses anything by itself", _press(KEY_ENTER) and window._copy.text == "COPY AGAIN")
 	asking.consent.here = [HOST[0]]
 	asking.consent.lacking = [HOST[2]]
@@ -99,7 +103,19 @@ func _ready() -> void:
 	_check("and the list has to be copied again", "changed since" in window._say.text)
 	await _picture("changed")
 	window._copy.pressed.emit()
-	_check("then it is up to date", "Copied" in window._say.text and "Late one" in DisplayServer.clipboard_get())
+	_check("then it is up to date", "is copied" in window._say.text and "Late one" in DisplayServer.clipboard_get())
+	_put("opened.json", {"number": _got("wanted.json").number})
+	await _wait()
+	_check("once the manager has it open, the player is sent there", "Switch to Defilade Mod Management" in window._say.text)
+	await _picture("opened")
+	asking.consent.people[1].mods = HOST
+	asking.consent.lacking = [HOST[2]]
+	asking.changed.emit()
+	var next: Dictionary = _got("wanted.json")
+	_check("which gets the next list by itself", next.number > wanted.number and not "Late one" in next.text and not "changed since" in window._say.text)
+	asking.consent.people[1].mods = HOST + [more]
+	asking.consent.lacking = [HOST[2], more]
+	asking.changed.emit()
 	asking.consent.here = [HOST[0], {"id": "plain", "version": "0.9"}, {"id": "late", "version": "V1"}]
 	asking.changed.emit()
 	_check("another version and other files are told apart", _states(window) == ["you have 0.9", "yours has other files", "loaded"])

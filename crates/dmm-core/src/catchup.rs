@@ -25,6 +25,8 @@ const LEAVE: &str = "leave.json";
 const LEFT: &str = "left.json";
 const BACK: &str = "back.json";
 const CAME: &str = "came.json";
+const WANTED: &str = "wanted.json";
+const OPENED: &str = "opened.json";
 /// The helper looks every half second.
 const ANSWER_TIME: Duration = Duration::from_secs(6);
 /// The guard waits until the game has stayed closed, and then cleans up.
@@ -100,6 +102,31 @@ pub fn other_files(game: &Game) -> Vec<String> {
     ids.take(MOST).map(String::from).collect()
 }
 
+/// The list of the lobby's mods, once the player has pressed "Get missing mods" in the game. Its
+/// number tells it from earlier ones, and the last part whether it was opened already. Mods can write to this, so it is worth no more than a pasted
+/// list, and `share::read` has to go over it.
+pub fn wanted(game: &Game) -> Option<(u64, String, bool)> {
+    /// 500 mods with names of the greatest length take less.
+    const MOST: u64 = 400_000;
+    let dir = folder(game)?;
+    let file = dir.join(WANTED);
+    if std::fs::metadata(&file).ok()?.len() > MOST {
+        return None;
+    }
+    let said = read_json(&file).ok()?;
+    let number = said["number"].as_f64().filter(|n| *n >= 1.0)? as u64;
+    let opened = read_json(&dir.join(OPENED)).unwrap_or_default();
+    let opened = opened["number"].as_f64() == Some(number as f64);
+    Some((number, said["text"].as_str()?.into(), opened))
+}
+
+/// Tells the game that the list is open here, so that it can send the player over.
+pub fn opened(game: &Game, number: u64) {
+    if let Some(dir) = folder(game) {
+        let _ = write_json(&dir.join(OPENED), &json!({"number": number}), "");
+    }
+}
+
 /// The way back to a lobby.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -112,6 +139,8 @@ pub struct Back {
     pub preset: String,
     /// The one to go back to in the end. Empty if there is nothing to go back to.
     pub was: String,
+    /// The lobby's preset and `was` of the restart before this one, if there was one.
+    before: Option<(String, String)>,
     /// What the preset has and wasn't there at the last start.
     pub lacked: Vec<String>,
     /// Nobody else was in it, so it closed.
@@ -202,6 +231,38 @@ impl Back {
         }
     }
 
+    /// The second restart in one evening. The player's own preset is still the one from before
+    /// the first.
+    pub fn after(mut self, last: Option<&Back>) -> Back {
+        self.before = last.and_then(|b| match b.was.is_empty() {
+            true => b.before.clone(),
+            false => Some((b.preset.clone(), b.was.clone())),
+        });
+        self
+    }
+
+    /// `name` is the preset that was in use until now. Nothing if it is the lobby's already.
+    pub fn came_from(&mut self, name: Option<String>) {
+        if !self.was.is_empty() {
+            return;
+        }
+        let own = self.before.take().filter(|(lobby, _)| {
+            name.as_ref().is_none_or(|n| {
+                let rest = n.strip_prefix(lobby.as_str());
+                rest.is_some_and(|r| r.is_empty() || r.starts_with(" (unsaved"))
+            })
+        });
+        self.was = own.map(|(_, own)| own).or(name).unwrap_or_default();
+    }
+
+    /// They never switched to this preset, so the mods are still those of the restart before.
+    fn give_up_preset(&mut self) -> bool {
+        let before = self.before.take().filter(|_| self.was.is_empty());
+        before
+            .map(|(lobby, own)| (self.preset, self.was) = (lobby, own))
+            .is_some()
+    }
+
     /// Nothing if there is none, or if the file isn't ours any more.
     pub fn read(file: &Path) -> Option<Back> {
         let back: Back = serde_json::from_value(read_json(file).ok()?).ok()?;
@@ -235,6 +296,7 @@ impl Back {
             self.closed = true;
             // The time also counts if the clock was changed.
             if now.abs_diff(self.at) > LONGEST {
+                self.give_up_preset();
                 if self.was.is_empty() {
                     return None;
                 }
@@ -250,7 +312,11 @@ impl Back {
         if !self.closed {
             return Some(Step::Closing);
         }
-        match there(self) {
+        let there = there(self);
+        if there == Some(false) {
+            self.give_up_preset();
+        }
+        match there {
             Some(true) => {
                 (self.arrived, self.still) = (true, true);
                 self.at = now;
@@ -322,7 +388,9 @@ impl Back {
     /// What is left once the player gives the lobby up. While they play, their own preset can't
     /// come back yet, so that is offered after the game.
     pub fn forget(mut self, playing: bool) -> Option<Back> {
-        let later = playing && self.open() && !self.was.is_empty();
+        // Nobody has offered it yet.
+        let unsaid = self.give_up_preset();
+        let later = unsaid || playing && self.open() && !self.was.is_empty();
         self.gone();
         later.then_some(self)
     }
@@ -445,6 +513,31 @@ mod tests {
         ask(&g, soon).unwrap();
     }
 
+    #[test]
+    fn a_wished_list_is_seen_once() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        assert_eq!(wanted(&g), None);
+        lobby::prepare(&g).unwrap();
+        let file = folder(&g).unwrap().join(WANTED);
+        // As Godot writes it, with milliseconds.
+        fs::write(&file, r#"{"number":1790000000123.0,"text":"a list"}"#).unwrap();
+        let number = 1_790_000_000_123;
+        assert_eq!(wanted(&g), Some((number, "a list".into(), false)));
+        opened(&g, number);
+        assert_eq!(wanted(&g), Some((number, "a list".into(), true)));
+        assert!(lobby::is_ours(&folder(&g).unwrap()));
+        for bad in [
+            r#"{"number":-5,"text":"a"}"#,
+            r#"{"number":5}"#,
+            "no",
+            &"x".repeat(500_000),
+        ] {
+            fs::write(&file, bad).unwrap();
+            assert_eq!(wanted(&g), None);
+        }
+    }
+
     const NUMBER: u64 = 109775241234567890;
 
     fn place(lobby: u64) -> Place {
@@ -553,6 +646,32 @@ mod tests {
         assert_eq!(b.look(&seen(false, false, None), 1030), Some(Step::After));
         assert!(!b.open());
         assert_eq!(b.forget(false), None);
+    }
+
+    #[test]
+    fn the_own_preset_is_the_one_from_before_the_first_restart() {
+        let new = |preset: &str| Back::new(&place(NUMBER), preset, None, 1000);
+        let mut first = new("Ann").after(None);
+        first.came_from(Some("Mine".into()));
+        assert_eq!(first.was, "Mine");
+        for now in [Some("Ann"), Some("Ann (unsaved)"), None] {
+            // Asked twice, because the first time the game didn't close.
+            let second = new("Ann 2").after(Some(&first));
+            let mut second = new("Ann 2").after(Some(&second));
+            second.came_from(now.map(String::from));
+            assert_eq!(second.was, "Mine");
+        }
+        // The host's newer list led to nothing.
+        let second = new("Ann 2").after(Some(&first));
+        let mut left = second.forget(false).unwrap();
+        assert_eq!((left.preset.as_str(), left.was.as_str()), ("Ann", "Mine"));
+        assert_eq!(left.look(&Seen::default(), 1010), Some(Step::After));
+        assert!(!left.open());
+        assert_eq!(left.forget(false), None);
+        // They changed over to another one in between.
+        let mut second = new("Ann 2").after(Some(&first));
+        second.came_from(Some("Night".into()));
+        assert_eq!(second.was, "Night");
     }
 
     #[test]
