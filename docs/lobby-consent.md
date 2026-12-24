@@ -30,6 +30,10 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
 - **Two labels for one mod**: the label isn't one of the files in `print`, so players can have the same files and different
   labels. A `never` then keeps the mod off for everybody, and any other difference counts as `""`. Pop-up, question and `judge`
   in `main.gd` have to agree on this, or a mod would run at one player and not at the other.
+- **What counts as on** is what DefiladeSE runs at this moment, not what was on at Play. Its F9 menu can switch a mod on or off,
+  and somebody can put a mod into the folder by hand. "Reload Mods" there asks nobody again.
+- A mod that is switched on during a match isn't part of what everybody agreed to. It hears the truth until the match is over,
+  and the others' mods go on. One that is switched off is off at once.
 - During a match nobody is asked. Whoever comes in then has no answer, so nothing is agreed while they are there.
 - Whoever stands at the game's password door isn't in the lobby yet: not counted, not asked, not shown a list.
 - Someone with a changed companion can lie. This helps honest people agree. It is no protection against cheating.
@@ -60,6 +64,11 @@ player mods stay off.
 - Nobody writes a line in chat if everybody has the companion.
 - Lines that the companion writes in chat begin with `[Mods] `. For people with the companion they are taken out of the
   chat box on their own PC, but only if they come from the asker.
+
+What is known about each mod comes from the manager, in `lobby.json`: at Play for everything in `mods`, and again whenever the
+manager's window looks and something there has changed. `scripts` in it says which files it is about. `main.gd` compares that
+with the scripts at the moment DefiladeSE loaded the mod. Without a match, the mod counts as one that can't be told (`asks` 2) with
+a fingerprint of its own, until the manager has looked. So a file that changes under a running mod means nothing until the mod is loaded again.
 
 `dmm_mods` is JSON: `[[id, name, version, print, kind, asks, page, hint], ...]`. `print`: the first 12 letters of
 the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never` or `""` (nobody said: shown as "Not tested online", treated like
@@ -128,6 +137,8 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
   `<folder for temporary files>/dmm-lobby/<nonce>.battle`, named after the match, again every second. On Windows a file is gone for a
   moment while a newer one takes its place, so whoever reads it then takes the one that ends in `.tmp`. The battle hears the
   truth without that file, when it is older than 60 seconds, and when more players are connected than were in the lobby.
+- The file names each mod with its fingerprint. The battle's process loads the mods from the disk again, and one whose files have
+  changed since the window loaded it hears the truth there.
 - Where a mod runs: `host` only where the battle runs, `visual` and the others in every window that has them and in the battle.
 - If somebody comes in, mods go off. If they haven't gone again after 20 seconds, that holds for the rest of the match.
 

@@ -10,6 +10,7 @@ signal get_missing(list: Array)
 
 var consent
 var line
+var waits := false                   # taken out of the game for a moment, for the next `main.gd`
 
 var _api
 var _page
@@ -77,8 +78,21 @@ func _process(seconds: float) -> void:
 		line.hide_lines(consent.asker())
 
 
+func _enter_tree() -> void:
+	waits = false
+
+
 func _exit_tree() -> void:
-	line.let_go()
+	if not waits:
+		line.let_go()
+
+
+## All mods were loaded again, but there was no `main.gd` that took this over.
+func nobody_came(catchup) -> void:
+	if waits:
+		line.let_go()
+		catchup.queue_free()
+		queue_free()
 
 
 func _on_changed() -> void:

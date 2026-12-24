@@ -167,9 +167,7 @@ pub fn unload(game: &Game, key: &Key) -> Result<Vec<String>> {
     let left = ask(&dir, "unload", &m, PATIENCE)?;
     // If something stayed behind, whoever joins the lobby later still has to agree to the mod.
     #[cfg(feature = "lobby-mods")]
-    if left.is_empty() {
-        let _ = crate::lobby::remove(game, &m.id);
-    }
+    let _ = crate::lobby::remove(game, &m.id, !left.is_empty());
     // If a file can't be moved, it stays switched off in the settings, so it is off either way.
     if mods::move_to(game, &m, false).is_ok() {
         release(&dir, &m);

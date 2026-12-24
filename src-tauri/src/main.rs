@@ -341,6 +341,11 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         let _ = names::collect(g, &dir.join(NAMES));
         look_early(&app);
     }
+    #[cfg(feature = "lobby-mods")]
+    if let Some(g) = game.as_ref().filter(|_| running && guarded) {
+        // Only a more exact list, so a failure isn't worth a message.
+        let _ = dmm_core::lobby::refresh(g);
+    }
     let helper = running && guarded && game.as_ref().is_some_and(live::is_there);
     let live_problem = game.as_ref().filter(|_| helper).and_then(live::problem);
     let mods = game.as_ref().map(mods::list).unwrap_or_default();

@@ -233,6 +233,7 @@ func _window() -> void:
 	_check("both are asked", await _agree(2))
 	_check("both agreed", await _until(func(): return _consent().state() == "yes", 20.0))
 	_check("nothing changes before a match", _state() == "off" and _all(false))
+	await _changes_in_the_lobby()
 	await _heard("battle-up")
 	_start(Split)
 	_say("ready")
@@ -243,6 +244,7 @@ func _window() -> void:
 	_check("nor another version, nor the author's no", heard.differs == true and heard.refuses == true)
 	await _heard("battle-good")
 	await _heard("pal-good")
+	await _changes_in_the_match()
 
 	_check("somebody comes into the lobby", _lobby().put_in(LATE, "Late", {}))
 	_check("mods go off", await _until(func(): return _all(true), 2.0))
@@ -291,6 +293,65 @@ func _window() -> void:
 	_lobby().leave()
 	await _until(func(): return _state() == "off")
 
+func _row(id: String):
+	var rows: Array = _consent().rows().filter(func(r): return r.id == id)
+	return rows[0] if not rows.is_empty() else null
+
+func _here(id: String) -> bool:
+	return _helper()._mods.has(id)
+
+# Whether something stays true for so long, in every frame.
+func _holds(what: Callable, seconds: float) -> bool:
+	return not await _until(func(): return not what.call(), seconds)
+
+# Under F9, or by hand in the folder. The manager's list only changes a little later, if at all.
+func _changes_in_the_lobby() -> void:
+	se.set_mod_enabled("hosted", false)
+	_check("a mod switched off under F9 is no longer in the lobby", await _until(func(): return not _here("hosted") and _row("hosted").here == false, 2.0))
+	_check("nobody is asked because of that", await _holds(func(): return _consent().state() == "yes", 1.0))
+	se.set_mod_enabled("hosted", true)
+	_check("on again", await _until(func(): return _here("hosted"), 2.0))
+	_check("everybody had agreed to it", await _holds(func(): return _consent().state() == "yes", 1.0))
+	var line = _helper()._asking.line
+	var said: String = line.mark_of(WINDOW, "dmm_said")
+	se.reload_all_mods()
+	_check("Reload Mods asks nobody again", await _holds(func(): return _consent().state() == "yes" and line.mark_of(WINDOW, "dmm_said") == said, 1.5))
+	_check("with one question and one window for missing mods", _helper().get_children().size() == 2 and _helper()._asking.get_missing.get_connections().size() == 1)
+
+	DirAccess.make_dir_absolute(_mods().path_join("byhand"))
+	FileAccess.open(_mods().path_join("byhand/mod.json"), FileAccess.WRITE).store_string('{"id": "byhand", "name": "By hand"}')
+	FileAccess.open(_mods().path_join("byhand/main.gd"), FileAccess.WRITE).store_string("extends Node\nfunc online() -> bool:\n\treturn false\n")
+	se.reload_all_mods()
+	_check("one that the manager doesn't know is shown, and asked about", await _until(func(): return _here("byhand") and _row("byhand") != null and _row("byhand").asks == 2 and _consent().state() == "wait", 3.0))
+	se.set_mod_enabled("byhand", false)
+	_check("gone again: what was agreed holds", await _until(func(): return _consent().state() == "yes", 3.0))
+
+	var file := _mods().path_join("looks/main.gd")
+	var before := FileAccess.get_file_as_string(file)
+	var print_before: String = _helper()._mods.looks.print
+	FileAccess.open(file, FileAccess.WRITE).store_string(before + "# changed\n")
+	await _until(func(): return false, 1.5)
+	_check("a changed file means nothing while the old one runs", _helper()._mods.looks.print == print_before)
+	se.reload_all_mods()
+	_check("loaded again it is another version", await _until(func(): return _helper()._mods.looks.print != print_before and _consent().state() == "wait", 3.0))
+	FileAccess.open(file, FileAccess.WRITE).store_string(before)
+	se.reload_all_mods()
+	_check("and the first one is known again", await _until(func(): return _helper()._mods.looks.print == print_before and _consent().state() == "yes", 3.0))
+
+func _changes_in_the_match() -> void:
+	se.set_mod_enabled("byhand", true)
+	_check("a mod switched on during a match changes nothing for the others", await _holds(func(): return _state() == "good" and _answers().looks == false and not _here("byhand"), 1.5))
+	se.set_mod_enabled("byhand", false)
+	se.set_mod_enabled("looks", false)
+	_check("one can be switched off", await _until(func(): return not _helper()._on.has("looks") and _state() == "good", 2.0))
+	se.set_mod_enabled("looks", true)
+	_check("and waits for the next match after that", await _holds(func(): return _state() == "good" and se.mods.looks.instance.online() == true, 1.0))
+	var outcome := func(): return _helper()._asking.line.mark_of(WINDOW, "dmm_match")
+	se.reload_all_mods()
+	_check("Reload Mods doesn't interrupt a match", await _until(func(): return _state() == "good", 1.0) and _answers().everywhere == false and outcome.call() == "good")
+	_say("reloaded")
+	await _heard("battle-steady")
+
 func _start(Split: Script) -> void:
 	_lobby().phase("ready")
 	Split.i.nonce = NONCE
@@ -322,6 +383,8 @@ func _battle() -> void:
 	net.clients.erase(77)
 	_check("back when they are gone", await _until(func(): return _answers().hosted == false))
 	_say("battle-good")
+	_check("steady while the window loads its mods again", await _until(func(): return _answers().everywhere or FileAccess.file_exists(sync.path_join("reloaded")), 30.0) and _answers().everywhere == false)
+	_say("battle-steady")
 	_check("off with the window", await _until(func(): return _all(true) and _state() != "good", 40.0))
 	_say("battle-off")
 	await _heard("ended")

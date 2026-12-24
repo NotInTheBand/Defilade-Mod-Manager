@@ -16,6 +16,7 @@ use crate::{
     suggest, write_json, Result,
 };
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -41,6 +42,8 @@ const STATE: &str = "state-";
 const FORMAT: u32 = 1;
 /// Of a fingerprint. A lobby has little room, and this only has to tell honest versions apart.
 const PRINT: usize = 12;
+/// As in the helper.
+const MOST_SCRIPTS: usize = 2000;
 /// In a mod's `mod.json`: `visual`, `host`, `everyone` or `never`.
 const LABEL: &str = "lobby_mods";
 /// Mods we leave alone whatever they say. The Undead's licence doesn't allow changing it.
@@ -92,10 +95,7 @@ pub fn prepare(game: &Game) -> Result<()> {
         mods::retire(&game.mod_roots[0], &dir)?;
     }
     ctx(fs::create_dir_all(&dir), what)?;
-    let all = mods::list(game);
-    let known = all.iter().filter(|m| m.enabled);
-    let known: Map<String, Value> = known.filter_map(|m| entry(game, m)).collect();
-    write_list(&dir, known)?;
+    write_list(&dir, list(game, &Map::new()))?;
     // Without a mod.json the folder does nothing yet.
     for (name, text) in PARTS {
         ctx(fs::write(dir.join(name), text), what)?;
@@ -103,6 +103,42 @@ pub fn prepare(game: &Game) -> Result<()> {
     write_json(&dir.join("mod.json"), &manifest(), what)?;
     // It can be switched off in the F9 menu like any mod.
     mods::switch_on_in_game(game, FOLDER)
+}
+
+/// Everything in `mods`, also what is switched off under F9, because it can be switched on there
+/// during the game. The helper only counts what really runs. `before` is what was known, so that
+/// nothing is looked at twice.
+fn list(game: &Game, before: &Map<String, Value>) -> Map<String, Value> {
+    let mut known = Map::new();
+    // DefiladeSE takes the first copy of a mod.
+    let mut all = online::all(game);
+    all.sort_by_key(|(m, _)| m.root);
+    for (m, record) in all {
+        if !m.active_folder || m.problem.is_some() || known.contains_key(&m.id) {
+            continue;
+        }
+        known.extend(entry(game, &m, &record, before.get(&m.id)));
+    }
+    known
+}
+
+/// Brings the list up to date with what is on the disk. Mods can get there without us, and their
+/// files can change while the game runs. Does nothing without a game that has the helper.
+pub fn refresh(game: &Game) -> Result<()> {
+    let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
+        return Ok(());
+    };
+    let was = read_json(&dir.join(LIST))?;
+    let was = was["mods"].as_object().cloned().unwrap_or_default();
+    let mut now = list(game, &was);
+    // What left something behind counts until the next start.
+    for (id, about) in was.iter().filter(|(_, about)| about["left"] == true) {
+        now.entry(id.clone()).or_insert_with(|| about.clone());
+    }
+    if now == was {
+        return Ok(());
+    }
+    write_list(&dir, now)
 }
 
 /// Adds a mod that was loaded into the running game. Everybody has to agree again then. Does
@@ -113,19 +149,24 @@ pub fn add(game: &Game, m: &Mod) -> Result<()> {
     };
     let list = read_json(&dir.join(LIST))?;
     let mut known = list["mods"].as_object().cloned().unwrap_or_default();
-    known.remove(&m.id);
-    known.extend(entry(game, m));
+    let old = known.remove(&m.id);
+    let record = online::look(&mods::path_of(game, m));
+    known.extend(entry(game, m, &record, old.as_ref()));
     write_list(&dir, known)
 }
 
-/// The same for a mod that was taken out of the running game.
-pub fn remove(game: &Game, id: &str) -> Result<()> {
+/// The same for a mod that was taken out of the running game. If it `left` something behind,
+/// whoever joins the lobby later still has to agree to it.
+pub fn remove(game: &Game, id: &str, left: bool) -> Result<()> {
     let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
         return Ok(());
     };
     let list = read_json(&dir.join(LIST))?;
     let mut known = list["mods"].as_object().cloned().unwrap_or_default();
-    known.remove(id);
+    match known.get_mut(id) {
+        Some(about) if left => about["left"] = json!(true),
+        _ => drop(known.remove(id)),
+    }
     write_list(&dir, known)
 }
 
@@ -140,14 +181,18 @@ fn write_list(dir: &Path, mods: Map<String, Value>) -> Result<()> {
 
 /// What the helper needs to know about a mod. Those that never ask are in the list too, because
 /// players should see everything that runs in a match, and not only what waits for their answer.
-fn entry(game: &Game, m: &Mod) -> Option<(String, Value)> {
+fn entry(game: &Game, m: &Mod, record: &Record, before: Option<&Value>) -> Option<(String, Value)> {
     let dir = mods::path_of(game, m);
     let manifest = read_json(&dir.join("mod.json")).ok()?;
     let kind = kind_of(&m.id, &manifest);
-    let record = online::look(&dir);
+    let print = record.print.get(..PRINT)?;
     // Only shown to players, as a guess. It never counts as what the author said.
     let hint = match kind {
-        "" => match suggest::suggest(&dir, &record).kind {
+        // Looking takes a while, and the same files give the same guess.
+        "" if before.is_some_and(|b| b["print"] == print && b["kind"] == "") => {
+            before.and_then(|b| b["hint"].as_str()).unwrap_or_default()
+        }
+        "" => match suggest::suggest(&dir, record).kind {
             suggest::Kind::Host => "host",
             suggest::Kind::Everyone => "everyone",
             suggest::Kind::Unknown => "",
@@ -157,14 +202,51 @@ fn entry(game: &Game, m: &Mod) -> Option<(String, Value)> {
     let about = json!({
         "name": m.name,
         "version": m.version,
-        "print": record.print.get(..PRINT)?,
+        "print": print,
+        "scripts": scripts_of(&dir),
         "kind": kind,
         "hint": hint,
-        "asks": asks(&record),
-        "reached": reached(&record),
+        "asks": asks(record),
+        "reached": reached(record),
         "page": m.source.as_ref().map_or(0, |s| s.mod_id),
     });
     Some((m.id.clone(), about))
+}
+
+/// Tells the helper which files this is about, because only the game knows which ones it loaded. The
+/// helper works it out the same way (`scripts_of` in `main.gd`). It has no part in what players compare.
+fn scripts_of(dir: &Path) -> String {
+    let mut found = Vec::new();
+    find_scripts(dir, "", &mut found);
+    found.sort();
+    hex(&Sha256::digest(found.join("\n")))
+}
+
+fn find_scripts(dir: &Path, inside: &str, found: &mut Vec<String>) {
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    for e in entries {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let path = e.path();
+        // Godot leaves hidden ones out, and so does the helper.
+        if name.starts_with('.') || found.len() >= MOST_SCRIPTS {
+            continue;
+        }
+        if path.is_dir() {
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                find_scripts(&path, &format!("{inside}{name}/"), found);
+            }
+        } else if path
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("gd"))
+        {
+            let bytes = fs::read(&path).unwrap_or_default();
+            found.push(format!("{} {inside}{name}", hex(&Sha256::digest(bytes))));
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn kind_of<'a>(id: &str, manifest: &'a Value) -> &'a str {
@@ -322,6 +404,58 @@ mod tests {
         mods::set_enabled(&g, 0, "late", false, true).unwrap();
         add(&g, &m).unwrap();
         assert_eq!(listed(&g)["late"]["name"], "late");
+    }
+
+    #[test]
+    fn the_list_follows_the_folder_during_a_game() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        refresh(&g).unwrap();
+        assert!(!folder(&g).unwrap().exists());
+        let root = &g.mod_roots[0];
+        for id in ["tanks", "rain"] {
+            asking(root, id, "");
+        }
+        // It can be switched on under F9 at any time, so it is known from the start.
+        let config = g.loader_config.clone().unwrap();
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        fs::write(&config, "{\"disabled_mods\": [\"rain\"]}").unwrap();
+        prepare(&g).unwrap();
+        let first = listed(&g);
+        assert!(first["tanks"].is_object() && first["rain"].is_object());
+
+        let made = || {
+            fs::metadata(folder(&g).unwrap().join(LIST))
+                .unwrap()
+                .modified()
+        };
+        let before = made().unwrap();
+        refresh(&g).unwrap();
+        assert_eq!(
+            made().unwrap(),
+            before,
+            "nothing is written without a reason"
+        );
+
+        // By hand, without the manager.
+        asking(root, "byhand", "visual");
+        let script = root.join("tanks/main.gd");
+        fs::write(&script, format!("{ASKS}# newer\n")).unwrap();
+        refresh(&g).unwrap();
+        let now = listed(&g);
+        assert_eq!(now["byhand"]["kind"], "visual");
+        for what in ["print", "scripts"] {
+            assert_ne!(now["tanks"][what], first["tanks"][what]);
+        }
+        assert_eq!(now["rain"], first["rain"]);
+
+        // Taken out, but something of it is still in the game.
+        fs::remove_dir_all(root.join("byhand")).unwrap();
+        remove(&g, "byhand", true).unwrap();
+        refresh(&g).unwrap();
+        assert_eq!(listed(&g)["byhand"]["left"], true);
+        remove(&g, "byhand", false).unwrap();
+        assert!(listed(&g)["byhand"].is_null());
     }
 
     #[test]
