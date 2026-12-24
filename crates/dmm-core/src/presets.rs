@@ -1223,7 +1223,7 @@ mod tests {
         // It survives being written, and a mod that arrives takes its place.
         let file = t.path().join("presets.json");
         p.write(&file, &g).unwrap();
-        let p = Presets::read(&file, &[]).unwrap();
+        let mut p = Presets::read(&file, &[]).unwrap();
         for (id, want) in [("y", "b+ y+ a+ extra-"), ("x", "x+ b+ y+ a+ extra-")] {
             let before = mods::list(&g);
             add(&g.mod_roots[0], id, "");
@@ -1232,6 +1232,10 @@ mod tests {
         }
         let view = p.view(&mods::list(&g));
         assert!(!view.edited && view.gone.is_empty());
+        let kept = p.keep_list("For later", list(), None).unwrap().name;
+        let wanted = &p.items(&kept).unwrap()[1];
+        assert_eq!((wanted.id.as_str(), wanted.version.as_str()), ("b", "v2.0"));
+        assert!(p.items("Nobody's").is_none());
     }
 
     /// Lists of friends come and go, and mods are switched in between, in any order.

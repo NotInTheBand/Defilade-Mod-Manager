@@ -5,17 +5,20 @@
 use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, Window};
+use tauri::{AppHandle, Emitter, Manager, Window};
 
 const LOCK: &str = "window.lock";
 /// Made by the second start, and deleted by the window once it has come up.
 const SHOW: &str = "window.show";
 const MAIN: &str = "main";
+const LOOK_NOW: &str = "look-at-game";
 const STEP: Duration = Duration::from_millis(250);
 /// A window that hangs doesn't answer. Then a second one is better than none.
 const PATIENCE: Duration = Duration::from_secs(4);
 /// The game can be started again right after it closed, to come back to a lobby.
 const LINGER: Duration = Duration::from_secs(15);
+/// How often a hidden window is told to look at the game.
+const LOOK: Duration = Duration::from_secs(5);
 /// How long to go on trying to put everything back, should something hold on to a file.
 const LONGEST: Duration = Duration::from_secs(600);
 
@@ -110,11 +113,18 @@ pub fn hide(
     std::thread::spawn(move || {
         let mut last = Instant::now();
         let mut in_use = last;
+        let mut looked = last;
         while last.elapsed() < LINGER {
             std::thread::sleep(STEP);
             // Whoever closes it again starts another one of these.
             if window.is_visible().unwrap_or(true) {
                 return;
+            }
+            // Browsers slow the clocks of a hidden page down to one look a minute. Mods that wait
+            // for the end of a battle, or for the game to close, would miss it.
+            if looked.elapsed() >= LOOK {
+                looked = Instant::now();
+                let _ = window.emit(LOOK_NOW, ());
             }
             let again = last.elapsed() >= LINGER
                 && !needed(window.app_handle())

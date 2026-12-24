@@ -138,7 +138,7 @@ func _companion(id: int) -> void:
 			elif p.way == "chat" and consent.was_asked(p.id) != "":
 				chat.knows(p.id, "", consent.was_asked(p.id)))
 	consent.set_mods(_mods())
-	pcs[id] = {"consent": consent, "chat": chat, "heard": []}
+	pcs[id] = {"consent": consent, "chat": chat, "heard": [], "late": []}
 
 
 func _go(id: int) -> void:
@@ -183,7 +183,7 @@ func _wait(seconds: float) -> void:
 			if l[1] in CHATTERS and says in ["yes", "no"]:
 				last[l[1]] = [now, says]
 			for id in pcs:
-				if frozen.get(id, 0.0) > now:
+				if frozen.get(id, 0.0) > now or not pcs[id].heard.is_empty():
 					pcs[id].heard.append(l)
 				elif steam.phase in ["open", "starting"]:
 					if pcs[id].consent.i_am_asker():
@@ -194,7 +194,14 @@ func _wait(seconds: float) -> void:
 			if frozen.get(id, 0.0) > now:
 				continue
 			var c = pcs[id].consent
-			for l in pcs[id].heard if steam.phase in ["open", "starting"] else []:
+			if not steam.phase in ["open", "starting"]:
+				# As in asking.gd: a no from before the match counts after it.
+				pcs[id].late.append_array(pcs[id].heard.filter(func(l: Array) -> bool: return Chat.read(l[2]).says == "no"))
+				pcs[id].heard = []
+			elif not pcs[id].late.is_empty():
+				pcs[id].heard = pcs[id].late + pcs[id].heard
+				pcs[id].late = []
+			for l in pcs[id].heard:
 				if c.i_am_asker():
 					pcs[id].chat.heard(l[1], l[2])
 				elif Chat.read(l[2]).says == "no":
@@ -219,7 +226,7 @@ func _look() -> void:
 			if not steam.people.has(p.id) or now - came.get(p.id, 0.0) <= 1.0 + 2 * lag:
 				continue
 			# Whoever came in after a no has it from the one who asks, whose PC may stand still.
-			if came[id] > last.get(p.id, [INF])[0] and frozen.values().any(func(until: float) -> bool: return until > now - 1.0 - 2 * lag):
+			if came[id] + 1.0 + 2 * lag > last.get(p.id, [INF])[0] and frozen.values().any(func(until: float) -> bool: return until > now - 1.0 - 2 * lag):
 				continue
 			if p.way == "chat" and p.said == true and (not last.has(p.id) or (last[p.id][1] == "no" and now - last[p.id][0] > 1.0 + 2 * lag)):
 				_wrong("somebody counts as yes whose last clear word was " + ("no" if last.has(p.id) else "never said"))

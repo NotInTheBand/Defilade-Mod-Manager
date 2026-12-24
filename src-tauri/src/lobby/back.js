@@ -209,13 +209,19 @@ addEventListener("DOMContentLoaded", () => {
   let turn = 0;
   const inUse = () => view.presets?.list.find((p) => p.current)?.name ?? "";
   let used = "";
+  // The last switch by hand. The way back may turn up a moment later than the switch.
+  let switched = null;
   // The player can also switch to the lobby's preset themselves, before they go back.
   async function noticeSwitch() {
     const [was, preset] = [used, inUse()];
     if (busy) return;
     used = preset;
-    if (was && was !== preset && where.back?.preset === preset && !where.back.was) {
-      await invoke("lobby_use", { preset, was }).then(look, () => {});
+    if (was && was !== preset) switched = { was, preset, at: Date.now() };
+    if (switched && (switched.preset !== preset || Date.now() - switched.at > 10000)) switched = null;
+    if (switched && where.back?.preset === preset && !where.back.was) {
+      const from = switched.was;
+      switched = null;
+      await invoke("lobby_use", { preset, was: from }).then(look, () => {});
     }
   }
   async function look() {
@@ -279,11 +285,16 @@ addEventListener("DOMContentLoaded", () => {
   setInterval(take, 1000);
 
   setInterval(noticeSwitch, 300); // Before they can switch once more.
-  addEventListener("missing-drawn", look);
+  // At once with what is known, or two buttons would light up until the answer is there.
+  addEventListener("missing-drawn", () => {
+    if (view.game) drawRow();
+    look();
+  });
   // The host may send a newer list while the game is closed. The way back then leads there with it.
   let before = "";
   $("paste-form").addEventListener("submit", () => {
-    before = where.back && !view.running ? inUse() : "";
+    const own = switched?.preset === inUse() ? switched.was : inUse();
+    before = where.back && !view.running ? own : "";
   }, true);
   $("paste").addEventListener("close", async () => {
     const [was, preset] = [before, $("paste-name").value.trim()];

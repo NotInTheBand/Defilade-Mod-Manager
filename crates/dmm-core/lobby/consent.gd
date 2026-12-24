@@ -17,6 +17,8 @@ const SAID := "dmm_said"
 const CHAT := "dmm_chat"
 const HOST := "dmm_host"
 const BACK := "dmm_back"              # "1" from whoever restarts the game and means to come back
+const LOADER := "dmm_se"
+const SET := "dmm_set"                # fingerprints of settings, never the settings
 const ACCENTS := [[0x300, 0x36f], [0x483, 0x489], [0x591, 0x5bd], [0x610, 0x61a], [0x64b, 0x65f], [0xe34, 0xe3a], [0xe47, 0xe4e],
 		[0x1ab0, 0x1aff], [0x1dc0, 0x1dff], [0x20d0, 0x20ff], [0xfe20, 0xfe2f]]
 const KINDS := ["visual", "host", "everyone", "never", "reload", ""]
@@ -28,6 +30,7 @@ const EVERY := 0.25
 const MOST_BYTES := 3500             # Steam takes 8,192 for one player, and others need some of it
 const MOST_MODS := 200
 const MOST_KNOWN := 200
+const MOST_SET := 100
 const MOST_ANSWERS := 50
 const NO_DOUBT := 60.0               # so long a no that the asker hasn't passed on yet counts on this PC
 const JUST_NOW := 10.0               # a no this fresh may not have reached the asker before they left
@@ -41,6 +44,8 @@ const AWAY := 300.0                   # so long the others are told that somebod
 
 var line                             # lobby_line.gd
 var off_here := {}                   # id -> print of the mods that are only switched off under F9 on this PC
+var loader := ""                     # version of DefiladeSE on this PC, "" if unknown
+var settings := {}                   # id -> 6 letters that change with a mod's settings on this PC. See `asking.gd`
 var question := ""                   # code of what is asked now, "" if there is nothing to ask
 
 var _mods := []                      # this PC's, those that fit into `_packed`
@@ -364,6 +369,68 @@ func _find_other_order() -> Array:
 	return out
 
 
+## Whoever has an older DefiladeSE than somebody else here: the newest version, or "". Mods can use
+## what only the newer one has. Then the same files do less here, and the game says nothing about it.
+func newer_loader() -> String:
+	return _once("loader", _find_newer_loader)
+
+
+func _find_newer_loader() -> String:
+	var mine_is := _version(loader)
+	var best := mine_is
+	for id in _people:
+		if _people[id].loader > best:
+			best = _people[id].loader
+	return ".".join(best) if not mine_is.is_empty() and best != mine_is else ""
+
+
+## Who has other settings of this mod than this PC, as numbers. Only for a mod that runs on every PC with
+## the same files. Which settings those are can't be told, because only fingerprints are passed on.
+func other_settings(row: Dictionary) -> Array:
+	return _once("settings", _find_other_settings).get(row.id, [])
+
+
+func _find_other_settings() -> Dictionary:
+	var out := {}
+	if not _people.has(line.me()):
+		return out
+	var here := _unpack_settings(_people[line.me()].set)
+	for m in _mods:
+		if not here.has(m.print.left(6)):
+			continue
+		for id in _people:
+			var there := _unpack_settings(_people[id].set)
+			if id != line.me() and there.get(m.print.left(6), here[m.print.left(6)]) != here[m.print.left(6)] \
+					and _people[id].mods != null and _people[id].mods.any(func(t): return t.id == m.id and t.print == m.print):
+				out.get_or_add(m.id, []).append(id)
+	return out
+
+
+# 12 letters for each mod: the beginning of its `print`, and those of its settings.
+func _pack_settings() -> String:
+	var out := ""
+	for m in _mods:
+		var one := str(settings.get(m.id, ""))
+		if m.kind in ["everyone", ""] and m.asks in [1, 2] and one.length() == 6 and m.print.length() == 12 and out.length() < 12 * MOST_SET:
+			out += m.print.left(6) + one
+	return out
+
+
+static func _unpack_settings(text: String) -> Dictionary:
+	var out := {}
+	for at in range(0, text.length() - 11, 12):
+		out[text.substr(at, 6)] = text.substr(at + 6, 6)
+	return out
+
+
+# "1.3.0" as [1, 3, 0], and [] for anything that isn't a version like that.
+static func _version(text: String) -> Array:
+	var parts := text.split(".")
+	if parts.size() != 3 or text.length() > 12 or not Array(parts).all(func(p): return p.is_valid_int() and not p[0] in "+-"):
+		return []
+	return Array(parts).map(func(p): return int(p))
+
+
 ## For the pop-up: [{id, name, me, way, said}]. `way`: "popup", "chat", "unknown" (just came in),
 ## "unreadable", and then `why`: "many" mods, an "older" or "newer" version of these rules, or "broken".
 func people() -> Array:
@@ -484,6 +551,9 @@ func overheard_no(id: int) -> void:
 
 # Whether somebody said no after the asker had last passed anything on. Their game may stand still.
 func _doubts(id: int, passed_on: String) -> bool:
+	# Whoever has only just come in may hear the no before they see what was passed on.
+	if _doubt.has(id) and _doubt[id][1] == "" and _now - _doubt[id][0] < JUST_NOW:
+		_doubt[id][1] = passed_on
 	return _doubt.has(id) and _doubt[id][1] == passed_on and _now - _doubt[id][0] < NO_DOUBT
 
 
@@ -517,6 +587,12 @@ func look() -> void:
 			question = ""            # nothing is agreed meanwhile
 			_tell()
 			return
+	if _lost_since >= 0.0:
+		# Somebody may have taken something back meanwhile. So only what they say now counts.
+		for id in _people:
+			_people[id].erase("said")
+		for id in _nos:
+			_nos[id] += _now - _lost_since
 	_lost_since = -1.0
 	if lobby != _lobby:
 		_forget(lobby)
@@ -526,6 +602,8 @@ func look() -> void:
 	line.set_mark(HAS, RULES)
 	line.set_mark(MODS, _packed)
 	line.set_mark(BACK, "1" if _leaving else "")
+	line.set_mark(LOADER, loader)
+	line.set_mark(SET, _pack_settings())
 	_look_at_people()
 	# In a match it is settled, whatever would be chosen for the next one.
 	_host = _next_host() if line.phase() == "open" else line.host()
@@ -577,7 +655,7 @@ func _look_at_people() -> void:
 		var id := int(p.id)
 		there[id] = true
 		if not _people.has(id):
-			_people[id] = {"since": _now, "has": false, "raw": null, "mods": null}
+			_people[id] = {"since": _now, "has": false, "raw": null, "mods": null, "loader": [], "set": ""}
 			if _now - _came >= FILLING:
 				_filling_since = _now
 			_came = _now
@@ -590,6 +668,8 @@ func _look_at_people() -> void:
 			one.has = true
 			one.raw = _packed
 			one.mods = _mods if _packed != "!" else null
+			one.loader = _version(loader)
+			one.set = _pack_settings()
 			continue
 		var mark: String = line.mark_of(id, HAS)
 		if mark == "" and one.has:
@@ -598,6 +678,8 @@ func _look_at_people() -> void:
 		one.back = line.mark_of(id, BACK) == "1"
 		one.other = mark != "" and mark != RULES
 		var raw: String = line.mark_of(id, MODS) if one.has else ""
+		one.loader = _version(line.mark_of(id, LOADER)) if one.has else []
+		one.set = line.mark_of(id, SET).left(12 * MOST_SET) if one.has else ""
 		if raw != one.raw:
 			one.raw = raw
 			one.mods = unpack(raw)
@@ -626,7 +708,7 @@ func _look_at_people() -> void:
 # With 20 people and their mods, working all of it out takes some milliseconds. That would be felt
 # in a match if it was done in every look.
 func _notice_changes() -> void:
-	var now := [line.owner(), _host, _away.keys(), _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw])]
+	var now := [line.owner(), _host, _away.keys(), _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw, _people[id].loader, _people[id].set])]
 	if now != _last_look:
 		_last_look = now
 		_worked_out = {}
@@ -666,7 +748,7 @@ func _look_at_kept() -> void:
 				_names.get_or_add(id, id)
 		_kept = {}
 		_keep()
-	elif not _mine.is_empty() or (not _running and _now - _people[line.me()].since > KEPT_FOR):
+	elif not _mine.is_empty() or (not _running and _people.has(line.me()) and _now - _people[line.me()].since > KEPT_FOR):
 		_kept = {}                   # that match is over, or they have answered anew
 		_keep()
 

@@ -318,7 +318,7 @@ function drawDeveloper() {
   const { developer, game, running } = view;
   const on = Boolean(developer);
   $("dev-on").checked = on;
-  $("dev-on").disabled = !game || running;
+  onlyWhenClosed($("dev-on"), running, !game);
   $("new-mod").hidden = $("link-mod").hidden = !on;
   $("dev").hidden = !on;
   if (!on) return;

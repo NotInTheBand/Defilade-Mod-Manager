@@ -2,7 +2,7 @@
 # The whole way of a first modded lobby, from Play to the match, as a player goes it: with the real window
 # of the manager (a development build with lobby-mods), and a made-up game and Steam. The host's copy plays by itself.
 #   dev/first/run.sh <Godot 4.7.1 editor> <release template> <unpacked DefiladeSE folder> [folder for pictures] [part of a way's name]
-# Linux only. Needs webkit2gtk-driver, xvfb and openbox. DefiladeSE isn't in this repository.
+# Linux only. Needs webkit2gtk-driver, xvfb, openbox and wmctrl. DefiladeSE isn't in this repository.
 # Everything happens in a temporary folder. KEEP=1 leaves it there and says where.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

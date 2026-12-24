@@ -23,6 +23,7 @@ const NOWHERE = ["home", "Homemade", "1.0", null];
 // The other states of dev/fake-backend.js that some of them begin in.
 const begins = {
   "an update in the middle of a battle waits for its end": "battle",
+  "changing one's mind in a battle never leaves half of it": "battle",
   "coming back later still shows what is missing": "lobbylacks",
   "the game that started meanwhile counts": "none",
   "lists of the same friend don't pile up": "none",
@@ -568,6 +569,14 @@ const tries = {
     await t.click("#confirm-yes", 450);
     await t.page.waitForFunction(() => view.presets.list.some((p) => p.current && p.name === "Lobby of Ann"));
   },
+  "a wrong version is still to get after Later": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
+    await t.use();
+    await t.click("#missing-close");
+    await t.has("#get-link", "Get mods: 1 left");
+    await t.click("#get-link");
+    await t.has("#missing-list", "You have 1.2.0, the list has 1.1.0");
+  },
   "two copies of a mod are one line": async (t) => {
     await t.page.evaluate(() => closeGame());
     await t.paste(listOf("Lobby of Ann", WINTER));
@@ -610,20 +619,91 @@ const tries = {
     await t.has("#missing-note", "wrong isn't on the list, so it stays off");
     await t.has("#missing-list", "Better Roads");
   },
-  "another preset in the middle of a lobby": async (t) => {
+  "an update of a mod that the game may still use waits, too": async (t) => {
+    // Switched off under F9, so it is still in `mods`.
+    await t.page.evaluate(() => { mods.find((m) => m.id === "radio").switched_off = true; return refresh(); });
+    await t.drop("radio@1.2.0");
+    await t.has("#message", "Quiet Radio Chatter waits until Defilade is closed");
+    await t.has("#mods", "Off, update waits");
+    await t.page.evaluate(() => { closeGame(); dispatchEvent(new Event("focus")); });
+    await t.has("#message", "Added Quiet Radio Chatter");
+  },
+  "all mods at once in the running game": async (t) => {
+    await t.click("#all-on");
+    await t.has("#confirm-text", "Load 2 mods into the running game?");
+    await t.page.keyboard.press("Escape");
+    await t.page.waitForFunction(() => !$("all-on").checked && $("all-on").indeterminate && view.mods.filter((m) => m.enabled).length === 6);
+    await t.page.fill("#filter", "e"); // Only those that are listed.
+    await t.page.evaluate(() => { for (const m of mods) m.active_folder = true; return refresh(); });
+    await t.click("#all-on");
+    await t.has("#confirm-text", "out of the running game?");
+    await t.click("#confirm-yes");
+    await t.has("#message", "out of the game");
+    await t.page.waitForFunction(() => !listedMods().some((m) => m.enabled));
+  },
+  "what a mod needs can be turned on in the running game, and the mod starts with it": async (t) => {
+    await t.page.evaluate(() => { mods.find((m) => m.id === "sight").needs = ["night"]; failed.sight = "It needs Night Battles, which isn't running."; return refresh(); });
+    t.is(await t.page.evaluate(() => [$("removed-open").disabled, $("removed-open").title].join()), "true,Close Defilade first, then you can change this.");
+    await t.click('button:has-text("Turn it on") >> nth=0');
+    await t.page.waitForFunction(() => view.mods.find((m) => m.id === "night").enabled && !whyFailed(view.mods.find((m) => m.id === "sight")) && view.mods.find((m) => m.id === "sight").enabled, null, { timeout: 3000 });
+    await t.page.evaluate(() => { closeGame(); return refresh(); });
+    t.is(await t.page.evaluate(() => [$("removed-open").disabled, $("removed-open").title].join()), "false,");
+  },
+  "a mod that can't be loaded doesn't keep the others from going off": async (t) => {
+    await t.click("#all-on");
+    await t.click("#confirm-yes");
+    await t.has("#message", "Bigger Maps Pack wasn't loaded");
+    await t.page.waitForFunction(() => $("all-on").checked);
+    await t.click("#all-on");
+    await t.has("#confirm-text", "Take 7 mods out of the running game?");
+    await t.click("#confirm-yes");
+    await t.has("#message", "Took 7 mods out of the game");
+    await t.click("#all-on"); // With nothing on, it is tried again.
+    await t.has("#confirm-text", "Load 8 mods into the running game?");
+  },
+  "changing one's mind in a battle never leaves half of it": async (t) => {
+    await t.page.evaluate(() => { mods.find((m) => m.id === "names").needs = ["sight"]; mods.find((m) => m.id === "radio").needs = ["names"]; return refresh(); });
+    const box = (name) => t.click(`#mods tr:has-text("${name}") input`);
+    const waiting = (all) => t.page.waitForFunction((all) => !document.body.inert && queue.map((q) => `${q.entry} ${q.on}`).sort().join() === all, all, { timeout: 3000 });
+    await box("Longer Sight Ranges");
+    await t.click("#confirm-yes");
+    await waiting("names false,radio false,sight false");
+    await box("Quiet Radio Chatter"); // Stays, so what it needs has to stay.
+    await waiting("");
+    await t.page.evaluate(() => { for (const m of mods) if (["sight", "names", "radio"].includes(m.id)) m.active_folder = false; return refresh(); });
+    await box("Quiet Radio Chatter");
+    await waiting("names true,radio true,sight true");
+    await box("Longer Sight Ranges"); // Doesn't come, so the others can't.
+    await waiting("");
+  },
+  "another preset while the game runs": async (t) => {
     await t.click("#preset");
-    await t.click('#preset-list button.row >> text="Realism"');
+    await t.click("#preset-list button.row >> text=Realism");
     await t.has("#missing-title", "Use Realism in the running game");
-    await t.has("#missing-about", "1 mod can be loaded into the running game now");
-    await t.page.waitForTimeout(500); // Sooner it could be the second half of a double click.
-    await t.picture("preset-in-game");
-    await t.click("#missing-on");
-    await t.has("#missing-about", "Night Battles needs a restart");
+    await t.picture("preset-1");
+    await t.click("#missing-on", 550);
+    await t.has("#missing-note", "Loaded Night Battles");
     await t.click("#missing-out");
-    await t.has("#missing-note", "out of the game");
-    t.is(await t.page.evaluate(() => notListed().length), 0);
-    await t.picture("preset-in-game-done");
+    await t.has("#missing-about", "Night Battles needs a restart");
+    await t.hasNot("#missing-about", "You also have");
     await t.has("#missing-note", "Realism is the preset in use now");
+    await t.has("#preset-name", "Realism");
+    await t.picture("preset-2");
+    await t.click("#missing-close");
+    await t.page.evaluate(() => { closeGame(); dispatchEvent(new Event("focus")); });
+    t.is(await t.page.evaluate(() => $("get-link").hidden), true); // It is the preset in use already.
+  },
+  "another preset in a battle is the one in use once it is all there": async (t) => {
+    await t.page.evaluate(() => { waits = "Go to Defilade's main menu first."; return refresh(); });
+    await t.click("#preset");
+    await t.click("#preset-list button.row >> text=Realism");
+    await t.has("#missing-on", "when possible");
+    await t.click("#missing-on", 450);
+    await t.click("#missing-out");
+    await t.click("#missing-close");
+    await t.has("#preset-name", "Everyday");
+    await t.page.evaluate(() => { closeGame(); dispatchEvent(new Event("focus")); });
+    await t.has("#message", "Realism is the preset in use now.");
     await t.has("#preset-name", "Realism");
   },
   "another preset, with changes that aren't saved": async (t) => {

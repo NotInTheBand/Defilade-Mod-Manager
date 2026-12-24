@@ -204,6 +204,10 @@ func run(seconds: float) -> void:
 			for id in pcs:
 				if pcs[id].consent.i_am_asker() and pcs[id].consent.line.phase() in ["open", "starting"]:
 					pcs[id].chat.heard(l[0], l[1])
+				elif pcs[id].consent.i_am_asker():
+					pcs[id].chat.missed(l[0], l[1])
+					if pcs[id].chat.read(l[1]).says == "no":
+						pcs[id].consent.overheard_no(l[0])
 				elif pcs[id].chat.read(l[1]).says == "no":
 					pcs[id].consent.overheard_no(l[0])
 				elif pcs[id].chat.read(l[1]).says == "no":
@@ -291,6 +295,8 @@ func one_lobby() -> String:
 					go(id)
 					if steam.owner == null or owner == id:
 						steam.owner = 0
+					for y in yes:
+						y.until = INF if y.until > now else y.until      # also when it crashes twice in a row
 					gave[id] = yes   # Until they are back, their last word holds.
 					if place.is_empty():
 						run([0.0, 0.0, 1.0].pick_random())   # Nobody knows for a moment who the owner is.
@@ -300,7 +306,7 @@ func one_lobby() -> String:
 					steam.data[id] = place
 					run([0.0, 3.0].pick_random() if not place.is_empty() else 0.0)
 					come(id, true, mods[id])
-					take_back(id, 8.0)       # It's slow to come in, too.
+					take_back(id, 9.0)       # It's slow to come in, too.
 			8:
 				# A change of mind in chat, right around the moment in which the asker goes.
 				if not plain.is_empty() and steam.people.size() > 2 and pcs.has(steam.owner):
@@ -314,8 +320,10 @@ func one_lobby() -> String:
 						go(owner)
 			9:
 				# Steam loses its connection on one PC for a moment.
-				if not pcs.is_empty():
-					var id: int = pcs.keys().pick_random()
+				# Not right after a crash: then nobody could take back what they had said before it.
+				var there := pcs.keys().filter(func(id): return pcs[id].consent.is_in_lobby())
+				if not there.is_empty():
+					var id: int = there.pick_random()
 					note("%d has no connection" % id)
 					steam.lost = [id]
 					run([0.5, 5, 20].pick_random())

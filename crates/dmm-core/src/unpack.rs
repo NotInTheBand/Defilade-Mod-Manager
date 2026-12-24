@@ -236,14 +236,22 @@ fn copy_some(from: &Path, to: &Path, files: &mut usize, left: &mut u64) -> Resul
     Ok(())
 }
 
+/// A download that arrived with holes only shows while it is read.
+fn copied(result: std::io::Result<u64>) -> Result<u64> {
+    use std::io::ErrorKind::{InvalidData, InvalidInput, Other, UnexpectedEof};
+    match result {
+        Err(e) if matches!(e.kind(), InvalidData | InvalidInput | Other | UnexpectedEof) => Err(
+            format!("The file is damaged. Try downloading it again. ({e})"),
+        ),
+        result => ctx(result, "Could not unpack"),
+    }
+}
+
 /// Writes one file and takes its size off `left`. Counts real bytes; the size an archive
 /// states can be false.
 fn write(out: &Path, from: &mut dyn Read, left: &mut u64) -> Result<()> {
     let mut file = ctx(create(out), "Could not unpack")?;
-    let n = ctx(
-        std::io::copy(&mut from.take(*left + 1), &mut file),
-        "Could not unpack",
-    )?;
+    let n = copied(std::io::copy(&mut from.take(*left + 1), &mut file))?;
     *left = left.checked_sub(n).ok_or(TOO_LARGE)?;
     Ok(())
 }
@@ -328,10 +336,7 @@ fn unpack_7z(archive: &Path, to: &Path, want: Want, max: u64) -> Result<()> {
                 write(&out, data, &mut left)
             } else {
                 // Files are packed together, so the next one only follows after this one.
-                ctx(
-                    std::io::copy(data, &mut std::io::sink()),
-                    "Could not unpack",
-                )?;
+                copied(std::io::copy(data, &mut std::io::sink()))?;
                 make_parent(&out)
             }
         });
@@ -643,14 +648,17 @@ pub(crate) mod tests {
         make_7z(&archive, files, 0);
         let seven = fs::read(&archive).unwrap();
         make_rar(&archive, ArchiveVersion::Rar50, files);
-        for good in [seven, fs::read(&archive).unwrap()] {
+        let rar = fs::read(&archive).unwrap();
+        crate::install::tests::make_zip(&archive, &[("cool/a.txt", &"text ".repeat(20_000))]);
+        for good in [seven, rar, fs::read(&archive).unwrap()] {
             fs::write(&archive, &good[..good.len() / 2]).unwrap();
             assert!(try_unpack(&archive).1.is_err());
             let mut bad = good;
             let middle = bad.len() / 2;
             bad[middle] ^= 0xFF;
             fs::write(&archive, bad).unwrap();
-            assert!(try_unpack(&archive).1.is_err());
+            let said = try_unpack(&archive).1.unwrap_err();
+            assert!(said.contains("Try downloading it again"), "{said}");
         }
     }
 }

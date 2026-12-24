@@ -118,6 +118,7 @@ async function presetInGame({ name, own_settings, current }) {
   } catch (e) {
     return say(String(e), true);
   }
+  $("preset").focus(); // The menu closes, and the keyboard would start at the top again afterwards.
   getMissing(`Use ${name} in the running game`, mods.map((m) => ({ id: m.id, name: m.name, version: m.version, page: m.mod_id })), name);
   getting.clean = clean;
   if (own_settings) getting.note = `${name} keeps settings of its own. They only come with it once Defilade is closed and you switch to it.`;
@@ -311,15 +312,15 @@ function gameText() {
       : "Downloads can't be added to this game, because this window was closed since you pressed Play. You can add them once Defilade is closed."),
     atEnd && closed.length && `${areFew(closed, "can't", "can't")} be downloaded any more. You can go on without ${closed.length === 1 ? "it" : "them"}, or ask the host to turn ${closed.length === 1 ? "it" : "them"} off.`,
     other.some((i) => !swap.includes(i)) && "In a lobby, everybody needs the same version of a mod. Earlier ones are often under Old files on its Files page. If yours is newer, the others can also update theirs.",
-    there.length && (view.live_busy ? `The other ${there.length === 1 ? "version" : "versions"} of ${few(there)} can be added now, and ${there.length === 1 ? "goes" : "go"} in a little later. ${view.live_busy}`
-      : `The other ${there.length === 1 ? "version" : "versions"} of ${few(there)} can go into the running game now, without a restart.`),
+    there.length && (view.live_busy ? `The right ${there.length === 1 ? "version" : "versions"} of ${few(there)} can be added now, and ${there.length === 1 ? "goes" : "go"} in a little later. ${view.live_busy}`
+      : `The right ${there.length === 1 ? "version" : "versions"} of ${few(there)} can go into the running game now, without a restart.`),
     wrong.length && `${areFew(wrong, "is", "are")} on, but not as in the list. Add the right ${wrong.length === 1 ? "one" : "ones"} here, and Defilade changes over without a restart. Earlier versions are often under Old files on a mod's Files page. If yours is newer, the others can also update theirs.`,
     view.live_busy && (soon.length || wrong.length) && !there.length && !ready && `That has to wait a moment. ${view.live_busy}`,
     closing.length && `${areFew(closing, "runs", "run")} already, so close Defilade before you add the right ${closing.length === 1 ? "one" : "ones"}.`,
     !atEnd ? "" : ready && view.live_busy ? `${count(ready, "mod")} can be loaded into the running game, but not right now. ${view.live_busy}`
       : ready && !loadsOther() && `${count(ready, "mod")} can be loaded into the running game now.`,
-    soon.length && `${someOf(soon.map((q) => q.name))} ${soon.length === 1 ? "waits" : "wait"} for that. Keep the manager open.`,
-    later.length && `${few(later)} can only be replaced once Defilade is closed. The new ${later.length === 1 ? "version goes" : "versions go"} in by ${later.length === 1 ? "itself" : "themselves"} then, if you keep the manager open.`,
+    soon.length && `${someOf(soon.map((q) => q.name))} ${soon.length === 1 ? "waits" : "wait"} for that.`,
+    later.length && `${few(later)} can only be replaced once Defilade is closed. The new ${later.length === 1 ? "version goes" : "versions go"} in by ${later.length === 1 ? "itself" : "themselves"} then.`,
     !getting.list.length ? "No mods are on in this preset."
       : !left && !ready && !restart.length && !other.length && !there.length && !later.length && !soon.length && "All of them are on in the running game. Go back to Defilade.",
     atEnd && getting.unnamed && `The list isn't complete: ${count(getting.unnamed, "more mod is", "more mods are")} on for the others. Ask whoever leads the lobby for their own list: Preset, Copy for Discord.`,
@@ -348,13 +349,15 @@ const howToGet = () => [
 // Once exactly its mods run, that preset is the one in use. Otherwise Save would write them into the
 // one before. Unsaved changes of that one stay where they are.
 async function adoptIfAllRuns() {
-  if (!getting.clean || !forRunning() || isInUse() || notListed().length || getting.list.some((i) => !copyOf(i)?.enabled)) return;
+  if (!getting.clean || !getting.preset || isInUse() || notListed().length || getting.list.some((i) => !copyOf(i)?.enabled)) return "";
   try {
-    if (!(await invoke("preset_adopt", { name: getting.preset }))) return;
+    if (!(await invoke("preset_adopt", { name: getting.preset }))) return "";
     await refresh();
-    getting.note = `${getting.note} ${getting.preset} is the preset in use now.`.trim();
+    const now = `${getting.preset} is the preset in use now.`;
+    getting.note = `${getting.note} ${now}`.trim();
+    return now;
   } catch {
-    // Everything runs, and it can still be switched once the game is closed.
+    return ""; // Everything runs, and it can still be switched once the game is closed.
   }
 }
 
@@ -383,7 +386,7 @@ async function takeOutOthers() {
 async function inWindow(action) {
   let said = { text: "" };
   await run(async () => { said = await action(); });
-  getting.note = said.text || $("message-text").textContent;
+  getting.note = [said.text || $("message-text").textContent, await adoptIfAllRuns()].filter(Boolean).join(" ");
 }
 
 // The next one whose page wasn't opened yet, or the first again.
@@ -465,7 +468,8 @@ function redrawMissing() {
 
 // The way back into the window after Later, Escape or a wrong click.
 function drawResume() {
-  const left = getting.list.length ? toGet().length : 0;
+  // One that runs in another version is still to get, too.
+  const left = getting.list.length ? toGet().length + (forRunning() ? otherOn().filter((i) => !isChosen(i)).length : 0) : 0;
   const more = !left && getting.preset && (view.running ? toLoad().length : !isInUse());
   const busy = !left && !more ? "" : left ? `Get mods: ${left} left` : view.running ? `Load ${count(toLoad().length, "mod")}` : `Switch to ${getting.preset}`;
   $("get-link").hidden = !busy;

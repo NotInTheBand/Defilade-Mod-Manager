@@ -20,9 +20,11 @@ var _page
 var _chat
 var _aside := false
 var _told := ""
+var _next_settings := 0.0
 var _open_until := -COUNTDOWN        # when the lobby was last open and not about to start
 const JUST_ENDED := 4.0              # this PC may see the end of a match so much later than others
 
+var _runs_since := INF               # when this PC saw that the match runs
 var _later := {}                     # who wrote "no mods" during a match, or "n" as it ended: [lobby, "n" at]
 var _asked_before := false           # whether it was looked up what this player answered before a crash
 var _clock := 0.0                    # seconds, without the time in which the game stood still
@@ -36,6 +38,10 @@ func setup(api) -> void:
 	consent = api.load_script("consent.gd").new()
 	line = api.load_script("lobby_line.gd").new()
 	consent.line = line
+	var se = api.get_se()
+	var script = se.get_script() if is_instance_valid(se) else null
+	if script is Script:
+		consent.loader = str(script.get_script_constant_map().get("SE_VERSION", ""))
 	consent.changed.connect(_on_changed)
 	consent.keep.connect(_keep)
 	consent.asks_in_chat.connect(_on_asks_in_chat)
@@ -43,15 +49,19 @@ func setup(api) -> void:
 		if _chat == null:
 			return
 		if not line.phase() in ["open", "starting"]:
+			if consent.i_am_asker():
+				_chat.missed(id, text)
 			# Once the match runs, a "no" alone is about something else, and what runs stays as it is.
 			# Right before its end it may come from a PC on which the lobby is open already.
 			var said: Dictionary = _chat.read(text)
 			if said.says == "no" and (said.about or not _later.has(id) or _later[id][1] < INF):
-				_later[id] = [line.lobby(), INF if said.about else _clock]
+				# And in its first seconds, or if this PC stood still meanwhile, it may be older than the match.
+				_later[id] = [line.lobby(), INF if said.about or _clock - _runs_since < JUST_ENDED else _clock]
 			return
 		if consent.i_am_asker():
 			_chat.heard(id, text)
-		elif _chat.read(text).says == "no":
+			return
+		if _chat.read(text).says == "no":
 			consent.overheard_no(id))
 	# Written by its own thread. Without it, people without the manager simply never answer.
 	if FileAccess.file_exists(api.resolve_path("chat_consent.gd")):
@@ -93,7 +103,14 @@ func _process(_seconds: float) -> void:
 		_asked_before = true
 		consent.take_up(_kept())
 	var now := _time()
+	if now >= _next_settings and line.lobby() != 0:
+		_next_settings = now + 1.0
+		consent.settings = settings_of(_api.get_se())
 	consent.tick(now)
+	if line.phase() in ["open", "starting"]:
+		_runs_since = INF
+	elif _runs_since == INF:
+		_runs_since = now
 	if _chat != null:
 		# Whoever isn't the asker misses answers, so nothing older may be left if that changes.
 		_chat.people(consent.chat_people() if consent.i_am_asker() else [])
@@ -119,6 +136,28 @@ func _process(_seconds: float) -> void:
 		if not consent.is_in_lobby() or line.phase() in ["ready", "playing"]:
 			_page.later_is_over()
 		line.hide_lines(consent.asker())
+
+
+# id -> 6 letters for each mod that has settings under F9. The same settings give the same letters on
+# every PC. Buttons aren't settings, and texts can be private and rarely change a battle.
+static func settings_of(se) -> Dictionary:
+	var out := {}
+	var all = se.get("registered_settings") if is_instance_valid(se) else null
+	var config = se.get("config") if is_instance_valid(se) else null
+	var saved = config.get("mod_settings") if config is Dictionary else null
+	for id in all if all is Dictionary else {}:
+		var mine = saved.get(id) if saved is Dictionary else null
+		var values := {}
+		for s in all[id] if all[id] is Array else []:
+			if s is Dictionary and s.get("type") in ["bool", "int", "float", "choice"]:
+				var value = mine.get(s.get("key"), s.get("default")) if mine is Dictionary else s.get("default")
+				# From the settings file every number comes back with a fraction.
+				values[str(s.get("key"))] = "%.4f" % value if value is int or value is float else str(value)
+		if not values.is_empty():
+			var keys := values.keys()
+			keys.sort()
+			out[str(id)] = JSON.stringify(keys.map(func(k): return [k, values[k]])).sha256_text().left(6)
+	return out
 
 
 # What was sent while the game stood still, for loading or because the PC is slow, is only read afterwards. So

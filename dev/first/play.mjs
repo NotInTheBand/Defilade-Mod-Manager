@@ -57,6 +57,12 @@ function pc(place, program) {
 
 // ---- The manager's window, through WebKit's driver. Only what a person can see and press ----
 
+// The window can draw a button anew between the look for it and the press.
+const redrawn = (e) => {
+  if (!/stale element/.test(e.message)) throw e;
+  return false;
+};
+
 class Window {
   async open(home, bin, vars) {
     this.port = port;
@@ -92,9 +98,9 @@ class Window {
   }
   async press(text, seconds = 20) {
     const found = await until(() => this.run(`const top = [...document.querySelectorAll("dialog[open]")].pop() ?? document;
-      return [...top.querySelectorAll("button")].find((b) => b.checkVisibility() && !b.disabled && b.innerText.trim().startsWith(arguments[0])) ?? null`, text), seconds);
+      return [...top.querySelectorAll("button")].find((b) => b.checkVisibility() && !b.disabled && b.innerText.trim().startsWith(arguments[0])) ?? null`, text).catch(redrawn), seconds);
     if (!found) return false;
-    await this.ask(`/element/${Object.values(found)[0]}/click`, {});
+    if (await this.ask(`/element/${Object.values(found)[0]}/click`, {}).catch(redrawn) === false) return this.press(text, seconds);
     return true;
   }
   async keys(...downs) {
@@ -589,6 +595,24 @@ const ways = {
     check("is told that something is missing", await all.screen.shows("missing", 5), await all.screen.seen());
     await match(all, ["Snow"], ["Rain"]);
     check("and in the match why it is off", await all.screen.shows("Heavy Rain stays off", 5), await all.screen.seen());
+  }],
+
+  "Closes the manager while a mod waits": [{
+    host: (pc) => mod(pc.mods, "snow", { page: 78 }),
+    me: (pc) => { mod(pc.mods, "snow", { page: 78 }); mod(pc.off, "rain", { page: 77 }); },
+  }, async (all) => {
+    const { manager, me } = all;
+    await enter(all);
+    await follow(all);
+    await match(all, ["Snow"]);
+    await until(() => manager.run("return view.live_busy"));
+    await manager.run(`document.querySelector('#mods input[aria-label*="Heavy Rain"]').click()`);
+    check("it waits for the end of the match", await until(async () => (await manager.text("#mods")).includes("Off, waits")), await manager.text());
+    await manager.press("Stop game"); // And doesn't answer the question.
+    spawnSync("wmctrl", ["-c", "Defilade Mod Management"]);
+    check("the window is gone", await until(() => manager.run("return document.hidden")));
+    all.tell("end");
+    check("the mod comes all the same", await until(() => fs.readFileSync(join(me.mods, "dmm_live/late.json"), "utf8").includes('"rain"'), 30));
   }],
 };
 

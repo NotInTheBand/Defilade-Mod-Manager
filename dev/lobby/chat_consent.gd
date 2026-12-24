@@ -417,6 +417,23 @@ func test_no_without_a_question() -> void:
 	same(chat._people[BOB].said, "no", "and it is a no once the mods are back")
 
 
+func test_yes_as_the_match_began() -> void:
+	ask()
+	wait(130)
+	var before := ours().size()
+	chat.question("", [])
+	chat.missed(BOB, "gg")
+	chat.question("one", MODS)
+	wait(200)
+	same(ours().size(), before, "one reminder is enough")
+	chat.question("", [])
+	chat.missed(BOB, "y")
+	chat.question("one", MODS)
+	wait(200)
+	same(ours().size(), before + 1, "but somebody who thinks that they have answered gets another")
+	same(said, [], "and it doesn't count")
+
+
 func test_line_is_lost() -> void:
 	lost = true
 	ask()

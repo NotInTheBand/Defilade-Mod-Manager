@@ -8,7 +8,7 @@
 // lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
 // tags (how mods are limited), agreed (the same in a development build with mods in agreed lobbies), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
-// /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
+// /splash.html is the picture shown while the game starts, with ?state=long, updating (by Steam), failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state");
 let waits = { battle: "Go to Defilade's main menu first. In a battle, only some units would get the change.", starting: "Defilade is still starting. Wait until you see its main menu." }[state] ?? null;
 window.endBattle = () => { waits = null; };
@@ -261,14 +261,14 @@ const commands = {
   },
   trust_mod: ({ key }) => { trusted.add(key.entry); },
   load: () => {
-    const on = new Set(mods.filter((m) => m.active_folder && !m.problem).map((m) => m.id));
+    const on = new Set(mods.filter((m) => m.active_folder && !m.switched_off && !m.problem).map((m) => m.id));
     const now = snapshot();
     const same = preset.order.filter((x) => now.order.includes(x)).join() === now.order.filter((x) => preset.order.includes(x)).join()
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game_was: state === "gonegame" ? "D:\\Games\\steamapps\\common\\Defilade" : null,
       game: ["nogame", "gonegame"].includes(state) ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, live_busy: running ? waits : null, late, partly: late.filter((id) => id === "night"), remains, failed, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, live_busy: running ? waits : null, late, partly: late.filter((id) => id === "night"), remains, failed, strays: state === "failedmod" ? ["Old Uniforms"] : [], developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
       guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches, solo,
       extender: ["nogame", "gonegame"].includes(state) ? null : none ? "missing" : "installed",
@@ -302,7 +302,7 @@ const commands = {
   set_splash: ({ on }) => { showSplash = on; },
   splash_state: () => ({
     seconds: Math.floor((Date.now() - opened) / 1000), mods: state === "nomods" ? null : { preset: "Everyday", on: 6 },
-    failed: ["failed", "never"].includes(state), lasted: state === "failed" ? 38 : null, report: state === "failed",
+    updating: state === "updating", failed: ["failed", "never"].includes(state), lasted: state === "failed" ? 38 : null, report: state === "failed",
   }),
   splash_close: () => {}, splash_report: () => {},
   changelog: () => [
@@ -427,7 +427,7 @@ const commands = {
   mod_settings: (a) => find(a).settings.map(withChanged),
   change_setting: changeLive((a) => { find(a).settings.find((s) => s.key === a.setting).value = a.value; }),
   reset_settings: changeLive((a) => { for (const s of find(a).settings) if (!a.setting || a.setting === s.key) s.value = s.default; }),
-  mod_pages: () => mods.filter((m) => m.active_folder && !m.problem).map((m) => ({ ...keyFrom(m), page: Boolean(pageFor[m.id]), settings: m.settings.map(withChanged) })),
+  mod_pages: () => mods.filter((m) => m.active_folder && !m.switched_off && !m.problem).map((m) => ({ ...keyFrom(m), page: Boolean(pageFor[m.id]), settings: m.settings.map(withChanged) })),
   mod_page: (a) => pageFor[find(a).id](),
   press_button: ({ button, row }) => {
     if (button === "restart") began = Date.now();
@@ -561,6 +561,7 @@ const commands = {
     presets.push({ name, list: true, on: items.map((i) => i.id), order: items.map((i) => i.id) });
     commands.preset_switch({ name });
   }),
+  preset_mods: ({ name }) => presets.find((p) => p.name === name).on.map((id) => ({ id, name: mods.find((m) => m.id === id)?.name ?? listed[id]?.name ?? id, version: listed[id]?.version ?? "", mod_id: listed[id]?.mod_id ?? null })),
   preset_keep_list: ({ text, name, instead }) => {
     const items = listItems(text);
     for (const i of items) listed[i.id] = i;
@@ -576,7 +577,6 @@ const commands = {
     if (mods.every((m) => m.active_folder === to.on.includes(m.id)) && !to.settings && !preset.settings) preset = to;
     return preset === to;
   },
-  preset_mods: ({ name }) => presets.find((p) => p.name === name).on.map((id) => ({ id, name: id, version: "", mod_id: null, ...mods.find((m) => m.id === id) && { name: mods.find((m) => m.id === id).name }, ...listed[id], after: null })),
   closed_pages: ({ pages }) => { if (!checkUpdates) return {}; return pages.includes(66) ? { 66: "staff" } : {}; },
   listed_downloads: ({ wanted, seen }) => {
     if (!canAdd()) throw "Close Defilade first.";

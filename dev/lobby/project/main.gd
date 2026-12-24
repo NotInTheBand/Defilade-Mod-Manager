@@ -241,6 +241,8 @@ func _window() -> void:
 	_enter(WINDOW)
 	_say("lobby")
 	_check("missing mods can be got from here", _helper()._asking.get_missing.get_connections().size() == 1)
+	_check("the others hear which DefiladeSE is here", _consent().loader == se.SE_VERSION and _consent()._version(se.SE_VERSION).size() == 3)
+	_check("other settings of the same mod are noticed", await _until(func(): return _consent().other_settings({"id": "everywhere"}) == [PAL], 20.0))
 	_check("both are asked", await _agree(2))
 	_check("both agreed", await _until(func(): return _consent().state() == "yes", 20.0))
 	_check("nothing changes before a match", _state() == "off" and _all(false))
@@ -418,7 +420,7 @@ func _changes_in_the_match() -> void:
 	_check("and waits for the next match after that", await _holds(func(): return _state() == "good" and se.mods.looks.instance.online() == true, 1.0))
 	var outcome := func(): return _helper()._asking.line.mark_of(WINDOW, "dmm_match")
 	se.reload_all_mods()
-	_check("Reload Mods doesn't interrupt a match", await _until(func(): return _state() == "good", 1.0) and outcome.call() == "good")
+	_check("Reload Mods doesn't interrupt a match", await _until(func(): return _state() == "good", 1.0) and outcome.call().begins_with("good"))
 	_say("reloaded")
 	await _heard("battle-steady")
 
@@ -522,6 +524,7 @@ func _battle() -> void:
 func _pal() -> void:
 	await _heard("lobby")
 	_enter(PAL)
+	se.set_setting("everywhere", "strength", 2.5)
 	_check("is asked", await _agree(2))
 	await _heard("ready")
 	net.join("steam", PORT + 1)

@@ -35,6 +35,7 @@ func _ready() -> void:
 		return
 	_check("it finds what it relies on", _state() == "")
 	_check("the manager can see which mod couldn't start, and why", _noted().failed.keys() == ["needy"] and "needs switched" in _noted().failed.needy)
+	_check("and what the game knows, with names for those that run", _noted().known.get("plain") == "plain" and _noted().known.get("needy") == "" and not _noted().known.has("late"))
 	se.toast_requested.connect(func(_who, text, _kind, _time): said_there.append(text))
 
 	_turn_on("late")
@@ -155,6 +156,7 @@ func _taking_out(rule) -> void:
 	DirAccess.copy_absolute(mods.path_join("plain/main.gd"), mods.path_join("same/main.gd"))
 	FileAccess.open(mods.path_join("same/mod.json"), FileAccess.WRITE).store_string('{"id": "same"}')
 	await _ask("same")
+	_check("the manager can see what runs", _noted().known.get("same") == "same")
 	_check("one with the same script as another leaves nothing", await _ask("same", "same", "unload") == "" and _left() == [] and _copies("plain") == 1)
 	_check("one that couldn't start can be taken out", await _ask("needy", "needy", "unload") == "" and "needy" in _off() and _left() == [] and _noted().failed.is_empty())
 	_check("and starts once it has what it needs", await _ask("needy", "needy", "load", ["needy"]) == "" and _runs("needy"))
@@ -180,11 +182,12 @@ func _taking_out(rule) -> void:
 	Lobby_i().state = "open"
 	_check("in an open lobby too", await _ask("messy", "messy", "unload") == "" and not se.mods.has("messy"))
 	Lobby_i().lobby = 0
-	_check("it finds what is left, and only that", _left() == ["rule.gd: kept", "max_fps", "Stray"])
+	_check("it finds what is left, and only that", _left() == ["rule.gd: kept", "max_fps", "Stray", "StrayLabel"])
 	_check("and what it surely made is gone", not game.has_node("Made") and not game.has_node("BuiltWhileLeaving"))
 	_check("but not what the mod put back for the game", game.has_node("GameMenu") and game.get_node("GameMenu").get_child_count() == 1)
 	Engine.max_fps = fps
-	game.get_node("Stray").free()
+	for stray in ["Stray", "StrayLabel", "GamesLabel"]:
+		game.get_node(stray).free()
 
 func Lobby_i():
 	return load("res://scripts/core/net_lobby.gd").i

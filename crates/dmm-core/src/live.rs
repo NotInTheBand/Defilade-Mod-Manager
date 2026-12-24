@@ -56,6 +56,7 @@ const BEGUN_PATIENCE: Duration = Duration::from_secs(180);
 const LOOK: Duration = Duration::from_secs(2);
 /// Far more than anyone loads in one game.
 const MAX_LOADED: usize = 200;
+const NEW_FOLDER: &str = "Its files came there after Defilade started.";
 const STARTING: &str = "Defilade is still starting. Wait until you see its main menu.";
 const SWITCHED_OFF: &str = "The mod \"Load now\" is switched off in Defilade's F9 menu. The manager needs it to reach the game, so switch it on there.";
 /// More than anyone reads.
@@ -148,6 +149,8 @@ pub struct State {
     pub remains: Vec<String>,
     /// Ids of the mods that are on and couldn't start, with the reason.
     pub failed: BTreeMap<String, String>,
+    /// Names of the mods that run although their files were moved or deleted by hand.
+    pub strays: Vec<String>,
 }
 
 pub fn state(game: &Game) -> State {
@@ -181,13 +184,27 @@ pub fn state(game: &Game) -> State {
     }
     let late = list(&noted["late"]);
     let mut partly = list(&noted["partly"]);
-    let own = mods::list(game).into_iter().filter(|m| m.enabled);
-    let own = own.filter(|m| late.contains(&m.id) && !partly.contains(&m.id));
+    let on = mods::list(game).into_iter().filter(|m| m.enabled);
+    let on: Vec<_> = on.collect();
+    let own = on
+        .iter()
+        .filter(|m| late.contains(&m.id) && !partly.contains(&m.id));
     let own: Vec<_> = own.filter(|m| has_library(game, m)).collect();
-    partly.extend(own.into_iter().map(|m| m.id));
+    partly.extend(own.into_iter().map(|m| m.id.clone()));
     let failed = noted["failed"].as_object().into_iter().flatten();
     let failed = failed.filter_map(|(id, why)| Some((id.clone(), text(why)?)));
-    let failed = failed.take(MAX_LOADED);
+    let mut failed: BTreeMap<_, _> = failed.take(MAX_LOADED).collect();
+    // What the player did to the folders by hand while the game runs.
+    let mut strays = vec![];
+    if let Some(known) = noted["known"].as_object().filter(|k| !k.is_empty()) {
+        let new = on
+            .iter()
+            .filter(|m| m.problem.is_none() && !known.contains_key(&m.id));
+        failed.extend(new.map(|m| (m.id.clone(), NEW_FOLDER.into())));
+        let runs = known.iter().filter(|(id, _)| !id.starts_with("dmm_"));
+        let runs = runs.filter(|(id, _)| on.iter().all(|m| m.id != **id));
+        strays.extend(runs.filter_map(|(_, name)| text(name)).take(MAX_LOADED));
+    }
     State {
         problem: text(&said["problem"]),
         busy,
@@ -195,7 +212,8 @@ pub fn state(game: &Game) -> State {
         late,
         partly,
         remains: list(&noted["remains"]),
-        failed: failed.collect(),
+        failed,
+        strays,
     }
 }
 
@@ -341,7 +359,7 @@ fn load_within(
         }
         if let Err(e) = mods::move_to(game, &m, true) {
             release(&dir, &m);
-            return Err(format!("{} wasn't loaded, because its folder can't be moved. Another program may be using it, such as a virus scanner or an open folder. Try again in a moment.\n{e}", m.name));
+            return Err(format!("{} wasn't loaded, because its folder can't be moved. Another program may be using it, such as a virus scanner or an open folder. Try again in a moment.\n{}", m.name, e.replace(" (is the game running?)", "")));
         }
     }
     let now = Mod {
@@ -370,10 +388,11 @@ fn load_within(
 }
 
 /// The game goes on reading a pack where it was, also for files of its own that the pack replaces.
-/// Without it they would be missing until the next start. So such a mod stays in its place, switched
+/// Without it they would be missing until the next start. A library stays open until then, too, and
+/// Windows doesn't let anybody move or replace an open one. So such a mod stays in its place, switched
 /// off as in the F9 menu.
 pub fn stays(game: &Game, m: &Mod) -> bool {
-    conflicts::has_packs(&mods::path_of(game, m))
+    has_library(game, m) || conflicts::has_packs(&mods::path_of(game, m))
 }
 
 /// What a mod needs that isn't on, by name where it is installed.
@@ -658,6 +677,26 @@ mod tests {
         fs::create_dir_all(g.loader_config.as_ref().unwrap().parent().unwrap()).unwrap();
         write_json(g.loader_config.as_ref().unwrap(), &off, "x").unwrap();
         assert!(stuck(&g).unwrap().contains("F9"));
+    }
+
+    #[test]
+    fn notices_folders_that_were_moved_by_hand() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["there", "new"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        prepare(&g).unwrap();
+        starts(&g);
+        let late = folder(&g).unwrap().join(LATE);
+        // Nothing is known yet.
+        write_json(&late, &json!({"known": {}}), "x").unwrap();
+        assert_eq!(state(&g), State::default());
+        let known = json!({"dmm_live": "Load now", "there": "There", "gone": "Gone", "off": ""});
+        write_json(&late, &json!({"known": known}), "x").unwrap();
+        let now = state(&g);
+        assert_eq!(now.failed.keys().collect::<Vec<_>>(), ["new"]);
+        assert_eq!(now.strays, ["Gone"]);
     }
 
     #[test]
@@ -978,6 +1017,17 @@ mod tests {
         assert!(!asked["release"]
             .as_array()
             .is_some_and(|r| r.contains(&json!("maps"))));
+    }
+
+    #[test]
+    fn a_mod_with_an_open_library_stays_too() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "fast", "");
+        let is = |g: &Game| stays(g, &mods::list(g)[0]);
+        assert!(!is(&g));
+        fs::create_dir(g.mod_roots[0].join("fast/native")).unwrap();
+        assert!(is(&g));
     }
 
     #[test]
