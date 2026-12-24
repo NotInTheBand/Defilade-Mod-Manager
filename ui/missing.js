@@ -203,7 +203,7 @@ function gameText() {
     mixed.length && `${areFew(mixed, "changes", "change")} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
     view.remains.length && `${named(view.remains)} left something behind in the game. Restart before the match.`,
     // One thing after the other.
-    !canGet().length && extra.length && `You also have ${someOf(extra)} on, which ${extra.length === 1 ? "isn't" : "aren't"} on the list.`,
+    !toOpen().length && extra.length && `You also have ${someOf(extra)} on, which ${extra.length === 1 ? "isn't" : "aren't"} on the list.`,
   ].filter(Boolean);
 }
 
@@ -230,7 +230,9 @@ async function inWindow(action) {
 }
 
 // The next one whose page wasn't opened yet, or the first again.
-const nextToGet = () => canGet().find((i) => !getting.opened.has(i.id)) ?? canGet()[0];
+// A running mod whose right version can take its place counts, too.
+const toOpen = () => [...canGet(), ...(forRunning() && canSwap() ? otherOn().filter((i) => !getting.closed.has(i.page) && !queued(copyOf(i))) : [])];
+const nextToGet = () => toOpen().find((i) => !getting.opened.has(i.id)) ?? toOpen()[0];
 const isInUse = () => view.presets?.list.find((p) => p.current)?.name === getting.preset;
 
 function listText() {
@@ -248,7 +250,7 @@ function listText() {
 }
 
 function drawMissing() {
-  const left = canGet().length;
+  const left = toOpen().length;
   const live = forRunning();
   const off = live ? toLoad().length : getting.preset ? 0 : toTurnOn().length;
   const files = waitingFiles();

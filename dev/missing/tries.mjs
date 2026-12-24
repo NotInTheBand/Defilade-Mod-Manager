@@ -116,6 +116,7 @@ const tries = {
     await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
     await t.use();
     await t.has("#missing-about", "takes the place of the other in the running game");
+    await t.has("#missing-next", "Open first page");
     await t.arrive("winter@1.1.0");
     await t.click("#missing-found");
     await t.has("#confirm-text", "Winter Camouflage is running. Replace it with the new file?");
