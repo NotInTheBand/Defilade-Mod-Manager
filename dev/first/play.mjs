@@ -424,6 +424,33 @@ const ways = {
     check("both presets are as they were", on.join(" ") === "rain,snow roads,snow", on.join(" "));
   }],
 
+  "An update that doesn't load": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
+  }, async (all) => {
+    const { manager, me, screen } = all;
+    const version = () => JSON.parse(fs.readFileSync(join(me.mods, "rain/mod.json"))).version;
+    await enter(all);
+    await manager.drop([all.download("rain", 77, { version: "2.0", more: "func (" })]);
+    check("warns first", await until(async () => (await manager.text()).includes("It needs a closer look"), 10), await manager.text());
+    await manager.run(`for (const box of document.querySelectorAll("#review input[type=checkbox]:not(:checked)")) box.click()`);
+    check("can be added anyway", await manager.press("Add"), await manager.text());
+    await manager.press("Replace", 5);
+    check("the old version is back", await until(async () => (await manager.text("#message")).includes("Heavy Rain is on again in the version you had before."), 20), await manager.text());
+    console.log(`        ${await manager.text("#message")}`);
+    await manager.picture(`${current}-back`);
+    check("its files are the old ones", version() === "1.0" && !fs.readFileSync(join(me.mods, "rain/main.gd"), "utf8").includes("func ("));
+    await wait(3000);
+    check("nothing is missing in the lobby", !(await screen.seen()).includes("GET MISSING MODS"), await screen.seen());
+    await follow(all, 4);
+    await match(all, ["Rain", "Snow"]);
+    all.tell("end");
+    await manager.press("Stop game");
+    await manager.press("Stop", 3);
+    check("the game is closed", await until(async () => (await manager.text()).includes("Play with"), 30), await manager.text());
+    await wait(3000);
+    check("the report blames nobody for the change", !(await manager.text()).includes("Mods were changed"), await manager.text());
+  }],
   "The match starts too early": [{
     host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
     me: (pc) => mod(pc.mods, "snow", { page: 78 }),
