@@ -60,9 +60,12 @@ var _hold := 0.0
 var _by_key := false                 # a button was chosen with the keyboard, so Enter presses it
 var _by_hand := false                # opened with the small button
 var _put_off := ""                   # "Decide later" for this question
+var _opened := ""                    # the first question since it opened
+var _shown := ""                     # the question that was on the screen last, or was answered
 var _fonts := {}
 var _is_open := false
 var _may := false
+var _first_catch_up := false         # "Get missing mods" is the golden button, not Agree
 var _after := 0.0                    # how long clicks and keys still stay here
 var _held := 0                       # the key that closed it, until it is let go
 var _since_key := 1000.0
@@ -122,13 +125,18 @@ func look(may: bool, seconds: float) -> void:
 	if not _may:
 		_may = true
 		_update_chip()
-	if not is_open() and consent.asks_me() and consent.question != _put_off and not _is_busy():
+	if not is_open() and consent.asks_me() and not _is_put_off() and not consent.still_filling() and not _is_busy():
 		_open(false)
-	elif is_open() and not _by_hand and consent.question == "":
+	elif is_open() and not _by_hand and consent.question == "" and not consent.settling():
 		_shut()                      # nothing to ask any more
 	_catch_up.visible = can_get and not consent.missing().is_empty()
 	if _is_open:
 		_fit()
+	# First things first: whoever lacks something sees that before they agree.
+	if _catch_up.visible != _first_catch_up:
+		_first_catch_up = _catch_up.visible
+		_dress(_catch_up, _first_catch_up)
+		_dress(_yes, not _first_catch_up)
 	for b in [_yes, _no]:
 		b.disabled = _hold > 0.0 or consent.question == "" or not consent.is_calm()
 
@@ -139,10 +147,8 @@ func update() -> void:
 	if not is_open():
 		return
 	if consent.question != _code:
-		if _code != "" and consent.question != "":
-			_news.text = "The players or mods have changed since you opened this."
-			_news.show()
 		_code = consent.question
+		_tell_news()
 		_hold = HOLD
 		_by_key = false
 	_fill()
@@ -152,7 +158,9 @@ func _open(by_hand: bool) -> void:
 	_by_key = false
 	_by_hand = by_hand
 	_code = consent.question
-	_news.hide()
+	_shown = consent.last_answered()
+	_opened = _code
+	_tell_news()
 	_hold = HOLD
 	_is_open = true
 	_after = 0.0
@@ -187,6 +195,44 @@ func _shut() -> void:
 	_update_chip()
 
 
+# "Decide later" holds while people come and go. Another mod is something else to decide.
+func _is_put_off() -> bool:
+	if _put_off == "":
+		return false
+	var new: Dictionary = consent.news(_put_off)
+	return not new.is_empty() and new.mods.is_empty() and new.changed.is_empty()
+
+
+# Why it is asked again, or what has changed under the player's eyes.
+func _tell_news() -> void:
+	var text := PackedStringArray()
+	if consent.settling():
+		text.append("%s just came in. One moment." % _some(consent.newcomers()))
+	elif consent.question != "":
+		var new: Dictionary = consent.news(_shown) if _shown != "" and (consent.mine() == null or consent.no_was_for_more()) else {}
+		if not new.is_empty():
+			if not new.people.is_empty():
+				text.append("%s came in, so everyone is asked again." % _some(new.people))
+				if (new.mods + new.changed + new.gone).is_empty():
+					text.append("The mods are the same.")
+			if not new.mods.is_empty():
+				text.append("New: %s." % _some(new.mods))
+			if not new.changed.is_empty():
+				text.append("Changed: %s." % _some(new.changed))
+			if not new.gone.is_empty():
+				text.append("No longer on: %s." % _some(new.gone))
+			if consent.no_was_for_more():
+				text.append("Your no still counts, unless you agree now.")
+		if text.is_empty() and _opened not in ["", consent.question]:
+			text.append("Somebody has left since you opened this.")
+		if _shown == "":
+			_shown = consent.question
+		if _opened == "":
+			_opened = consent.question
+	_news.text = " ".join(text)
+	_news.visible = not text.is_empty()
+
+
 # Writing, holding a mouse button, or in an open list or another menu: it waits until that is done.
 func _is_busy() -> bool:
 	var at := get_viewport().gui_get_focus_owner()
@@ -201,12 +247,13 @@ func _press(yes: bool) -> void:
 	if _hold > 0.0 or _code == "":
 		return
 	var code := _code
+	_put_off = ""
 	_shut()
 	answered.emit(yes, code)
 
 
 func _decide_later() -> void:
-	_put_off = consent.question
+	_put_off = consent.question if consent.question != "" else _shown
 	_shut()
 
 
@@ -268,6 +315,14 @@ func _input(event: InputEvent) -> void:
 
 # --- What it shows -------------------------------------------------------------------------------
 
+static func _some(names: Array) -> String:
+	if names.size() == 1:
+		return names[0]
+	if names.size() > 3:
+		return "%s and %d more" % [", ".join(names.slice(0, 3)), names.size() - 3]
+	return "%s and %s" % [", ".join(names.slice(0, -1)), names[-1]]
+
+
 func _update_chip() -> void:
 	var rows: Array = consent.rows()
 	var people: Array = consent.people()
@@ -280,6 +335,14 @@ func _update_chip() -> void:
 		"yes":
 			text = "Mods: everyone agreed"
 			colour = GOOD
+			# A yes doesn't bring a mod to those who lack it, and nobody else would tell them.
+			var lacking: int = consent.missing().size()
+			var late := rows.filter(consent.lacks).size()
+			if lacking > 0:
+				text += ", %d missing here" % lacking
+				colour = GOLD
+			elif late > 0:
+				text += ", %d not on yet" % late
 		"no":
 			text = "Mods stay off in this match"
 		"wait":
@@ -291,6 +354,8 @@ func _update_chip() -> void:
 				colour = GOLD
 			else:
 				text = "Mods: waiting for %s" % (waiting[0].name if waiting.size() == 1 else "%d players" % waiting.size())
+		"none" when consent.settling():
+			text = "Mods: somebody just came in"
 	_chip.text = text
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)
@@ -298,7 +363,7 @@ func _update_chip() -> void:
 
 
 func _fill() -> void:
-	var asks: bool = consent.question != ""
+	var asks: bool = consent.question != "" or consent.settling()
 	var said = consent.mine()
 	_title.text = "May these mods be on in this match?" if asks else "Mods in this lobby"
 	var people: Array = consent.people()
@@ -334,16 +399,20 @@ func _blocked(people: Array) -> bool:
 func _fill_list(rows: Array, names: Dictionary, blocked: bool) -> void:
 	_clear(_list)
 	var on := []
+	var late := []
 	var anyway := []
 	var off := []
 	for row in rows:
 		if row.asks == 0:
 			anyway.append(row)
+		elif consent.lacks(row):
+			late.append(row)
 		elif consent.depends(row):
 			on.append(row)
 		else:
 			off.append(row)
 	_section("Stay off for now" if blocked else "If everyone agrees", "", on, names)
+	_section("Off until everyone has them", "" if blocked else "Your answer counts for these too, but they can only be on once everyone has them.", late, names)
 	_section("On whatever you answer", "These mods don't check whether a match is online, so your answer doesn't change them.", anyway, names)
 	_section("Off in this match", "", off, names)
 
@@ -400,11 +469,18 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 	out.add_child(_wrapped("; ".join(have) + ".", 13, FAINT))
 	if row.versions.size() > 1:
 		out.add_child(_wrapped("The files differ between players." + (" It stays off until they are the same." if row.kind in ["", "everyone"] else ""), 13, WARN))
-	elif not row.here and row.kind in ["", "everyone"] and row.asks > 0:
-		out.add_child(_wrapped("You don't have it, or it is turned off here." + (" Everyone needs it before it can be on." if row.kind == "everyone" else ""), 13, WARN))
+	elif consent.lacks(row):
+		out.add_child(_wrapped(_who_lacks(row.versions[0].who, names), 13, WARN))
 	elif row.kind in ["", "everyone"] and row.asks > 0 and consent.somebody_without():
 		out.add_child(_wrapped("Somebody here plays without the mod manager, so it can't be on.", 13, WARN))
 	return out
+
+
+func _who_lacks(having: Array, names: Dictionary) -> String:
+	if not consent.line.me() in having:
+		return "You don't have it, or it is turned off here."
+	var who := names.keys().filter(func(id): return not id in having).map(func(id): return names[id])
+	return "%s %s have it, or it is turned off there." % [_some(who), "doesn't" if who.size() == 1 else "don't"]
 
 
 func _who_has(ids: Array, names: Dictionary) -> String:
@@ -606,6 +682,11 @@ func _button(text: String, main: bool) -> Button:
 	made.text = text
 	made.add_theme_font_override("font", _font(620))
 	made.add_theme_font_size_override("font_size", 15)
+	_dress(made, main)
+	return made
+
+
+func _dress(made: Button, main: bool) -> void:
 	for n in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
 		made.add_theme_color_override(n, Color(0.08, 0.075, 0.06) if main else INK)
 	made.add_theme_color_override("font_disabled_color", FAINT)
@@ -622,7 +703,6 @@ func _button(text: String, main: bool) -> Button:
 	ring.set_expand_margin_all(3)
 	ring.border_color = INK if main else GOLD
 	made.add_theme_stylebox_override("focus", ring)
-	return made
 
 
 func _clear(box: Control) -> void:

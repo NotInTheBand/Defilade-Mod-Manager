@@ -21,6 +21,7 @@ func run() -> void:
 	await other_menus()
 	await back_to_the_window()
 	await sizes()
+	await lacking()
 	await unreadable()
 
 func enter(number: int) -> void:
@@ -167,6 +168,23 @@ func sizes() -> void:
 
 func names_shown() -> String:
 	return " ".join(page._who.find_children("*", "Label", true, false).map(func(l): return l.text))
+
+func lacking() -> void:
+	asking.get_missing.connect(func(_list) -> void: pass)
+	theirs.set_mods([mod("winter", "Winter Uniforms", "3.1", "everyone", 1)])
+	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
+	await enter(19)
+	ok("a mod that is missing here isn't among those that will be on", "Off until everyone has them" in " ".join(page._list.find_children("*", "Label", true, false).map(func(l): return l.text)))
+	ok("and getting it comes before Agree", page._first_catch_up)
+	await picture("lacking")
+	await click(page._yes)
+	theirs.answer(true, theirs.question)
+	await wait(0.6)
+	ok("a yes doesn't hide that it is missing", "everyone agreed, 1 missing here" in page._chip.text)
+	await picture("lacking-agreed")
+	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1), mod("winter", "Winter Uniforms", "3.1", "everyone", 1)])
+	await wait(0.6)
+	ok("until it is there", page._chip.text.ends_with("everyone agreed"))
 
 func unreadable() -> void:
 	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
