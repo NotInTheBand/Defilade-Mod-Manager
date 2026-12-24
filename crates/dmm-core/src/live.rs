@@ -10,11 +10,14 @@ use crate::{
     leftovers::Helper,
     mods::{self, read_json, Mod},
     order::Key,
+    session,
     settings::{self, Kind},
     text::{json_from_godot, one_line},
     write_json, Result,
 };
+use serde::Serialize;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -45,10 +48,16 @@ const DATA: [&str; 7] = [
 ];
 /// The helper looks every 0.4 seconds, but not while the game loads a battle.
 const PAGE_PATIENCE: Duration = Duration::from_secs(6);
-/// A large mod can hold the game up for a while.
+/// For a sign that the game has begun with it.
 const PATIENCE: Duration = Duration::from_secs(20);
+/// After that sign. A large mod can hold the game up for a while.
+const BEGUN_PATIENCE: Duration = Duration::from_secs(180);
+/// How often to look whether the game is still there.
+const LOOK: Duration = Duration::from_secs(2);
 /// Far more than anyone loads in one game.
 const MAX_LOADED: usize = 200;
+const STARTING: &str = "Defilade is still starting. Wait until you see its main menu.";
+const SWITCHED_OFF: &str = "The mod \"Load now\" is switched off in Defilade's F9 menu. The manager needs it to reach the game, so switch it on there.";
 /// More than anyone reads.
 const MAX_LEFT: usize = 12;
 
@@ -120,22 +129,104 @@ pub fn is_there(game: &Game) -> bool {
     folder(game).is_some_and(|d| is_ours(&d))
 }
 
-/// Why the game that is running can't load mods although the helper is there, such as after an
-/// update. Only for showing: the helper itself refuses.
-pub fn problem(game: &Game) -> Option<String> {
-    let dir = folder(game).filter(|d| is_ours(d))?;
-    let state = read_json(&dir.join(STATE)).ok()?;
-    let problem = one_line(state["problem"].as_str()?, 300);
-    (!problem.is_empty()).then_some(problem)
+/// What the helper in the running game says about itself. Mods can write to this, so it is only
+/// for showing: the helper itself refuses.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct State {
+    /// Why it can't load mods at all, such as after an update of the game.
+    pub problem: Option<String>,
+    /// Why that has to wait right now.
+    pub busy: Option<String>,
+    /// The game has a lobby open, or a match from one.
+    pub lobby: bool,
+    /// Ids of the mods that came in late. They come last until the next start.
+    pub late: Vec<String>,
+    /// Ids of the mods of which a part waits for the next start.
+    pub partly: Vec<String>,
+    /// Names of the mods that were taken out and left something behind.
+    pub remains: Vec<String>,
+    /// Ids of the mods that are on and couldn't start, with the reason.
+    pub failed: BTreeMap<String, String>,
 }
 
-/// Whether a part of the mod only starts together with the game: DefiladeSE opens libraries in
-/// this folder before anything else.
-pub fn needs_restart(game: &Game, m: &Mod) -> bool {
-    // The helper says so if the mod replaces something that the game can't load again.
-    let answer = folder(game).and_then(|d| read_json(&d.join(ANSWER)).ok());
-    let stale = answer.is_some_and(|a| a["later"] == true);
-    stale || mods::path_of(game, m).join("native").is_dir()
+pub fn state(game: &Game) -> State {
+    let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
+        return State::default();
+    };
+    // It writes this file first of all. A look can fall in the moment in which it writes it anew.
+    let look = |wait| {
+        std::thread::sleep(Duration::from_millis(wait));
+        read_json(&dir.join(STATE)).ok()
+    };
+    let Some(said) = [0, 30, 60].into_iter().find_map(look) else {
+        return State {
+            busy: Some(STARTING.into()),
+            ..State::default()
+        };
+    };
+    let text = |v: &Value| Some(one_line(v.as_str()?, 300)).filter(|t| !t.is_empty());
+    let noted = read_json(&dir.join(LATE)).unwrap_or_default();
+    let list = |v: &Value| {
+        let all = v.as_array().into_iter().flatten();
+        let all = all.filter_map(|v| v.as_str()).map(|t| one_line(t, 100));
+        all.take(MAX_LOADED).collect::<Vec<_>>()
+    };
+    let mut busy = text(&said["busy"]);
+    if mods::switched_off_in_game(game)
+        .iter()
+        .any(|id| id == FOLDER)
+    {
+        busy = Some(SWITCHED_OFF.into());
+    }
+    let late = list(&noted["late"]);
+    let mut partly = list(&noted["partly"]);
+    let own = mods::list(game).into_iter().filter(|m| m.enabled);
+    let own = own.filter(|m| late.contains(&m.id) && !partly.contains(&m.id));
+    let own: Vec<_> = own.filter(|m| has_library(game, m)).collect();
+    partly.extend(own.into_iter().map(|m| m.id));
+    let failed = noted["failed"].as_object().into_iter().flatten();
+    let failed = failed.filter_map(|(id, why)| Some((id.clone(), text(why)?)));
+    let failed = failed.take(MAX_LOADED);
+    State {
+        problem: text(&said["problem"]),
+        busy,
+        lobby: said["lobby"] == true,
+        late,
+        partly,
+        remains: list(&noted["remains"]),
+        failed: failed.collect(),
+    }
+}
+
+/// Why the game that is running can't load mods although the helper is there.
+pub fn problem(game: &Game) -> Option<String> {
+    state(game).problem
+}
+
+/// Why no mod at all can be loaded or taken out at the moment, or nothing. For stopping after
+/// the first of several, because the others would fail the same way.
+pub fn stuck(game: &Game) -> Option<String> {
+    let now = state(game);
+    if let Some(why) = now.problem.or(now.busy) {
+        return Some(why);
+    }
+    let dir = folder(game).filter(|d| is_ours(d))?;
+    let number = |file| read_json(&dir.join(file)).unwrap_or_default()["number"].as_f64();
+    let asked = number(REQUEST);
+    let begun = Instant::now();
+    // What was asked last can be a moment old.
+    while asked != number(ANSWER) {
+        if begun.elapsed() > LOOK {
+            return Some("Defilade isn't answering.".into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    None
+}
+
+/// DefiladeSE opens libraries in this folder before anything else.
+fn has_library(game: &Game, m: &Mod) -> bool {
+    mods::path_of(game, m).join("native").is_dir()
 }
 
 /// What was loaded this way, by folder name. Mods can write to this, so it is only good for
@@ -155,12 +246,23 @@ fn names(request: &Value) -> Vec<String> {
 /// Loads a mod that is off into the running game and leaves it on. If the game says no, or
 /// doesn't answer, everything is as before. The caller has made sure that the person accepted
 /// what the mod can do.
-pub fn load(game: &Game, key: &Key) -> Result<Mod> {
-    let m = load_within(game, key, PATIENCE)?;
+///
+/// Returns the errors that were logged meanwhile: a mod can run without one of its parts.
+pub fn load(game: &Game, key: &Key) -> Result<Vec<String>> {
+    #[cfg_attr(not(feature = "lobby-mods"), allow(unused_variables))]
+    let m = load_within(game, key, PATIENCE, &closed(game))?;
     // So that everybody in the lobby is told and asked again. The mod runs either way.
     #[cfg(feature = "lobby-mods")]
     let _ = crate::lobby::add(game, &m);
-    Ok(m)
+    let answer = folder(game).and_then(|d| read_json(&d.join(ANSWER)).ok());
+    let errors = answer.unwrap_or_default()["errors"].take();
+    let errors = errors.as_array().into_iter().flatten();
+    let errors = errors.filter_map(|e| e.as_str()).map(|e| one_line(e, 200));
+    Ok(errors.take(3).collect())
+}
+
+fn closed(game: &Game) -> impl Fn() -> bool + '_ {
+    || !session::game_running(game.build)
 }
 
 /// Takes a mod out of the running game and turns it off. Returns what it may have left behind,
@@ -175,7 +277,10 @@ pub fn unload(game: &Game, key: &Key) -> Result<Vec<String>> {
     if !m.enabled {
         return Err(format!("{} is already off", m.name));
     }
-    let left = ask(&dir, "unload", &m, PATIENCE)?;
+    if let Some(why) = state(game).busy {
+        return Err(format!("{} wasn't taken out. {why}", m.name));
+    }
+    let left = ask(&dir, "unload", &m, PATIENCE, &closed(game))?;
     // If something stayed behind, whoever joins the lobby later still has to agree to the mod.
     #[cfg(feature = "lobby-mods")]
     if left.is_empty() {
@@ -188,11 +293,16 @@ pub fn unload(game: &Game, key: &Key) -> Result<Vec<String>> {
     Ok(left)
 }
 
-fn load_within(game: &Game, key: &Key, patience: Duration) -> Result<Mod> {
+fn load_within(
+    game: &Game,
+    key: &Key,
+    patience: Duration,
+    closed: &dyn Fn() -> bool,
+) -> Result<Mod> {
     let dir = folder(game).filter(|d| is_ours(d));
     let dir = dir.ok_or("The game that is running can't load mods. Start it with Play here.")?;
     let all = mods::list(game);
-    let m = all.into_iter().find(|m| Key::of(m) == *key);
+    let m = all.iter().find(|m| Key::of(m) == *key).cloned();
     let m = m.ok_or_else(|| format!("\"{}\" is no longer there", key.entry))?;
     if m.enabled {
         return Err(format!("{} is already on", m.name));
@@ -200,26 +310,48 @@ fn load_within(game: &Game, key: &Key, patience: Duration) -> Result<Mod> {
     if let Some(problem) = &m.problem {
         return Err(format!("{}: {problem}", m.name));
     }
+    // Before the game switches that one off to make room.
+    if let Some(other) = mods::copy_of(&all, &m.id).filter(|o| o.enabled) {
+        return Err(format!(
+            "Another copy of {} is on, in the folder {}. Take that out first.",
+            m.name, other.entry
+        ));
+    }
     if !m.missing.is_empty() {
-        let needs = m.missing.join(", ");
-        return Err(format!("{} needs {needs}. Load that first.", m.name));
+        let needs = needed(&m, &all).join(", ");
+        let there = m.missing.iter().all(|id| mods::copy_of(&all, id).is_some());
+        return Err(match there {
+            true => format!("{} needs {needs}. Load that first.", m.name),
+            false => format!(
+                "{} needs {needs}, and that isn't installed. Add it first.",
+                m.name
+            ),
+        });
+    }
+    // Before any file moves, and without waiting for a game that can't answer yet.
+    if let Some(why) = state(game).busy {
+        return Err(format!("{} wasn't loaded. {why}", m.name));
     }
     // A battle in a process of its own reads the mods from `mods`, so it has to be there.
     let moved = !m.active_folder;
     if moved {
         // Until it runs, it is switched off there. A match that starts in between then
         // doesn't get a mod that the window lacks.
-        ask(&dir, "hold", &m, patience)?;
-        if let Err(e) = mods::move_to(game, &m, true) {
+        if let Err(e) = ask(&dir, "hold", &m, patience, closed) {
+            // The game can have done it a moment too late.
             release(&dir, &m);
             return Err(e);
+        }
+        if let Err(e) = mods::move_to(game, &m, true) {
+            release(&dir, &m);
+            return Err(format!("{} wasn't loaded, because its folder can't be moved. Another program may be using it, such as a virus scanner or an open folder. Try again in a moment.\n{e}", m.name));
         }
     }
     let now = Mod {
         active_folder: true,
         ..m.clone()
     };
-    let asked = ask(&dir, "load", &now, patience);
+    let asked = ask(&dir, "load", &now, patience, closed);
     if asked.is_err() && moved {
         // A file the game holds on to can keep it from moving. Then it is on from the next start.
         if let Err(e) = mods::move_to(game, &now, false) {
@@ -230,54 +362,86 @@ fn load_within(game: &Game, key: &Key, patience: Duration) -> Result<Mod> {
     asked.map(|_| now)
 }
 
+/// What a mod needs that isn't on, by name where it is installed.
+fn needed<'a>(m: &'a Mod, all: &'a [Mod]) -> Vec<&'a str> {
+    let name = |id: &'a String| mods::copy_of(all, id).map_or(id.as_str(), |m| &m.name);
+    m.missing.iter().map(name).collect()
+}
+
+/// Mods to give back that the game hasn't heard of yet, because it looks only now and then.
+fn unheard(dir: &Path, last: &Value) -> Vec<String> {
+    let heard = read_json(&dir.join(ANSWER)).unwrap_or_default();
+    if heard["number"].as_f64() >= last["number"].as_f64() {
+        return vec![];
+    }
+    let all = last["release"].as_array().into_iter().flatten();
+    all.filter_map(|v| v.as_str()).map(String::from).collect()
+}
+
 /// Tells the game that a mod is where it was. Nobody waits for that.
 fn release(dir: &Path, m: &Mod) {
     let request = dir.join(REQUEST);
     let mut asked = read_json(&request).unwrap_or_default();
+    let mut ids = unheard(dir, &asked);
+    ids.push(m.id.clone());
     asked["number"] = json!(asked["number"].as_u64().unwrap_or(0) + 1);
-    asked["do"] = json!("release");
-    asked["id"] = json!(m.id);
-    let _ = write_json(&request, &asked, "");
+    asked["do"] = json!("");
+    asked["release"] = json!(ids);
+    let _ = send(&request, &asked);
 }
 
-fn ask(dir: &Path, what_for: &str, m: &Mod, patience: Duration) -> Result<Vec<String>> {
+fn ask(
+    dir: &Path,
+    what_for: &str,
+    m: &Mod,
+    patience: Duration,
+    closed: &dyn Fn() -> bool,
+) -> Result<Vec<String>> {
     let done = match what_for {
         "unload" => "taken out",
         _ => "loaded",
     };
-    let what = "Could not reach Defilade";
     let (request, answer) = (dir.join(REQUEST), dir.join(ANSWER));
     let last = read_json(&request).unwrap_or_default();
     let number = last["number"].as_u64().unwrap_or(0) + 1;
     let mut loaded = names(&last);
-    let mut asked =
-        json!({"number": number, "do": what_for, "id": m.id, "folder": m.entry, "loaded": loaded});
-    write_json(&request, &asked, what)?;
-    let said = wait(&answer, number, patience);
-    let left = said.as_ref().map(|s| &s["left"]);
-    let left = left.and_then(|l| l.as_array()).into_iter().flatten();
+    let mut asked = json!({"number": number, "do": what_for, "id": m.id, "folder": m.entry,
+        "loaded": loaded, "release": unheard(dir, &last)});
+    send(&request, &asked)?;
+    let said = match wait(&answer, number, patience, closed) {
+        Ok(said) => said,
+        Err(silence) => {
+            // Nobody may load it later, when it is off again.
+            asked["id"] = json!("");
+            let _ = send(&request, &asked);
+            let name = &m.name;
+            let doing = if done == "loaded" { "load" } else { "take out" };
+            return Err(match silence {
+                Silence::Slow(false) => format!("Defilade didn't answer, so {name} wasn't {done}. Wait until you see the main menu or the lobby, and try again."),
+                Silence::Slow(true) => format!("Defilade began to {doing} {name} and hasn't finished. If it doesn't react any more, close it and start it again."),
+                Silence::Closed(false) => format!("Defilade closed before {name} was {done}."),
+                Silence::Closed(true) if done == "loaded" => format!("Defilade closed while it was loading {name}, so that mod may have crashed it. It is off again, so Play starts without it."),
+                Silence::Closed(true) => format!("Defilade closed while it was taking out {name}."),
+            });
+        }
+    };
+    let left = said["left"].as_array().into_iter().flatten();
     let left = left.filter_map(|l| l.as_str()).map(|l| one_line(l, 100));
     let left = left.take(MAX_LEFT).collect();
-    match said.as_ref().and_then(|s| s["problem"].as_str()) {
-        Some("") if what_for == "hold" => Ok(left),
-        Some("") => {
+    match said["problem"].as_str().unwrap_or_default() {
+        "" if what_for == "hold" => Ok(left),
+        "" => {
             loaded.push(m.entry.clone());
             asked["loaded"] = json!(loaded);
             // Only for the report on this game.
-            let _ = write_json(&request, &asked, what);
+            let _ = send(&request, &asked);
             Ok(left)
         }
-        Some(problem) => Err(format!(
+        problem => Err(format!(
             "{} wasn't {done}. {}",
             m.name,
             one_line(problem, 300)
         )),
-        None => {
-            // Nobody may load it later, when it is off again.
-            asked["id"] = json!("");
-            let _ = write_json(&request, &asked, what);
-            Err(format!("Defilade didn't answer, so {} wasn't {done}. Wait until you see the main menu or the lobby, and try again.", m.name))
-        }
     }
 }
 
@@ -346,29 +510,64 @@ fn tell(game: &Game, mut asked: Value) -> Result<()> {
     let last = read_json(&request).unwrap_or_default();
     let number = last["number"].as_u64().unwrap_or(0) + 1;
     asked["number"] = json!(number);
-    write_json(&request, &asked, "Could not reach Defilade")?;
-    let said = wait(&dir.join(PAGE_ANSWER), number, PAGE_PATIENCE);
+    send(&request, &asked)?;
+    let said = wait(&dir.join(PAGE_ANSWER), number, PAGE_PATIENCE, &closed(game)).ok();
     match said.as_ref().and_then(|s| s["problem"].as_str()) {
         Some("") => Ok(()),
         Some(problem) => Err(one_line(problem, 300)),
         None => {
             // Nothing may happen later, when nobody expects it any more.
-            let _ = write_json(&request, &json!({"number": number, "do": ""}), "");
+            let _ = send(&request, &json!({"number": number, "do": ""}));
             Err("Defilade didn't answer. It may be loading, so try again in a moment.".into())
         }
     }
 }
 
-/// What the helper says about a request, or nothing if it stays silent.
-fn wait(answer: &Path, number: u64, patience: Duration) -> Option<Value> {
-    let begun = Instant::now();
+/// On Windows, a file can't be replaced in the moment in which the game or a virus scanner reads it.
+fn send(request: &Path, asked: &Value) -> Result<()> {
+    let mut tries = 0;
+    loop {
+        match write_json(request, asked, "Could not reach Defilade") {
+            Err(_) if tries < 10 => tries += 1,
+            done => return done,
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+/// Why there was no answer, and whether the game had begun with what was asked.
+#[derive(Debug, PartialEq)]
+enum Silence {
+    Slow(bool),
+    Closed(bool),
+}
+
+/// What the helper says about a request.
+fn wait(
+    answer: &Path,
+    number: u64,
+    patience: Duration,
+    closed: &dyn Fn() -> bool,
+) -> std::result::Result<Value, Silence> {
+    let (mut since, mut looked) = (Instant::now(), Instant::now());
+    let mut begun = false;
     loop {
         let said = read_json(answer).unwrap_or_default();
-        if said["number"].as_f64() == Some(number as f64) && said["problem"].is_string() {
-            return Some(said);
+        let ours = said["number"].as_f64() == Some(number as f64);
+        if ours && said["problem"].is_string() {
+            return Ok(said);
         }
-        if begun.elapsed() >= patience {
-            return None;
+        if ours && !begun && said["begun"] == true {
+            (begun, since) = (true, Instant::now());
+        }
+        if since.elapsed() >= if begun { BEGUN_PATIENCE } else { patience } {
+            return Err(Silence::Slow(begun));
+        }
+        if looked.elapsed() >= LOOK {
+            if closed() {
+                return Err(Silence::Closed(begun));
+            }
+            looked = Instant::now();
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -394,6 +593,89 @@ mod tests {
     }
 
     use crate::mods::tests::{add, game};
+
+    /// As if the helper had started in the game.
+    fn starts(g: &Game) {
+        let state = json!({"problem": "", "busy": "", "lobby": false});
+        write_json(&folder(g).unwrap().join(STATE), &state, "x").unwrap();
+    }
+
+    #[test]
+    fn says_why_it_has_to_wait() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&t.path().join("mods_disabled"), "maps", "");
+        assert_eq!(state(&g), State::default());
+        prepare(&g).unwrap();
+        // Refused at once, not after the time an answer may take.
+        let said = load(&g, &key("maps")).unwrap_err();
+        assert!(said.contains("still starting"), "{said}");
+        let dir = folder(&g).unwrap();
+        assert!(!dir.join(REQUEST).exists());
+        starts(&g);
+        assert_eq!((state(&g), stuck(&g)), (State::default(), None));
+        let busy = json!({"problem": "", "busy": "In a battle.\u{202e}", "lobby": true});
+        write_json(&dir.join(STATE), &busy, "x").unwrap();
+        let noted = json!({"late": ["maps", 4], "partly": ["maps"], "remains": ["Snow"]});
+        write_json(&dir.join(LATE), &noted, "x").unwrap();
+        let now = state(&g);
+        assert_eq!(now.busy.as_deref(), Some("In a battle."));
+        assert!(now.lobby && now.late == ["maps"] && now.partly == ["maps"]);
+        assert_eq!(now.remains, ["Snow"]);
+        let said = load(&g, &key("maps")).unwrap_err();
+        assert_eq!(said, "maps wasn't loaded. In a battle.");
+        assert!(t.path().join("mods_disabled/maps").is_dir());
+        starts(&g);
+        write_json(&dir.join(REQUEST), &json!({"number": 3}), "x").unwrap();
+        assert!(stuck(&g).unwrap().contains("isn't answering"));
+        let off = json!({"disabled_mods": [FOLDER]});
+        fs::create_dir_all(g.loader_config.as_ref().unwrap().parent().unwrap()).unwrap();
+        write_json(g.loader_config.as_ref().unwrap(), &off, "x").unwrap();
+        assert!(stuck(&g).unwrap().contains("F9"));
+    }
+
+    #[test]
+    fn gives_every_mod_back_also_when_the_game_is_slow_to_look() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b", "c"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        prepare(&g).unwrap();
+        starts(&g);
+        let dir = folder(&g).unwrap();
+        let all = mods::list(&g);
+        release(&dir, &all[0]);
+        release(&dir, &all[1]);
+        let asked = || read_json(&dir.join(REQUEST)).unwrap();
+        assert_eq!(asked()["release"], json!(["a", "b"]));
+        // The next one is asked for before the game has looked.
+        let short = Duration::from_millis(10);
+        ask(&dir, "unload", &all[2], short, &|| false).unwrap_err();
+        assert_eq!(asked()["release"], json!(["a", "b"]));
+        let heard = json!({"number": asked()["number"], "problem": ""});
+        write_json(&dir.join(ANSWER), &heard, "x").unwrap();
+        release(&dir, &all[2]);
+        assert_eq!(asked()["release"], json!(["c"]));
+    }
+
+    #[test]
+    fn waits_for_a_large_mod_and_notices_that_the_game_closed() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join(ANSWER);
+        let short = Duration::from_millis(100);
+        let say = |said: Value| write_json(&file, &said, "x").unwrap();
+        assert_eq!(wait(&file, 1, short, &|| false), Err(Silence::Slow(false)));
+        say(json!({"number": 1, "begun": true}));
+        std::thread::scope(|s| {
+            let waiting = s.spawn(|| wait(&file, 1, short, &|| false));
+            std::thread::sleep(short * 4);
+            say(json!({"number": 1, "problem": ""}));
+            assert_eq!(waiting.join().unwrap().unwrap()["problem"], "");
+        });
+        say(json!({"number": 2, "begun": true}));
+        assert_eq!(wait(&file, 2, short, &|| true), Err(Silence::Closed(true)));
+    }
 
     #[test]
     fn another_version_takes_the_place_of_one_that_runs() {
@@ -525,6 +807,7 @@ mod tests {
         let g = game(t.path());
         add(&g.mod_roots[0], "maps", "");
         prepare(&g).unwrap();
+        starts(&g);
         let dir = folder(&g).unwrap();
         let key = Key::of(mods::list(&g).iter().find(|m| m.id == "maps").unwrap());
         let game_side = |problem: &'static str| {
@@ -556,7 +839,8 @@ mod tests {
         helper.join().unwrap();
         // The report on the game doesn't take the move for something a mod did.
         assert!(!on(&g) && loaded(&g) == ["maps"]);
-        assert_eq!(read_json(&dir.join(REQUEST)).unwrap()["do"], "release");
+        let last = read_json(&dir.join(REQUEST)).unwrap();
+        assert_eq!(last["release"], json!(["maps"]));
         assert!(unload(&g, &key).unwrap_err().contains("no longer there"));
     }
 
@@ -600,6 +884,7 @@ mod tests {
         add(&off, "needy", "\"maps\"");
         assert!(load(&g, &key("maps")).unwrap_err().contains("Play"));
         prepare(&g).unwrap();
+        starts(&g);
         assert!(is_there(&g));
         assert!(mods::list(&g).iter().all(|m| m.id != FOLDER));
 
@@ -614,13 +899,11 @@ mod tests {
         assert!(off.join("maps").is_dir() && !g.mod_roots[0].join("maps").exists());
         assert!(loaded(&g).is_empty());
         let last = read_json(&folder(&g).unwrap().join(REQUEST)).unwrap();
-        assert_eq!(
-            (&last["do"], &last["id"]),
-            (&json!("release"), &json!("maps"))
-        );
+        assert_eq!(last["release"], json!(["maps"]));
 
         // Nobody answers, and nobody may load it later.
-        let said = load_within(&g, &key("maps"), Duration::from_millis(50)).unwrap_err();
+        let said = load_within(&g, &key("maps"), Duration::from_millis(50), &|| false);
+        let said = said.unwrap_err();
         assert!(said.contains("didn't answer") && off.join("maps").is_dir());
         let left = read_json(&folder(&g).unwrap().join(REQUEST)).unwrap();
         assert_eq!(left["id"], "");
@@ -640,6 +923,21 @@ mod tests {
         assert!(is_there(&g));
         clean(&g);
         assert!(!folder(&g).unwrap().exists() && loaded(&g).is_empty());
+    }
+
+    #[test]
+    fn asks_the_game_nothing_about_a_second_copy() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "maps", "");
+        let off = t.path().join("mods_disabled");
+        add(&off, "maps", "");
+        fs::rename(off.join("maps"), off.join("maps-old")).unwrap();
+        prepare(&g).unwrap();
+        starts(&g);
+        let why = load(&g, &key("maps-old")).unwrap_err();
+        assert!(why.contains("in the folder maps."), "{why}");
+        assert!(!folder(&g).unwrap().join(REQUEST).exists());
     }
 
     #[test]

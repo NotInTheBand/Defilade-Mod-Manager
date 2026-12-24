@@ -35,7 +35,7 @@ addEventListener("DOMContentLoaded", () => {
   const leave = async () => {
     say("Closing Defilade. This takes a few seconds…");
     await invoke("lobby_leave", { preset: getting.preset });
-    gameIsOver();
+    held.clear();
   };
   const back = () => invoke("lobby_return");
 
@@ -136,7 +136,7 @@ addEventListener("DOMContentLoaded", () => {
 
   // ---- The row in the window with the mods ----
 
-  const needed = () => toRestart().length + outOfOrder().length + notListed().length + getting.remains.size;
+  const needed = () => toRestart().length + outOfOrder().length + notListed().length + view.remains.length;
 
   function drawRow() {
     // One without a link may be nowhere to be found, and that shouldn't keep anybody here.
@@ -168,7 +168,7 @@ addEventListener("DOMContentLoaded", () => {
     } else {
       act.textContent = where.alone ? "Restart Defilade" : "Restart into the lobby";
       about.textContent = where.alone ? "You are alone in the lobby, so a restart closes it. Open a new one afterwards."
-        : `A restart takes you out of the lobby and back in, with exactly the mods on the list${left ? " that you have" : ""}.${otherOn().length ? ` ${named(otherOn().map((i) => i.name))} would still be the wrong one.` : ""} ${come}`;
+        : `A restart takes you out of the lobby and back in, with exactly the mods on the list${left ? " that you have" : ""}${getting.unnamed ? ", so without those it doesn't name" : ""}.${otherOn().length ? ` ${named(otherOn().map((i) => i.name))} would still be the wrong one.` : ""} ${come}`;
       act.onclick = () => start(null, [leave]);
     }
   }

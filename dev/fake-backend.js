@@ -1,7 +1,8 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, first (nothing installed yet), nomods, many, noextender, running, livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
+// Add ?state=nogame, first (nothing installed yet), nomods, many, noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
+// failedmod (running, and a mod that is on couldn't start),
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
 // lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
 // lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
@@ -9,6 +10,11 @@
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state");
+let waits = { battle: "Go to Defilade's main menu first. In a battle, only some units would get the change.", starting: "Defilade is still starting. Wait until you see its main menu." }[state] ?? null;
+window.endBattle = () => { waits = null; };
+window.startBattle = () => { waits = "Go to Defilade's main menu first. In a battle, only some units would get the change."; };
+let late = [], remains = [];
+const failed = state === "failedmod" ? { sight: "DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod." } : {};
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
 });
@@ -76,12 +82,12 @@ const find = ({ key }) => {
   return m;
 };
 if (state === "lobbyafter") preset = presets[2];
-let running = ["running", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck"].includes(state);
+let running = ["running", "frozen", "battle", "starting", "failedmod", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck"].includes(state);
 // In a lobby of a running game. In "lobbylater" the window was closed since Play.
 let inLobby = running && state.startsWith("lobby");
 let wayBack = { lobbyleft: { step: "left", preset: "Realism" }, lobbylacks: { step: "left", preset: "With friends" }, lobbyagain: { step: "again", preset: "Gone list" }, lobbyafter: { step: "after", preset: "With friends" } }[state] ?? null;
 // What also works beside a running game.
-const canAdd = () => !running || ["running", "clashrunning", "lobby", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck"].includes(state);
+const canAdd = () => !running || ["running", "battle", "failedmod", "clashrunning", "lobby", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck"].includes(state);
 // Pages of mods, as pages.rs works them out.
 const withChanged = (s) => ({ ...s, changed: s.default != null && s.value !== s.default });
 const keyFrom = ({ root, entry, active_folder }) => ({ root, entry, active_folder });
@@ -238,12 +244,12 @@ const commands = {
       && preset.on.filter((x) => now.order.includes(x)).sort().join() === now.on.sort().join();
     return {
       game: state === "nogame" ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, live_busy: running ? waits : null, late, partly: late.filter((id) => id === "night"), remains, failed, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
       guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : none ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
-      mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: needs.filter((n) => !on.has(n)) })),
+      mods: mods.map(({ settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: m.needs.filter((n) => !on.has(n)) })),
       presets: damaged || ["nogame", "problem"].includes(state) ? null : {
         list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset, own_settings: Boolean(p.settings) })),
         edited: !same || Boolean(preset.settings && JSON.stringify(preset.settings) !== JSON.stringify(settingsNow())), gone: notInstalled(),
@@ -331,17 +337,23 @@ const commands = {
       const [, , version] = path.match(/([^\\]+)@(.+)\.zip$/) ?? [];
       const now = mods.find((m) => m.id === id);
       if (!version) continue;
-      if (now && running && now.active_folder) throw `Close Defilade to update "${now.name}". The game may be using it.`;
+      if (now && running && now.active_folder) throw `${id}.zip: Close Defilade to update "${now.name}", or take it out of the game first.`;
       if (now) now.version = version;
       else mods.push(mod(id, listed[id]?.name ?? id, version, "Osprey9", "", [], { active_folder: false, ...(window.pageOf?.[id] && { source: { mod_id: window.pageOf[id], size: 1 } }) }));
     }
+    for (const now of mods.filter((m) => ids.includes(m.id) && ["radio", "sight"].includes(m.id))) if (!items.some((i) => i.path.includes("@"))) now.version = { radio: "1.2.0", sight: "1.0" }[now.id];
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
+  live_stuck: () => (running ? waits : "Defilade isn't running any more."),
   take_out: ({ key }) => {
     const mod = find({ key });
     if (window.stuckMods.includes(mod.id)) throw `${mod.name} wasn't taken out. Another mod needs it. Take that out first.`;
+    if (waits) throw `${mod.name} wasn't taken out. ${waits}`;
     mod.active_folder = mod.enabled = false;
+    delete failed[mod.id];
+    late = late.filter((id) => id !== mod.id);
+    if (mod.id === "winter") remains.push(mod.name);
     return mod.id === "winter" ? ["vehicle.gd: snow", "files that take the place of the game's"] : [];
   },
   new_downloads: () => {
@@ -371,11 +383,15 @@ const commands = {
     } else mods.push(mod(id, m.name, m.version, "Kestrel", "", [], { active_folder: false }));
     return m.name;
   }),
-  load_now: ({ key }) => {
+  load_now: async ({ key }) => {
     const mod = find({ key });
-    if (mod.id === "maps") throw `${mod.name} wasn't loaded. Go to Defilade's main menu first. In a battle, only some units would get the change.`;
+    while (state === "frozen" && running) await new Promise((done) => setTimeout(done, 200));
+    if (state === "frozen") throw `Defilade closed while it was loading ${mod.name}, so that mod may have crashed it. It is off again, so Play starts without it.`;
+    if (waits) throw `${mod.name} wasn't loaded. ${waits}`;
+    if (mod.id === "maps") throw `${mod.name} wasn't loaded. DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod.`;
     mod.active_folder = mod.enabled = true;
-    return window.partlyMods.includes(mod.id);
+    late.push(mod.id);
+    return mod.id === "drone" ? ["[drone] Could not read waypoints.json"] : [];
   },
   set_all_enabled: change((a) => { for (const m of a.keys.map((key) => find({ key }))) m.active_folder = a.enabled; }),
   remove: change((a) => { const m = find(a); mods = mods.filter((x) => x !== m); }),
@@ -545,7 +561,7 @@ const commands = {
     wayBack = { ...wayBack, tried: true, step: "coming" };
     const then = (step, ms) => setTimeout(() => {
       Object.assign(wayBack, { step, why: step === "missed" ? "That lobby is full." : "" });
-      if (step !== "slow") running = true;
+      if (step !== "slow") window.startGame();
       inLobby = step === "arrived";
     }, ms);
     if (!tried && state === "lobbyslow") return void then("slow", 2000);
@@ -576,7 +592,7 @@ commands.restore_saves = change(({ id, parts }) => {
 });
 window.calls = [];
 // What a try can put into the downloads folder, and what the lobby says about files.
-Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], failing: {}, partlyMods: [], closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; } });
+Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], failing: {}, closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; late = []; remains = []; } });
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
 let progress;
@@ -586,5 +602,5 @@ window.__TAURI__ = { webview, event, core: { invoke: async (name, args = {}) => 
   window.calls.push([name, args]);
   if (window.failing[name]) throw window.failing[name];
   if (!commands[name]) throw `Unknown command ${name}`;
-  return structuredClone(commands[name](args));
+  return structuredClone(await commands[name](args));
 } } };

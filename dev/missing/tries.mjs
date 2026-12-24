@@ -85,7 +85,6 @@ const tries = {
     t.is((await t.calls("find_on_nexus")).length, 1);
   },
   "after a restart nothing needs a restart": async (t) => {
-    await t.set("partlyMods", ["night"]);
     await t.paste(listOf("Lobby of Ann", SIGHT, ["night", "Night Battles", "0.4.0", 7]));
     await t.use();
     await t.click("#missing-on");
@@ -253,6 +252,34 @@ const tries = {
     await t.page.keyboard.press("Escape");
     await t.has("#missing-list", "You have 1.2.0");
     t.is((await t.calls("take_out")).length, 0);
+  },
+  "a battle that begins meanwhile only makes it wait": async (t) => {
+    await t.paste(listOf("Lobby of Ann", NIGHT.with(2, "0.4.0"), WINTER));
+    await t.use();
+    await t.page.evaluate(() => startBattle());
+    await t.arrive("winter@1.1.0");
+    await t.has("#missing-about", "not right now", 8000);
+    await t.has("#missing-about", "Winter Camouflage is on, but not as in the list");
+    await t.hidden("#missing-found");
+    await t.click("#missing-on");
+    await t.has("#missing-about", "Night Battles waits for that");
+    await t.has("#missing-list", "Waits");
+    await t.picture("battle");
+    await t.page.evaluate(() => endBattle());
+    await t.has("#missing-found", "Add 1 download", 9000);
+    await t.has("#missing-list", "On");
+    await t.click("#missing-found");
+    await t.has("#missing-note", "Added Winter Camouflage");
+  },
+  "a bad file brings the old version back": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
+    await t.use();
+    await t.arrive("winter@1.1.0");
+    await t.page.evaluate(() => { commands.install_mods = () => { throw "winter@1.1.0.zip: This is no zip."; }; });
+    await t.click("#missing-found");
+    await t.has("#missing-note", "This is no zip.");
+    await t.has("#missing-list", "You have 1.2.0, the list has 1.1.0");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "winter").enabled), true);
   },
   "another version that is off isn't loaded by mistake": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT));
