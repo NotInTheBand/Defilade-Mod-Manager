@@ -108,6 +108,7 @@ addEventListener("DOMContentLoaded", () => {
       case "coming": return ["Going back to the lobby. This can take a minute."];
       case "slow": return ["Steam hasn't started Defilade yet. It may be updating it, or asking you something in its own window.", ["Ask Steam again", retry]];
       case "missed": return [`Defilade is running, but you aren't in the lobby. ${b.why || "It may be full, closed or already playing."}${updated}`, ["Try again", retry], never];
+      case "vanilla": return b.open ? ["Defilade is running without mods, because it was started from Steam. Close it, then you can go back to the lobby from here.", never] : null;
       case "elsewhere": return view.running && b.open ? ["Defilade is running, but you aren't back in the lobby.", ["Go there now", retry], never] : null;
       case "after": {
         if (!own && !b.open) return null;
@@ -123,6 +124,8 @@ addEventListener("DOMContentLoaded", () => {
     const said = where.back && !busy ? says(where.back) : null;
     const now = JSON.stringify(said);
     bar.hidden = !said;
+    // Play would lead to the main menu, with the mods from before. So only one button stands out.
+    $("play").classList.toggle("primary", !said || !where.back.open || !["left", "again", "after"].includes(where.back.step));
     bar.style.cssText = said ? "flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--picked)" : "";
     if (!said || now === drawn) return drawn = now;
     drawn = now;
@@ -132,7 +135,7 @@ addEventListener("DOMContentLoaded", () => {
     // Names of presets can be long.
     does.style.cssText = "flex: none; max-width: 65%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px";
     keepFocus(() => does.replaceChildren(...buttons.map(([name, action], i) => {
-      const node = make("button", { textContent: name, onclick: action, className: i ? "" : "primary" });
+      const node = make("button", { textContent: name, onclick: action, className: i || name === "Forget it" ? "" : "primary" });
       node.dataset.focus = `lobby-back ${name}`;
       node.style.cssText = "display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap";
       node.title = name;
@@ -143,6 +146,9 @@ addEventListener("DOMContentLoaded", () => {
   // ---- The row in the window with the mods ----
 
   const needed = () => toRestart().length + outOfOrder().length + notListed().length + getting.remains.size;
+
+  // Two who restart at the same time would both come back to a lobby that is gone.
+  const alone = (text) => (where.away ? `${plain(where.away)} is restarting and will be back here. Wait for that, because the lobby closes if you leave it now.` : text);
 
   function drawRow() {
     // One without a link may be nowhere to be found, and that shouldn't keep anybody here.
@@ -159,7 +165,7 @@ addEventListener("DOMContentLoaded", () => {
     row.style.cssText = shown ? "display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 13px" : "";
     if (!shown) return;
     act.style.flex = "none";
-    act.classList.toggle("primary", Boolean(gone ? !left : restart && !left && !toLoad().length));
+    act.classList.toggle("primary", !(where.alone && where.away) && Boolean(gone ? !left : restart && !left && !toLoad().length));
     const come = where.own ? "Somebody else leads the lobby from then on, and you come back as a player." : "Your seat may be taken by then.";
     if (gone) {
       const back = where.back.open;
@@ -168,12 +174,12 @@ addEventListener("DOMContentLoaded", () => {
       act.onclick = () => start(where.back.mods);
     } else if (toClose) {
       act.textContent = `Close Defilade to add ${left + other === 1 ? "it" : "them"}`;
-      about.textContent = where.alone ? "You are alone in the lobby, so it closes too. Open a new one afterwards."
+      about.textContent = where.alone ? alone("You are alone in the lobby, so it closes too. Open a new one afterwards.")
         : `You leave the lobby for that, and can go back to it from here. ${come}`;
       act.onclick = close;
     } else {
       act.textContent = where.alone ? "Restart Defilade" : "Restart into the lobby";
-      about.textContent = where.alone ? "You are alone in the lobby, so a restart closes it. Open a new one afterwards."
+      about.textContent = where.alone ? alone("You are alone in the lobby, so a restart closes it. Open a new one afterwards.")
         : `A restart takes you out of the lobby and back in, with exactly the mods on the list${left ? " that you have" : ""}. ${come}`;
       act.onclick = () => start(null, [leave]);
     }

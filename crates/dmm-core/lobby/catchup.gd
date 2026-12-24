@@ -509,7 +509,7 @@ func _here() -> Dictionary:
 	var lobby = lobbies.get("lobby") if lobbies != null else 0
 	var there: bool = lobby is int and lobby != 0
 	var begun: bool = _api.is_in_match() or _api.is_online_mp() or (there and lobbies.get("state") != "open")
-	var here := {"lobby": str(lobby) if there else "", "owner": str(lobbies.get("owner_id")) if there else "", "match": begun, "people": 0, "own": false, "with": "", "seat": ""}
+	var here := {"lobby": str(lobby) if there else "", "owner": str(lobbies.get("owner_id")) if there else "", "match": begun, "people": 0, "own": false, "with": "", "seat": "", "away": ""}
 	if there:
 		if lobbies.get("members") is Dictionary:
 			here.people = lobbies.members.size()
@@ -519,6 +519,9 @@ func _here() -> Dictionary:
 			here.with = str(lobbies.members.keys().filter(func(id): return id != link.get("my_id"))[0])
 		if lobbies.has_method("my_seat"):
 			here.seat = str(lobbies.my_seat())
+		var away: Array = _asking.consent.away()
+		if not away.is_empty():
+			here.away = str(away[0].name)
 	return here
 
 func _plain(text: String, longest: int) -> String:

@@ -23,6 +23,7 @@ class Consent:
 	var told := 0
 	func missing() -> Array: return lacking
 	func others() -> Array: return people
+	func away() -> Array: return []
 	func going_to_restart() -> void: told = Time.get_ticks_msec()
 
 class Asking extends Node:

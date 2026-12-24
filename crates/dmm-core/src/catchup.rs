@@ -52,6 +52,8 @@ pub struct Place {
     pub own: bool,
     /// Its match has begun.
     pub begun: bool,
+    /// Somebody who is restarting and means to come back to it, or nothing.
+    pub away: String,
 }
 
 /// Mods can write to these files, so only real numbers of a lobby and a player count.
@@ -83,6 +85,7 @@ pub fn here(game: &Game) -> Option<Place> {
         people: said["people"].as_f64().map_or(0, |n| n as u64),
         own: said["own"] == json!(true),
         begun: said["match"] != json!(false),
+        away: one_line(said["away"].as_str().unwrap_or_default(), 32),
     })
 }
 
@@ -142,6 +145,8 @@ pub enum Step {
     Missed,
     /// Somebody started the game in another way.
     Elsewhere,
+    /// The same, and from Steam, so without mods.
+    Vanilla,
     Arrived,
     /// Closed again after the player was in the lobby.
     After,
@@ -154,6 +159,8 @@ pub struct Seen {
     pub guarded: bool,
     /// Steam was asked and hasn't started the game yet.
     pub waiting: bool,
+    /// The helper is there. Without it, nobody says where the player is.
+    pub helper: bool,
     pub here: Option<Place>,
     /// What the helper said about getting in: the number of the try, and why not.
     pub came: Option<(u64, String)>,
@@ -166,6 +173,7 @@ impl Seen {
             running: session::game_running(game.build),
             guarded: session::guarded(game),
             waiting: session::waiting(game),
+            helper: folder(game).is_some(),
             here: here(game),
             came: came.and_then(|c| {
                 let why = one_line(c["problem"].as_str()?, 200);
@@ -255,6 +263,14 @@ impl Back {
                 return Some(Step::Arrived);
             }
             None => {}
+        }
+        if seen.running && !seen.guarded {
+            return Some(Step::Vanilla);
+        }
+        // The player may have switched mods in lobbies off meanwhile.
+        if seen.running && !seen.helper && self.sent > 0 {
+            self.gone();
+            return Some(Step::Arrived);
         }
         if self.sent == 0 {
             return Some(Step::Elsewhere);
@@ -435,6 +451,7 @@ mod tests {
             people: 3,
             own: false,
             begun: false,
+            away: String::new(),
         }
     }
 
@@ -443,6 +460,7 @@ mod tests {
             running,
             guarded,
             waiting: guarded && !running,
+            helper: true,
             here: lobby.map(place),
             came: None,
         }
@@ -531,6 +549,31 @@ mod tests {
         assert_eq!(b.look(&seen(false, false, None), 1030), Some(Step::After));
         assert!(!b.open());
         assert_eq!(b.forget(false), None);
+    }
+
+    #[test]
+    fn says_nothing_that_nobody_can_know() {
+        let mut b = Back {
+            was: "Mine".into(),
+            sent: 1010,
+            closed: true,
+            ..Back::new(&place(NUMBER), "", None, 1000)
+        };
+        let blind = Seen {
+            helper: false,
+            ..seen(true, true, None)
+        };
+        // Started from Steam after a crash. The way back stays.
+        let vanilla = Seen {
+            guarded: false,
+            helper: false,
+            ..seen(true, false, None)
+        };
+        assert_eq!(b.look(&vanilla, 1015), Some(Step::Vanilla));
+        assert!(b.open());
+        assert_eq!(b.look(&blind, 1020), Some(Step::Arrived));
+        assert!(!b.open());
+        assert_eq!(b.look(&seen(false, false, None), 1030), Some(Step::After));
     }
 
     #[test]

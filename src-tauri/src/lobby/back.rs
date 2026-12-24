@@ -76,6 +76,8 @@ pub struct Where {
     open: bool,
     /// Nobody else is in that lobby.
     alone: bool,
+    /// Somebody who is restarting and means to come back to it, or nothing.
+    away: String,
     /// The player opened that lobby.
     own: bool,
     back: Option<Way>,
@@ -168,6 +170,7 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
         },
         open: lobby.is_some(),
         alone: lobby.as_ref().is_some_and(|l| l.0),
+        away: lobby.as_ref().map_or(String::new(), |l| l.2.away.clone()),
         own: lobby.as_ref().is_some_and(|l| l.1),
         back: way,
     })
