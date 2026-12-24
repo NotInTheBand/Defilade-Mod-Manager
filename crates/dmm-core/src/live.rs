@@ -16,6 +16,7 @@ use crate::{
 };
 use serde::Serialize;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -133,6 +134,8 @@ pub struct State {
     pub partly: Vec<String>,
     /// Names of the mods that were taken out and left something behind.
     pub remains: Vec<String>,
+    /// Ids of the mods that are on and couldn't start, with the reason.
+    pub failed: BTreeMap<String, String>,
 }
 
 pub fn state(game: &Game) -> State {
@@ -170,6 +173,9 @@ pub fn state(game: &Game) -> State {
     let own = own.filter(|m| late.contains(&m.id) && !partly.contains(&m.id));
     let own: Vec<_> = own.filter(|m| has_library(game, m)).collect();
     partly.extend(own.into_iter().map(|m| m.id));
+    let failed = noted["failed"].as_object().into_iter().flatten();
+    let failed = failed.filter_map(|(id, why)| Some((id.clone(), text(why)?)));
+    let failed = failed.take(MAX_LOADED);
     State {
         problem: text(&said["problem"]),
         busy,
@@ -177,6 +183,7 @@ pub fn state(game: &Game) -> State {
         late,
         partly,
         remains: list(&noted["remains"]),
+        failed: failed.collect(),
     }
 }
 

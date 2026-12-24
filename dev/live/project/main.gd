@@ -34,6 +34,7 @@ func _ready() -> void:
 		await _after_an_update()
 		return
 	_check("it finds what it relies on", _state() == "")
+	_check("the manager can see which mod couldn't start, and why", _noted().failed.keys() == ["needy"] and "needs switched" in _noted().failed.needy)
 	se.toast_requested.connect(func(_who, text, _kind, _time): said_there.append(text))
 
 	_turn_on("late")
@@ -150,6 +151,8 @@ func _taking_out(rule) -> void:
 	_check("one can be taken out", await _ask("child", "child", "unload") == "" and not se.mods.has("child") and _copies("child") == 0 and _left() == [])
 	_check("and is off until the manager has moved it", "child" in _off() and await _ask("child", "child", "", ["child"]) == "" and not "child" in _off())
 	_check("and loaded again", await _ask("child") == "" and _runs("child") and _copies("child") == 1)
+	_check("one that couldn't start can be taken out", await _ask("needy", "needy", "unload") == "" and "needy" in _off() and _left() == [] and _noted().failed.is_empty())
+	_check("and starts once it has what it needs", await _ask("needy", "needy", "load", ["needy"]) == "" and _runs("needy"))
 	_turn_on("parts")
 	await _ask("parts")
 	var before: Array = se.mods.parts.nodes[0].versions.duplicate()

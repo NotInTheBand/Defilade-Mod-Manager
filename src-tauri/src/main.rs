@@ -41,6 +41,7 @@ use dmm_core::{
     Result,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -239,6 +240,8 @@ struct View {
     partly: Vec<String>,
     /// Names of mods that were taken out and left something behind.
     remains: Vec<String>,
+    /// Ids of the mods that are on and couldn't start in the running game, with the reason.
+    failed: BTreeMap<String, String>,
     /// A game with mods is starting, running or being cleaned up after.
     guarded: bool,
     /// The last game with mods.
@@ -385,6 +388,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         late: live_now.late,
         partly: live_now.partly,
         remains: live_now.remains,
+        failed: live_now.failed,
         guarded,
         report: game.as_ref().and_then(|g| report::last(g, &mods)),
         switches: game.as_ref().map(settings::switches).unwrap_or_default(),

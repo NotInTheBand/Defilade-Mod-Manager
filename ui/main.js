@@ -675,29 +675,41 @@ async function updateInGame(used, items) {
   const it = used.length === 1 ? "It is" : "They are";
   const question = `${named(used.map((m) => m.name))} ${used.length === 1 ? "is" : "are"} running. Update ${used.length === 1 ? "it" : "them"} in the game? ${it} taken out${others.length ? ` with ${named(others)}` : ""} and loaded again.`;
   if (!(await ask(question, "Update now"))) return say("Nothing was added. Mods that are running can also be updated once Defilade is closed.");
-  await run(async () => {
-    forget(all);
-    const out = await takeOutEach(all);
-    const said = [];
-    let wrong = out.failed > 0;
-    if (wrong) said.push(out.text);
-    else {
-      say(`Adding ${count(items.flatMap((i) => i.ids).length, "mod")}…`);
-      try {
-        said.push(`Added ${named(await invoke("install_mods", { items }))}.`);
-      } catch (e) {
-        wrong = true;
-        said.push(String(e));
-      }
+  await outAndIn(all, async () => {
+    say(`Adding ${count(items.flatMap((i) => i.ids).length, "mod")}…`);
+    return `Added ${named(await invoke("install_mods", { items }))}.`;
+  });
+}
+
+const outAndIn = (all, between) => run(async () => {
+  forget(all);
+  const out = await takeOutEach(all);
+  const said = [];
+  let wrong = out.failed > 0;
+  if (wrong) said.push(out.text);
+  else {
+    try {
+      said.push(await between?.());
+    } catch (e) {
+      wrong = true;
+      said.push(String(e));
     }
-    await refresh();
-    const back = view.mods.filter((m) => !m.enabled && !m.problem && out.done.some((o) => o.id.toLowerCase() === m.id.toLowerCase()));
-    const again = await loadEach(back);
-    said.push(again.text);
-    const text = said.filter(Boolean).join(" ");
-    if (wrong || again.failed) throw text;
-    return text;
-  }, (text) => text);
+  }
+  await refresh();
+  const back = view.mods.filter((m) => !m.enabled && !m.problem && out.done.some((o) => o.id.toLowerCase() === m.id.toLowerCase()));
+  const again = await loadEach(back);
+  const text = [...said, again.text].filter(Boolean).join(" ");
+  if (wrong || again.failed) throw text;
+  return text;
+}, (text) => text);
+
+// Mods that are on and couldn't start in the running game, such as because another one was off.
+const whyFailed = (mod) => (view.live && mod.enabled ? view.failed[mod.id] : undefined);
+
+function startAgain(mod) {
+  const all = [mod];
+  for (const m of all) all.push(...view.mods.filter((o) => m.needs.includes(o.id) && whyFailed(o) && !all.includes(o)));
+  return outAndIn(all);
 }
 
 const agoOf = (seconds) => {
@@ -924,6 +936,7 @@ function status(mod) {
   const next = view.running && queued(mod);
   if (next) return next.on ? "Off, waits" : "On, leaves soon";
   if (!mod.enabled) return "Off";
+  if (whyFailed(mod)) return el("span", "warn", icon("warn"), "Didn't start");
   if (mod.missing.length) return el("span", "warn", icon("warn"), isOpen() ? "Missing" : "Missing a mod");
   const down = takenDown(mod);
   if (down) return el("span", "warn", icon("warn"), isOpen() ? "Check this" : down.flag);
@@ -1173,7 +1186,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, view.live_problem, view.live_busy, view.partly.includes(mod.id), queued(mod), view.adding, clashesOf(mod), markOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, view.live_problem, view.live_busy, view.partly.includes(mod.id), whyFailed(mod), queued(mod), view.adding, clashesOf(mod), markOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -1204,7 +1217,7 @@ function drawDetails() {
     }
   }
   const live = view.live && !mod.problem && liveRow(mod);
-  if (live) body.append(el("div", "alert info", icon("info"), el("span", "", live[0]), live[1]));
+  if (live) body.append(el("div", `alert${whyFailed(mod) ? "" : " info"}`, icon(whyFailed(mod) ? "warn" : "info"), el("span", "", live[0]), live[1]));
   if (view.live && mod.enabled && view.partly.includes(mod.id))
     body.append(el("div", "alert info", icon("info"), el("span", "", "A part of this mod only starts the next time Defilade does.")));
   const wants = mod.enabled && otherVersion(mod);
@@ -1542,6 +1555,8 @@ function liveRow(mod) {
       button("later-now", "link", () => putInQueue([mod], on), "Turn on when it closes")];
   if (view.live_busy)
     return [view.live_busy, button("later-now", "link", () => putInQueue([mod], on), on ? "Load when possible" : "Take out when possible")];
+  if (whyFailed(mod))
+    return [`This mod is on, but couldn't start in the running game. ${whyFailed(mod)}`, button("start-again", "link", () => startAgain(mod), "Try again")];
   return on
     ? ["Defilade is running. This mod can start without a restart. Most mods then count from your next battle.", button("load-now", "link", () => loadNow(mod), "Load now")]
     : ["Defilade is running. This mod can be taken out without a restart.", button("take-out", "link", () => changeInGame([mod], false), "Take out")];
@@ -1565,6 +1580,8 @@ function drawIssues() {
   if (queue.length)
     add(false, `${someOf(queue.map((q) => q.name))} ${queue.length === 1 ? "waits" : "wait"} for ${view.live_problem || queue.every((q) => q.closed) ? "Defilade to close" : "Defilade's main menu or an open lobby"}. Keep this window open until then.`,
       button("queue-cancel", "link", () => { queue = []; draw(); }, "Cancel"));
+  for (const mod of view.running ? view.mods.filter(whyFailed) : [])
+    add(true, `${mod.name} is on, but couldn't start in the running game. ${whyFailed(mod)}`, showButton(mod));
   if (view.running && view.remains.length)
     add(true, `${named(view.remains)} left something behind in the game. Restart Defilade before you play with others.`);
   if (view.running && outOfOrder().length)

@@ -48,6 +48,8 @@ var _remains := []
 # Remembers how things were before the other mods, to tell what one left behind.
 var _taken
 var _taking := false
+# Mods that are on and couldn't start, with the reason.
+var _failed := {}
 # When each mod was started, by the object that DefiladeSE makes for it. Empty until all are.
 var _started := {}
 # The nodes that a mod put into the game while it was loaded.
@@ -132,7 +134,12 @@ func _look_for_late() -> void:
 			_late.erase(id)
 			_late.append(id)
 	_started = now
-	if _late != before:
+	var failed := {}
+	for id in _se.mods:
+		if _se.mods[id].get("status") == "error":
+			failed[id] = _why(str(_se.mods[id].get("error", "")))
+	if _late != before or failed != _failed:
+		_failed = failed
 		_note()
 
 # The manager or a virus scanner can be in the way for a moment. Then the next frame tries again.
@@ -143,7 +150,7 @@ func _save(file: String, data: Dictionary) -> void:
 		_unsaved[file] = data
 
 func _note() -> void:
-	_save(LATE, {"late": _late, "partly": _partly, "remains": _remains, "held": _held})
+	_save(LATE, {"late": _late, "partly": _partly, "remains": _remains, "held": _held, "failed": _failed})
 
 # So that the manager can say beforehand why something has to wait. Written only when it changes.
 func _tell_where() -> void:
@@ -378,14 +385,19 @@ func _load_late(late: Array) -> void:
 func _unload(id: String, number: int) -> void:
 	var problem := _busy()
 	var known = _se.mods.get(id)
-	if problem == "" and (not known is Dictionary or known.get("status") != "loaded"):
-		problem = "It isn't running."
 	for other in _se.mods if problem == "" else []:
 		var needs = _se.mods[other].get("manifest", {}).get("depends")
 		if _se.mods[other].get("status") == "loaded" and needs is Array and id in needs:
 			problem = "%s needs it. Take that out first." % str(_se.mods[other].manifest.get("name", other))
-	if problem != "":
-		_save(ANSWER, {"number": number, "problem": problem})
+	# One that is on but couldn't start. There is nothing to clean up, and it goes off like any other.
+	if problem == "" and (not known is Dictionary or known.get("status") != "loaded"):
+		_se.mods.erase(id)
+		_se.mod_order.erase(id)
+		_hold(id)
+		_se.mods_changed.emit()
+		_refresh_menu()
+	if problem != "" or not _se.mods.has(id):
+		_save(ANSWER, {"number": number, "problem": problem, "left": []})
 		return
 	_taking = true
 	_save(ANSWER, {"number": number, "begun": true})
