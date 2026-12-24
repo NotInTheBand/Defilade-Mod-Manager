@@ -118,7 +118,7 @@ async function lookForDownloads() {
   watching = true;
   try {
     const { mark, files, unfinished } = await invoke("listed_downloads", { wanted, seen: mine.mark });
-    const same = files === null && unfinished === mine.unfinished;
+    const same = unfinished === mine.unfinished && (files === null || JSON.stringify(files) === JSON.stringify(mine.waiting));
     Object.assign(mine, { mark, unfinished, waiting: files ?? mine.waiting });
     if (mine === getting && !same && $("missing").open) keepFocus(drawMissing);
   } catch {
