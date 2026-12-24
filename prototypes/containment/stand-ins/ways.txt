@@ -1,0 +1,4 @@
+port host 25650
+port announce 25651
+port join 25660 25679
+port battle 25850 25873

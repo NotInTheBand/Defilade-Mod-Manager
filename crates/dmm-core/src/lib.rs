@@ -14,6 +14,8 @@ pub mod choices;
 mod closing;
 pub mod conflicts;
 pub mod developer;
+#[cfg(feature = "doors")]
+pub mod doors;
 mod exits;
 pub mod extender;
 mod files;

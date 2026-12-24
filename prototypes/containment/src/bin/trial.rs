@@ -1,0 +1,428 @@
+//! Tries the fence with the real game, without touching the real game.
+//!
+//! Everything happens in a folder called `trial` beside this program. The game's big file is
+//! linked there while the game runs, and the rest, the mods and the saves are copies. No
+//! permission of anything outside that folder is changed, so there is nothing to undo.
+#[cfg(windows)]
+fn main() {
+    trial::menu();
+}
+
+#[cfg(not(windows))]
+fn main() {}
+
+#[cfg(windows)]
+mod trial {
+    use containment::outside::{check, last_part, only_errors, steam_folder, without_names, Outside, Round};
+    use containment::{grant, launch, wait, Access, Mode};
+    use dmm_core::game::{Build, Game};
+    use std::env;
+    use std::fs;
+    use std::io::{self, Error, Result, Write};
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant, SystemTime};
+
+    const APP: &str = "5246700";
+    const PCK: &str = "Defilade.pck";
+    const SENTRY: &str = "libsentry.windows.release.x86_64.dll";
+    const SENTRY_KEPT: &str = "libsentry_orig.dll";
+
+    struct Trial {
+        /// The folder of this program.
+        home: PathBuf,
+        game: Game,
+        steam: PathBuf,
+        real_save: PathBuf,
+    }
+
+    fn ask(question: &str) -> String {
+        print!("{question} ");
+        let _ = io::stdout().flush();
+        let mut answer = String::new();
+        // The window was closed or the answers ran out.
+        if io::stdin().read_line(&mut answer).unwrap_or(0) == 0 {
+            std::process::exit(0);
+        }
+        answer.trim().to_string()
+    }
+
+    fn text(p: &Path) -> String {
+        p.to_string_lossy().into_owned()
+    }
+
+    fn read(p: &Path) -> String {
+        fs::read(p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+    }
+
+    fn fail<T>(why: &str) -> Result<T> {
+        Err(Error::other(why))
+    }
+
+    fn copy_folder(from: &Path, to: &Path) -> Result<()> {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            let (kind, to) = (entry.file_type()?, to.join(entry.file_name()));
+            if kind.is_dir() {
+                copy_folder(&entry.path(), &to)?;
+            } else if kind.is_file() {
+                fs::copy(entry.path(), to)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn is_stand_in(dll: &Path) -> bool {
+        fs::read(dll).is_ok_and(|b| b.windows(14).any(|w| w == b"libsentry_orig"))
+    }
+
+    impl Trial {
+        fn new() -> Result<Self> {
+            if containment::is_administrator() {
+                return fail("Please start this normally, not as administrator.");
+            }
+            let home = env::current_exe()?.parent().unwrap().to_path_buf();
+            let game = match env::args_os().nth(1) {
+                Some(folder) => Game::at(Path::new(&folder)),
+                None => Game::detect(),
+            };
+            let Some(game) = game else {
+                return fail("I couldn't find Defilade. Drag its folder onto this program instead.");
+            };
+            let Some(steam) = steam_folder() else { return fail("I couldn't find Steam.") };
+            let appdata = env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
+            let real_save = appdata.join("Godot/app_userdata/Defilade");
+            Ok(Self { home, game, steam, real_save })
+        }
+
+        fn folder(&self) -> PathBuf {
+            self.home.join("trial")
+        }
+
+        fn at(&self, name: &str) -> PathBuf {
+            self.folder().join(name)
+        }
+
+        fn unlink(&self) {
+            let _ = fs::remove_file(self.at("game").join(PCK));
+        }
+
+        /// Makes the copies, unless an earlier run already did.
+        fn prepare(&self) -> Result<()> {
+            // Left behind if this was closed while the game ran.
+            self.unlink();
+            if self.at("ready").exists() {
+                return Ok(());
+            }
+            self.clean()?;
+            println!("Copying the game's small files, your mods and your saves...");
+            for folder in ["game\\mods", "data\\Godot\\app_userdata\\Defilade", "local", "temp", "home\\AppData\\LocalLow", "home\\AppData\\Local", "home\\AppData\\Roaming"] {
+                fs::create_dir_all(self.at(folder))?;
+            }
+            // Only new, empty folders of our own. The link comes later and is never included.
+            for folder in ["game\\mods", "data", "local", "temp", "home"] {
+                grant(&text(&self.at(folder)), Access::Change)?;
+            }
+            grant(&text(&self.at("game")), Access::Read)?;
+            let (real, copy) = (&self.game.dir, self.at("game"));
+            for entry in fs::read_dir(real)? {
+                let entry = entry?;
+                let name = entry.file_name();
+                if entry.file_type()?.is_file() && name != PCK && name != SENTRY && name != SENTRY_KEPT {
+                    fs::copy(entry.path(), copy.join(name))?;
+                }
+            }
+            let sentry = [SENTRY, SENTRY_KEPT].map(|n| real.join(n)).into_iter();
+            let Some(sentry) = sentry.into_iter().find(|p| p.is_file() && !is_stand_in(p)) else {
+                return fail("The game's own Sentry file is missing.");
+            };
+            fs::copy(sentry, copy.join(SENTRY_KEPT))?;
+            fs::copy(self.home.join("parts/shim.dll"), copy.join(SENTRY))?;
+            fs::write(copy.join("steam_appid.txt"), APP)?;
+            copy_folder(&real.join("mods"), &copy.join("mods"))?;
+            if !copy.join("mods/DefiladeSE/dmm-loader.dll").is_file() {
+                return fail("Install DefiladeSE with the mod manager and press Play once first.");
+            }
+            if self.real_save.is_dir() {
+                copy_folder(&self.real_save, &self.at("data/Godot/app_userdata/Defilade"))?;
+            }
+            fs::write(self.at("ready"), "")
+        }
+
+        fn link(&self) -> Result<()> {
+            fs::hard_link(self.game.dir.join(PCK), self.at("game").join(PCK)).map_err(|e| {
+                Error::other(format!(
+                    "Couldn't link the game's big file ({e}). Is this folder on the same drive as the game?"
+                ))
+            })
+        }
+
+        fn run(&self, fence: bool, guard: bool, slow: bool, watch: bool) -> Result<()> {
+            while env::var_os("DMM_TRIAL_STEAM").is_none() && !steam_running() {
+                ask("Please start Steam and sign in, then press Enter.");
+            }
+            if dmm_core::session::game_running(Build::Windows) {
+                return fail("Defilade is already running. Please close it first.");
+            }
+            self.prepare()?;
+            let game = self.at("game");
+            let name = match (fence, guard) {
+                (false, false) => "A - no protection",
+                (true, false) => "B - fence",
+                (false, true) => "C - guard and doors, only reporting",
+                (true, true) => "D - fence, guard and doors",
+            };
+            let name = format!("{name}{}", match (slow, watch) {
+                (true, true) => ", slow start, watched",
+                (true, false) => ", slow start",
+                (false, true) => ", watched",
+                _ => "",
+            });
+            if slow {
+                let seconds = env::var("DMM_TRIAL_HOLD").unwrap_or("40".into());
+                env::set_var("DMM_TRIAL_SLOW", seconds);
+            } else {
+                env::remove_var("DMM_TRIAL_SLOW");
+            }
+            // The game and Windows' own helpers then stay away from the real saves too.
+            env::set_var("APPDATA", self.at("data"));
+            env::set_var("LOCALAPPDATA", self.at("local"));
+            env::set_var("TEMP", self.at("temp"));
+            env::set_var("TMP", self.at("temp"));
+            let (temp, parts) = (self.at("temp"), self.home.join("parts"));
+            let round = Round { game: &game, temp: &temp, parts: &parts, steam: &self.steam, fence, guard };
+            self.link()?;
+            let result = self.play(&round, watch);
+            self.unlink();
+            let (check, how, own) = result?;
+
+            let mut answers = String::new();
+            for q in [
+                "Did the game open and look right?",
+                "Did the F9 mod menu open?",
+                "Did \"Open mods/ Folder\" in the F9 menu open the folder?",
+                "Did saving and loading work?",
+                "Did sound work?",
+                "Did the Steam overlay open (Shift+Tab)?",
+                "Did joining a lobby work?",
+                "Did a battle work?",
+            ] {
+                let a = ask(&format!("{q} (y = yes, n = no, Enter = didn't try)"));
+                answers += &format!("{q} {}\n", if a.is_empty() { "-" } else { &a });
+            }
+            answers += &format!("Notes: {}\n", ask("Anything else? (or Enter)"));
+
+            let data = self.at("data/Godot/app_userdata/Defilade");
+            let mut report = format!("######## {name}\n{how}\n\n{answers}");
+            let crashes = self.keep_crash_reports(&data.join("sentry"));
+            for (title, body) in [
+                ("crash reports", crashes),
+                ("fence check", check),
+                ("game log", only_errors(&read(&data.join("logs/godot.log")))),
+                ("DefiladeSE", read(&game.join("mods/DefiladeSE/defiladese_native.log"))),
+                ("DefiladeSE scripts", read(&game.join("mods/DefiladeSE/defiladese_runtime.log"))),
+            ] {
+                report += &format!("\n---- {title}\n{}\n", last_part(&body));
+            }
+            let path = self.home.join("Send this.txt");
+            let mut file = fs::OpenOptions::new().append(true).create(true).open(path)?;
+            file.write_all(without_names(&report).as_bytes())?;
+            if !own.is_empty() {
+                // With addresses and links in full, so not for sending.
+                let mut file = fs::OpenOptions::new().append(true).create(true).open(self.home.join("Only for you.txt"))?;
+                file.write_all(format!("######## {name}\n{own}\n").as_bytes())?;
+            }
+            println!("\nSaved to \"Send this.txt\".");
+            Ok(())
+        }
+
+        /// Copies the game's new crash reports next to the program, because "X" deletes the
+        /// trial's own folder. Says which they are.
+        fn keep_crash_reports(&self, sentry: &Path) -> String {
+            let kept = self.home.join("Crash reports");
+            let mut said = Vec::new();
+            for entry in fs::read_dir(sentry.join("reports")).into_iter().flatten().flatten() {
+                let to = kept.join(entry.file_name());
+                if entry.path().extension().is_none_or(|e| e != "dmp") || to.exists() {
+                    continue;
+                }
+                let copied = fs::create_dir_all(&kept).and_then(|()| fs::copy(entry.path(), &to));
+                said.push(format!("{}: {copied:?}", entry.file_name().to_string_lossy()));
+            }
+            said.join("\n")
+        }
+
+        /// Returns what the check said, and how the game ended.
+        fn play(&self, round: &Round, watch: bool) -> Result<(String, String, String)> {
+            let (game, fence) = (round.game, round.fence);
+            let documents = env::var("USERPROFILE").unwrap_or_default() + "\\Documents";
+            let (good, check) = check(round, &[text(&self.real_save), documents])?;
+            if fence && !good {
+                println!("{check}");
+                let path = self.home.join("Send this.txt");
+                let mut file = fs::OpenOptions::new().append(true).create(true).open(path)?;
+                file.write_all(without_names(&format!("######## fence not used\n{check}")).as_bytes())?;
+                return fail("The fence didn't pass its check, so the game wasn't started. Please send back \"Send this.txt\".");
+            }
+            let command = format!("\"{}\"", text(&game.join("Defilade.exe")));
+            let mut outside = Outside::new(round)?;
+            // The graphics driver keeps compiled shaders in the person's profile, which is closed
+            // to the fenced game. This leads it to a folder of the copy instead.
+            let profile = env::var_os("USERPROFILE").unwrap_or_default();
+            if fence {
+                env::set_var("USERPROFILE", self.at("home"));
+            }
+            let begun = Instant::now();
+            std::thread::sleep(Duration::from_millis(200));
+            let since = SystemTime::now();
+            // Windows gives a game that is watched from its first moment a much slower way of
+            // keeping memory, and Defilade then hangs at the start. This turns that off.
+            if watch {
+                env::set_var("_NO_DEBUG_HEAP", "1");
+            } else {
+                env::remove_var("_NO_DEBUG_HEAP");
+            }
+            let mode = if fence { Mode::Tight } else { Mode::Medium };
+            let launched = launch(mode, &command, Some(&text(game)));
+            env::set_var("USERPROFILE", &profile);
+            let (process, id) = launched?;
+            let watcher = watch.then(|| {
+                let folder = self.home.join("Crash reports");
+                std::thread::spawn(move || containment::debugger::follow(id, &folder))
+            });
+            println!("The game is starting. Keep this window open until you have closed the game.");
+            let code = loop {
+                outside.look();
+                if let Some(code) = wait(process, 300) {
+                    break code;
+                }
+            };
+            // Battles run in copies of the game that can outlive the first.
+            while dmm_core::session::game_running(Build::Windows) {
+                outside.look();
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            let seconds = begun.elapsed().as_secs();
+            let (seen_outside, own) = outside.end();
+            let seen = watcher.map_or("not asked to".into(), |w| w.join().unwrap_or_default());
+            Ok((
+                check,
+                format!(
+                    "closed after {seconds}s with code {code} (0 = normal)\n{seen_outside}\n---- watching for a crash\n{seen}\n\n---- shader caches changed in this round\n{}\n\n---- Steam's overlay logs\n{}",
+                    self.shader_caches(Path::new(&profile), since),
+                    self.overlay_logs(since)
+                ),
+                own,
+            ))
+        }
+
+        /// Where the graphics driver kept shaders, to see whether it can in the fence.
+        fn shader_caches(&self, profile: &Path, since: SystemTime) -> String {
+            let real = profile.join("AppData");
+            let mut said = String::new();
+            for (name, folder) in [
+                ("yours, LocalLow", real.join("LocalLow/NVIDIA")),
+                ("yours, Local", real.join("Local/NVIDIA")),
+                ("the copy's, home", self.at("home")),
+                ("the copy's, local", self.at("local")),
+                ("the copy's, game data", self.at("data")),
+            ] {
+                let mut found = Vec::new();
+                changed(&folder, since, &mut found);
+                found.retain(|(p, _)| text(p).to_lowercase().contains("cache"));
+                let size: u64 = found.iter().map(|(_, s)| s).sum();
+                said += &format!("{name}: {} files, {size} bytes\n", found.len());
+                let mut folders: Vec<_> = found
+                    .iter()
+                    .filter_map(|(p, _)| p.strip_prefix(&folder).ok()?.parent().map(text))
+                    .collect();
+                folders.dedup();
+                for f in folders.iter().take(5) {
+                    said += &format!("   {f}\n");
+                }
+            }
+            said
+        }
+
+        /// What Steam's overlay wrote about this round, without its lists of loaded files.
+        fn overlay_logs(&self, since: SystemTime) -> String {
+            let mut all = String::new();
+            for entry in fs::read_dir(self.steam.join("logs")).into_iter().flatten().flatten() {
+                let name = entry.file_name().to_string_lossy().to_lowercase();
+                let new = entry.metadata().and_then(|m| m.modified()).is_ok_and(|t| t >= since);
+                if new && name.contains("overlay") {
+                    all += &format!("## {name}\n");
+                    let log = read(&entry.path());
+                    let lines: Vec<_> = log.lines().filter(|l| !is_module(l)).collect();
+                    for line in &lines[lines.len().saturating_sub(150)..] {
+                        all += &format!("{line}\n");
+                    }
+                }
+            }
+            all
+        }
+
+        fn clean(&self) -> Result<()> {
+            self.unlink();
+            match fs::remove_dir_all(self.folder()) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    fn changed(folder: &Path, since: SystemTime, found: &mut Vec<(PathBuf, u64)>) {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let Ok(about) = entry.metadata() else { continue };
+            if about.is_dir() {
+                changed(&entry.path(), since, found);
+            } else if about.modified().is_ok_and(|t| t >= since) {
+                found.push((entry.path(), about.len()));
+            }
+        }
+    }
+
+    /// "… - 07: user32.dll - (00007FFF07750000 to 00007FFF07915000)"
+    fn is_module(line: &str) -> bool {
+        line.ends_with(')') && line.contains("dll - (0000")
+    }
+
+    fn steam_running() -> bool {
+        let out = std::process::Command::new("tasklist").args(["/fi", "imagename eq steam.exe"]).output();
+        out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("steam.exe"))
+    }
+
+    pub fn menu() {
+        println!("Fence trial for Defilade\n\nThis plays a separate copy. Your game, mods and saves stay as they are.\n");
+        let trial = match Trial::new() {
+            Ok(t) => t,
+            Err(e) => {
+                ask(&format!("{e}\n\nPress Enter to close."));
+                return;
+            }
+        };
+        trial.unlink();
+        loop {
+            println!("\nA  Play without protection (to compare with)\nB  Play inside the fence\nC  Play with the guard and the doors, which only report\nD  Play with all three\nX  Delete the copy and close");
+            let choice = ask("\nType a letter and press Enter:").to_lowercase();
+            let words: Vec<&str> = choice.split_whitespace().collect();
+            // "b slow" is for finding out why the overlay sometimes comes late, and "b watch"
+            // for what runs when the game crashes.
+            let (slow, watch) = (words.contains(&"slow"), words.contains(&"watch"));
+            let result = match words.first().copied().unwrap_or_default() {
+                "a" => trial.run(false, false, slow, watch),
+                "b" => trial.run(true, false, slow, watch),
+                "c" => trial.run(false, true, slow, watch),
+                "d" => trial.run(true, true, slow, watch),
+                "x" => match trial.clean() {
+                    Ok(()) => return println!("Deleted. You can now delete this folder too."),
+                    e => e,
+                },
+                _ => continue,
+            };
+            if let Err(e) = result {
+                println!("\n{e}");
+            }
+        }
+    }
+}

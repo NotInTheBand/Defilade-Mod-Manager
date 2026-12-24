@@ -12,6 +12,8 @@ github = []
 # Development only, never in a release: mods that hold back online run where everybody agreed.
 # .github/no-lobby-mods.py stops a build for players that has it.
 lobby-mods = []
+# An experiment, not in the app: answers the library in prototypes/guard.
+doors = ["windows-sys/Win32_Security_Authorization", "windows-sys/Win32_Storage_FileSystem", "windows-sys/Win32_System_IO", "windows-sys/Win32_System_Pipes"]
 
 [dependencies]
 memchr = "2"
@@ -44,3 +46,7 @@ tempfile = "3"
 [[example]]
 name = "lobby_mods"
 required-features = ["lobby-mods"]
+
+[[example]]
+name = "doors"
+required-features = ["doors"]
