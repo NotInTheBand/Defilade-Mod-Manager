@@ -1990,12 +1990,16 @@ async function start(first = async () => {}) {
   let notCopied = "";
   const play = (copy) => run(async () => {
     if (copy) await first();
+    // The last game may have closed just now, and its files have to be back first.
+    const waiting = setTimeout(() => say("Getting Defilade ready to start"), 1000);
     try {
       return await invoke("play", { copy });
     } catch (e) {
       if (!String(e).startsWith(NOT_COPIED)) throw e;
       notCopied = String(e);
       return null;
+    } finally {
+      clearTimeout(waiting);
     }
   }, (left) => {
     if (!left) return "";

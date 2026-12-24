@@ -1522,6 +1522,10 @@ fn start_with(
     if ask.is_some() && extender::status(game) != Status::Installed {
         return Err("Snapshots need DefiladeSE".into());
     }
+    let open = || open_link(link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}")));
+    if ask.is_none() && session::make_ready(game)? {
+        return open().map(|()| saves::LeftOut::default());
+    }
     if !session::active(game) {
         let config = Config::read(&config_dir.join(DEVELOPER));
         developer::prepare(game, &config)?;
@@ -1547,7 +1551,7 @@ fn start_with(
             if read_settings_in(config_dir).multiplayer_mods {
                 dmm_core::lobby::prepare(game)?;
             }
-            open_link(link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}")))
+            open()
         },
     )
 }

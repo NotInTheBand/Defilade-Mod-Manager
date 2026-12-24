@@ -46,6 +46,11 @@ const MARKER: &str = "dmm-session";
 /// without a copy.
 pub const NOT_COPIED: &str = "Your saves weren't copied.";
 const STOPPED: &str = "dmm-stopped";
+/// Left by Play while a guard still waits for a game that Steam didn't start. The guard takes
+/// it away and then waits as long as at first.
+const AGAIN: &str = "dmm-again";
+/// How long Play waits for a guard to answer, or to finish with the last game.
+const READY_LIMIT: Duration = Duration::from_secs(20);
 /// How long the system gets to end the game.
 const STOP_LIMIT: Duration = Duration::from_secs(10);
 
@@ -226,6 +231,42 @@ fn is_manager(program: &OsStr, own: Option<&OsStr>) -> bool {
     letters.starts_with("defilademodmanage") || own == Some(program)
 }
 
+/// Before a start. True if a guard already waits for the game, so that only Steam has to be
+/// asked once more: its first try can end at a message that the player closed. If the guard is
+/// still busy with the last game, this waits until everything is back.
+pub fn make_ready(game: &Game) -> Result<bool> {
+    ready_when(game, || game_running(game.build), READY_LIMIT)
+}
+
+fn ready_when(game: &Game, running: impl Fn() -> bool, limit: Duration) -> Result<bool> {
+    let Some(again) = extender::folder(game).map(|d| d.join(AGAIN)) else {
+        return Ok(false);
+    };
+    let begun = Instant::now();
+    let mut asked = false;
+    let answer = loop {
+        if running() {
+            break Err("Defilade is already running or starting".into());
+        }
+        if asked && !again.exists() {
+            return Ok(true);
+        }
+        if !guarded(game) {
+            break Ok(false);
+        }
+        if begun.elapsed() > limit {
+            break Err(
+                "The manager is still putting Defilade's own files back. Try again in a moment"
+                    .into(),
+            );
+        }
+        asked = asked || fs::write(&again, "").is_ok();
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let _ = fs::remove_file(&again);
+    answer
+}
+
 pub fn active(game: &Game) -> bool {
     guarded(game) || game_running(game.build)
 }
@@ -397,10 +438,13 @@ pub fn guard(
         there && holder(&game).is_none_or(|pid| pid == std::process::id())
     };
     let stopped = || extender::folder(&game).is_some_and(|d| d.join(STOPPED).is_file());
+    // Only a guard that still waits takes it, so Play knows that the game will have its mods.
+    let again = || extender::folder(&game).is_some_and(|d| fs::remove_file(d.join(AGAIN)).is_ok());
     wait_for_end(
         running,
         wanted,
         stopped,
+        again,
         Duration::from_secs(300),
         Duration::from_secs(2),
     );
@@ -468,16 +512,20 @@ pub fn guard(
 
 /// `start_limit` is how long Steam may take to start the game before giving up. Until then it
 /// also stops once this isn't `wanted` any more. A game that the person `stopped` did start,
-/// even if it was gone again before anyone here saw it.
+/// even if it was gone again before anyone here saw it. `again` starts the wait anew.
 fn wait_for_end(
     running: impl Fn() -> bool,
     wanted: impl Fn() -> bool,
     stopped: impl Fn() -> bool,
+    again: impl Fn() -> bool,
     start_limit: Duration,
     step: Duration,
 ) {
-    let begun = Instant::now();
+    let mut begun = Instant::now();
     while !running() && !stopped() {
+        if again() {
+            begun = Instant::now();
+        }
         if begun.elapsed() > start_limit || !wanted() {
             return;
         }
@@ -752,17 +800,55 @@ mod tests {
             matches!(step.get(), 3..=5 | 7..=9)
         };
         let never = || false;
-        wait_for_end(running, || true, never, ms(5000), ms(1));
+        wait_for_end(running, || true, never, never, ms(5000), ms(1));
         assert_eq!(step.get(), 12);
-        wait_for_end(never, || true, never, ms(5), ms(1));
-        wait_for_end(never, never, never, ms(60_000), ms(1));
+        wait_for_end(never, || true, never, never, ms(5), ms(1));
+        wait_for_end(never, never, never, never, ms(60_000), ms(1));
+    }
+
+    #[test]
+    fn asking_steam_again_starts_the_wait_anew() {
+        let ms = Duration::from_millis;
+        let begun = Instant::now();
+        let asked = Cell::new(false);
+        let again = || begun.elapsed() > ms(100) && !asked.replace(true);
+        wait_for_end(|| false, || true, || false, again, ms(200), ms(5));
+        assert!(begun.elapsed() >= ms(300));
+    }
+
+    #[test]
+    fn play_asks_the_guard_that_still_waits() {
+        let t = tempfile::tempdir().unwrap();
+        let g = by_hand(t.path());
+        let again = extender::folder(&g).unwrap().join(AGAIN);
+        let ready = |running: bool| ready_when(&g, || running, Duration::from_millis(400));
+        assert_eq!(ready(false), Ok(false));
+
+        mark(&g).unwrap();
+        assert!(ready(true).is_err());
+        // This guard has stopped waiting, and is still putting things back.
+        assert!(ready(false).is_err());
+        assert!(!again.exists());
+
+        std::thread::scope(|s| {
+            s.spawn(|| while fs::remove_file(&again).is_err() {});
+            assert_eq!(ready(false), Ok(true));
+        });
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(150));
+                fs::remove_file(marker(&g).unwrap()).unwrap();
+            });
+            assert_eq!(ready(false), Ok(false));
+        });
+        assert!(!again.exists());
     }
 
     #[test]
     fn a_stop_right_after_the_start_ends_the_wait() {
         let ms = Duration::from_millis;
         let begun = Instant::now();
-        wait_for_end(|| false, || true, || true, ms(60_000), ms(1));
+        wait_for_end(|| false, || true, || true, || false, ms(60_000), ms(1));
         assert!(begun.elapsed() < ms(30_000));
         // Should the game come back all the same, this still waits for its end.
         let step = Cell::new(0);
@@ -770,7 +856,7 @@ mod tests {
             step.set(step.get() + 1);
             matches!(step.get(), 3..=5)
         };
-        wait_for_end(running, || true, || true, ms(60_000), ms(1));
+        wait_for_end(running, || true, || true, || false, ms(60_000), ms(1));
         assert_eq!(step.get(), 8);
     }
 

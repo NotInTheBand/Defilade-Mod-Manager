@@ -193,7 +193,8 @@ pub fn lobby_return(
     let mut back = ways.back.clone().ok_or("There is no lobby to go back to")?;
     let game = game(&app)?;
     let link = back.open().then(|| back.link()).transpose()?;
-    if session::active(&game) {
+    let running = session::game_running(game.build);
+    if running || (link.is_some() && session::make_ready(&game)?) {
         let link = link.ok_or("Defilade is already running or starting")?;
         back.send(&game, now());
         crate::open_link(link)?;
