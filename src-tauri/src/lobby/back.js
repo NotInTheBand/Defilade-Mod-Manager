@@ -62,7 +62,10 @@ addEventListener("DOMContentLoaded", () => {
     $("missing").close();
     await checkFiles();
     const on = turnedOn(mods);
-    if (await sureAbout(on, "Turn on")) return go([...first, accept(on), back]);
+    if (await sureAbout(on, "Turn on")) {
+      if (await go([...first, accept(on), back]) || !where.open) return;
+      getting.note = $("message-text").textContent; // Still in the lobby, so nothing has changed.
+    }
     if (wasOpen) showMissing();
   };
 

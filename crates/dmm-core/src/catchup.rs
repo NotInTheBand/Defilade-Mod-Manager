@@ -211,7 +211,11 @@ impl Back {
             self.closed = true;
             // The time also counts if the clock was changed.
             if now.abs_diff(self.at) > LONGEST {
-                return None;
+                if self.was.is_empty() {
+                    return None;
+                }
+                // The lobby is gone by now, but the player's own preset isn't.
+                self.gone();
             }
             return Some(match self {
                 b if b.arrived => Step::After,
@@ -285,9 +289,14 @@ impl Back {
 /// Asks the game to close itself, and returns once everything is as before Play. `keep` gets the
 /// lobby as soon as the game has agreed.
 pub fn leave(game: &Game, keep: impl FnOnce(&Place) -> Result<()>) -> Result<()> {
-    let place = here(game).filter(|p| !p.begun);
-    let place = place.ok_or("Defilade isn't in a lobby that is still open")?;
-    ask(game, ANSWER_TIME)?;
+    let place = here(game).ok_or("Defilade isn't in a lobby any more")?;
+    if place.begun {
+        return Err("The match has begun, so Defilade stays open.".into());
+    }
+    ask(game, ANSWER_TIME).map_err(|e| match session::game_running(game.build) {
+        true => e,
+        false => "Defilade closed by itself.".into(),
+    })?;
     keep(&place)?;
     let begun = Instant::now();
     while session::active(game) {
@@ -449,6 +458,12 @@ mod tests {
         b.look(&seen(true, true, None), 9020);
         assert_eq!(b.look(&closed, 9030), Some(Step::After));
         assert!(!b.open());
+        // The next morning.
+        b.was = "Mine".into();
+        b.still = true;
+        assert_eq!(b.look(&closed, 90_000), Some(Step::After));
+        assert!(!b.open());
+        b.was.clear();
         assert_eq!(b.look(&closed, 90_000), None);
     }
 
