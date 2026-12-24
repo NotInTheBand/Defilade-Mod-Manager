@@ -18,8 +18,18 @@ class Line:                          # what lobby_line.gd is for one PC
 	func next_host() -> int: return steam.next if steam.next in steam.people else steam.owner
 	func phase() -> String: return steam.phase
 	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": "Player %d" % p})
-	func mark_of(who: int, key: String) -> String: return steam.data.get(who, {}).get(key, "")
-	func set_mark(key: String, value: String) -> void: steam.data.get_or_add(id, {})[key] = value
+	# Steam hands marks on after a moment, to each PC in its own time but in their order.
+	func mark_of(who: int, key: String) -> String:
+		var list: Array = steam.data.get(who, {}).get(key, [])
+		var late: float = 0.0 if who == id else steam.late.get_or_add([who, id], [0.0, 0.2, 0.6, 1.5].pick_random())
+		for n in range(list.size() - 1, -1, -1):
+			if list[n][0] + late <= steam.now:
+				return list[n][1]
+		return ""
+	func set_mark(key: String, value: String) -> void:
+		var list: Array = steam.data.get_or_add(id, {}).get_or_add(key, [])
+		if list.is_empty() or list[-1][1] != value:
+			list.append([steam.now, value])
 
 class Asking extends Node:
 	var consent
@@ -43,7 +53,7 @@ var Main: GDScript
 var steam := {}
 var pcs := {}                        # id -> {consent, main, playing}
 var now := 0.0
-var agreed := {}                     # id -> [people, mods] of the last yes
+var agreed := {}                     # id -> the mods of every yes since the last match
 var bad := {}                        # what went wrong -> [how often, where first]
 var good_matches := 0
 var place := ""
@@ -120,6 +130,7 @@ func _some_mods() -> Array:
 func _run(seconds: float) -> void:
 	for n in int(seconds / STEP):
 		now += STEP
+		steam.now = now
 		for id in pcs:
 			pcs[id].consent.tick(now)
 			_main(id)
@@ -136,7 +147,7 @@ func _main(id: int) -> void:
 func _play(game: int) -> void:
 	for id in pcs.keys():
 		_go(id)
-	steam = {"lobby": 77, "owner": 5, "host": 0, "next": 0, "phase": "open", "people": {}, "data": {}}
+	steam = {"lobby": 77, "owner": 5, "host": 0, "next": 0, "phase": "open", "people": {}, "data": {}, "late": {}, "now": now}
 	agreed = {}
 	_come(5, _some_mods())
 	_come(3, _some_mods())
@@ -169,19 +180,22 @@ func _answer() -> void:
 		var consent = pcs[id].consent
 		if consent.asks_me() and randi() % 8 > 0:
 			consent.answer(true, consent.question)
-			agreed[id] = [steam.people.keys(), consent.all_mods().map(Consent._key)]
+			agreed.get_or_add(id, []).append_array(consent.all_mods().map(Consent._key))
 		if consent.i_am_asker() and consent.question != "":
 			for p in consent.chat_people():
 				if consent.answer_of(p.id) == null:
 					consent.heard_in_chat(p.id, "yes", consent.question)
-					agreed[p.id] = [steam.people.keys(), consent.all_mods().map(Consent._key)]
+					agreed.get_or_add(p.id, []).append_array(consent.all_mods().map(Consent._key))
 
 func _match() -> void:
-	_run(0.5)                        # What changed in this moment, nobody knows yet.
+	_run(2)                          # What changed in this moment, nobody knows yet.
 	var leads: int = steam.next if steam.next in steam.people else steam.owner
 	var all_said: bool = pcs.values().all(func(o): return o.consent.state() == "yes")
 	steam.host = leads
 	steam.phase = "starting"
+	if randi() % 5 == 0 and pcs.size() > 0:   # Somebody turns a mod on or off at the last moment.
+		_set_mods(pcs.keys().pick_random(), _some_mods())
+		all_said = false
 	_run([0.5, 6].pick_random())
 	if randi() % 6 == 0:             # The chosen PC didn't answer, so START is taken back.
 		steam.phase = "open"
@@ -234,7 +248,7 @@ func _look(leads: int, all_said: bool) -> void:
 				_wrong("a mod for the host runs elsewhere")
 			var key: String = Consent._key(pcs[id].main._mods[m])
 			for p in steam.people:
-				if not key in agreed.get(p, [[], []])[1]:
+				if not key in agreed.get(p, []):
 					_wrong("a mod is on without everybody's yes")
 
 func _wrong(what: String) -> void:
