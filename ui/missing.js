@@ -301,7 +301,7 @@ function drawMissing() {
   const next = nextToGet();
   $("missing-next").hidden = !next;
   if (next) $("missing-next").textContent = !next.page ? "Search Nexus Mods" : getting.opened.has(next.id) ? "Open the page again" : getting.opened.size ? "Open next page" : "Open first page";
-  $("missing-next").classList.toggle("primary", !files.length && !$("missing-on").matches(".primary:not([hidden])") && !$("missing-use").matches(".primary:not([hidden])"));
+  $("missing-next").classList.toggle("primary", Boolean(next) && !getting.opened.has(next.id) && !files.length && !$("missing-on").matches(".primary:not([hidden])") && !$("missing-use").matches(".primary:not([hidden])"));
   $("missing-close").textContent = left ? "Later" : "Close";
   drawResume();
   dispatchEvent(new Event("missing-drawn"));
@@ -337,6 +337,7 @@ async function addToMissing(getPaths) {
   const stays = await putIn(out);
   getting.note = [
     failed, ...stays,
+    failed && out.length > 0 && !stays.length && `${areFew(out.map((id) => view.mods.find((m) => m.id === id)?.name ?? id), "is", "are")} on again as before.`,
     !failed && added.length && `Added ${someOf(added.map((m) => m.name))}.`,
     extra.length && `${areFew(extra, "isn't", "aren't")} on the list, so ${extra.length === 1 ? "it stays" : "they stay"} off.`,
     misled.length && `The page for ${named(misled.map((i) => i.name))} gave another mod. Look for another file there, or search for the name.`,

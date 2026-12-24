@@ -54,7 +54,8 @@ Only versions that players could download are listed, newest first. The manager 
 - Put back a mod you removed, or go back to the version you had before an update. Look for **Put back a mod** in Options.
 - Save a preset with its own mod settings, so "Hard" and "With friends" can use the same mods with different options. Your other presets keep sharing theirs.
 - Get all mods a preset, a scenario or a lobby still needs from one window. It opens each page in turn, finds the files in your Downloads folder, adds them with one click and ticks the mods off. If you close it, **Get mods** at the bottom brings it back.
-- That window also tells you when a mod on the list can't be downloaded any more, and when you have another version than the list.
+- That window also tells you when a mod on the list can't be downloaded any more, and when you have another version than the list. While Defilade runs, it can put the right version in the place of the other one without a restart.
+- Copying a whole chat with several mod lists takes the last one, and a list still works without its first line.
 - Adding a file that your browser hasn't finished says so, instead of calling it broken.
 - Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
 

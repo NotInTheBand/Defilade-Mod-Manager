@@ -576,7 +576,7 @@ commands.restore_saves = change(({ id, parts }) => {
 });
 window.calls = [];
 // What a try can put into the downloads folder, and what the lobby says about files.
-Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], partlyMods: [], closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; } });
+Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], failing: {}, partlyMods: [], closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; } });
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
 let progress;
@@ -584,6 +584,7 @@ const event = { listen: async (name, f) => { if (name === "update-progress") pro
 window.__TAURI__ = { webview, event, core: { invoke: async (name, args = {}) => {
   await new Promise((r) => setTimeout(r, 15));
   window.calls.push([name, args]);
+  if (window.failing[name]) throw window.failing[name];
   if (!commands[name]) throw `Unknown command ${name}`;
   return structuredClone(commands[name](args));
 } } };

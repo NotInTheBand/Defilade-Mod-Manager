@@ -96,7 +96,7 @@ A version of DefiladeSE that the manager doesn't know gives a warning as well, b
 
 ### New downloads
 
-When you open **Add mods**, the manager looks in your Downloads folder and lists mods you don't have yet and newer versions of the ones you have. It only looks while you open that menu or the window with mods to get, only at `.zip`, `.7z` and `.rar` files from the last 7 days, and not in folders inside. Mods with a warning aren't ticked, and nothing is added until you choose **Add**. On a Mac, the system may ask first whether the manager can use that folder.
+When you open **Add mods**, the manager looks in your Downloads folder and lists mods you don't have yet and newer versions of the ones you have. It only looks while you open that menu or the window with mods to get, only at `.zip`, `.7z` and `.rar` files from the last 7 days, and not in folders inside. The window with mods to get also finds a mod that your browser or you have unpacked there. Mods with a warning aren't ticked, and nothing is added until you choose **Add**. On a Mac, the system may ask first whether the manager can use that folder.
 
 ### Add many mods at once
 
@@ -142,7 +142,7 @@ Open the preset menu and choose **Copy for Discord**, then **Copy**, and paste i
 
 To use a list, copy the whole message, open the preset menu and choose **Paste a list**, or just press Ctrl+V in the manager. You first see which mods you have, which have another version and which you need to download. If that would turn on a mod with a [warning](#what-a-mod-can-do) you haven't accepted, it says so. **Make preset** then turns on the mods you have and turns off the ones that aren't on the list. For the others, open the row and choose **Open mod page**. **Next** takes you to the next mod you still need. **Get them**, at the bottom of the window, shows all of them in one place: open each page in turn, and once a file is in your Downloads folder, **Add** puts it in. You can also drop files on the window. Turn the mods on when they are all there. If you close the window, **Get mods** at the bottom brings it back. It also opens after **Make preset**, and for scenarios and lobbies.
 
-You can also paste a list while Defilade runs, if you started it with **Play**. Nothing is switched then. The list is kept as a preset for later, and the same window shows which of its mods are on, which can be loaded into the running game, and which need a restart. Pasting a newer list of the same lobby replaces the one before. If you have a mod in another version than the list, it says so: to play with others you need the same one. Nobody has tried this with the real game yet.
+You can also paste a list while Defilade runs, if you started it with **Play**. Nothing is switched then. The list is kept as a preset for later, and the same window shows which of its mods are on, which can be loaded into the running game, and which need a restart. Pasting a newer list of the same lobby replaces the one before. If you have a mod in another version than the list, it says so: to play with others you need the same one. Once you have downloaded that, **Add** puts it in the place of the other one, if the running game lets go of it. Nobody has tried this with the real game yet.
 
 A list holds only names, versions and Nexus page numbers. It can't install anything, and its links only ever open Defilade pages on Nexus Mods. Anyone can write a list though, so look at a mod's page before you download it.
 

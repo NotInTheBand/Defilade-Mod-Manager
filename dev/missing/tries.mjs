@@ -63,6 +63,7 @@ const tries = {
     await t.has("#missing-note", "isn't on the list");
     await t.has("#missing-note", "gave another mod");
     await t.has("#missing-next", "Open the page again");
+    t.is(await t.page.$eval("#missing-next", (b) => b.classList.contains("primary")), false);
     await t.page.waitForTimeout(700); // For a double click.
     await t.picture("another-mod");
     await t.click("[data-focus='find roads']");
@@ -96,6 +97,32 @@ const tries = {
     await t.click("#paste-use");
     await t.has("#missing-title", "Get the mods for Mine");
     t.is((await t.calls("preset_add_list")).length, 0);
+  },
+  "the old version comes back if the new one can't be added": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
+    await t.use();
+    await t.arrive("winter@1.1.0");
+    await t.set("failing", { install_mods: "The disk is full." });
+    await t.click("#missing-found");
+    await t.has("#missing-note", "The disk is full. Winter Camouflage is on again as before.");
+    await t.has("#missing-list", "You have 1.2.0");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "winter").enabled), true);
+    await t.picture("disk-full");
+    await t.has("#missing-found", "Add 1 download");
+  },
+  "a new version that doesn't load can be tried again": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
+    await t.use();
+    await t.arrive("winter@1.1.0");
+    await t.set("failing", { load_now: "Winter Camouflage wasn't loaded. A battle has begun." });
+    await t.click("#missing-found");
+    await t.has("#missing-note", "A battle has begun");
+    await t.has("#missing-list", "Ready to load");
+    await t.picture("not-loaded");
+    await t.set("failing", {});
+    await t.click("#missing-on");
+    await t.has("#missing-list", "On");
+    await t.hidden("#missing-on");
   },
   "a double click opens one page": async (t) => {
     await t.paste(listOf("Lobby of Ann", ROADS, SMOKE));
