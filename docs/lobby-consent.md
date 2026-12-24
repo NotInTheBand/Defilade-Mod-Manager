@@ -68,6 +68,7 @@ player mods stay off.
   whoever was asked but hasn't answered is only reminded. A no that was written just then counts, whether or not it was passed on.
 - From Start until the match runs, nothing is written in chat, but a no there still counts. Later a "no" alone doesn't, because it is
   about something else then. "No mods" or "I don't want mods" counts from the end of that match.
+  A "no" from the last 4 seconds counts too, because others may have seen the match end earlier.
 - Nobody writes a line in chat if everybody has the companion.
 - A clear yes in chat is one of the words in `chat_consent.gd`, in about 25 languages, with nothing else in the line but words
   like "please". Everything that only might be one ("sounds good", "yse", "ok lets go") is asked back, at most three times.
@@ -75,6 +76,7 @@ player mods stay off.
   speaks them has read these texts yet.
 - An answer typed while there is no question for a moment, because somebody is coming in or the question is only half
   written, isn't lost: a no counts for the next question, a yes only if the same question comes back, or it is asked back.
+- Whoever asks in chat whether their answer counted, or how to change it, gets the confirmation once more.
 - People in chat hear when everybody has agreed, and when that no longer holds.
 - For a front that is defended, the game's lobby page has no chat. Then nothing is written, and the pop-up says why somebody
   can't be asked. If that can't be told, the chat is taken to be there.
