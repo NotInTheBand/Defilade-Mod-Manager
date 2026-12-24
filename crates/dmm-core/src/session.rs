@@ -809,15 +809,15 @@ mod tests {
             asked.set(asked.get() + 1);
             Ok(())
         };
-        play(&g, || Ok(()), ask).unwrap();
+        play(&g, false, || Ok(()), ask).unwrap();
         assert!(waiting(&g));
-        let again = play(&g, || panic!("a second guard"), ask);
+        let again = play(&g, false, || panic!("a second guard"), ask);
         assert!(again.unwrap_err().contains("is starting"));
         let file = marker(&g).unwrap();
         let old = SystemTime::now() - Duration::from_secs(60);
         let set = |t| fs::File::options().write(true).open(&file)?.set_modified(t);
         set(old).unwrap();
-        play(&g, || panic!("a second guard"), ask).unwrap();
+        play(&g, false, || panic!("a second guard"), ask).unwrap();
         assert_eq!(asked.get(), 2);
         // The guard waits from then on, and may still clean up.
         assert!(fs::metadata(&file).unwrap().modified().unwrap() > old);
@@ -826,7 +826,7 @@ mod tests {
         mark_as(&g, &format!("{} {SEEN}", std::process::id())).unwrap();
         set(old).unwrap();
         assert!(guarded(&g) && !waiting(&g));
-        let closed = play(&g, || Ok(()), ask);
+        let closed = play(&g, false, || Ok(()), ask);
         assert!(closed.unwrap_err().contains("just closed"));
         assert_eq!(asked.get(), 2);
     }
