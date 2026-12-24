@@ -30,7 +30,8 @@ const FILLING_MOST := 15.0
 var line                             # lobby_line.gd
 var question := ""                   # code of what is asked now, "" if there is nothing to ask
 
-var _mods := []                      # this PC's, as in `_clean`
+var _mods := []                      # this PC's
+var _packed := "[]"                  # the same as the text for others
 var _lobby := 0
 var _now := 0.0
 var _next := 0.0
@@ -42,6 +43,8 @@ var _known := {}                     # code -> {round, people: {id: name}, mods:
 var _names := {}                     # id -> name of every mod that was ever in a question here
 var _mine := []                      # [{said: bool, code}], the newest last. See `_newest`
 var _chat := {}                      # on the asker: id -> the same for somebody in chat
+var _worked_out := {}                # what `rows` and the like found, until people or mods change
+var _last_look := []
 var _settling := false               # there is something to ask, once it is known who just came in
 var _filling_since := 0.0
 var _came := 0.0                     # when somebody last came in
@@ -64,6 +67,7 @@ func set_mods(list: Array) -> void:
 			continue
 		ids[mod.id] = true
 		_mods.append(mod)
+	_packed = pack(_mods)
 	_next = 0.0
 
 
@@ -126,7 +130,7 @@ func depends(m: Dictionary) -> bool:
 
 
 func somebody_without() -> bool:
-	return _people.keys().any(func(id): return _way(id) == "chat")
+	return _once("without", func(): return _people.keys().any(func(id): return _way(id) == "chat"))
 
 
 ## Whether an answer to that older question would still count now.
@@ -159,7 +163,7 @@ func news(code := "") -> Dictionary:
 	var then: Dictionary = _known[code]
 	for id in now.people:
 		if not then.people.has(id):
-			out.people.append(now.people[id])
+			out.people.append(_people[id].name if _people.has(id) else now.people[id])
 	for key in now.mods:
 		var list: Array = out.changed if now.mods[key] in then.mods.values() else out.mods
 		if not then.mods.has(key) and not _names[now.mods[key]] in list:
@@ -198,6 +202,10 @@ func last_answered() -> String:
 ## What others have that is needed on every PC, as far as anybody knows, and that isn't here with
 ## the same files. The lobby's owner comes first. Not what can't be on in this lobby anyway.
 func missing() -> Array:
+	return _once("missing", _find_missing)
+
+
+func _find_missing() -> Array:
 	var here := {}
 	for m in _mods:
 		here[m.id] = m.print
@@ -211,6 +219,10 @@ func missing() -> Array:
 
 ## For the pop-up: [{id, name, kind, asks, versions: [{version, who: [ids]}], here}], one for each mod.
 func rows() -> Array:
+	return _once("rows", _find_rows)
+
+
+func _find_rows() -> Array:
 	var out := {}
 	for id in _owner_first():
 		for m in _people[id].mods if _people[id].mods != null else []:
@@ -259,6 +271,10 @@ func chat_people() -> Array:
 
 ## All mods in the question, each once for each version.
 func all_mods() -> Array:
+	return _once("all", _find_all)
+
+
+func _find_all() -> Array:
 	var out := {}
 	for id in _owner_first():
 		for m in _people[id].mods if _people[id].mods != null else []:
@@ -285,8 +301,9 @@ func look() -> void:
 		_tell()
 		return
 	line.set_mark(HAS, RULES)
-	line.set_mark(MODS, pack(_mods))
+	line.set_mark(MODS, _packed)
 	_look_at_people()
+	_notice_changes()
 	_find_asker()
 	if _asker != line.me():
 		_chat = {}                   # whoever asks now hears the answers, also when somebody changes their mind
@@ -299,6 +316,8 @@ func _forget(lobby: int) -> void:
 	_lobby = lobby
 	question = ""
 	_people = {}
+	_worked_out = {}
+	_last_look = []
 	_asker = 0
 	_round = ""
 	_ran = false
@@ -327,7 +346,8 @@ func _look_at_people() -> void:
 		one.name = plain(p.name, 32)
 		if id == line.me():
 			one.has = true
-			one.mods = _mods if pack(_mods) != "!" else null
+			one.raw = _packed
+			one.mods = _mods if _packed != "!" else null
 			continue
 		var mark: String = line.mark_of(id, HAS)
 		one.has = mark == RULES
@@ -340,6 +360,23 @@ func _look_at_people() -> void:
 		if not there.has(id):
 			_people.erase(id)
 			_chat.erase(id)
+	for id in _people:
+		_people[id].way = _find_way(id)
+
+
+# With 20 people and their mods, working all of it out takes some milliseconds. That would be felt
+# in a match if it was done in every look.
+func _notice_changes() -> void:
+	var now := [line.owner(), _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw])]
+	if now != _last_look:
+		_last_look = now
+		_worked_out = {}
+
+
+func _once(what: String, find: Callable) -> Variant:
+	if not _worked_out.has(what):
+		_worked_out[what] = find.call()
+	return _worked_out[what]
 
 
 # One player writes in chat and names the round. Everybody finds the same one without a word.
@@ -383,9 +420,9 @@ func _find_question() -> void:
 			var who := _people.keys()
 			who.sort()
 			var ids := {}
-			for m in all_mods():
-				ids[_key(m)] = m.id
-				_names[m.id] = m.name if m.name != "" else m.id
+			for m in _once("keys", func(): return all_mods().map(func(m): return [_key(m), m.id, m.name if m.name != "" else m.id])):
+				ids[m[0]] = m[1]
+				_names[m[1]] = m[2]
 			var mods := ids.keys()
 			mods.sort()
 			question = JSON.stringify([_round, who.map(func(id): return str(id)), mods]).sha256_text().left(12)
@@ -479,7 +516,7 @@ func _write() -> void:
 
 
 func _tell() -> void:
-	var now := JSON.stringify([_lobby, question, _asker, line.phase() if _lobby != 0 else "", _settling, rows(), people()] if _lobby != 0 else [])
+	var now := JSON.stringify([_lobby, question, _asker, line.phase() if _lobby != 0 else "", _settling, _last_look, people()] if _lobby != 0 else [])
 	if now != _seen:
 		_seen = now
 		changed.emit()
@@ -492,6 +529,10 @@ func _tell() -> void:
 # --- Small things -------------------------------------------------------------------------------
 
 func _way(id: int) -> String:
+	return _people[id].way
+
+
+func _find_way(id: int) -> String:
 	var one: Dictionary = _people[id]
 	if one.has:
 		if one.mods != null:
