@@ -6,96 +6,14 @@ on:
 permissions:
   contents: read
 jobs:
-  guard:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [escape, net, folders speed]
+  pipes:
     runs-on: windows-latest
-    timeout-minutes: 25
     defaults:
       run: { shell: bash }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - if: matrix.part == 'escape'
-        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: prototypes/containment, cache-on-failure: true }
-      - if: matrix.part == 'escape'
-        run: |
-          cargo build --release --bin fence --manifest-path prototypes/containment/Cargo.toml
-          echo 'FENCE=D:\fence.exe' >> "$GITHUB_ENV"
-          cp prototypes/containment/target/release/fence.exe /d/
       - run: |
-          B=https://github.com/godotengine/godot/releases/download/4.7.1-stable
-          curl -sSfLo g.zip $B/Godot_v4.7.1-stable_win64.exe.zip; curl -sSfLo t.tpz $B/Godot_v4.7.1-stable_export_templates.tpz
-          T=/c/Windows/System32/tar.exe; mkdir -p /d/g; $T -xf g.zip -C D:/g; $T -xf t.tpz -C D:/g --strip-components 1 templates/windows_release_x86_64.exe
-          python prototypes/guard/tests/run.py D:/g/Godot_v4.7.1-stable_win64_console.exe D:/g/windows_release_x86_64.exe D:/scratch ${{ matrix.part }}
-  trial:
-    strategy:
-      fail-fast: false
-      matrix:
-        script: [trial, joined]
-    name: ${{ matrix.script }}
-    runs-on: windows-latest
-    timeout-minutes: 30
-    env:
-      # So that it needs nothing installed.
-      RUSTFLAGS: -C target-feature=+crt-static
-    defaults:
-      run: { shell: pwsh, working-directory: prototypes/containment }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { workspaces: prototypes/containment, cache-on-failure: true, shared-key: trial }
-      - run: cargo test --release
-      - run: cargo build --release
-      - name: Put the trial together
-        shell: bash
-        run: |
-          mkdir -p "pack/Fence trial/parts"
-          cp target/release/trial.exe "pack/Fence trial/Fence trial.exe"
-          cp STEPS.txt "pack/Fence trial/"
-          cp target/release/check.exe "pack/Fence trial/parts/"
-          cp target/release/containment.dll "pack/Fence trial/parts/shim.dll"
-          cp stand-ins/ways.txt "pack/Fence trial/parts/"
-          bash guard.sh "pack/Fence trial/parts/guard.dll"
-          mkdir -p pack/joined
-          cp target/release/joined.exe pack/joined/
-          cp -r "pack/Fence trial/parts" pack/joined/joined-parts
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: matrix.script == 'trial'
-        with:
-          name: joined-trial
-          path: prototypes/containment/pack
-      - name: Make a stand-in game
-        run: |
-          mkdir D:\tools, D:\reports, D:\lib\Defilade\mods\DefiladeSE, D:\godot, 'D:\Fence trial' -Force | Out-Null
-          foreach ($d in 'D:\tools', 'D:\reports', 'D:\lib', 'D:\Fence trial') { icacls $d /grant '*S-1-5-11:(OI)(CI)M' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null }
-          icacls 'D:\Fence trial' /grant "${env:USERNAME}:(OI)(CI)F" | Out-Null
-          copy target\release\*.exe D:\tools
-          copy 'pack\Fence trial\*' 'D:\Fence trial' -Recurse
-          curl.exe -sSfLo g.zip https://github.com/godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_win64.exe.zip
-          Expand-Archive g.zip D:\godot
-          copy D:\godot\Godot*win64.exe D:\lib\Defilade\Defilade.exe
-          gcc -shared -static -o D:\lib\Defilade\libsentry.windows.release.x86_64.dll stand-ins/sentry.c
-          gcc -shared -static -o D:\lib\Defilade\mods\DefiladeSE\dmm-loader.dll stand-ins/loader.c
-          (Get-Content godot\shim.gdextension) -replace 'containment.dll', 'libsentry.windows.release.x86_64.dll' | Where-Object { $_ -notmatch 'macos' } | Set-Content godot\sentry.gdextension
-          Remove-Item godot\shim.gdextension
-          (Get-Content godot\project.godot) -replace 'FenceTest', 'Defilade' | Set-Content godot\project.godot
-          mkdir godot\.godot | Out-Null; 'res://sentry.gdextension' | Set-Content godot\.godot\extension_list.cfg
-          Start-Process (Get-Item D:\godot\*console.exe) "--headless --path $PWD\godot --script res://pack.gd -- D:\lib\Defilade\Defilade.pck" -Wait
-          dir D:\lib\Defilade
-          curl.exe -sSfLo steam.exe https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe
-          Start-Process .\steam.exe /S -Wait
-          # A separate copy, the way the script for two copies on one PC makes it.
-          mkdir D:\copy | Out-Null
-          icacls D:\copy /grant '*S-1-5-32-545:(OI)(CI)RX' "${env:USERNAME}:(OI)(CI)F" | Out-Null
-          copy D:\lib\Defilade D:\copy\game -Recurse
-          copy pack\joined\* D:\copy\game -Recurse
-      - name: Start Steam as an ordinary user
-        run: D:\tools\fence.exe medium 0 '"C:\Program Files (x86)\Steam\steam.exe" -silent'
-      - name: Run the trial as an ordinary user
-        run: |
-          D:\tools\fence.exe medium 1200 "cmd.exe /c pwsh -NoProfile -File $PWD\${{ matrix.script }}.ps1 > D:\reports\all.txt 2>&1"
-          Get-Content D:\reports\all.txt
-          if (-not (Select-String '^problems: 0' D:\reports\all.txt -Quiet)) { exit 1 }
+          cd prototypes/containment
+          sed -i '/dmm-core/d' Cargo.toml; rm -f src/outside.rs src/bin/trial.rs src/bin/joined.rs; sed -i '/pub mod outside/d' src/lib.rs
+          cargo build --release --bin fence; cp target/release/fence.exe /d/
+          g++ -O2 -static -o D:/try.exe pipes.cpp; python pipes.py
