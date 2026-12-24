@@ -61,6 +61,7 @@ var _hold := 0.0
 var _by_key := false                 # a button was chosen with the keyboard, so Enter presses it
 var _by_hand := false                # opened with the small button
 var _put_off := ""                   # "Decide later" for this question
+var _shown := ""                     # the question that was on the screen last, or was answered
 var _fonts := {}
 var _is_open := false
 var _may := false
@@ -123,7 +124,7 @@ func look(may: bool, seconds: float) -> void:
 	if not _may:
 		_may = true
 		_update_chip()
-	if not is_open() and consent.asks_me() and consent.question != _put_off and not _is_busy():
+	if not is_open() and consent.asks_me() and not _is_put_off() and not consent.still_filling() and not _is_busy():
 		_open(false)
 	elif is_open() and not _by_hand and consent.question == "":
 		_shut()                      # nothing to ask any more
@@ -140,10 +141,8 @@ func update() -> void:
 	if not is_open():
 		return
 	if consent.question != _code:
-		if _code != "" and consent.question != "":
-			_news.text = "The players or mods have changed since you opened this."
-			_news.show()
 		_code = consent.question
+		_tell_news()
 		_hold = HOLD
 		_by_key = false
 	_fill()
@@ -153,7 +152,8 @@ func _open(by_hand: bool) -> void:
 	_by_key = false
 	_by_hand = by_hand
 	_code = consent.question
-	_news.hide()
+	_shown = consent.last_answered()
+	_tell_news()
 	_hold = HOLD
 	_is_open = true
 	_after = 0.0
@@ -188,6 +188,34 @@ func _shut() -> void:
 	_update_chip()
 
 
+# "Decide later" holds until there is another mod.
+func _is_put_off() -> bool:
+	if _put_off == "":
+		return false
+	var new: Dictionary = consent.news(_put_off)
+	return not new.is_empty() and new.mods.is_empty() and new.changed.is_empty()
+
+
+# Why it is asked again, or what has changed under the player's eyes.
+func _tell_news() -> void:
+	var text := PackedStringArray()
+	if consent.question != "":
+		var new: Dictionary = consent.news(_shown) if _shown != "" and (consent.mine() == null or consent.no_was_for_more()) else {}
+		if not new.is_empty():
+			if not new.mods.is_empty():
+				text.append("New: %s." % _some(new.mods))
+			if not new.changed.is_empty():
+				text.append("Changed: %s." % _some(new.changed))
+			if not new.gone.is_empty():
+				text.append("No longer on: %s." % _some(new.gone))
+			if consent.no_was_for_more():
+				text.append("Your no still counts, unless you agree now.")
+		if _shown == "":
+			_shown = consent.question
+	_news.text = " ".join(text)
+	_news.visible = not text.is_empty()
+
+
 # Writing, holding a mouse button, or in an open list or another menu: it waits until that is done.
 func _is_busy() -> bool:
 	var at := get_viewport().gui_get_focus_owner()
@@ -202,12 +230,13 @@ func _press(yes: bool) -> void:
 	if _hold > 0.0 or _code == "":
 		return
 	var code := _code
+	_put_off = ""
 	_shut()
 	answered.emit(yes, code)
 
 
 func _decide_later() -> void:
-	_put_off = consent.question
+	_put_off = consent.question if consent.question != "" else _shown
 	_shut()
 
 
@@ -269,6 +298,14 @@ func _input(event: InputEvent) -> void:
 
 # --- What it shows -------------------------------------------------------------------------------
 
+static func _some(names: Array) -> String:
+	if names.size() == 1:
+		return names[0]
+	if names.size() > 3:
+		return "%s and %d more" % [", ".join(names.slice(0, 3)), names.size() - 3]
+	return "%s and %s" % [", ".join(names.slice(0, -1)), names[-1]]
+
+
 func _update_chip() -> void:
 	var rows: Array = consent.rows()
 	var people: Array = consent.people()
@@ -280,10 +317,6 @@ func _update_chip() -> void:
 	var start := ". START now leaves them off" if consent.i_lead() else ""
 	if people.size() == 1:
 		text = "Your mods: %d. Whoever joins is asked" % rows.size() if rows.any(consent.depends) else "Your mods: %d" % rows.size()
-	elif consent.question == "" and rows.any(consent.depends):
-		var new_here := people.filter(func(p): return p.way == "unknown")
-		if not new_here.is_empty():
-			text = "Mods: %s just came in" % new_here[0].name + start
 	match consent.state():
 		"yes":
 			text = "Mods: everyone agreed"
@@ -320,7 +353,7 @@ func _fill() -> void:
 	if asks and blocked:
 		_about.text = "This can't be asked at the moment, so they stay off. Everyone can still play. The reason is below."
 	elif asks:
-		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play."
+		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer also holds for whoever joins later, as long as the mods stay the same."
 	elif people.size() == 1:
 		_about.text = "Nobody else is here yet. Whoever joins sees this list, and everyone is asked. If you want other mods, change them before anybody joins: after that, everyone is asked again."
 	else:

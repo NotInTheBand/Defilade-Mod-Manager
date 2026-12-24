@@ -182,13 +182,15 @@ func _answer() -> void:
 	for id in pcs:
 		var consent = pcs[id].consent
 		if consent.asks_me() and randi() % 8 > 0:
-			consent.answer(true, consent.question)
-			agreed.get_or_add(id, []).append_array(consent.all_mods().map(Consent._key))
+			# What it showed. By the time the answer counts, news may have come in.
+			var shown: Array = consent._known[consent.question].mods.keys()
+			if consent.answer(true, consent.question):
+				agreed.get_or_add(id, []).append_array(shown)
 		if consent.i_am_asker() and consent.question != "":
 			for p in consent.chat_people():
 				if consent.answer_of(p.id) == null:
 					consent.heard_in_chat(p.id, "yes", consent.question)
-					agreed.get_or_add(p.id, []).append_array(consent.all_mods().map(Consent._key))
+					agreed.get_or_add(p.id, []).append_array(consent._known[consent.question].mods.keys())
 
 func _match() -> void:
 	_run(2)                          # What changed in this moment, nobody knows yet.

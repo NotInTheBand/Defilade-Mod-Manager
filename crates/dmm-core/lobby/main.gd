@@ -421,7 +421,9 @@ func _in_lobby(now: int) -> void:
 		var others: Array = consent.others()
 		var verdict := {"said": "off", "why": "There is nothing to ask."}
 		if consent.state() != "none":
-			verdict = {"said": "wait", "why": "Somebody came in who wasn't asked." if _was_good else "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _mods, others)
+			verdict = {"said": "wait", "why": "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _mods, others)
+			if verdict["said"] == "wait" and _was_good:
+				verdict["why"] = "Somebody came in who hasn't answered."
 			if shape.ends_with("true"):
 				verdict = {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
 			if verdict["said"] == "good" and others.any(func(o): return o["number"] != _asking.line.host() and _asking.line.mark_of(o["number"], OUTCOME) == "bad"):
