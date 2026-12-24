@@ -602,7 +602,7 @@ To measure your own mod:
   the battle overwrites it. **[mods]** `api.is_solo_split_active()` tells whether it is in use, and the static `is_child`
   in `core/solo_split.gd` which copy you are in. In one short try with 400 soldiers the picture was
   smoother and the battle no faster. **[seen]** Both copies share DefiladeSE's settings and log.
-- **DefiladeSE 1.3.0 changes this.** What follows is read in its scripts and not tried in the game yet. **[mods]** Solo battles run in
+- **DefiladeSE 1.3.0 changes this.** What follows is read in its scripts, unless it says otherwise. **[mods]** Solo battles run in
   two processes if every mod that is on has `"battle_process": "works"` in its `mod.json`. One mod without that line keeps
   them in one, and a message names it. Players can also choose one or two themselves.
   - Add the line only after you have tried the mod in a battle both ways. Without it, nothing breaks.
@@ -612,6 +612,8 @@ To measure your own mod:
   - In one process, `api.in_battle` calls the same function right there. In an online game it does nothing and gives false.
   - Older versions don't have these functions, so ask `api.has_method("in_battle")` first.
   - The battle's copy writes its own log, `defiladese_battle.log`.
+  - Switching a mod off in the F9 menu doesn't reach a battle that is running in its own copy. **[seen]** Neither does
+    **Reload Mods**. Both count there from the next battle on.
 - **The window's units are copies.** They glide between the states the battle sends, up to 20 a second, so they lag slightly.
   Their minds are placeholders. **[code]**
 - Works in both: looks, panels, sounds, and rules you set the same way at every start. Doesn't work: changing the battle from a
