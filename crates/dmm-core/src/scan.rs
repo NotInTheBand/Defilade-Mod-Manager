@@ -237,12 +237,19 @@ pub struct DownloadedMod {
     pub id: String,
     pub version: String,
     pub path: PathBuf,
+    /// In seconds since 1970.
+    pub saved: f64,
 }
 
 /// Ids and versions of the mods in each archive that was looked into, by its date, size and path.
 /// Some take a second to open, and there can be many.
 type Known = HashMap<(SystemTime, u64, PathBuf), Vec<(String, String)>>;
 static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+
+fn seconds(time: SystemTime) -> f64 {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
 
 /// Looks in the downloads folder for mods that are wanted and not installed, or installed in
 /// another version. The version that is wanted counts before a newer one. This is asked every few
@@ -341,22 +348,20 @@ fn arrived_within(
                 known.insert(file.clone(), inside);
             }
             if !known[&file].is_empty() {
-                names.push((Some(file.1), file.2.clone(), known[&file].clone()));
+                names.push((Some(file.1), file.0, file.2.clone(), known[&file].clone()));
             }
         }
         no_mod = newest
             .filter(|file| known.get(file).is_some_and(Vec::is_empty))
             .map(|(saved, _, path)| NoMod {
                 name: crate::text::one_line(&name_of(&path), 80),
-                saved: saved
-                    .duration_since(SystemTime::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs()),
+                saved: seconds(saved) as u64,
             });
-        for (_, path) in folders {
+        for (saved, path) in folders {
             let inside = names_in_folder(&path);
-            names.push((None, path, inside));
+            names.push((None, saved, path, inside));
         }
-        for (size, path, inside) in names {
+        for (size, saved, path, inside) in names {
             for (id, version) in inside {
                 let Some(w) = missing.iter().find(|w| w.id == id) else {
                     continue;
@@ -376,6 +381,7 @@ fn arrived_within(
                     id,
                     version,
                     path: path.clone(),
+                    saved: seconds(saved),
                 };
                 match found.iter_mut().find(|f| f.id == file.id) {
                     Some(f) if right && !same(&f.version, &w.version) => *f = file,

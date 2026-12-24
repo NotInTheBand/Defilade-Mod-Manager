@@ -6,7 +6,7 @@
 // that paste made it. `unnamed` is how many mods should be on the list but aren't.
 const nothingToGet = () => ({ title: "", list: [], shown: [], opened: new Set(), note: "", preset: "", made: false, unnamed: 0,
   otherFiles: new Set(), // Ids of mods whose version is right and files aren't, if the game says so.
-  tried: new Set(), // Files that were added already.
+  tried: new Map(), // Paths of files that were added already, and when.
   misled: new Set(), // Ids of mods whose page gave another mod.
   closed: new Map(), // Page numbers to why Nexus Mods doesn't offer them any more.
   waiting: [], unfinished: 0, noMod: null, mark: "", // What was found in the downloads folder.
@@ -181,12 +181,14 @@ const waitingFor = (item) => {
   const mod = copyOf(item);
   if (isChosen(item)) return null;
   if (mod && (!isOther(item, mod) || (view.running && mod.enabled && !canSwap()))) return null;
-  const file = getting.waiting.find((f) => f.id === item.id && !getting.tried.has(f.path));
+  const file = getting.waiting.find((f) => f.id === item.id && !wasTried(f));
   // One wrong version for another would be no help.
   return file && !(mod && item.version && plainVersion(file.version) !== plainVersion(item.version)) ? file : null;
 };
+// A download of the same name that came later is another try.
+const wasTried = (file) => getting.tried.has(file.path) && !(file.saved > getting.tried.get(file.path) && file.saved <= Date.now() / 1000);
 // A newer download is what most people take first, and it wouldn't help.
-const unfitting = (item, mod) => getting.waiting.find((f) => f.id === item.id && !getting.tried.has(f.path) && item.version
+const unfitting = (item, mod) => getting.waiting.find((f) => f.id === item.id && !wasTried(f) && item.version
   && ![item.version, mod.version].some((v) => plainVersion(v) === plainVersion(f.version)));
 const waitingFiles = () => (canAddNow() ? [...new Set(getting.list.map(waitingFor).filter(Boolean).map((f) => f.path))] : []);
 
@@ -432,7 +434,7 @@ async function addToMissing(getPaths) {
   const added = (await addMods(getPaths, pickListed, (mod) => otherOn().some((i) => i.id === mod.id))) ?? [];
   for (const m of added) {
     getting.otherFiles.delete(m.id);
-    getting.tried.add(m.path);
+    getting.tried.set(m.path, Date.now() / 1000);
   }
   const extra = added.filter((m) => !getting.list.some((i) => i.id === m.id)).map((m) => m.name);
   // The link in a list can be wrong, and a page can have files of several mods.

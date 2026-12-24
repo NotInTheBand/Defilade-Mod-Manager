@@ -540,6 +540,19 @@ const tries = {
     await t.hidden("#missing-back");
     await t.picture("other-files");
   },
+  "a second download of the same name counts": async (t) => {
+    const winter = ["winter", "Winter Camouflage", "1.0.2", 6];
+    await t.set("otherFiles", ["winter"]);
+    await t.paste(listOf("Lobby of Ann", winter));
+    await t.use();
+    await t.arrive("winter@1.0.2");
+    await t.click("#missing-found");
+    await t.confirmReview("winter");
+    await t.has("#missing-list", "with other files", 8000);
+    await t.hidden("#missing-found");
+    await t.arrive("winter@1.0.2");
+    await t.has("#missing-found", "Add 1 download");
+  },
   "a page that is closed says so": async (t) => {
     await t.paste(listOf("Lobby of Ann", GONE, NOWHERE, ROADS));
     await t.use();
@@ -605,7 +618,7 @@ class Try {
   async hidden(what) { await this.page.waitForSelector(what, { state: "hidden", timeout: 3000 }); }
   set(name, value) { return this.page.evaluate(([name, value]) => { window[name] = value; }, [name, value]); }
   arrive(...files) {
-    return this.set("inDownloads", files.map((f) => ({ id: f.split("@")[0], version: f.split("@")[1], path: `${DOWNLOADS}${f}.zip` })));
+    return this.set("inDownloads", files.map((f) => ({ id: f.split("@")[0], version: f.split("@")[1], saved: Date.now() / 1000, path: `${DOWNLOADS}${f}.zip` })));
   }
   drop(...files) { return this.page.evaluate((paths) => dragFiles("drop", paths), files.map((f) => `${DOWNLOADS}${f}.zip`)); }
   // The window with what was found, if there is a choice to make.
