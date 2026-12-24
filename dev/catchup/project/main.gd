@@ -11,7 +11,13 @@ class Api:
 	func is_in_match() -> bool: return in_match
 	func is_online_mp() -> bool: return false
 
+class Me:
+	func me() -> int: return 1
+
 class Consent:
+	var line := Me.new()
+	var here := []
+	func rows() -> Array: return here.map(func(m): return {"id": m.id, "versions": [{"version": m.version, "who": [1]}]})
 	var lacking := []
 	var people := []
 	var told := 0
@@ -62,7 +68,7 @@ func _ready() -> void:
 	Lobby.i.members = {76561198000000001: {}, 76561198000000002: {}}
 	Lobby.i.seats.a2 = 76561198000000002
 	await _wait()
-	_check("the lobby is told with every digit", _got("here.json") == {"lobby": "109775241234567890", "owner": "76561198000000001", "match": false, "people": 2.0, "own": false, "with": "76561198000000001", "seat": "a2"})
+	_check("the lobby is told with every digit", _got("here.json") == {"lobby": "109775241234567890", "owner": "76561198000000001", "match": false, "people": 2.0, "own": false, "with": "76561198000000001", "seat": "a2", "other_files": []})
 	Lobby.i.owner_id = 76561198000000002
 	await _wait()
 	_check("whoever leads the lobby comes back through somebody else", _got("here.json").own and _got("here.json").with == "76561198000000001")
@@ -76,17 +82,55 @@ func _ready() -> void:
 	window._copy.pressed.emit()
 	_check("the clipboard has what the manager reads", DisplayServer.clipboard_get() == FileAccess.get_file_as_string(args[2]))
 	_check("and the player hears what is next", "Ctrl+V" in window._say.text)
+	_check("no Enter presses anything by itself", _press(KEY_ENTER) and window._copy.text == "COPY AGAIN")
+	asking.consent.here = [HOST[0]]
 	asking.consent.lacking = [HOST[2]]
 	asking.changed.emit()
-	_check("one has arrived", "loaded" in window._rows.get_child(0).text and not "loaded" in window._rows.get_child(1).text)
+	_check("one has arrived, and what is missing comes first", _states(window) == ["", "loaded"])
 	await _picture("copied")
+
+	# The host turns on another mod after the list was copied.
+	var more := {"id": "late", "name": "Late one", "version": "1", "page": 9}
+	asking.consent.people[1].mods = HOST + [more]
+	asking.consent.lacking = [HOST[2], more]
+	asking.changed.emit()
+	_check("a mod that comes later is shown, too", _states(window) == ["", "", "loaded"])
+	_check("and the list has to be copied again", "changed since" in window._say.text)
+	await _picture("changed")
+	window._copy.pressed.emit()
+	_check("then it is up to date", "Copied" in window._say.text and "Late one" in DisplayServer.clipboard_get())
+	asking.consent.here = [HOST[0], {"id": "plain", "version": "0.9"}, {"id": "late", "version": "V1"}]
+	asking.changed.emit()
+	_check("another version and other files are told apart", _states(window) == ["you have 0.9", "yours has other files", "loaded"])
+	await _picture("others")
+	await _wait()
+	_check("the manager hears of other files", _got("here.json").other_files == ["late"])
+	asking.consent.here = [HOST[0], HOST[2]]
 	asking.consent.lacking = []
 	asking.changed.emit()
-	_check("all have", "all of them" in window._say.text and not window._copy.visible)
-	window.close()
+	_check("all have, and one isn't needed any more", "all of them" in window._say.text and not window._copy.visible and _states(window) == ["loaded", "loaded", "not needed any more"])
+
+	# What is meant for this window never gets to the game's page.
+	var page := Button.new()
+	page.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var pressed := [0]
+	page.pressed.connect(func(): pressed[0] += 1)
+	add_child(page)
+	page.grab_focus()
+	await _click(Vector2(20, 20))
+	_check("a click beside it doesn't press the lobby's page", pressed[0] == 0)
+	_check("Escape closes only this window", _press(KEY_ESCAPE) and not window.is_open() and not _leaked)
+	await _click(Vector2(20, 20))
+	_check("nor does a second click or Escape", _press(KEY_ESCAPE) and not _leaked and pressed[0] == 0)
+	await _wait()
+	await _click(Vector2(20, 20))
+	_press(KEY_ESCAPE)
+	_check("after a moment the game has them back", _leaked and pressed[0] == 1)
+	page.queue_free()
 	_check("the pop-up comes back", not window.is_open() and not asking.is_aside)
 	asking.get_missing.emit([{"id": 5}])
 	_check("nothing to get, no window", not window.is_open())
+	await _wait()
 
 	var many := []
 	for i in 60:
@@ -117,13 +161,13 @@ func _ready() -> void:
 	_check("the manager hears why it didn't work", _got("came.json") == {"number": 1000.0, "problem": "No room left."})
 	_check("and so does the player", is_instance_valid(window._miss) and "No room left." in _texts(window._miss))
 	await _picture("missed")
-	_button(window._miss, "Close").pressed.emit()
+	_button(window._miss, "CLOSE").pressed.emit()
 	await _wait()
 	_check("closed is closed", not is_instance_valid(window._miss))
 	_put("back.json", {"number": 1001, "lobby": "109775241234567890", "seat": "a2"})
 	await _wait()
 	_check("a new try from the manager fails, too", _got("came.json").number == 1001.0 and is_instance_valid(window._miss))
-	_button(window._miss, "Try again").pressed.emit()
+	_button(window._miss, "TRY AGAIN").pressed.emit()
 	await _wait()
 	_check("another try asks the game", Lobby.i.asked.size() == 2 and not is_instance_valid(window._miss) and _got("came.json").problem == "")
 	Lobby.i._pending = 0
@@ -159,7 +203,7 @@ func _ready() -> void:
 	await _wait()
 	window._back_since -= 40000
 	await _wait()
-	_check("without Steam it says so", "no connection to Steam" in _got("came.json").problem and _button(window._miss, "Try again") == null)
+	_check("without Steam it says so", "no connection to Steam" in _got("came.json").problem and _button(window._miss, "TRY AGAIN") == null)
 	Lobby.i = kept
 	print("All good so far." if failed == 0 else "%d failed." % failed)
 	if failed > 0:
@@ -169,6 +213,32 @@ func _ready() -> void:
 	await get_tree().create_timer(5).timeout
 	print("FAILED  the game closes when the manager asks")
 	get_tree().quit(1)
+
+# What the game's page would hear.
+var _leaked := false
+func _unhandled_key_input(_event: InputEvent) -> void:
+	_leaked = true
+
+func _states(window) -> Array:
+	return window._rows.get_children().map(func(r): return r.get_child(1).text if r.get_child_count() > 1 else "")
+
+func _press(key: Key) -> bool:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = down
+		get_viewport().push_input(event)
+	return true
+
+func _click(at: Vector2) -> void:
+	for down in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.position = at
+		event.global_position = at
+		event.pressed = down
+		get_viewport().push_input(event)
+		await get_tree().process_frame
 
 func _exit_tree() -> void:
 	if _got("left.json") == {"number": 6.0, "problem": ""}:
