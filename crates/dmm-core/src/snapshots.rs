@@ -285,9 +285,13 @@ fn save_folder(root: &Path, info: &Info) -> Option<PathBuf> {
     let path = Path::new(&info.folder);
     let mut parts = path.components();
     let inside = parts.all(|p| matches!(p, Component::Normal(_))) && !info.folder.contains(':');
+    if !inside || info.folder.is_empty() {
+        return None;
+    }
+    // Also not through a link on the way there.
+    let real = root.canonicalize().ok()?.join(path);
     let dir = root.join(path);
-    (inside && !info.folder.is_empty() && fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()))
-        .then_some(dir)
+    (real.is_dir() && dir.canonicalize().is_ok_and(|d| d == real)).then_some(dir)
 }
 
 /// The game wrote it, so a mod's version can have control characters in it.
@@ -486,5 +490,19 @@ mod tests {
         snapshot(&g, "0b", json!({"name": "B", "folder": "game/0a"}));
         delete(&g, "0b").unwrap();
         assert!(keep.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_between_leads_nowhere_else_either() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        let mine = t.path().join("home/0b");
+        fs::create_dir_all(&mine).unwrap();
+        snapshot(&g, "0b", json!({"name": "B", "folder": "link/0b"}));
+        std::os::unix::fs::symlink(t.path().join("home"), folder(&g).unwrap().join("link"))
+            .unwrap();
+        assert!(delete(&g, "0b").is_err());
+        assert!(mine.exists());
     }
 }
