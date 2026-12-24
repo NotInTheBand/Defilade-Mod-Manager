@@ -425,7 +425,7 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool, more: Array) -> v
 	for row in rows:
 		if row.asks == 0:
 			anyway.append(row)
-		elif row.asks == 3 and row.kind != "never":
+		elif row.asks == 3 and not row.kind in ["never", "reload"]:
 			alone.append(row)
 		elif consent.lacks(row):
 			late.append(row)
