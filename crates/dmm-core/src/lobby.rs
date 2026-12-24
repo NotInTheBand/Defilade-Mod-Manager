@@ -174,8 +174,8 @@ fn list(game: &Game, before: Option<&Map<String, Value>>) -> Map<String, Value> 
     };
     let mut known = Map::new();
     for (m, record) in all.iter().filter(|(m, _)| counts(m) && runs(m)) {
-        let last = before.get(&m.id).or_else(|| earlier.get(&m.id));
-        known.extend(entry(game, m, record, last));
+        let (now, then) = (before.get(&m.id), earlier.get(&m.id));
+        known.extend(entry(game, m, record, now, then));
     }
     let same = known
         .iter()
@@ -229,7 +229,7 @@ pub fn look(game: &Game, key: &Key) -> Option<(String, Value)> {
     folder(game).filter(|d| is_ours(d))?;
     let m = mods::list(game).into_iter().find(|m| Key::of(m) == *key)?;
     let record = online::look(&mods::path_of(game, &m));
-    entry(game, &m, &record, earlier(game).get(&m.id))
+    entry(game, &m, &record, None, earlier(game).get(&m.id))
 }
 
 /// Adds a mod that was loaded into the running game. Everybody has to agree again then. Does
@@ -317,11 +317,19 @@ fn write_list(dir: &Path, mods: Map<String, Value>) -> Result<()> {
 
 /// What the helper needs to know about a mod. Those that never ask are in the list too, because
 /// players should see everything that runs in a match, and not only what waits for their answer.
-fn entry(game: &Game, m: &Mod, record: &Record, before: Option<&Value>) -> Option<(String, Value)> {
+/// `before` is what this game's list says, `earlier` what one before it said.
+fn entry(
+    game: &Game,
+    m: &Mod,
+    record: &Record,
+    before: Option<&Value>,
+    earlier: Option<&Value>,
+) -> Option<(String, Value)> {
     let dir = mods::path_of(game, m);
     let manifest = read_json(&dir.join("mod.json")).ok()?;
     // A mod that writes scripts of its own while it runs is still the same mod.
-    if let Some(b) = before.filter(|b| b["was"] == was(&dir) && is_still(&dir, b)) {
+    let same = |b: &&Value| b["was"] == was(&dir) && is_still(&dir, b);
+    if let Some(b) = before.filter(same) {
         let mut about = b.clone();
         about["page"] = json!(m.source.as_ref().map_or(0, |s| s.mod_id));
         return Some((m.id.clone(), about));
@@ -361,6 +369,12 @@ fn entry(game: &Game, m: &Mod, record: &Record, before: Option<&Value>) -> Optio
     if !parts.is_empty() {
         about["asks"] = json!(0);
         about["parts"] = Value::Object(parts);
+    }
+    // Only which files it came with. A newer version of the app may know the rest better.
+    if let Some(e) = earlier.filter(same).filter(|e| e["print"].is_string()) {
+        for what in ["print", "files", "scripts"] {
+            about[what] = e[what].clone();
+        }
     }
     Some((m.id.clone(), about))
 }
@@ -654,6 +668,14 @@ mod tests {
         let script = g.mod_roots[0].with_file_name("mods_disabled/late/main.gd");
         fs::write(script, format!("{ASKS}# newer\n")).unwrap();
         assert_ne!(look(&g, &key()).unwrap().1["print"], first);
+
+        // Mods can write to that file.
+        let file = extender::folder(&g).unwrap().join(EARLIER);
+        for bad in ["{", "[]", r#"{"mods": {"late": 5}}"#] {
+            fs::write(&file, bad).unwrap();
+            prepare(&g).unwrap();
+            assert!(look(&g, &key()).unwrap().1["print"].is_string());
+        }
     }
 
     /// Such as one from the manager in the game's folder and an older one by hand in the user's.
