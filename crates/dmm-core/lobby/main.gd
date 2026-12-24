@@ -125,7 +125,8 @@ func _mod_init(api) -> void:
 	_se.set_meta(KEEP, true)
 	_agree = config.get("agree") == true
 	_listed = config["mods"]
-	_mods = _running()
+	# DefiladeSE loads the others after us. The first look at the list tells which of them run.
+	_mods = _listed
 	_list_time = FileAccess.get_modified_time(_api.resolve_path(CONFIG))
 	_broken = _missing()
 	if _broken == "" and not _redirect():
@@ -366,14 +367,13 @@ func _take_list(mods: Dictionary) -> void:
 	_forget()
 	_settle("off", "")
 
-# Without those that were switched off under F9 or couldn't start. While DefiladeSE is still loading,
-# a mod that comes after us counts as running.
+# Without those that were switched off under F9, were taken out, or couldn't start.
 func _running() -> Dictionary:
 	var out := {}
 	var loaded = _se.get("mods")
 	for id in _listed:
 		var record = loaded.get(id) if loaded is Dictionary else null
-		if not record is Dictionary or not record.get("status") in ["error", "disabled"]:
+		if record is Dictionary and record.get("status") == "loaded":
 			out[id] = _listed[id]
 	return out
 
