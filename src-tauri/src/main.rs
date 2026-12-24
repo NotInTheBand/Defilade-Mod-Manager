@@ -1514,12 +1514,16 @@ fn open_mod_page(app: AppHandle, key: Key, files: bool) -> Result<()> {
 }
 
 /// Searches Defilade's mods on Nexus Mods for a mod that another one needs.
+/// Whoever has no browser set up gets the address at least.
+fn open_in_browser(app: &AppHandle, url: &str) -> Result<()> {
+    let opened = app.opener().open_url(url, None::<&str>);
+    opened.map_err(|_| format!("No browser opened. Go to this address yourself: {url}"))
+}
+
 #[tauri::command(async)]
 fn find_on_nexus(app: AppHandle, name: String) -> Result<()> {
     let url = search_page(&name)?;
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| e.to_string())
+    open_in_browser(&app, &url)
 }
 
 /// The name comes from a mod, so it can hold anything. Often it is only an id, such as
@@ -1666,9 +1670,7 @@ fn open_need_page(app: AppHandle, page: u32, files: Option<bool>) -> Result<()> 
         Some(true) => nexus::files(page),
         _ => nexus::page(page),
     };
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| e.to_string())
+    open_in_browser(&app, &url)
 }
 
 /// Ends the running game at once. Not under the lock, because it can take a few seconds and
@@ -1843,9 +1845,7 @@ fn open_page(app: AppHandle, page: Page) -> Result<()> {
         Page::Nexus => manager::NEXUS_PAGE,
         Page::GitHub => manager::GITHUB_PAGE,
     };
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| e.to_string())
+    open_in_browser(&app, url)
 }
 
 /// Keeps the window on the app's own page. A link dropped on it would otherwise open there on

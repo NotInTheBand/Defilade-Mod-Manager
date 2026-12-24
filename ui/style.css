@@ -235,6 +235,7 @@ dialog p { white-space: pre-line; }
 #paste form > #paste-found { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 #missing-about, #missing-note { font-size: 13px; }
 #missing-about { white-space: pre-line; }
+#missing-note { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 #missing-note { margin-top: 10px; }
 #missing-note:empty { display: none; }
 /* With much to say and a small window, the list gives way, and the buttons stay in sight. */
