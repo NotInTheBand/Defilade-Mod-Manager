@@ -2,8 +2,11 @@
 // Add ?state=nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, noextender, running, livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
-// lobby (running, in a lobby), lobbylater (the same, with the window opened later),
-// marks (a development build with single player mods), nocopy (Play can't copy the saves), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
+// nocopy (Play can't copy the saves),
+// lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
+// lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
+// lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
+// marks (a development build with single player mods), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state");
@@ -55,6 +58,7 @@ const notInstalled = () => {
   }
   return list;
 };
+const freeName = (name) => { let n = 1; while (presets.some((p) => p.name === (n > 1 ? `${name} (${n})` : name))) n++; return n > 1 ? `${name} (${n})` : name; };
 const listItems = (text) => {
   const items = [...text.matchAll(/^\d+\. (.+?) \| (.+?) \| (.+?) \| (?:.*?(\d+)|no link)$/gm)].map(([, name, version, id, page]) => ({ id, name, version, mod_id: page ? Number(page) : null }));
   if (!items.length) throw "There is no mod list in that text.";
@@ -72,12 +76,13 @@ const find = ({ key }) => {
   if (!m) throw `"${key.entry}" is no longer there`;
   return m;
 };
-let running = ["running", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater"].includes(state);
+if (state === "lobbyafter") preset = presets[2];
+let running = ["running", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck"].includes(state);
 // In a lobby of a running game. In "lobbylater" the window was closed since Play.
 let inLobby = running && state.startsWith("lobby");
-let leftLobby = false;
+let wayBack = { lobbyleft: { step: "left", preset: "Realism" }, lobbylacks: { step: "left", preset: "With friends" }, lobbyagain: { step: "again", preset: "Gone list" }, lobbyafter: { step: "after", preset: "With friends" } }[state] ?? null;
 // What also works beside a running game.
-const canAdd = () => !running || ["running", "clashrunning", "lobby"].includes(state);
+const canAdd = () => !running || ["running", "clashrunning", "lobby", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck"].includes(state);
 // Pages of mods, as pages.rs works them out.
 const withChanged = (s) => ({ ...s, changed: s.default != null && s.value !== s.default });
 const keyFrom = ({ root, entry, active_folder }) => ({ root, entry, active_folder });
@@ -295,6 +300,15 @@ const commands = {
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: changeBeside(({ paths }) => {
     const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "lookalike" ? [lookalike] : id === "smoke" || (id === "input_helper" && state === "risky") ? [online, deletes] : [], changes: null, trusted: false });
+    // `<id>@<version>.zip`, for tries that need a certain one.
+    const exact = paths.map((path) => [path, ...(path.match(/([^\\]+)@(.+)\.zip$/) ?? [])]).filter((m) => m[1]);
+    if (exact.length) return { failed: [], other: [], mods: exact.map(([path, , id, version]) => {
+      const now = mods.find((m) => m.id === id);
+      const copies = exact.filter((e) => e[2] === id);
+      const best = copies.reduce((a, b) => (b[3] > a[3] ? b : a));
+      const is = !now ? "new" : now.version === version ? "same" : now.version < version ? "newer" : "older";
+      return { ...found(path.split("\\").pop(), id, listed[id]?.name ?? id, version, is, now?.version ?? null, copies.length > 1, best[0] === path && !["same", "older"].includes(is)), path };
+    }) };
     if (paths[0].endsWith(".zip")) return { mods: [found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0")], failed: [], other: [] };
     // In the window with mods to download, dropped files are what it waits for.
     if (paths[0].endsWith(".7z")) return { mods: paths.map((p) => p.split("\\").pop()).map((file) => { const id = file.split(".")[0]; return found(file, id, listed[id].name, listed[id].version); }), failed: [], other: [] };
@@ -319,6 +333,14 @@ const commands = {
   install_mods: changeBeside(({ items }) => {
     const ids = items.flatMap((i) => i.ids);
     if (ids.includes("DefiladeSE")) { none = false; return ["DefiladeSE"]; }
+    for (const { path, ids: [id] } of items) {
+      const [, , version] = path.match(/([^\\]+)@(.+)\.zip$/) ?? [];
+      const now = mods.find((m) => m.id === id);
+      if (!version) continue;
+      if (now && running && now.active_folder) throw `Close Defilade to update "${now.name}". The game may be using it.`;
+      if (now) now.version = version;
+      else mods.push(mod(id, listed[id]?.name ?? id, version, "Osprey9", "", [], { active_folder: false }));
+    }
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
@@ -485,7 +507,7 @@ const commands = {
     return { text, too_long: state === "many", no_link: on.filter((m) => !m.source).map((m) => m.name), left_out: [] };
   },
   read_list: ({ text }) => ({
-    name: "Realism (2)", lost: 0, mods: listItems(text).map((i) => {
+    name: freeName(text.match(/mod list "(.*?)"/)?.[1] ?? "Shared list"), lost: 0, mods: listItems(text).map((i) => {
       const m = mods.find((x) => x.id === i.id);
       return { ...i, name: m?.name ?? i.name, installed: Boolean(m), have: m && m.version !== i.version ? m.version : null };
     }),
@@ -496,15 +518,45 @@ const commands = {
     presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
     commands.preset_switch({ name });
   }),
-  preset_keep_list: ({ text, name }) => {
+  preset_keep_list: ({ text, name, instead }) => {
     const items = listItems(text);
     for (const i of items) listed[i.id] = i;
+    const same = presets.find((p) => p.on.join() === items.map((i) => i.id).join() && p !== preset);
+    if (same) return { name: same.name, made: false };
+    presets = presets.filter((p) => p === preset || p.name !== instead);
+    if (presets.some((p) => p.name === name)) throw `There is already a preset called ${name}`;
     presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
-    return name;
+    return { name, made: true };
   },
-  lobby_here: () => ({ open: running && inLobby, left: !running && leftLobby }),
-  lobby_leave: () => { running = inLobby = false; leftLobby = true; },
-  lobby_return: ({ preset }) => { commands.preset_switch({ name: preset }); running = inLobby = true; leftLobby = false; },
+  closed_pages: ({ pages }) => { if (!checkUpdates) return {}; return pages.includes(66) ? { 66: "staff" } : {}; },
+  listed_downloads: ({ wanted, seen }) => {
+    if (!canAdd()) throw "Close Defilade first.";
+    const files = window.inDownloads.filter((f) => wanted.some((w) => w.id === f.id));
+    const mark = JSON.stringify([files, wanted, mods.map((m) => m.version)]);
+    return { mark, files: mark === seen ? null : files, unfinished: window.unfinished };
+  },
+  lobby_here: () => ({ running, other_files: running ? window.otherFiles : [], open: running && inLobby, alone: state === "lobbyalone", own: ["lobbyhost", "lobbyalone"].includes(state), back: wayBack && {
+    why: "", was: "Everyday", open: state !== "lobbyalone", own: state === "lobbyhost", updated: false, ...wayBack,
+    mods: presets.find((p) => p.name === wayBack.preset)?.on.map((id) => ({ id, name: mods.find((m) => m.id === id)?.name ?? listed[id]?.name ?? id, version: listed[id]?.version ?? "", mod_id: listed[id]?.mod_id ?? null })) ?? null } }),
+  lobby_leave: ({ preset }) => {
+    if (state === "lobbystuck") { wayBack = { step: "closing", preset }; setTimeout(() => { running = inLobby = false; wayBack.step = "left"; }, 5000); throw "Defilade is still closing. If it doesn't, press Stop game. You can go back to the lobby afterwards."; }
+    running = inLobby = false;
+    wayBack = { step: "left", preset };
+  },
+  // The first try fails in "lobbyfull", and Steam sleeps in "lobbyslow".
+  lobby_return: () => {
+    if (!running && presets.some((p) => p.name === wayBack.preset)) commands.preset_switch({ name: wayBack.preset });
+    const tried = wayBack.tried;
+    wayBack = { ...wayBack, tried: true, step: "coming" };
+    const then = (step, ms) => setTimeout(() => {
+      Object.assign(wayBack, { step, why: step === "missed" ? "That lobby is full." : "" });
+      if (step !== "slow") running = true;
+      inLobby = step === "arrived";
+    }, ms);
+    if (!tried && state === "lobbyslow") return void then("slow", 2000);
+    then(!tried && state === "lobbyfull" ? "missed" : "arrived", 2000);
+  },
+  lobby_forget: () => { wayBack = null; },
   preset_forget: ({ id }) => { preset.on = preset.on.filter((x) => x !== id); preset.order = preset.order.filter((x) => x !== id); },
   open_gone_page: () => {},
   preset_rename: ({ from, to }) => { presets.find((p) => p.name === from).name = to; },
@@ -528,6 +580,8 @@ commands.restore_saves = change(({ id, parts }) => {
   return id === "1-play" && parts.includes("battles") ? ["saved_games/game/0123456789abcdef/g1.dsav"] : [];
 });
 window.calls = [];
+// What a try can put into the downloads folder, and what the lobby says about files.
+Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], closeGame: () => { running = inLobby = false; } });
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
 let progress;

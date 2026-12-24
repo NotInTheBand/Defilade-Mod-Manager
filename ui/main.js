@@ -290,7 +290,7 @@ async function switchPreset(name) {
     save = name !== current.name && answer !== "other";
   }
   closeMenus();
-  run(async () => {
+  await run(async () => {
     if (save) await invoke("preset_save");
     await invoke("preset_switch", { name });
   });
@@ -432,8 +432,9 @@ async function putBackMod(mod) {
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const occupied = () => document.body.inert || Boolean(document.querySelector("dialog[open]"));
 
-// Looks at what was chosen first. A single mod with nothing to flag goes straight in.
-async function addMods(getPaths) {
+// Looks at what was chosen first, and returns what was added. A single mod with nothing to flag goes straight in.
+// `prefer` can change which of the mods found are ticked.
+async function addMods(getPaths, prefer = () => {}) {
   closeMenus();
   let found;
   await run(async () => {
@@ -445,8 +446,9 @@ async function addMods(getPaths) {
   if (!found) return;
   const { mods, failed, other } = found;
   if (!mods.length) return say(nothingFound(failed, other), true);
+  prefer(mods);
   const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && isPlain(mods[0]);
-  await install(simple ? mods : await review(found));
+  return install(simple ? mods : await review(found));
 }
 
 // Nothing about it needs a decision.
@@ -462,15 +464,16 @@ async function install(picks) {
     items.get(path).accepted[id] = findings.map((f) => f.kind);
   }
   const before = new Set(view.mods.map(placeOf));
+  let done = [];
   await run(() => {
     say(`Adding ${count(picks.length, "mod")}…`);
     return invoke("install_mods", { items: [...items.values()] });
-  }, (names) => [`Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`, picks.length === 1 && changesOf(picks[0])].filter(Boolean).join(". "));
+  }, (names) => (done = picks) && [`Added ${names.length > 5 ? count(names.length, "mod") : names.join(", ")}`, picks.length === 1 && changesOf(picks[0])].filter(Boolean).join(". "));
   // New mods start off. Selecting them makes turning them on one click.
   const added = view.mods.filter((m) => !m.problem && !m.enabled && !before.has(placeOf(m)));
   if (picks.some((p) => p.id === "DefiladeSE") && !$("message").classList.contains("error"))
     say(`${$("message-text").textContent}. It loads your mods, so it isn't in the list with them. Its version and switches are under Options.`);
-  if (!added.length) return;
+  if (!added.length) return done;
   if (view.running) {
     // Load now is in a mod's details.
     if (!$("message").classList.contains("error"))
@@ -478,13 +481,15 @@ async function install(picks) {
     if (added.length === 1) {
       $("filter").value = "";
       picked = keyOf(added[0]);
-      return draw();
+      draw();
+      return done;
     }
   } else if (!$("message").classList.contains("error"))
     say(`${$("message-text").textContent}. ${picks.length === 1 ? "It is" : added.length === 1 ? `${added[0].name} is` : "New mods are"} off until you turn ${added.length === 1 ? "it" : "them"} on.`);
   $("filter").value = "";
   choose(added.map(placeOf));
   document.querySelector("tr.chosen")?.scrollIntoView({ block: "nearest" });
+  return done;
 }
 
 const agoOf = (seconds) => {
@@ -1593,7 +1598,9 @@ async function readList() {
   const current = view.presets.list.find((p) => p.current);
   const notes = [];
   if (list.lost) notes.push(note(`${count(list.lost, "mod")} from this list ${list.lost === 1 ? "is" : "are"} missing in the text. Try copying the whole message again.`));
-  $("paste-name").value = list.name;
+  // The next list of the same lobby takes the place of the one before.
+  const again = replaces() && list.name.startsWith(getting.preset);
+  $("paste-name").value = again ? getting.preset : list.name;
   if (view.running) {
     $("paste-use").textContent = missing.length ? "Get these mods" : "Continue";
     notes.push(note("Defilade is running, so nothing is switched yet. The list is kept as a preset, and next you see what you can load into the game."));
@@ -1621,8 +1628,12 @@ async function readList() {
   $("paste-notes").replaceChildren(...notes);
 }
 
+// The preset that a list pasted earlier in this game was kept as, if it was only made for that.
+const replaces = () => (view.running && getting.made ? getting.preset : null);
+
 function pasteList(text = "") {
   closeMenus();
+  if ($("paste").open) $("paste").close();
   $("paste-form").reset();
   $("paste-text").value = text;
   readList();
@@ -1634,31 +1645,48 @@ $("copy-list").onclick = shareList;
 $("share-copy").onclick = copyList;
 $("share-close").onclick = () => $("share").close();
 $("paste-list").onclick = () => pasteList();
-// Pasting a list anywhere in the window does the same.
+// Pasting a list anywhere in the window does the same, also into the filter by mistake, and into the
+// window with the mods of an earlier list.
 document.addEventListener("paste", (e) => {
-  if (occupied() || e.target.closest?.("input, textarea")) return;
   const text = e.clipboardData?.getData("text/plain") ?? "";
-  if (!text.includes("Defilade mod list")) return;
+  const field = e.target.closest?.("input, textarea");
+  const open = [...document.querySelectorAll("dialog[open]")].map((d) => d.id);
+  if (field?.id === "paste-text" || document.body.inert || open.some((id) => !["missing", "paste"].includes(id))) return;
+  const tell = (what) => {
+    if (!open.includes("missing")) return say(what, true);
+    getting.note = what;
+    keepFocus(drawMissing);
+  };
+  if (!text.includes("Defilade mod list")) {
+    if (field || open.includes("paste")) return;
+    if (e.clipboardData?.files.length) tell("To add a mod, drag its file onto this window.");
+    else if (text.trim()) tell("What you copied isn't a mod list. Copy the list again, then come straight back and paste it.");
+    return;
+  }
   e.preventDefault();
-  if (!view.presets) return;
-  if (view.running && !view.live) return say("Close Defilade to make a preset from that list.", true);
+  if (!view.presets) return tell(view.problem ?? "Choose Defilade's folder first, then paste the list again.");
+  if (view.running && !view.live) return tell("Defilade was started without mods. Close it to use that list.");
   pasteList(text);
 });
 $("paste-close").onclick = () => $("paste").close();
 $("paste-text").oninput = readList;
 $("paste-form").onsubmit = async (e) => {
   e.preventDefault();
+  if ($("paste-use").disabled) return;
+  $("paste-use").disabled = true; // Until this is done, so that a double click makes one preset.
   const text = $("paste-text").value;
-  let name = $("paste-name").value.trim();
+  const name = $("paste-name").value.trim();
   const later = view.running;
   let list;
+  let kept;
   try {
     list = await invoke("read_list", { text });
-    if (later) name = await invoke("preset_keep_list", { text, name });
+    if (later) kept = await invoke("preset_keep_list", { text, name, instead: replaces() });
     else await invoke("preset_add_list", { text, name });
   } catch (error) {
     $("paste-problem").textContent = String(error);
     $("paste-problem").hidden = false;
+    $("paste-use").disabled = false;
     // Some mods can have been switched before it went wrong.
     refresh().catch((e) => say(String(e), true));
     return;
@@ -1666,11 +1694,12 @@ $("paste-form").onsubmit = async (e) => {
   $("paste").close();
   if (later) {
     await run(async () => {});
-    return getForGame(name, list.mods);
+    return getForGame(kept, list.mods);
   }
   picked = null;
   await run(async () => {}, () => `Made the preset ${name}`);
   if (gone().length) getForPreset();
+  else if ($("missing").open) $("missing").close();
 };
 
 // ---- What's new ----
@@ -1872,6 +1901,7 @@ async function refresh() {
   }
   draw();
   if ($("missing").open) keepFocus(drawMissing);
+  else drawResume();
   if (openTab === "scenarios") readScenes();
   if (openTab === "pages") loadPages();
   checkFiles();
@@ -1992,7 +2022,8 @@ $("stop").onclick = async () => {
 window.addEventListener("DOMContentLoaded", () => run(async () => {}).then(showOutcome));
 // Show what changed on disk while the window was in the background.
 function refreshQuietly() {
-  const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null || document.querySelector("dialog[open]");
+  // The window with mods to get shows what the game has, so it has to keep up.
+  const busy = document.body.inert || document.body.classList.contains("dragging") || renaming !== null || document.querySelector("dialog[open]:not(#missing)");
   if (!busy) refresh().catch((e) => say(String(e), true));
 }
 window.addEventListener("focus", refreshQuietly);
