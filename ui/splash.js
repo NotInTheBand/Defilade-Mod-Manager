@@ -90,11 +90,14 @@ function modsText(mods) {
   return mods.preset ? `${mods.preset} preset, ${on}` : on;
 }
 
-function draw({ seconds, mods, failed, lasted, report }) {
+function draw({ seconds, mods, updating, failed, lasted, report }) {
   const long = seconds >= 45;
   if (failed) {
     say("title", "Defilade didn't open");
-    say("line", lasted === null ? "Steam hasn't started it. It may be asking you something." : `It closed again after ${clock(lasted)}.`);
+    say("line", lasted === null ? "Steam hasn't started it. It may be asking you something. You can press Play again." : `It closed again after ${clock(lasted)}.`);
+  } else if (updating) {
+    say("title", "Waiting for Steam");
+    say("line", "It updates Defilade first.");
   } else {
     say("title", long ? "Still starting Defilade" : "Starting Defilade");
     say("line", long ? "This can take a minute or two." : modsText(mods));

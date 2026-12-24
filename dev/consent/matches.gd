@@ -31,7 +31,7 @@ class Line:                          # what lobby_line.gd is for one PC
 			if past[n][0] <= Clock.now - lag and past[n][1].people.has(id):
 				return past[n][1]
 		return steam                 # Whoever comes in gets everything at once.
-	func lobby() -> int: return steam.lobby if steam.people.has(id) else 0
+	func lobby() -> int: return steam.lobby if steam.people.has(id) or steam.get("blip") == id else 0
 	func number() -> int: return lobby()
 	func me() -> int: return id
 	func owner() -> int: return _then().owner
@@ -75,6 +75,11 @@ class Api:
 class Loader extends Node:           # what DefiladeSE is
 	var online := false
 	func is_online_mp() -> bool: return online
+
+class Connection extends MultiplayerPeerExtension:
+	var number := generate_unique_id()
+	func _get_unique_id() -> int: return number
+	func _get_connection_status() -> ConnectionStatus: return CONNECTION_CONNECTED
 
 class Game:                          # one running program: a window or a battle
 	var role := 0
@@ -363,6 +368,7 @@ func join(id: int) -> void:
 	battle_of(runner()).session.clients[id] = {}
 	if pcs.has(id):
 		pcs[id].window.role = 2
+		pcs[id].window.session._peer = Connection.new() # with a number of its own, as in Godot
 
 func everybody_joins() -> void:
 	for id in steam.people:
@@ -713,6 +719,8 @@ var in_match := false
 var quiet := 0.0                     # seconds since anything happened
 var began := {}                      # the mods that ran first in this match
 var first_on := INF
+var ended_at := -INF
+var at_start := []               # mods that everybody had at START, or that only the host needs
 var not_agreed := 0.0                # how long somebody's yes has been missing
 var too_long := false
 var doubt := false
@@ -798,6 +806,71 @@ func test_forgotten_files() -> void:
 	clock_change = 0.0
 
 # Windows sets the clock right by itself, also in the middle of a battle.
+# Somebody's window hangs from before the end of a match until after the next START.
+func test_a_window_misses_the_lobby_between_two_matches() -> void:
+	for next in [1, 2]:
+		start({1: [mod("maps")], 2: [mod("maps")], 3: [mod("maps")]})
+		all_agree()
+		match_of()
+		ok("mods are on in the first match", on("maps", 3))
+		come(4, [mod("maps")])
+		run(25)
+		ok("somebody came in, and nobody waits for them for ever", not on("maps", 3) and pcs[3].window.main._state == "bad")
+		frozen[3] = Clock.now + 18.0
+		over()
+		pcs[4].consent.answer(true, pcs[4].consent.question)
+		run(3)
+		match_of(next)
+		run(16)
+		ok("the next one, on the PC of player %d, has its own answer, also at somebody who missed the lobby" % next, [1, 2, 3, 4].all(func(id): return on("maps", id)) and on_in_battle("maps"))
+		over()
+
+# Steam loses somebody for a moment. The others see them leave and come back, the game goes on.
+func test_somebody_leaves_and_the_host_is_late() -> void:
+	start({1: [mod("maps"), mod("odd")], 2: [mod("maps"), mod("odd")], 4: [mod("maps")]})
+	all_agree()
+	match_of()
+	go(4)
+	run(5)
+	ok("what one player lacked stays off when they leave", on("maps", 2) and not on("odd", 1) and not on("odd", 2))
+	come(3, [mod("maps"), mod("odd")])
+	run(1)
+	join(3)
+	run(2)
+	pcs[3].consent.answer(true, pcs[3].consent.question)
+	run(3)
+	come(4, [mod("maps")])
+	run(3)
+	ok("the host names it, also while it isn't possible", "odd" in steam.data[1].dmm_match)
+	over()
+
+func test_steam_loses_somebody_for_a_moment() -> void:
+	for who in [3, 2, 1]:
+		for seconds in [1.0, 6.0, 15.0]:
+			for playing in [true, false]:
+				start({1: [mod("maps")], 2: [mod("maps")], 3: [mod("maps")]})
+				all_agree()
+				if playing:
+					match_of(2)
+					ok("mods are on", on("maps", 3))
+				_blip(who, seconds)
+				run(3)
+				if not playing:
+					match_of(2)
+				ok("Steam loses player %d for %d seconds %s, and the mods are on again" % [who, seconds, "in the match" if playing else "in the lobby"], [1, 2, 3].all(func(id): return on("maps", id)) and on_in_battle("maps"))
+				if not [1, 2, 3].all(func(id): return on("maps", id)): print("   ", pcs.values().map(func(p): return [p.id, p.window.main._state, p.window.main._why, p.consent.mine(), p.consent.state()]))
+				over()
+
+func _blip(who: int, seconds: float) -> void:
+	steam.blip = who
+	steam.people.erase(who)
+	steam.data.erase(who)
+	if steam.owner == who:
+		steam.owner = steam.people.keys()[0]
+	run(seconds)
+	steam.people[who] = "Player %d" % who
+	steam.blip = 0
+
 func test_the_clock_is_set() -> void:
 	for change in [300.0, -300.0]:
 		start({1: [mod("maps"), mod("rules", "host")], 2: [mod("maps")]})
@@ -842,7 +915,7 @@ func _evening(number: int) -> void:
 		come(id, null if id % 5 == 0 else some.call())
 	for turn in 60:
 		quiet = 0.0
-		var what := randi() % 18
+		var what := randi() % 19
 		var who: int = steam.people.keys().pick_random()
 		match what:
 			0, 1:
@@ -852,8 +925,10 @@ func _evening(number: int) -> void:
 						# A crash in a match isn't leaving. Whether it counts right after the match is left open.
 						if before_crash.has(id) and before_crash[id].crashed:
 							before_crash[id].back = Clock.now
-							said_yes[id] = before_crash[id].yes
-							doubt = doubt or not in_match
+							# In the chat, a yes ends with leaving, whatever the reason was.
+							if pcs.has(id):
+								said_yes[id] = before_crash[id].yes
+							doubt = doubt or not in_match or before_crash[id].unsure
 						if in_match and randi() % 4 > 0:
 							join(id)
 						break
@@ -861,9 +936,10 @@ func _evening(number: int) -> void:
 				if steam.people.size() > 1 and (pcs.size() > 1 or not pcs.has(who)):
 					# One that hangs hasn't noticed the end of the match.
 					var again: Dictionary = before_crash.get(who, {})
+					var just_ended: bool = not in_match and Clock.now - ended_at < 1.0 + 3.0 * slowest
 					if not (again.get("crashed", false) and Clock.now - again.get("back", 0.0) < 5.0): # or it crashes twice
 						again = {}
-					before_crash[who] = {"crashed": in_match or _stands_still(who) or not again.is_empty(), "yes": said_yes.get(who, again.get("yes", [])), "mods": pcs[who].mods if pcs.has(who) else null}
+					before_crash[who] = {"crashed": in_match or _stands_still(who) or not again.is_empty() or just_ended, "unsure": not in_match, "yes": said_yes.get(who, again.get("yes", [])), "mods": pcs[who].mods if pcs.has(who) else null}
 					said_yes.erase(who)
 					var ran: bool = in_match and steam.host == who
 					go(who)
@@ -887,6 +963,14 @@ func _evening(number: int) -> void:
 						run(1.0 + 2.0 * slowest)
 					began = {}
 					first_on = INF
+					at_start = []
+					for pc in pcs.values():
+						for m in pc.mods:
+							# START can come before the last answer. Then what is new waits for the next match.
+							if pcs.values().any(func(p): return p.consent.state() != "yes"):
+								continue
+							if m.kind == "host" or (pcs.size() == steam.people.size() and pcs.values().all(func(p): return p.mods.any(func(o): return Consent._key(o) == Consent._key(m)))):
+								at_start.append(Consent._key(m))
 					not_agreed = 0.0
 					too_long = false
 					in_match = true
@@ -919,6 +1003,10 @@ func _evening(number: int) -> void:
 				frozen[who] = Clock.now + randf() * 25.0
 				if randi() % 2 == 0:
 					run(frozen[who] - Clock.now)
+			18:
+				# If Steam loses the host in a match, the others can't tell that from the host leaving.
+				if pcs.has(who) and steam.people.size() > 1 and not (in_match and who == steam.host):
+					_blip(who, randf() * 10.0)
 			17:
 				clock_change += randf_range(-200, 200)
 			_:
@@ -963,6 +1051,7 @@ func _all_who_are_asked() -> void:
 func _ended() -> void:
 	in_match = false
 	doubt = false
+	ended_at = Clock.now
 
 func _wrong(what: String, where: Array) -> void:
 	wrong.get_or_add(what, []).append(where)
@@ -1012,6 +1101,8 @@ func _look_around(number: int, turn: int) -> void:
 	if agreed and not too_long and not doubt and pcs.has(steam.host) and games.all(func(g): return g[1].online()):
 		for m in runner().mods:
 			var everywhere: bool = pcs.size() == steam.people.size() and pcs.values().all(func(pc): return pc.mods.any(func(o): return Consent._key(o) == Consent._key(m)))
+			if first_on == INF and not on.has(m.id) and at_start.has(Consent._key(m)) and m.asks > 0 and m.kind != "never" and (everywhere or m.kind == "host"):
+				_wrong("everybody agrees, and it never came on", at + [m.id, runner().window.main._state, runner().window.main._why, battle_of(runner()).main._state, runner().consent.state(), splits])
 			if began.has(m.id) and not on.has(m.id) and (everywhere or m.kind == "host"):
 				_wrong("everybody agrees, and still it is off", at + [m.id, runner().window.main._state, runner().window.main._why, battle_of(runner()).main._state, splits])
 	for id in on:

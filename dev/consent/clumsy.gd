@@ -21,7 +21,7 @@ func run() -> void:
 	var part := OS.get_environment("PART")      # 1 or 2, to run both halves at once
 	for one in [twice, busy, other_menus, again_and_again, no_mouse] if part != "2" else []:
 		await one.call()
-	for one in [back_to_the_window, odd_games, sizes, lacking, other_lobby, unreadable] if part != "1" else []:
+	for one in [back_to_the_window, odd_games, sizes, lacking, switched_off, other_lobby, unreadable] if part != "1" else []:
 		await one.call()
 
 func enter(number: int) -> void:
@@ -201,7 +201,16 @@ func no_mouse() -> void:
 		await wait(0.1)
 	ok("it doesn't open while somebody goes through the lobby with keys", not page.is_open())
 	ok("but right after", await until(func(): return page.is_open(), 2.0))
+	lobby.lobby = 0
+	await wait(0.6)
+	press(KEY_V, true)               # push to talk
 	await enter(42)
+	keys_below = 0
+	press(KEY_V, false)
+	ok("the game hears that a key is let go that was down before", keys_below == 1)
+	press(KEY_V, true)
+	press(KEY_V, false)
+	ok("but nothing of the next press", keys_below == 1 and page.is_open())
 	mouse_below = 0
 	for at in [Vector2(20, 20), Vector2(800, 450), page._scroll.get_global_rect().get_center()]:
 		for which in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_XBUTTON1]:
@@ -251,8 +260,9 @@ func no_mouse() -> void:
 	press(KEY_TAB, true, false, true)
 	press(KEY_TAB, false)
 	ok("and Alt and Tab only leaves", not page.is_open())
+	keys_below = 0
 	key(KEY_TAB)
-	ok("it brings the pop-up back", page.is_open())
+	ok("it brings the pop-up back, and the game hears nothing of it", page.is_open() and keys_below == 0)
 	await wait(0.9)
 	key(KEY_ENTER)
 	ok("without agreeing", page.is_open() and asking.consent.mine() == null)
@@ -403,6 +413,26 @@ func other_lobby() -> void:
 	await wait(0.2)
 	ok("the stick goes through a long list and stops: %d" % down, down > 50 and page._scroll.scroll_vertical == down)
 
+# It is on this PC, only switched off in DefiladeSE's menu.
+func switched_off() -> void:
+	theirs.set_mods([mod("snow", "Winter Uniforms", "3.1", "everyone", 1)])
+	asking.set_mods([])
+	page.can_get = true
+	asking.consent.off_here = {"snow": theirs._mods[0].print}
+	await enter(50)
+	ok("a mod that is only switched off here: it says where to turn it on", "switched off" in listed() and OS.get_keycode_string(page.menu_key) in listed())
+	ok("and there is nothing to get", not page._catch_up.visible)
+	await picture("switched-off")
+	await click(page._yes)
+	theirs.answer(true, theirs.question)
+	await wait(0.6)
+	ok("nor does the small button say that it's missing", "1 switched off here" in page._chip.text)
+	asking.consent.off_here = {}
+	await wait(0.6)
+
+func listed() -> String:
+	return "\n".join(page._list.find_children("*", "Label", true, false).map(func(l): return l.text))
+
 func unreadable() -> void:
 	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
 	await enter(20)
@@ -413,6 +443,7 @@ func unreadable() -> void:
 	await click(page._chip)
 	await wait(0.9)
 	ok("it says so and offers no answer", "too many mods" in names_shown() and not "answered" in names_shown() and not "?" in page._title.text and not page._yes.visible and not page._no.visible)
+	ok("only the player who is the reason stands there", page._who.get_children().filter(func(c): return not c.is_queued_for_deletion()).size() == 1)
 	await picture("too-many")
 	page._decide_later()
 	link.data[ANA]["dmm"] = "99"

@@ -50,10 +50,13 @@ var _taken
 var _taking := false
 # Mods that are on and couldn't start, with the reason.
 var _failed := {}
+var _known := {}
 # When each mod was started, by the object that DefiladeSE makes for it. Empty until all are.
 var _started := {}
 # The nodes that a mod put into the game while it was loaded.
 var _made := {}
+# Those that turned up in the moment after. Mods often leave adding to the end of a frame.
+var _after := {}
 var _next_show := 0
 # What could not be written yet, by file.
 var _unsaved := {}
@@ -134,12 +137,17 @@ func _look_for_late() -> void:
 			_late.erase(id)
 			_late.append(id)
 	_started = now
+	# By id, with the name. Before the first look nobody knows what is there.
+	var known := {}
+	for id in _se.mods:
+		known[id] = str(_se.mods[id].get("manifest", {}).get("name", id)) if id in now else ""
 	var failed := {}
 	for id in _se.mods:
 		if _se.mods[id].get("status") == "error":
 			failed[id] = _why(str(_se.mods[id].get("error", "")))
-	if _late != before or failed != _failed:
+	if _late != before or failed != _failed or known != _known:
 		_failed = failed
+		_known = known
 		_note()
 
 # The manager or a virus scanner can be in the way for a moment. Then the next frame tries again.
@@ -150,7 +158,7 @@ func _save(file: String, data: Dictionary) -> void:
 		_unsaved[file] = data
 
 func _note() -> void:
-	_save(LATE, {"late": _late, "partly": _partly, "remains": _remains, "held": _held, "failed": _failed})
+	_save(LATE, {"late": _late, "partly": _partly, "remains": _remains, "held": _held, "failed": _failed, "known": _known})
 
 # So that the manager can say beforehand why something has to wait. Written only when it changes.
 func _tell_where() -> void:
@@ -301,6 +309,7 @@ func _load(id: String, folder: String) -> String:
 		if off is Array and id in off:
 			off.erase(id)
 			_se.save_config()
+		_look_after(id, _nodes())
 		_say("%s is on now." % manifest.name)
 	else:
 		_se.unload_mod(id)
@@ -311,6 +320,28 @@ func _load(id: String, folder: String) -> String:
 	_se.mods_changed.emit()
 	_refresh_menu()
 	return "" if good else _why(str(record["error"]))
+
+# The game can add something in the same moment. So these are never freed, only named if they stay
+# (`_still_there`).
+func _look_after(id: String, there: Dictionary) -> void:
+	_after.erase(id)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var made := _not_the_games(_new_nodes(there))
+	_after[id] = made.filter(func(number):
+		var parent = instance_from_id(number).get_parent()
+		return parent == null or not parent.get_instance_id() in made)
+
+# Only what surely belongs to the mod: it names it, or it lies beside the game's own main object.
+func _still_there(id: String, texts: Array) -> Array:
+	var left := []
+	for number in _after.get(id, []):
+		var node = instance_from_id(number)
+		if node is Node and node.is_inside_tree() and not node.is_queued_for_deletion() \
+				and (node.get_parent() == get_tree().root or texts.any(func(t): return "\"%s\"" % node.name in t)):
+			left.append(node.get_class() if str(node.name).begins_with("@") else str(node.name))
+	_after.erase(id)
+	return left
 
 # Godot keeps scripts and some other files that it loaded once. Without this, an update that comes
 # into the running game would go on with parts of the version before. What still uses the old ones
@@ -444,6 +475,9 @@ func _unload(id: String, number: int) -> void:
 		left.append_array(_taken.left(texts, others))
 	else:
 		left.append("something this couldn't check")
+	for what in _still_there(id, texts):
+		if not what in left:
+			left.append(what)
 	if not left.is_empty() and not title in _remains:
 		_remains.append(title)
 	_note()

@@ -32,6 +32,8 @@ struct Shown {
     begun: Instant,
     mods: Option<Mods>,
     start: Start,
+    /// Steam has to update the game first.
+    updating: bool,
     /// There is a report of this very game.
     report: bool,
 }
@@ -46,6 +48,7 @@ pub struct View {
     seconds: u64,
     /// Nothing for a game without mods.
     mods: Option<Mods>,
+    updating: bool,
     failed: bool,
     /// How long the game was open before it closed again.
     lasted: Option<u64>,
@@ -71,6 +74,7 @@ pub fn show(app: &AppHandle, game: Game, mods: impl FnOnce() -> Option<Mods> + S
             begun,
             mods: mods(),
             start: Start::Waiting,
+            updating: false,
             report: false,
         });
         // One that still shows how the last start failed is used again.
@@ -129,15 +133,23 @@ fn middle(app: &AppHandle) -> Option<(f64, f64)> {
 fn watch(app: &AppHandle, game: &Game, begun: Instant, since: SystemTime) {
     let splash = app.state::<Splash>();
     let mut watch = Watch::default();
-    let (mut turn, mut running) = (0, false);
+    let (mut turn, mut running, mut updating) = (0, false, false);
+    // An update can take any time, so that doesn't count.
+    let (mut updated, mut last) = (Duration::ZERO, Duration::ZERO);
     let start = loop {
         if turn % PROCESS_STEPS == 0 {
             running = session::game_running(game.build);
+            updating = !running && !game.steam_is_done();
         }
         turn += 1;
-        let start = watch.look(begun.elapsed(), running, has_window());
+        let now = begun.elapsed();
+        if updating {
+            updated += now - last;
+        }
+        last = now;
+        let start = watch.look(now - updated, running, has_window());
         // Hidden by the person, or another start has taken over.
-        if !splash.with(begun, |s| s.start = start) {
+        if !splash.with(begun, |s| (s.start, s.updating) = (start, updating)) {
             return;
         }
         if start != Start::Waiting {
@@ -193,6 +205,7 @@ pub fn splash_state(app: AppHandle, splash: State<Splash>) -> Option<View> {
     Some(View {
         seconds: shown.begun.elapsed().as_secs(),
         mods: shown.mods.clone(),
+        updating: shown.updating,
         failed: lasted.is_some() || shown.start == Start::NeverStarted,
         lasted,
         // The report opens in the manager's own window, which may be closed by now.

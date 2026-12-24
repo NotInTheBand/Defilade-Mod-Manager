@@ -6,6 +6,7 @@ var _api
 
 func _mod_init(api) -> void:
 	_api = api
+	api.register_setting("strength", {"label": "Strength", "type": "float", "default": 1})
 	FileAccess.open(api.resolve_path("made.gd"), FileAccess.WRITE).store_string("extends Node\n# %s\n" % OS.get_process_id())
 
 func online() -> bool:

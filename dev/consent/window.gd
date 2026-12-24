@@ -60,6 +60,13 @@ class Line:                          # Ana's PC, on the same made-up Steam
 	func mark_of(who: int, key: String) -> String: return link.data.get(who, {}).get(key, "")
 	func set_mark(key: String, value: String) -> void: link.data.get_or_add(id, {})[key] = value
 
+class Ear:                           # stands in for chat_consent.gd
+	var early := []
+	var late := []
+	func heard(_id: int, text: String) -> void: early.append(text)
+	func missed(_id: int, text: String) -> void: late.append(text)
+	func read(_text: String) -> Dictionary: return {"says": "yes", "about": false}
+
 func _ready() -> void:
 	_scenery()
 	link = LINK.new()
@@ -72,6 +79,10 @@ func _ready() -> void:
 	asking.setup(api)
 	add_child(asking)
 	page = asking._page
+	if page == null:                 # without a screen there is no pop-up, and nothing would be tried
+		print("Nothing tried: this needs a screen, or xvfb-run")
+		get_tree().quit(1)
+		return
 	theirs = api.load_script("consent.gd").new()
 	theirs.line = Line.new()
 	theirs.line.link = link
@@ -313,6 +324,7 @@ func run() -> void:
 	for early in [true, false]:
 		lobby.state = "playing"
 		await wait(0.6)
+		await wait(4.2 if early else 0.0)
 		lobby.link.lobby_message.emit(9, WORF, "n", 1)
 		await wait(4.6 if early else 0.4)
 		lobby.state = "open"
@@ -399,6 +411,15 @@ func run() -> void:
 	OS.delay_msec(7000)
 	await wait(0.6)
 	ok("while the game stands still, nobody is taken for somebody without the manager", not asking.consent.people().any(func(p): return p.id == LATE_ONE and p.way == "chat") and lobby.said.size() == lines_before)
+	# A yes that comes just as the match has begun has to get to the part that reminds them of it.
+	var chat = asking._chat
+	var ear := Ear.new()
+	asking._chat = ear
+	lobby.state = "playing"
+	asking.line.heard.emit(LATE_ONE, "y")
+	lobby.state = "open"
+	asking._chat = chat
+	ok("a yes in chat that came too late for the match isn't forgotten", asking.consent.i_am_asker() and ear.late == ["y"] and ear.early == [])
 	asking.free()
 	ok("and taken away when the mod is unloaded", link.data[ME].values().all(func(t): return t == ""))
 

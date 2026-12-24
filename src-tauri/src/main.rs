@@ -61,10 +61,12 @@ const GUARD: &str = "--guard";
 /// Tells the guard that what `Slow` found comes through its standard input. Not as a file, which
 /// a mod could change.
 const FROM_INPUT: &str = "-";
-/// What the Windows uninstaller runs first (`uninstall.nsh`). It ends with 0 if the game is as
+/// What the Windows uninstaller runs first (`installer.nsh`). It ends with 0 if the game is as
 /// Steam installed it, with `STILL_OPEN` if it is running with mods.
 const PUT_BACK: &str = "--put-back";
 const STILL_OPEN: i32 = 2;
+/// What the installer runs last: a new guard for a game that is open with mods, or tidying up.
+const LOOK_AFTER: &str = "--look-after";
 /// How old that may get, in seconds, before the window looks again.
 const SLOW_AGE: u64 = 600;
 const MAX_INPUT: u64 = 4 * 1024 * 1024;
@@ -248,6 +250,7 @@ struct View {
     partly: Vec<String>,
     /// Names of mods that were taken out and left something behind.
     remains: Vec<String>,
+    strays: Vec<String>,
     /// Ids of the mods that are on and couldn't start in the running game, with the reason.
     failed: BTreeMap<String, String>,
     /// A game with mods is starting, running or being cleaned up after.
@@ -404,6 +407,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         late: live_now.late,
         partly: live_now.partly,
         remains: live_now.remains,
+        strays: live_now.strays,
         failed: live_now.failed,
         guarded,
         report: game.as_ref().and_then(|g| report::last(g, &mods)),
@@ -1970,6 +1974,15 @@ fn main() {
                 Err(_) => 1,
             },
         });
+    }
+    if first.as_ref().is_some_and(|a| a == LOOK_AFTER) {
+        let done = config_dir_without_app().and_then(|dir| {
+            let game = find_game_with(&read_settings_in(&dir));
+            game.map_or(Ok(()), |g| {
+                session::tidy(&g, || spawn_guard(&dir, &g, None))
+            })
+        });
+        std::process::exit(i32::from(done.is_err()));
     }
     if first.is_some_and(|a| a == GUARD) {
         let done = args.next().map(|dir| {

@@ -29,6 +29,20 @@ func run() -> void:
 	await wait(2.0)
 	ok("clashing mods that load in another order", "Heavy Rain and More Tanks change the same things, and \u2068Ana\u2069 loads them the other way round." in words())
 	await picture("other-order")
+	asking.set_mods([tanks, rain])
+	asking.consent.loader = "1.1.3"
+	theirs.loader = "1.3.0"
+	await wait(2.0)
+	ok("an older DefiladeSE", "Your DefiladeSE is version 1.1.3, and somebody here has 1.3.0." in words())
+	await picture("other-loader")
+	theirs.loader = "1.1.3"
+	asking._next_settings = INF      # this DefiladeSE has none of its own
+	asking.consent.settings = {"rain": "aaaaaa"}
+	theirs.settings = {"rain": "bbbbbb"}
+	await wait(2.0)
+	ok("other settings", "Ana\u2069 has other settings for it than you" in words())
+	await picture("other-settings")
+	theirs.settings = {"rain": "aaaaaa"}
 	theirs.set_mods(hers + quiet)
 	await wait(1.0)
 	# Steam Deck, 4:3, very wide, and a screen on which everything is drawn larger.

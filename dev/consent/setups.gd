@@ -33,6 +33,8 @@ func _init() -> void:
 	names()
 	slow_steam()
 	order()
+	loaders()
+	settings()
 	at_random()
 	print("All good" if failed == 0 else "%d failed" % failed)
 	quit(1 if failed > 0 else 0)
@@ -139,6 +141,53 @@ func order() -> void:
 	ok("if the match runs on another player's PC, that one counts", pcs[3].other_order().map(func(o): return o.who) == [5, 8] and pcs[8].other_order().map(func(o): return o.who) == [3])
 	start({5: [clash.call("a", ["b"], "host"), b], 3: [b, clash.call("a", ["b"], "host")]})
 	ok("not if one of them only runs at the host", pcs[5].other_order() == [] and pcs[3].other_order() == [])
+
+func loaders() -> void:
+	start({5: [mod("tanks")], 3: [mod("tanks")], 8: [mod("tanks")]})
+	pcs[5].loader = "1.10.0"
+	pcs[3].loader = "1.9.4"
+	pcs[8].loader = ""
+	run(1)
+	ok("an older DefiladeSE: only that player hears of it", pcs[3].newer_loader() == "1.10.0" and pcs[5].newer_loader() == "" and pcs[8].newer_loader() == "")
+	ok("  and can agree all the same", agree())
+	for odd in ["9", "9.9.9.9", "9.9.x", "-9.9.9", "+9.9.9", "99999.99999.99999", "9..9", "[b]9.9.9"]:
+		steam.data[5]["dmm_se"] = odd
+		pcs[5].loader = odd
+		run(1)
+		ok("  \"%s\" is no version" % odd, pcs[3].newer_loader() == "")
+
+class Loader extends Node:           # DefiladeSE with one mod and its settings
+	var registered_settings := {"rain": [{"key": "much", "type": "int", "default": 3}, {"key": "on", "type": "bool", "default": true},
+		{"key": "go", "type": "action", "default": false}, {"key": "name", "type": "string", "default": ""}]}
+	var config := {"mod_settings": {"rain": {"much": 3, "on": true, "name": "a"}}}
+
+func settings() -> void:
+	var asking := part("asking.gd")
+	var fresh := Loader.new()
+	var before: Dictionary = asking.settings_of(fresh)
+	fresh.config = JSON.parse_string('{"mod_settings": {"rain": {"on": true, "much": 3.0, "name": "b", "go": 1, "old": 5}}}')
+	ok("the same settings, new or read from the file, give the same letters", before.rain.length() == 6 and asking.settings_of(fresh) == before)
+	fresh.config = {}
+	ok("  also if nothing was ever saved", asking.settings_of(fresh) == before)
+	fresh.config = {"mod_settings": {"rain": {"much": 4.0}}}
+	ok("  and another number gives others", asking.settings_of(fresh).rain != before.rain and asking.settings_of(null) == {})
+	fresh.free()
+	start({5: [mod("rain"), mod("tanks", "host", 1, "b")], 3: [mod("rain"), mod("tanks", "host", 1, "b")], 8: [mod("rain", "", 1, "c")]})
+	agree()
+	for id in pcs:
+		pcs[id].settings = {"rain": "aaaaaa" if id != 3 else "bbbbbb", "tanks": "%06d" % id}
+	run(1)
+	var other := func(id: int, which: String) -> Array: return pcs[id].other_settings({"id": which})
+	ok("other settings: both hear of it, not whoever has other files", other.call(3, "rain") == [5] and other.call(5, "rain") == [3] and other.call(8, "rain") == [])
+	ok("  not for a mod that only runs at the host", other.call(3, "tanks") == [])
+	ok("  the yes still counts", pcs[3].state() == "yes")
+	pcs[3].settings = pcs[5].settings
+	run(1)
+	ok("  and it goes once they are the same", other.call(3, "rain") == [] and other.call(5, "rain") == [])
+	for odd in ["x", "a".repeat(5000), "[b]"]:
+		steam.data[5]["dmm_set"] = odd
+		pcs[3].look()
+	ok("  nonsense changes nothing", other.call(3, "rain") == [])
 
 class Slow extends Node:             # Steam, giving back what was written only when told to
 	var my_id := 3

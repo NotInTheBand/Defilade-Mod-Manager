@@ -20,6 +20,14 @@ func _stray() -> void:
 	stray.name = "Stray"
 	stray.set_script(get_script())
 	_api.get_game().add_child(stray)
+	# Without a script of its own.
+	var label := Label.new()
+	label.name = "StrayLabel"
+	_api.get_game().add_child(label)
+	# As if the game had added this at the same time.
+	var games := Label.new()
+	games.name = "Games" + "Label"
+	_api.get_game().add_child(games)
 
 var _api
 

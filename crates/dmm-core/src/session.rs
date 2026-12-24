@@ -43,6 +43,8 @@ pub enum News {
 /// Holds the id of the process that will put things back, and `SEEN` once the game was there.
 const MARKER: &str = "dmm-session";
 const SEEN: &str = "seen";
+/// How long a guard waits for Steam to update the game before it starts.
+const LONGEST_UPDATE: Duration = Duration::from_secs(60 * 60);
 /// How long Steam gets before it can be asked again.
 const ASK_AGAIN: Duration = Duration::from_secs(15);
 /// Tells the guard that the person ended the game with the Stop button.
@@ -421,6 +423,8 @@ pub fn guard(
     early: Option<Slow>,
     news: Option<Receiver<News>>,
 ) -> Result<()> {
+    // First, because the computer can also shut down while a guard that has ended is replaced.
+    let leaving = Leaving::listen();
     let game = Game::at(dir).ok_or("Defilade isn't in that folder")?;
     // Before `play` hears from us and starts the game, so before any mod runs. Unless this
     // replaces a guard that has ended.
@@ -432,8 +436,6 @@ pub fn guard(
     let accepted = accepted.map(|file| Accepted::new(file, late));
     let accepted = RefCell::new(accepted);
     let played = newest::lineup(&game, &mods::list(&game));
-    // Before `play` hears from us too, so that nothing is left if the computer shuts down.
-    let leaving = Leaving::listen();
     match late {
         true => mark_as(&game, &seen_by_us())?,
         false => mark(&game)?,
@@ -495,7 +497,12 @@ pub fn guard(
         there && holder(&game).is_none_or(|pid| pid == std::process::id())
     };
     let stopped = || late || extender::folder(&game).is_some_and(|d| d.join(STOPPED).is_file());
-    let asked = || fs::metadata(marker(&game)?).ok()?.modified().ok();
+    let begun = Instant::now();
+    let asked = || match game.steam_is_done() || begun.elapsed() > LONGEST_UPDATE {
+        true => fs::metadata(marker(&game)?).ok()?.modified().ok(),
+        // It downloads an update first, and starts the game after that.
+        false => Some(SystemTime::now()),
+    };
     wait_for_end(
         running,
         wanted,
@@ -584,7 +591,7 @@ fn wait_for_end(
     start_limit: Duration,
     step: Duration,
 ) {
-    let wait = || {
+    let wait = |step: Duration| {
         let begun = Instant::now();
         while begun.elapsed() < step && !hurry() {
             std::thread::sleep(step.min(Duration::from_millis(50)));
@@ -602,13 +609,14 @@ fn wait_for_end(
         if begun.elapsed() > start_limit || !wanted() || hurry() {
             return;
         }
-        wait();
+        // A game that crashes at once is only there for a moment.
+        wait(step / 4);
     }
     // The game can close and reopen itself, so wait until it has stayed closed. It won't come
     // back if the computer shuts down.
     let mut quiet = 0;
     while quiet < 3 {
-        wait();
+        wait(step);
         quiet = match running() {
             true => 0,
             false if hurry() => 3,

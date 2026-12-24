@@ -326,6 +326,13 @@ static func _bare(text: String) -> String:
 	return " ".join(clean(_narrow(text).to_lower(), LONGEST).replace("'", "").replace(",", " ").replace(".", " ").replace("!", " ").replace("?", " ").split(" ", false))
 
 
+## They wrote this when nobody was listening any more, because the match had begun. It doesn't count, but if it looks
+## like a yes, they think that they have answered. So they are reminded once more after the match.
+func missed(id: int, text: String) -> void:
+	if _people.has(id) and _people[id].code != "" and _people[id].said == "" and read(text).says in ["yes", "yes?"]:
+		_people[id].reminded = false
+
+
 func _weigh(id: int, line: Dictionary, alone: bool) -> void:
 	var p: Dictionary = _people[id]
 	match line.says:
