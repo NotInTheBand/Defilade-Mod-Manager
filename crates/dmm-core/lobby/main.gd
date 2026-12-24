@@ -57,6 +57,7 @@ const HOST := 1
 const CLIENT := 2
 
 const DIRECT := "it looks at the connection itself"
+const NO_HOST := "The match runs on the PC of a player who doesn't have \"Allow Multiplayer Mods\" on."
 const NO_WAY := "Players can only be asked in a normal lobby, or between two copies of Defilade on one PC."
 const FOR_HOST := "Waiting for the host."
 const ELSEWHERE := "it runs in the battle's own process"
@@ -420,7 +421,9 @@ func _in_lobby(now: int) -> void:
 		var shape := _shape()
 		var others: Array = consent.others()
 		var verdict := {"said": "off", "why": "There is nothing to ask."}
-		if consent.state() != "none":
+		if consent.kept_off():
+			verdict = {"said": "bad", "why": NO_HOST}
+		elif consent.state() != "none":
 			verdict = {"said": "wait", "why": "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _mods, others)
 			if verdict["said"] == "wait" and _was_good:
 				verdict["why"] = "Somebody came in who hasn't answered."
@@ -467,7 +470,7 @@ func _as_host_says(others: Array, verdict: Dictionary) -> Dictionary:
 	if not others.any(func(o): return o["number"] == host):
 		return {"said": "bad", "why": "The player whose PC ran the match has left."}
 	if not others.any(func(o): return o["number"] == host and o["mods"] is Dictionary):
-		return {"said": "bad", "why": "The match runs on the PC of a player who doesn't have \"Allow Multiplayer Mods\" on."}
+		return {"said": "bad", "why": NO_HOST}
 	match _asking.line.mark_of(host, OUTCOME):
 		"good":
 			return verdict

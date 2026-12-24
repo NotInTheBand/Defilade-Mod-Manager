@@ -274,7 +274,17 @@ func people() -> Array:
 func runs_on() -> Variant:
 	if not _people.has(_host):
 		return null
-	return {"id": _host, "name": _people[_host].name, "me": _host == line.me(), "can": _way(_host) != "chat"}
+	return {"id": _host, "name": _people[_host].name, "me": _host == line.me(), "can": not _host_cannot()}
+
+
+## Whether nobody is asked only because the match runs on the PC of somebody without the companion.
+## Nothing can be on then, whatever people say, so they aren't bothered with it, in chat either.
+func kept_off() -> bool:
+	return question == "" and _host_cannot() and not _once("asked", _find_asked).is_empty()
+
+
+func _host_cannot() -> bool:
+	return _people.has(_host) and _way(_host) == "chat"
 
 
 ## Whether this player opened the lobby, presses START and can change where the match runs.
@@ -336,7 +346,8 @@ func look() -> void:
 	line.set_mark(HAS, RULES)
 	line.set_mark(MODS, _packed)
 	_look_at_people()
-	_host = line.next_host()
+	# In a match it is settled, whatever would be chosen for the next one.
+	_host = line.next_host() if line.phase() == "open" else line.host()
 	_notice_changes()
 	_find_asker()
 	if _asker != line.me():
@@ -481,7 +492,7 @@ func _find_question() -> void:
 		_names[all[key].id] = all[key].name if all[key].name != "" else all[key].id
 	_listed = now
 	var ids: Dictionary = _once("asked", _find_asked)
-	if _people.size() >= 2 and _round != "" and not ids.is_empty():
+	if _people.size() >= 2 and _round != "" and not ids.is_empty() and not _host_cannot():
 		var mods := ids.keys()
 		mods.sort()
 		question = JSON.stringify([_round, mods]).sha256_text().left(12)

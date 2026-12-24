@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 92
+const ALL := 94
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -12,6 +12,7 @@ class Line:                          # what lobby_line.gd is for one PC
 	func me() -> int: return id
 	func owner() -> int: return steam.owner
 	func next_host() -> int: return steam.get("host", steam.owner)
+	func host() -> int: return steam.get("runs", next_host())
 	func phase() -> String: return steam.phase
 	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": steam.people[p]})
 	func mark_of(who: int, key: String) -> String: return steam.data.get(who, {}).get(key, "")
@@ -209,6 +210,7 @@ func chat() -> void:
 
 func asker_goes() -> void:
 	start([5, 3, 8], {3: [mod("tanks")], 8: []})
+	steam.host = 3
 	run(8)
 	ok("an owner without the companion: the lowest number asks", pcs[3].i_am_asker() and pcs[8].asker() == 3)
 	for p in [3, 8]:
@@ -291,7 +293,17 @@ func runs_elsewhere() -> void:
 	ok("another PC is news, but no reason to ask again", heard.size() == 1 and pcs[5].runs_on().id == 3 and pcs[5].mine() == true)
 	steam.host = 8
 	run(1)
-	ok("somebody without the companion can't run mods", pcs[5].runs_on().can == false and pcs[3].runs_on().can == false)
+	ok("somebody without the companion can't run mods, so nobody is asked", pcs[5].runs_on().can == false and pcs[3].kept_off() and all_say("none") and not pcs[3].asks_me())
+	steam.host = 5
+	run(1)
+	ok("elsewhere everybody is asked, and what was said holds", not pcs[3].kept_off() and all_say("wait") and pcs[3].mine() == true)
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	steam.phase = "playing"
+	steam.runs = 5
+	steam.host = 8
+	run(1)
+	ok("in a match it doesn't matter who would run the next one", all_say("yes"))
+	steam.phase = "open"
 	go(8)
 	run(1)
 	ok("somebody who left runs nothing", pcs[5].runs_on() == null)

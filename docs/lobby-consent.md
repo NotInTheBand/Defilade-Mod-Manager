@@ -11,6 +11,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   whether it is online, or can't be told (`asks` 1 or 2), isn't `never`, and could be on. Mods of kind `everyone` or
   `""` can't be on while somebody plays without the companion, so they don't count then. Mods that run online anyway are shown, and the text
   says that an answer doesn't change them.
+  Nobody is asked either while the match is set to run on the PC of somebody without the companion, because then nothing can be
+  on. The pop-up and its small button say so, and how to change it. Earlier answers hold again after that.
 - **A yes** is a press on Agree in the pop-up, or a yes in chat. Nothing else is: closing the pop-up, pressing Ready,
   taking a seat, having agreed yesterday or having the manager isn't one.
 - **A no** leaves the mods off. Everybody can still play, and the pop-up has a calm line for it, no reproach.
@@ -126,7 +128,7 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 - "Host" here is the player on whose PC the match runs. That needn't be the lobby's owner, who opened the lobby and
   presses START: with "Runs on" in the lobby the owner can choose another player's PC, and on AUTO the game takes one that is clearly
   faster. `lobby_line.gd` tells them apart: `owner()`, `host()` for this match, `next_host()` for the next. The pop-up
-  warns if that PC has no companion or lacks a mod for the host.
+  says so if that PC has no companion or lacks a mod for the host.
 - The host's window decides, and the others follow `dmm_match`. A joined player's own answers have to be complete as well.
   If the host has no companion, single player mods stay off for everybody.
 - A `bad` of anybody turns mods off for everybody, or a mod would run at some players and not at others. Whoever is in the
