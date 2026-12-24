@@ -255,10 +255,9 @@ const takeOutNow = (mod) => run(() => invoke("take_out", { key: keyOf(mod) }), (
 });
 
 async function trust(mod) {
-  // What the question named. The mod may have changed since.
-  const kinds = unasked(checkOf(mod)).map((f) => f.kind);
-  await invoke("trust_mod", { key: keyOf(mod), kinds });
+  // Looked at again either way, because it refuses a mod that changed since it was checked.
   checks.asked = "";
+  await invoke("trust_mod", { key: keyOf(mod), accepted: { [mod.id]: unasked(checkOf(mod)).map((f) => f.kind) } });
 }
 
 async function removeMod(mod) {
@@ -1893,6 +1892,8 @@ async function refresh() {
   const turn = ++loads;
   const next = await invoke("load");
   if (turn !== loads) return; // A newer refresh has started.
+  // A mod can change any other while the game runs, so all of them are looked at again.
+  if ((view.running || view.guarded) && !next.running && !next.guarded) checks.asked = "";
   view = next;
   // Once the game is there, or closed again, this is old news.
   if (startNote.text && (view.running || Date.now() - startNote.at > 180000)) {
