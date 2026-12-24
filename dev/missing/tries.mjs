@@ -99,8 +99,9 @@ const tries = {
     await t.has("#issues", "run in another order than after a restart");
     await t.picture("out-of-order");
     await t.click("[data-focus='put-in-order']");
-    await t.has("#message-text", "started again");
+    // First the list, because the message from before says the same.
     await t.goes("#issues", "another order");
+    await t.has("#message-text", "started again");
   },
   "one that the game holds on to needs a restart, and the manager only says so": async (t) => {
     await t.page.evaluate(() => { order = ["winter", "tunnel"]; return refresh(); });
