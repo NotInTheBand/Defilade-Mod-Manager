@@ -187,10 +187,13 @@ func heard(id: int, text: String) -> void:
 	elif _code == "" and p.said == "yes" and line.says == "no" and _asked(p):
 		# The match is about to start, and nobody is asked any more. A no still counts.
 		_take(id, "no")
-	elif line.says in ["yes", "no"] and (p.code != "" or p.half):
+	elif line.says in ["yes", "no"]:
+		# Somebody who has left and come back was asked, too, and may be waiting for the next question.
+		p.wants = p.wants or _rounds.has(id)
+		if p.code == "" and not p.half:
+			return
 		# There is no question just now, because somebody is coming in, or it's only half written.
 		p.early = {"line": line, "alone": not _others_talked(id), "at": _now, "half": p.half}
-		p.wants = true               # they are waiting for a question, however often they had one
 
 
 func _weigh(id: int, line: Dictionary, alone: bool) -> void:
