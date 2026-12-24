@@ -595,6 +595,30 @@ func test_a_crash_and_the_answer() -> void:
 	run(5)
 	ok("a damaged file counts as no answer", pcs[3].consent.mine() == null and not on("maps", 5))
 
+# Somebody without the manager said yes in chat, and the one who asked them there crashes.
+func test_the_asker_crashes() -> void:
+	start({5: [mod("rules", "host")], 3: [mod("rules", "host")], 9: null})
+	run(8)
+	all_agree()
+	pcs[5].consent.heard_in_chat(9, "yes", pcs[5].consent.question)
+	run(1)
+	match_of(3)
+	ok("a yes in chat counts", pcs[3].consent.answer_of(9) == true and on_in_battle("rules"))
+	_reload(pcs[5], pcs[5].mods)
+	run(1)
+	ok("also after the mods are loaded again", pcs[5].consent.answer_of(9) == true and pcs[3].consent.answer_of(9) == true and on_in_battle("rules"))
+	go(5)
+	run(1)
+	ok("and when the asker's game crashes", pcs[3].consent.answer_of(9) == true and on_in_battle("rules"))
+	come(5, [mod("rules", "host")])
+	run(3)
+	ok("and when they are back", pcs[5].consent.answer_of(9) == true and on_in_battle("rules"))
+	go(9)
+	run(1)
+	come(9, null)
+	run(8)
+	ok("but not once that player has left", pcs[3].consent.answer_of(9) == null and not on_in_battle("rules"))
+
 # The file that asking.gd keeps them in, on a real disk.
 func test_the_file_with_the_answer() -> void:
 	var asking = _script(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join(PARTS + "asking.gd")).replace("OS.get_temp_dir()", "\"%s\"" % folder)).new()
@@ -739,8 +763,6 @@ func _evening(number: int) -> void:
 					steam.phase = "open"
 			11:
 				if pcs.has(who):
-					# Answers from chat are only on the PC that asked there.
-					too_long = too_long or steam.people.size() > pcs.size()
 					if in_match:
 						_reload(pcs[who], pcs[who].mods)
 					else:

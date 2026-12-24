@@ -55,6 +55,7 @@ var _came := 0.0                     # when somebody last came in
 var _calm_since := 0.0
 var _seen := ""                      # what the last `changed` was about
 var _told_chat := ""
+var _from_chat := {}                 # id -> {said: bool, code}: what the asker last wrote about people in chat
 var _kept := {}                      # what this player answered before the game went, see `take_up`
 
 
@@ -138,7 +139,8 @@ func answer(yes: bool, code: String) -> bool:
 ## come back to it, they are still what this player said. In an open lobby they only hold if the game
 ## ran on (`same_game`), because an answer ends with leaving.
 func take_up(before: Dictionary, same_game: bool) -> void:
-	if ["lobby", "me", "round"].all(func(k): return before.get(k) is String) and before.get("answers") is Array and before.answers.all(_is_answer):
+	if ["lobby", "me", "round"].all(func(k): return before.get(k) is String) and before.get("answers") is Array and before.answers.all(_is_answer) \
+			and before.get("chat") is Dictionary and before.chat.values().all(func(a): return a is Dictionary and a.get("said") is bool and a.get("code") is String):
 		_kept = before.duplicate(true)
 		_kept.same_game = same_game
 
@@ -357,6 +359,7 @@ func look() -> void:
 	if _asker != line.me():
 		_chat = {}                   # whoever asks now hears the answers, also when somebody changes their mind
 	_find_question()
+	_look_at_chat()
 	_write()
 	_tell()
 
@@ -377,6 +380,7 @@ func _forget(lobby: int) -> void:
 	_listed = {}
 	_mine = []
 	_chat = {}
+	_from_chat = {}
 	_names = {}
 	_calm_since = _now
 	_filling_since = _now
@@ -411,6 +415,7 @@ func _look_at_people() -> void:
 		if not there.has(id):
 			_people.erase(id)
 			_chat.erase(id)
+			_from_chat.erase(id)
 	for id in _people:
 		_people[id].way = _find_way(id)
 
@@ -462,16 +467,21 @@ func _find_asker() -> void:
 			keep.emit({})
 	if running and not _ran:
 		_ran = true
-		if _kept.is_empty():
-			_keep()
+		_keep()
 
 
 func _keep() -> void:
+	if not _kept.is_empty():
+		return                       # not over what may still be needed
+	var chat := {}
+	if _asker == line.me():
+		for id in _from_chat:
+			chat[str(id)] = _from_chat[id]
 	var answers := []
 	for a in _mine.slice(-MOST_KEPT):
 		if a.round == _round:
 			answers.append({"said": a.said, "code": a.code, "asked": a.asked, "listed": a.listed})
-	keep.emit({"lobby": str(_lobby), "me": str(line.me()), "round": _round, "ran": _ran, "answers": answers})
+	keep.emit({"lobby": str(_lobby), "me": str(line.me()), "round": _round, "ran": _ran, "answers": answers, "chat": chat})
 
 
 func _may_take_up() -> bool:
@@ -493,6 +503,12 @@ func _look_at_kept() -> void:
 			_mine.append({"said": a.said, "code": a.code, "round": _round, "asked": a.asked, "listed": a.listed})
 			for id in a.asked.values() + a.listed.values():
 				_names.get_or_add(id, id)
+		if _kept.same_game:
+			for id in _kept.chat:
+				_from_chat[int(id)] = _kept.chat[id]
+				if _people.has(int(id)):
+					_people[int(id)].way = _find_way(int(id))
+			_notice_changes()
 		_kept = {}
 		_keep()
 	elif not _mine.is_empty() or (open and _now - _people[line.me()].since > KEPT_FOR):
@@ -601,16 +617,30 @@ func answer_of(id: int) -> Variant:
 		"chat":
 			if _asker == line.me():
 				return _said(_chat.get(id, []))
-			var text: String = line.mark_of(_asker, CHAT)
-			var code := text.get_slice(";", 0)
-			if text.length() > 2000 or not ";" in text or not _covers(code):
-				return null
-			for part in text.get_slice(";", 1).split(","):
-				if part == "%d=y" % id:
-					return true
-				if part == "%d=n" % id:
-					return false
+			var theirs: Dictionary = _from_chat.get(id, {})
+			return theirs.said if not theirs.is_empty() and _covers(theirs.code) else null
 	return null
+
+
+# In the open lobby the asker's word is all there is, and the next one asks again. During a match
+# nobody can be asked or take anything back, so if the asker's game goes, what they wrote still holds.
+func _look_at_chat() -> void:
+	var running: bool = line.phase() in ["ready", "playing"]
+	if _asker == line.me():
+		if running and _chat.is_empty():
+			for id in _from_chat:
+				if _known.has(_from_chat[id].code) and _way(id) == "chat":
+					_remember(_chat.get_or_add(id, []), _from_chat[id].said, _from_chat[id].code, {})
+		return
+	var text: String = line.mark_of(_asker, CHAT) if _asker != 0 else ""
+	if text != "" or not running:
+		_from_chat = {}
+	if text.length() > 2000 or not ";" in text:
+		return
+	for part in text.get_slice(";", 1).split(","):
+		var id := part.get_slice("=", 0)
+		if id.is_valid_int() and part.get_slice("=", 1) in ["y", "n"]:
+			_from_chat[int(id)] = {"said": part.ends_with("=y"), "code": text.get_slice(";", 0)}
 
 
 func _read_answer(text: String) -> Variant:
@@ -629,9 +659,14 @@ func _write() -> void:
 		line.set_mark(SAID, ("y." if mine_now else "n.") + question)
 	var parts := PackedStringArray()
 	if _asker == line.me():
+		var now := {}
 		for p in people():
 			if p.way == "chat" and p.said != null:
 				parts.append("%d=%s" % [p.id, "y" if p.said else "n"])
+				now[p.id] = {"said": p.said, "code": question}
+		if now != _from_chat:
+			_from_chat = now
+			_keep()
 	line.set_mark(CHAT, question + ";" + ",".join(parts) if not parts.is_empty() else "")
 
 
@@ -660,7 +695,7 @@ func _find_way(id: int) -> String:
 		return "unreadable" if id == line.me() or one.raw != "" else "unknown"
 	if one.get("other", false):
 		return "unreadable"
-	return "chat" if _now - one.since >= LATE else "unknown"
+	return "chat" if _now - one.since >= LATE or _from_chat.has(id) else "unknown"
 
 
 # Not before it is known who has the companion and which mods they bring.
