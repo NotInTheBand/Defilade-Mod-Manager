@@ -573,6 +573,52 @@ impl Presets {
         Ok(())
     }
 
+    /// What a preset turns on, in load order. Nothing if there is no such preset.
+    #[cfg(feature = "lobby-mods")]
+    pub fn items(&self, name: &str) -> Option<Vec<Item>> {
+        let on = self.list[self.find(name).ok()?]
+            .mods
+            .iter()
+            .filter(|e| e.on);
+        let item = |e: &Entry| Item {
+            id: e.id.clone(),
+            name: e.name.clone(),
+            version: e.wants.clone().unwrap_or_default(),
+            mod_id: e.mod_id,
+        };
+        Some(on.map(item).collect())
+    }
+
+    /// Switches to another preset for a while. Changes that weren't saved become a preset of
+    /// their own first, unless they only led towards the other one, such as mods from its list
+    /// that were loaded into the game. Returns the preset to come back to, or nothing if this
+    /// one was in use already.
+    #[cfg(feature = "lobby-mods")]
+    pub fn step_aside(&mut self, name: &str, game: &Game) -> Result<Option<String>> {
+        let to = self.find(name)?;
+        let mods = mods::list(game);
+        let current = &self.list[self.current];
+        let on = |list: &[Entry], id: &str| list.iter().any(|e| e.on && e.id == id);
+        let own = snapshot(&mods).into_iter().any(|e| {
+            let there = on(&self.list[to].mods, &e.id);
+            e.on != on(&current.mods, &e.id) && e.on != there
+        });
+        let changed = own || moved(&current.mods, &mods) || self.settings_changed(&mods, game);
+        if to != self.current && changed {
+            let short: String = current.name.chars().take(LONGEST_NAME - 16).collect();
+            let mut names = (1..).map(|n| match n {
+                1 => format!("{} (unsaved)", short.trim()),
+                n => format!("{} (unsaved {n})", short.trim()),
+            });
+            let free = names.find(|n| self.usable(n, None).is_ok());
+            let own_settings = current.settings.is_some();
+            self.add(&free.unwrap_or_default(), own_settings, game)?;
+        }
+        let was = (to != self.current).then(|| self.list[self.current].name.clone());
+        self.switch(name, game)?;
+        Ok(was)
+    }
+
     /// Deleting the current preset switches to the first one left.
     pub fn delete(&mut self, name: &str, game: &Game) -> Result<()> {
         let i = self.find(name)?;
@@ -650,6 +696,54 @@ mod tests {
         let mods = mods::list(g);
         let show = |m: &Mod| format!("{}{}", m.id, if m.enabled { "+" } else { "-" });
         mods.iter().map(show).collect::<Vec<_>>().join(" ")
+    }
+
+    #[cfg(feature = "lobby-mods")]
+    #[test]
+    fn stepping_aside_loses_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b", "c"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        let set = |id: &str, on: bool| {
+            let all = mods::list(&g);
+            let m = all.iter().find(|m| m.id == id).unwrap();
+            mods::set_enabled(&g, m.root, &m.entry, m.active_folder, on).unwrap();
+        };
+        set("b", false);
+        set("c", false);
+        let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
+        let item = |id: &str| Item {
+            id: id.into(),
+            name: id.into(),
+            version: String::new(),
+            mod_id: None,
+        };
+        let list = List {
+            name: "Ann".into(),
+            items: vec![item("b")],
+            lost: 0,
+        };
+        p.keep_list("Ann", list).unwrap();
+        // Loaded for the lobby, and taken out for it.
+        set("b", true);
+        set("a", false);
+        assert_eq!(p.step_aside("Ann", &g).unwrap().as_deref(), Some("Default"));
+        assert_eq!(p.list.len(), 2);
+        // A second try.
+        assert_eq!(p.step_aside("Ann", &g).unwrap(), None);
+        p.switch("Default", &g).unwrap();
+        assert_eq!(state(&g), "a+ b- c-");
+        // The player's own change.
+        set("c", true);
+        let was = p.step_aside("Ann", &g).unwrap().unwrap();
+        assert_eq!(was, "Default (unsaved)");
+        assert_eq!(state(&g), "b+ a- c-");
+        p.switch(&was, &g).unwrap();
+        assert_eq!(state(&g), "a+ b- c+");
+        assert_eq!(p.items("Ann").unwrap()[0].id, "b");
+        assert!(p.items("nobody").is_none());
     }
 
     #[test]

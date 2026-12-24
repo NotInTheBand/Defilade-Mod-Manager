@@ -3,12 +3,20 @@ extends CanvasLayer
 # Part of the companion mod for agreed lobbies. "Get missing mods" in the pop-up opens this small
 # window. It puts the host's mods in the clipboard as a list that Defilade Mod Management reads, and
 # ticks off what has arrived. It also tells the manager which lobby this is, and closes the game
-# when the manager asks, so that it can come back to the same lobby with other mods.
+# when the manager asks, so that it can come back to the same lobby with other mods. After such a
+# restart it tells the manager and the player if the game didn't get in, and offers another try.
+# Whether somebody gets in stays the game's business: a try is the game's own way of joining.
 # It never loads or downloads anything. The text has to stay what crates/dmm-core/src/share.rs reads.
 
 const HERE := "here.json"
 const LEAVE := "leave.json"
 const LEFT := "left.json"
+const BACK := "back.json"
+const CAME := "came.json"
+# So long the game may take to get an answer from Steam, counted from its first frame here.
+const JOIN_MS := 30000
+# The lobby's owner gives out a seat within a moment. Later the player may have chosen one.
+const SEAT_MS := 10000
 const EVERY_MS := 500
 const SHORT_PAGE := "nexusmods.com/defilade/mods/"
 const MOST_MODS := 500
@@ -25,6 +33,12 @@ var _told := ""
 # What was missing when the window opened, so that it can be ticked off.
 var _wanted: Array = []
 var _copied := false
+# The lobby to go back to: {number, lobby, seat}, and since when.
+var _back := {}
+var _back_since := 0
+var _in_since := 0
+var _back_told := 0
+var _miss: Control
 var _panel: Control
 var _rows: VBoxContainer
 var _say: Label
@@ -50,6 +64,7 @@ func _process(_delta: float) -> void:
 	var here := _here()
 	if is_open() and (here.match or here.lobby == ""):
 		close()
+	_look_back(here, now)
 	var text := JSON.stringify(here)
 	if text != _told and _write(HERE, text):
 		_told = text
@@ -63,6 +78,100 @@ func _process(_delta: float) -> void:
 	if why == "":
 		# As its own Quit button does.
 		get_tree().quit()
+
+# ---- Coming back after a restart ----
+
+func _look_back(here: Dictionary, now: int) -> void:
+	var wish := _read(_api.resolve_path(BACK))
+	var number := int(wish.get("number", 0))
+	if number != 0 and number != int(_back.get("number", 0)) and str(wish.get("lobby", "")).is_valid_int():
+		_back = {"number": number, "lobby": str(wish.lobby), "seat": str(wish.get("seat", ""))}
+		_back_since = now
+		_in_since = 0
+		_close_miss()
+	if _back.is_empty():
+		return
+	if here.lobby == _back.lobby:
+		_close_miss()
+		if _in_since == 0:
+			_in_since = now
+		if _back.seat != "" and (now - _in_since > SEAT_MS or here.match or _take_seat(_back.seat)):
+			_back.seat = ""
+		return
+	if here.lobby != "" or here.match or _in_since != 0:
+		# Another lobby or a battle, or they were in and have left again.
+		_close_miss()
+		return
+	if _back_told == _back.number:
+		return
+	var why := _why_not(now)
+	if why != "" and _write(CAME, JSON.stringify({"number": _back.number, "problem": why})):
+		_back_told = _back.number
+		_show_miss(why)
+
+# "" as long as there may still be an answer.
+func _why_not(now: int) -> String:
+	var lobbies = _lobbies()
+	var late := now - _back_since > JOIN_MS
+	if lobbies == null:
+		return "Defilade has no connection to Steam. Start Steam, then start Defilade again." if late else ""
+	# The game's own words, such as that the lobby is full. While it is asking, `_pending` is set.
+	var status = lobbies.get("status")
+	if lobbies.get("_pending") is int and lobbies.get("_pending") == 0 and status is String and status != "" and not status.ends_with("..."):
+		return _plain(status, 200)
+	return "Steam gave no answer. The lobby may be closed." if late else ""
+
+# The seat from before the restart, if nobody has it. True once there is nothing more to do.
+func _take_seat(seat: String) -> bool:
+	var lobbies = _lobbies()
+	if lobbies == null or not lobbies.get("seats") is Dictionary or not lobbies.has_method("take_seat") or not lobbies.has_method("my_seat"):
+		return true
+	var mine: String = str(lobbies.my_seat())
+	if mine == "":
+		return false # Not yet, or still at the password door.
+	if mine != seat and int(lobbies.seats.get(seat, -1)) == 0:
+		lobbies.take_seat(seat)
+	return true
+
+func _try_again() -> void:
+	var lobbies = _lobbies()
+	if lobbies == null or not lobbies.has_method("join") or _here().match or _here().lobby != "":
+		return
+	_close_miss()
+	_back_since = Time.get_ticks_msec()
+	_back_told = 0
+	_write(CAME, JSON.stringify({"number": _back.number, "problem": ""}))
+	# As when the player accepts an invitation.
+	lobbies.join(int(_back.lobby))
+
+func _show_miss(why: String) -> void:
+	_close_miss()
+	_miss = Control.new()
+	var box := _frame(_miss)
+	box.add_child(_label("You aren't back in the lobby", 24))
+	var say := _label(why, 16)
+	say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(say)
+	var more := _label("If it is full, wait for a free place and try again. If it has closed, join or open another one. The mods are the ones from that lobby's list. To go back to your own, close Defilade and look at Defilade Mod Management.", 14, Color("a9b4bd"))
+	more.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(more)
+	var buttons := _buttons(box)
+	var shut := Button.new()
+	shut.text = "Close"
+	shut.pressed.connect(_close_miss)
+	buttons.add_child(shut)
+	if _lobbies() != null:
+		var again := Button.new()
+		again.text = "Try again"
+		again.pressed.connect(_try_again)
+		buttons.add_child(again)
+
+func _close_miss() -> void:
+	if is_instance_valid(_miss):
+		_miss.queue_free()
+	_miss = null
+
+# ---- The window with the mods ----
 
 func is_open() -> bool:
 	return is_instance_valid(_panel)
@@ -86,13 +195,32 @@ func close() -> void:
 
 func _build() -> void:
 	_panel = Control.new()
-	_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_panel)
+	var box := _frame(_panel)
+	box.add_child(_label("Get missing mods", 24))
+	_rows = VBoxContainer.new()
+	box.add_child(_rows)
+	_say = _label("", 16)
+	_say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_say)
+	var buttons := _buttons(box)
+	var shut := Button.new()
+	shut.text = "Close"
+	shut.pressed.connect(close)
+	buttons.add_child(shut)
+	_copy = Button.new()
+	_copy.pressed.connect(_on_copy)
+	buttons.add_child(_copy)
+	_copy.grab_focus.call_deferred()
+
+# In the middle of the screen. Returns what to put things into.
+func _frame(over: Control) -> VBoxContainer:
+	over.set_anchors_preset(Control.PRESET_FULL_RECT)
+	over.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(over)
 	var middle := CenterContainer.new()
 	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.add_child(middle)
+	over.add_child(middle)
 	var frame := PanelContainer.new()
 	var look := StyleBoxFlat.new()
 	look.bg_color = Color("14181c")
@@ -106,24 +234,14 @@ func _build() -> void:
 	box.custom_minimum_size.x = 560
 	box.add_theme_constant_override("separation", 12)
 	frame.add_child(box)
-	box.add_child(_label("Get missing mods", 24))
-	_rows = VBoxContainer.new()
-	box.add_child(_rows)
-	_say = _label("", 16)
-	_say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_say)
+	return box
+
+func _buttons(box: Control) -> HBoxContainer:
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override("separation", 12)
 	box.add_child(buttons)
-	var shut := Button.new()
-	shut.text = "Close"
-	shut.pressed.connect(close)
-	buttons.add_child(shut)
-	_copy = Button.new()
-	_copy.pressed.connect(_on_copy)
-	buttons.add_child(_copy)
-	_copy.grab_focus.call_deferred()
+	return buttons
 
 # Names come from other players, so they are shown as plain text and never translated.
 func _label(text: String, size: int, colour := Color("e6ebef")) -> Label:
@@ -217,15 +335,31 @@ func list_text(good: Array, title: String) -> String:
 		out += "%d. %s | %s | %s | %s\n" % [i + 1, m[1], m[2] if m[2] != "" else "?", m[0], SHORT_PAGE + str(m[3]) if m[3] > 0 else "no link"]
 	return out + "To use it, copy all of this and choose Preset, Paste a list in Defilade Mod Management (%s208)\n```" % SHORT_PAGE
 
-# The lobby's and its owner's numbers are text, because they are too long for a number in JSON.
-func _here() -> Dictionary:
+func _lobbies():
 	var path := "res://scripts/core/net_lobby.gd"
 	var script = load(path) if ResourceLoader.exists(path) else null
 	var lobbies = script.get("i") if script is Script else null
-	var lobby = lobbies.get("lobby") if is_instance_valid(lobbies) else 0
+	return lobbies if is_instance_valid(lobbies) else null
+
+# The lobby's and its owner's numbers are text, because they are too long for a number in JSON.
+# `people` is how many are in it, 0 if that can't be told, and `own` whether this player leads it.
+# `with` is somebody else in it, for the way back.
+func _here() -> Dictionary:
+	var lobbies = _lobbies()
+	var lobby = lobbies.get("lobby") if lobbies != null else 0
 	var there: bool = lobby is int and lobby != 0
 	var begun: bool = _api.is_in_match() or _api.is_online_mp() or (there and lobbies.get("state") != "open")
-	return {"lobby": str(lobby) if there else "", "owner": str(lobbies.get("owner_id")) if there else "", "match": begun}
+	var here := {"lobby": str(lobby) if there else "", "owner": str(lobbies.get("owner_id")) if there else "", "match": begun, "people": 0, "own": false, "with": "", "seat": ""}
+	if there:
+		if lobbies.get("members") is Dictionary:
+			here.people = lobbies.members.size()
+		var link = lobbies.get("link")
+		here.own = is_instance_valid(link) and link.get("my_id") is int and link.my_id == lobbies.get("owner_id")
+		if here.people > 1 and is_instance_valid(link):
+			here.with = str(lobbies.members.keys().filter(func(id): return id != link.get("my_id"))[0])
+		if lobbies.has_method("my_seat"):
+			here.seat = str(lobbies.my_seat())
+	return here
 
 func _plain(text: String, longest: int) -> String:
 	var out := ""

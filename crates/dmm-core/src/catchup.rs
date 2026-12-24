@@ -1,8 +1,11 @@
 //! dmm-lobby-mods-not-for-release
 //!
 //! Closing the running game and coming back to the same lobby, for mods that only a restart can
-//! bring in. `lobby/catchup.gd` says which lobby it is and closes the game. Only in development
-//! builds, like the rest of `lobby`.
+//! bring in. `lobby/catchup.gd` says which lobby it is, closes the game, and tells after the start
+//! whether it got in. Only in development builds, like the rest of `lobby`.
+//!
+//! The way back is on disk from the moment the game agrees to close until the player is in the
+//! lobby or gives it up, so that nothing that happens in between can lose it.
 
 use crate::{
     game::{Game, APP_ID},
@@ -12,29 +15,46 @@ use crate::{
     text::one_line,
     write_json, Result,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const HERE: &str = "here.json";
 const LEAVE: &str = "leave.json";
 const LEFT: &str = "left.json";
+const BACK: &str = "back.json";
+const CAME: &str = "came.json";
 /// The helper looks every half second.
 const ANSWER_TIME: Duration = Duration::from_secs(6);
 /// The guard waits until the game has stayed closed, and then cleans up.
 const CLOSE_TIME: Duration = Duration::from_secs(90);
+/// In seconds. Steam mostly starts the game within a few.
+const SLOW: u64 = 40;
+/// Longer than the helper waits before it says that it got no answer.
+const SILENT: u64 = 240;
+/// A lobby is hardly there any more after this long.
+const LONGEST: u64 = 3 * 3600;
 /// The upper half of Steam's numbers: what kind of thing they name.
 const LOBBY: u64 = 0x0186_0000;
 const PERSON: u64 = 0x0110_0001;
 
-/// A lobby to come back to.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The lobby the running game is in.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Place {
     lobby: u64,
-    owner: u64,
+    /// Steam wants somebody who is in it.
+    person: u64,
+    seat: String,
+    /// How many are in it, the player included. 0 if the game didn't say.
+    pub people: u64,
+    /// The player opened it, or has taken it over.
+    pub own: bool,
+    /// Its match has begun.
+    pub begun: bool,
 }
 
-/// Mods can write to this, so only real numbers of a lobby and a player count.
+/// Mods can write to these files, so only real numbers of a lobby and a player count.
 fn number(value: &Value, kind: u64) -> Option<u64> {
     let text = value.as_str()?;
     let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
@@ -42,41 +62,234 @@ fn number(value: &Value, kind: u64) -> Option<u64> {
     (n >> 32 == kind).then_some(n)
 }
 
+/// The game calls its seats things like `w1`.
+fn seat(value: &Value) -> String {
+    let text = value.as_str().unwrap_or_default();
+    let fine = text.len() <= 16 && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if fine { text } else { "" }.into()
+}
+
 fn folder(game: &Game) -> Option<PathBuf> {
     lobby::folder(game).filter(|d| lobby::is_ours(d))
 }
 
-/// The lobby the running game is in, unless its match has begun.
+/// The lobby the running game is in.
 pub fn here(game: &Game) -> Option<Place> {
     let said = read_json(&folder(game)?.join(HERE)).ok()?;
-    if said["match"] != json!(false) {
-        return None;
-    }
     Some(Place {
         lobby: number(&said["lobby"], LOBBY)?,
-        owner: number(&said["owner"], PERSON)?,
+        person: number(&said["with"], PERSON).or_else(|| number(&said["owner"], PERSON))?,
+        seat: seat(&said["seat"]),
+        people: said["people"].as_f64().map_or(0, |n| n as u64),
+        own: said["own"] == json!(true),
+        begun: said["match"] != json!(false),
     })
 }
 
-impl Place {
-    /// Steam starts the game with this, and the game then joins the lobby by itself.
-    pub fn link(&self) -> String {
-        format!("steam://joinlobby/{APP_ID}/{}/{}", self.lobby, self.owner)
+/// The way back to a lobby.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Back {
+    /// As text, like in the helper's files.
+    lobby: String,
+    person: String,
+    seat: String,
+    /// The preset made from the host's list.
+    pub preset: String,
+    /// The one to go back to in the end. Empty if there is nothing to go back to.
+    pub was: String,
+    /// Nobody else was in it, so it closed.
+    pub alone: bool,
+    pub own: bool,
+    build: Option<String>,
+    at: u64,
+    /// The game has been closed since.
+    closed: bool,
+    /// When Steam was asked to go there, or 0.
+    sent: u64,
+    /// The player got in.
+    arrived: bool,
+    /// They were still in it when the game was last seen.
+    still: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    /// The game is still closing.
+    Closing,
+    /// It is closed, and nobody has asked Steam yet.
+    Left,
+    /// It closed again, or never came.
+    Again,
+    Coming,
+    /// Steam hasn't started the game yet.
+    Slow,
+    /// The game runs, but not in the lobby.
+    Missed,
+    /// Somebody started the game in another way.
+    Elsewhere,
+    Arrived,
+    /// Closed again after the player was in the lobby.
+    After,
+}
+
+/// What can be seen from outside.
+#[derive(Default)]
+pub struct Seen {
+    pub running: bool,
+    pub guarded: bool,
+    pub here: Option<Place>,
+    /// What the helper said about getting in: the number of the try, and why not.
+    pub came: Option<(u64, String)>,
+}
+
+impl Seen {
+    pub fn of(game: &Game) -> Seen {
+        let came = folder(game).and_then(|d| read_json(&d.join(CAME)).ok());
+        Seen {
+            running: session::game_running(game.build),
+            guarded: session::guarded(game),
+            here: here(game),
+            came: came.and_then(|c| {
+                let why = one_line(c["problem"].as_str()?, 200);
+                Some((c["number"].as_f64()? as u64, why)).filter(|(_, why)| !why.is_empty())
+            }),
+        }
+    }
+
+    fn active(&self) -> bool {
+        self.running || self.guarded
     }
 }
 
-/// Asks the game to close itself, and returns once everything is as before Play.
-pub fn leave(game: &Game) -> Result<Place> {
-    let place = here(game).ok_or("Defilade isn't in a lobby that is still open")?;
+impl Back {
+    pub fn new(place: &Place, preset: &str, build: Option<String>, now: u64) -> Back {
+        Back {
+            lobby: place.lobby.to_string(),
+            person: place.person.to_string(),
+            seat: place.seat.clone(),
+            preset: preset.into(),
+            alone: place.people == 1,
+            own: place.own,
+            build,
+            at: now,
+            ..Back::default()
+        }
+    }
+
+    /// Nothing if there is none, or if the file isn't ours any more.
+    pub fn read(file: &Path) -> Option<Back> {
+        let back: Back = serde_json::from_value(read_json(file).ok()?).ok()?;
+        back.place()?;
+        Some(back)
+    }
+
+    pub fn write(&self, file: &Path) -> Result<()> {
+        write_json(file, &json!(self), "Could not note down the lobby")
+    }
+
+    fn place(&self) -> Option<(u64, u64)> {
+        let lobby = number(&json!(self.lobby), LOBBY)?;
+        Some((lobby, number(&json!(self.person), PERSON)?))
+    }
+
+    /// Steam starts the game with this, and the game then joins the lobby by itself. If the game
+    /// runs already, it hears of it like of an accepted invitation.
+    pub fn link(&self) -> Result<String> {
+        let (lobby, person) = self.place().ok_or("There is no lobby to go back to")?;
+        Ok(format!("steam://joinlobby/{APP_ID}/{lobby}/{person}"))
+    }
+
+    /// Where the player stands now. `None` once there is nothing left to say.
+    pub fn look(&mut self, seen: &Seen, now: u64) -> Option<Step> {
+        let there = |b: &Back| {
+            let here = seen.here.as_ref();
+            here.map(|p| p.lobby.to_string() == b.lobby)
+        };
+        if !seen.active() {
+            self.closed = true;
+            // The time also counts if the clock was changed.
+            if now.abs_diff(self.at) > LONGEST {
+                return None;
+            }
+            return Some(match self {
+                b if b.arrived => Step::After,
+                b if b.sent > 0 => Step::Again,
+                _ => Step::Left,
+            });
+        }
+        if !self.closed {
+            return Some(Step::Closing);
+        }
+        match there(self) {
+            Some(true) => {
+                (self.arrived, self.still) = (true, true);
+                self.at = now;
+                return Some(Step::Arrived);
+            }
+            // They have found another one.
+            Some(false) => return None,
+            None if self.arrived => {
+                self.still = false;
+                return Some(Step::Arrived);
+            }
+            None => {}
+        }
+        if self.sent == 0 {
+            return Some(Step::Elsewhere);
+        }
+        let since = now.abs_diff(self.sent);
+        let said = seen.came.as_ref().is_some_and(|(n, _)| *n == self.sent);
+        Some(match seen.running {
+            true if said || since > SILENT => Step::Missed,
+            false if since > SLOW => Step::Slow,
+            _ => Step::Coming,
+        })
+    }
+
+    /// Steam is asked now. The helper is told, so that it can say whether the game got in.
+    pub fn send(&mut self, game: &Game, now: u64) {
+        // A number of its own for each try, also within one second.
+        self.sent = now.max(self.sent + 1);
+        if let Some(dir) = folder(game) {
+            let wish = json!({"number": self.sent, "lobby": self.lobby, "seat": self.seat});
+            let _ = write_json(&dir.join(BACK), &wish, "");
+        }
+    }
+
+    /// There is no lobby any more. The game was started all the same.
+    pub fn gone(&mut self) {
+        (self.arrived, self.still) = (true, false);
+    }
+
+    /// Whether the lobby may still be there.
+    pub fn open(&self) -> bool {
+        !self.alone && (!self.arrived || self.still)
+    }
+
+    /// Steam has updated the game since, so the others may have another version.
+    pub fn updated(&self, game: &Game) -> bool {
+        let now = game.steam_build();
+        self.build.is_some() && now.is_some() && now != self.build
+    }
+}
+
+/// Asks the game to close itself, and returns once everything is as before Play. `keep` gets the
+/// lobby as soon as the game has agreed.
+pub fn leave(game: &Game, keep: impl FnOnce(&Place) -> Result<()>) -> Result<()> {
+    let place = here(game).filter(|p| !p.begun);
+    let place = place.ok_or("Defilade isn't in a lobby that is still open")?;
     ask(game, ANSWER_TIME)?;
+    keep(&place)?;
     let begun = Instant::now();
     while session::active(game) {
         if begun.elapsed() > CLOSE_TIME {
-            return Err("Defilade is still closing. Wait until it is gone, then try again.".into());
+            return Err("Defilade is still closing. If it doesn't, press Stop game. You can go back to the lobby afterwards.".into());
         }
         std::thread::sleep(Duration::from_millis(500));
     }
-    Ok(place)
+    Ok(())
 }
 
 fn ask(game: &Game, patience: Duration) -> Result<()> {
@@ -84,22 +297,29 @@ fn ask(game: &Game, patience: Duration) -> Result<()> {
     let dir = folder(game).ok_or(what)?;
     let request = dir.join(LEAVE);
     let last = read_json(&request).unwrap_or_default();
-    let number = last["number"].as_u64().unwrap_or(0) + 1;
+    let number = last["number"].as_f64().unwrap_or(0.0) as u64 + 1;
     write_json(&request, &json!({"number": number}), what)?;
+    let answer = || {
+        let said = read_json(&dir.join(LEFT)).unwrap_or_default();
+        (said["number"].as_f64() == Some(number as f64)).then(|| match said["problem"].as_str() {
+            Some("") => Ok(()),
+            problem => Err(one_line(problem.unwrap_or(what), 300)),
+        })
+    };
     let begun = Instant::now();
     while begun.elapsed() < patience {
-        let said = read_json(&dir.join(LEFT)).unwrap_or_default();
-        if said["number"].as_f64() == Some(number as f64) {
-            return match said["problem"].as_str() {
-                Some("") => Ok(()),
-                problem => Err(one_line(problem.unwrap_or(what), 300)),
-            };
+        if let Some(said) = answer() {
+            return said;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     // It may not close later, when nobody expects it any more.
     let _ = write_json(&request, &json!({"number": number, "off": true}), what);
-    Err("Defilade didn't answer. It may be loading, so try again in a moment.".into())
+    // Unless it read the wish just before that.
+    std::thread::sleep(patience.min(Duration::from_millis(700)));
+    answer().unwrap_or(Err(
+        "Defilade didn't answer. It may be loading, so try again in a moment.".into(),
+    ))
 }
 
 #[cfg(test)]
@@ -118,15 +338,19 @@ mod tests {
         lobby::prepare(&g).unwrap();
         let file = folder(&g).unwrap().join(HERE);
         let say = |lobby: &str, owner: &str, begun: bool| {
-            let said = json!({"lobby": lobby, "owner": owner, "match": begun});
+            let said = json!({"lobby": lobby, "owner": owner, "match": begun,
+                "people": 2.0, "own": true, "seat": "w1; rm"});
             fs::write(&file, said.to_string()).unwrap();
             here(&g)
         };
+        let place = say(lobby, owner, false).unwrap();
+        assert_eq!((place.people, place.own, &*place.seat), (2, true, ""));
         assert_eq!(
-            say(lobby, owner, false).unwrap().link(),
+            Back::new(&place, "", None, 1).link().unwrap(),
             format!("steam://joinlobby/5246700/{lobby}/{owner}")
         );
-        assert_eq!(say(lobby, owner, true), None);
+        assert!(say(lobby, owner, true).unwrap().begun);
+        assert!(leave(&g, |_| Ok(())).is_err());
         for bad in ["", "7", "+109775241234567890", "1/../../run/1", owner] {
             assert_eq!(say(bad, owner, false), None, "{bad}");
         }
@@ -147,6 +371,113 @@ mod tests {
         assert_eq!(ask(&g, soon).unwrap_err(), "Not now.");
         fs::write(dir.join(LEFT), r#"{"number": 3.0, "problem": ""}"#).unwrap();
         ask(&g, soon).unwrap();
+    }
+
+    const NUMBER: u64 = 109775241234567890;
+
+    fn place(lobby: u64) -> Place {
+        Place {
+            lobby,
+            person: 76561198000000001,
+            seat: "w2".into(),
+            people: 3,
+            own: false,
+            begun: false,
+        }
+    }
+
+    fn seen(running: bool, guarded: bool, lobby: Option<u64>) -> Seen {
+        Seen {
+            running,
+            guarded,
+            here: lobby.map(place),
+            came: None,
+        }
+    }
+
+    #[test]
+    fn the_way_back_is_there_until_the_player_is() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let file = t.path().join("lobby-back.json");
+        let mut b = Back::new(&place(NUMBER), "Lobby of Ann", None, 1000);
+        // The file of the game that is closing still names the lobby.
+        let closing = seen(true, true, Some(NUMBER));
+        assert_eq!(b.look(&closing, 1001), Some(Step::Closing));
+        assert_eq!(
+            b.look(&seen(false, true, Some(NUMBER)), 1002),
+            Some(Step::Closing)
+        );
+        b.write(&file).unwrap();
+        // The manager was closed meanwhile.
+        let mut b = Back::read(&file).unwrap();
+        let closed = seen(false, false, None);
+        assert_eq!(b.look(&closed, 1100), Some(Step::Left));
+        assert!(b.open());
+
+        b.send(&g, 1200);
+        let starting = seen(false, true, None);
+        assert_eq!(b.look(&starting, 1201), Some(Step::Coming));
+        assert_eq!(b.look(&starting, 1250), Some(Step::Slow));
+        assert_eq!(b.look(&closed, 1501), Some(Step::Again));
+
+        b.send(&g, 1600);
+        let mut menu = seen(true, true, None);
+        assert_eq!(b.look(&menu, 1650), Some(Step::Coming));
+        menu.came = Some((1200, "An older try.".into()));
+        assert_eq!(b.look(&menu, 1650), Some(Step::Coming));
+        menu.came = Some((1600, "It is full.".into()));
+        assert_eq!(b.look(&menu, 1650), Some(Step::Missed));
+        // Another try from the running game.
+        b.send(&g, 1600);
+        assert_eq!(b.look(&menu, 1650), Some(Step::Coming));
+        let there = seen(true, true, Some(NUMBER));
+        assert_eq!(b.look(&there, 1660), Some(Step::Arrived));
+
+        // It crashed there, or was closed.
+        assert_eq!(b.look(&closed, 9000), Some(Step::After));
+        assert!(b.open());
+        // They left the lobby and then closed the game.
+        b.look(&there, 9010);
+        b.look(&seen(true, true, None), 9020);
+        assert_eq!(b.look(&closed, 9030), Some(Step::After));
+        assert!(!b.open());
+        assert_eq!(b.look(&closed, 90_000), None);
+    }
+
+    #[test]
+    fn other_ways_to_start_the_game_count_too() {
+        let new = || Back {
+            closed: true,
+            ..Back::new(&place(NUMBER), "", None, 1000)
+        };
+        let menu = seen(true, true, None);
+        assert_eq!(new().look(&menu, 1010), Some(Step::Elsewhere));
+        // A friend's invitation led to the same lobby, or to another.
+        let there = seen(true, false, Some(NUMBER));
+        assert_eq!(new().look(&there, 1010), Some(Step::Arrived));
+        assert_eq!(new().look(&seen(true, true, Some(NUMBER + 1)), 1010), None);
+        // Without the helper, nobody says anything.
+        let mut b = new();
+        b.sent = 1100;
+        assert_eq!(b.look(&menu, 1101), Some(Step::Coming));
+        assert_eq!(b.look(&menu, 1100 + SILENT + 1), Some(Step::Missed));
+    }
+
+    #[test]
+    fn a_strange_file_is_no_way_back() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("lobby-back.json");
+        assert_eq!(Back::read(&file), None);
+        for text in [
+            "",
+            "[]",
+            "{}",
+            r#"{"lobby": "1/../../run/1", "person": "2"}"#,
+        ] {
+            fs::write(&file, text).unwrap();
+            assert_eq!(Back::read(&file), None, "{text}");
+        }
     }
 
     /// `dev/catchup/run.sh` checks that the game puts exactly this in the clipboard.
