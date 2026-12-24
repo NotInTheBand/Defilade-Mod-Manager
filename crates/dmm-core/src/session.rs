@@ -409,6 +409,11 @@ pub fn guard(
     }
     let mut changed = Vec::new();
     let mut put_back = || {
+        // On a drive that is gone, or being moved. Writing would make a second folder with only
+        // these files, and the real one would keep its mods.
+        if !game.dir.is_dir() {
+            return Err("Defilade's folder is gone".into());
+        }
         let mut before = before.borrow_mut();
         if let Some(before) = before.as_mut() {
             before.repair_library(&game, &mut changed)?;

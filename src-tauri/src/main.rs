@@ -218,6 +218,8 @@ struct View {
     splash: bool,
     kept: Vec<String>,
     game: Option<Game>,
+    /// Where the game was when the player chose its folder, if it is nowhere now.
+    game_was: Option<PathBuf>,
     extender: Option<Status>,
     extender_version: Option<String>,
     /// In load order.
@@ -368,6 +370,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         check_updates: settings.check_updates,
         splash: settings.splash,
         kept: settings.kept,
+        game_was: settings.game_dir.filter(|_| game.is_none()),
         extender: game.as_ref().map(extender::status),
         extender_version: game.as_ref().and_then(extender::version),
         running,

@@ -58,6 +58,7 @@ Only versions that players could download are listed, newest first. The manager 
 - When the disk is full, the manager says so in plain words. If the computer goes off while a game with mods starts, no odd mod called "dmm_..." stays behind in your list.
 - Opening the manager twice brings up the window you already have. If you close it while you play with mods, it comes back as you left it, and you can still add mods to the running game.
 - If your saves can't be copied, for example because the disk is full, you can choose to start Defilade without a copy.
+- If Defilade's folder is gone, for example because its drive isn't connected, the manager says where it was instead of starting from zero.
 
 ## 0.6.0 (2026-12-22)
 

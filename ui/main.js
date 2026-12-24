@@ -874,9 +874,10 @@ function drawTable() {
 const isStart = () => !view.mods.length && !gone().length;
 
 function drawStart() {
-  const { game, extender } = view;
+  const { game, game_was, extender } = view;
   const steps = [
     game ? ["Defilade found", game.dir]
+      : game_was ? ["Find Defilade again", `It was in ${game_was}, but isn't there now. If that is on another drive, connect it and press Refresh. If you moved Defilade, choose its new folder.`, "Choose folder", chooseGame]
       : ["Find Defilade", "Choose the folder it is installed in. To see where that is, right-click Defilade in Steam, then choose Manage and Browse local files.", "Choose folder", chooseGame],
     extender === "installed" ? ["DefiladeSE is installed", "It loads your mods."]
       : ["Get DefiladeSE", "It loads your mods. On its page, choose Manual download. Then drop the file here, or choose Add mods.", "Open its page", getExtender],
