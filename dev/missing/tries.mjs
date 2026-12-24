@@ -88,6 +88,26 @@ const tries = {
     await made(listOf("Lobby of Ann", SIGHT, NIGHT), async () => {});
     t.is(await lobbies(), "Lobby of Ann,Lobby of Ann (2)");
   },
+  "a mod that comes in late gets its usual place": async (t) => {
+    await t.page.evaluate(async () => { await takeOutNow(view.mods.find((m) => m.id === "sight")); await loadNow(view.mods.find((m) => m.id === "sight")); });
+    await t.has("#message-text", "Longer Sight Ranges and Drone Controls Plus started again, so that your mods run in their usual order.");
+    await t.picture("in-order");
+    await t.hasNot("#issues", "another order");
+    // Somebody switched it off and on in the F9 menu.
+    await t.page.evaluate(() => { order = ["drone", "sight"]; return refresh(); });
+    await t.has("#issues", "run in another order than after a restart");
+    await t.picture("out-of-order");
+    await t.click("[data-focus='put-in-order']");
+    await t.has("#message-text", "started again");
+    await t.hasNot("#issues", "another order");
+  },
+  "one that the game holds on to needs a restart, and the manager only says so": async (t) => {
+    await t.page.evaluate(() => { order = ["winter", "tunnel"]; return refresh(); });
+    await t.has("#issues", "Rebel Tunnels Rework changes the same things as another mod, and the order can't be put right while Defilade runs. Winter Camouflage brings files");
+    await t.picture("needs-restart");
+    await t.page.evaluate(() => loadNow(view.mods.find((m) => m.id === "night")));
+    await t.has("#message-text", "Night Battles is loaded");
+  },
   "a mod of the list needs one that isn't on it": async (t) => {
     await t.page.evaluate(() => { mods.find((m) => m.id === "night").needs = ["lamps"]; return refresh(); });
     await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT.with(2, "0.4.0")));

@@ -245,8 +245,9 @@ struct View {
     live_problem: Option<String>,
     /// Why that has to wait right now, such as until a battle is over.
     live_busy: Option<String>,
-    /// Ids of mods that came in late, and of those with a part that waits for the next start.
-    late: Vec<String>,
+    /// Ids of the mods that run, as they were started, and of those with a part that waits for the
+    /// next start.
+    order: Vec<String>,
     partly: Vec<String>,
     /// Names of mods that were taken out and left something behind.
     remains: Vec<String>,
@@ -406,7 +407,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         adding: !running || (helper && live_now.problem.is_none() && with_guard(|_| ()).is_some()),
         live_problem: live_now.problem,
         live_busy: live_now.busy,
-        late: live_now.late,
+        order: live_now.order,
         partly: live_now.partly,
         remains: live_now.remains,
         strays: live_now.strays,
@@ -913,7 +914,31 @@ fn take_out(app: AppHandle, busy: State<Busy>, key: Key) -> Result<Vec<String>> 
     if !session::game_running(game.build) || !session::guarded(&game) {
         return Err("Start Defilade with Play here first".into());
     }
-    live::unload(&game, &key)
+    let trusted = read_trusted(&app)?;
+    live::unload(&game, &key, &|m| accepted(&game, &trusted, m))
+}
+
+/// Whether the person has accepted what the files of this mod can do as they are now.
+fn accepted(game: &Game, trusted: &Trusted, m: &Mod) -> bool {
+    trusted.covers(&m.id, &check::folder(&mods::path_of(game, m)))
+}
+
+/// Whether mods that change the same thing run in another order than after a restart.
+#[tauri::command(async)]
+fn live_places(app: AppHandle) -> Result<live::Places> {
+    Ok(live::places(&game(&app)?))
+}
+
+/// Starts such mods again in the running game, in the order of a normal start. Returns their names.
+#[tauri::command(async)]
+fn live_arrange(app: AppHandle, busy: State<Busy>) -> Result<Vec<String>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    if !session::game_running(game.build) || !session::guarded(&game) {
+        return Err("Start Defilade with Play here first".into());
+    }
+    let trusted = read_trusted(&app)?;
+    live::arrange(&game, &|m| accepted(&game, &trusted, m))
 }
 
 #[tauri::command(async)]
@@ -1502,13 +1527,14 @@ fn preset_mods(app: AppHandle, busy: State<Busy>, name: String) -> Result<Vec<sh
         .ok_or_else(|| "That preset is gone".into())
 }
 
-/// Takes a preset as the current one once exactly its mods run. Changes no mods.
+/// Takes a preset as the current one once exactly its mods run. Only their load order can change.
 #[tauri::command(async)]
 fn preset_adopt(app: AppHandle, busy: State<Busy>, name: String) -> Result<bool> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let mut done = false;
-    change_presets(&app, &game(&app)?, |p, mods| {
-        done = p.adopt(&name, mods)?;
+    let game = game(&app)?;
+    change_presets(&app, &game, |p, _| {
+        done = p.adopt(&name, &game)?;
         Ok(())
     })?;
     Ok(done)
@@ -2122,6 +2148,8 @@ fn main() {
             set_all_enabled,
             load_now,
             take_out,
+            live_places,
+            live_arrange,
             live_stays,
             live_stuck,
             remove,

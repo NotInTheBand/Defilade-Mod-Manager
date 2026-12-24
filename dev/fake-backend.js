@@ -13,7 +13,7 @@ const state = new URLSearchParams(location.search).get("state");
 let waits = { battle: "Go to Defilade's main menu first. In a battle, only some units would get the change.", starting: "Defilade is still starting. Wait until you see its main menu." }[state] ?? null;
 window.endBattle = () => { waits = null; };
 window.startBattle = () => { waits = "Go to Defilade's main menu first. In a battle, only some units would get the change."; };
-let late = [], remains = [];
+let order = [], remains = []; // Ids of the mods that were loaded late or started again.
 const failed = state === "failedmod" ? { sight: "DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod." } : {};
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
   root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
@@ -153,6 +153,18 @@ const findClashes = () => {
   }
   return { clashes: list, unread: clashing ? [{ key: { root: 0, entry: "winter", active_folder: true }, name: "Winter Camouflage", file: "winter.pck" }] : [], changes: made };
 };
+// The order in the running game. The game holds on to the files of Winter Camouflage.
+const runningNow = () => [...mods.filter((m) => m.active_folder && !order.includes(m.id)).map((m) => m.id), ...order];
+const madePlaces = () => {
+  const now = runningNow();
+  const pairs = [["sight", "drone"], ["tunnel", "winter"]].map((p) => p.map((id) => mods.findIndex((m) => m.id === id)).sort((a, b) => a - b).map((i) => mods[i].id));
+  const wrong = running ? pairs.filter((p) => p.every((id) => now.includes(id)) && now.indexOf(p[0]) > now.indexOf(p[1])) : [];
+  const name = (id) => mods.find((m) => m.id === id).name;
+  return {
+    to_start: wrong.filter((p) => !p.includes("winter")).flat().map(name),
+    fixed: wrong.filter((p) => p.includes("winter")).map((p) => [name(p[0]), "Winter Camouflage brings files that the game holds on to until it closes."]),
+  };
+};
 // Settings can also be changed while the game runs.
 const changeLive = (action) => (args) => { action(args); };
 const change = (action) => (args) => {
@@ -268,7 +280,7 @@ const commands = {
     return {
       game_was: state === "gonegame" ? "D:\\Games\\steamapps\\common\\Defilade" : null,
       game: ["nogame", "gonegame"].includes(state) ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
-      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, live_busy: running ? waits : null, late, partly: late.filter((id) => id === "night"), remains, failed, strays: state === "failedmod" ? ["Old Uniforms"] : [], developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
+      version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, live_busy: running ? waits : null, order: runningNow(), partly: order.filter((id) => id === "night"), remains, failed, strays: state === "failedmod" ? ["Old Uniforms"] : [], developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
       guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches, solo,
       extender: ["nogame", "gonegame"].includes(state) ? null : none ? "missing" : "installed",
@@ -381,7 +393,7 @@ const commands = {
     if (waits) throw `${mod.name} wasn't taken out. ${waits}`;
     mod.active_folder = mod.enabled = false;
     delete failed[mod.id];
-    late = late.filter((id) => id !== mod.id);
+    order = order.filter((id) => id !== mod.id);
     if (mod.id === "winter") remains.push(mod.name);
     return mod.id === "winter" ? ["vehicle.gd: snow", "files that take the place of the game's"] : [];
   },
@@ -412,6 +424,15 @@ const commands = {
     } else mods.push(mod(id, m.name, m.version, "Kestrel", "", [], { active_folder: false }));
     return m.name;
   }),
+  live_places: () => madePlaces(),
+  live_arrange: async () => {
+    if (waits) throw `The order of your mods wasn't changed. ${waits}`;
+    await new Promise((done) => setTimeout(done, 300));
+    const { to_start } = madePlaces();
+    const again = mods.filter((m) => to_start.includes(m.name)).map((m) => m.id);
+    order = [...order.filter((id) => !again.includes(id)), ...again];
+    return to_start;
+  },
   load_now: async ({ key }) => {
     const mod = find({ key });
     while (state === "frozen" && running) await new Promise((done) => setTimeout(done, 200));
@@ -419,7 +440,7 @@ const commands = {
     if (waits) throw `${mod.name} wasn't loaded. ${waits}`;
     if (mod.id === "maps") throw `${mod.name} wasn't loaded. DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod.`;
     mod.active_folder = mod.enabled = true;
-    late.push(mod.id);
+    order.push(mod.id);
     return mod.id === "drone" ? ["[drone] Could not read waypoints.json"] : [];
   },
   set_all_enabled: change((a) => { for (const m of a.keys.map((key) => find({ key }))) m.active_folder = a.enabled; }),
@@ -633,7 +654,7 @@ commands.restore_saves = change(({ id, parts }) => {
 });
 window.calls = [];
 // What a try can put into the downloads folder, and what the lobby says about files.
-Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], failing: {}, closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; late = []; remains = []; } });
+Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], failing: {}, closeGame: () => { running = inLobby = false; }, startGame: () => { running = true; order = []; remains = []; } });
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
 let progress;

@@ -504,6 +504,12 @@ func _look_at_list() -> void:
 # and a mod can fail to load. If that changes anything, everybody has to agree again.
 func _look_at_mods() -> void:
 	_remember_agreed()
+	# The manager is putting them in order. They are all back in a moment, and nobody has to agree again.
+	var live = _se.mods.get("dmm_live") if _se.get("mods") is Dictionary else null
+	if live is Dictionary and _alive(live.get("instance")):
+		var until = live.instance.get("sorting_until")
+		if until is int and Time.get_ticks_msec() < until and until < Time.get_ticks_msec() + 11000:
+			return
 	var now := _running()
 	if not _has_begun():
 		_held = {}

@@ -581,12 +581,18 @@ impl Presets {
     /// Takes another preset as the current one if exactly its mods are on, such as after loading
     /// them into the running game. Otherwise the next Save would put them into the one before.
     /// Not if one of the two has settings of its own, which can't be switched during a game.
-    pub fn adopt(&mut self, name: &str, mods: &[Mod]) -> Result<bool> {
+    ///
+    /// Its load order counts from then on. The running game keeps the one it has until
+    /// `live::arrange`.
+    pub fn adopt(&mut self, name: &str, game: &Game) -> Result<bool> {
+        let mods = &mods::list(game);
         let to = self.find(name)?;
         let on = |id: &str| self.list[to].mods.iter().any(|e| e.on && e.id == id);
         let same = snapshot(mods).iter().all(|e| e.on == on(&e.id));
         let settings = [to, self.current].map(|i| self.list[i].settings.is_some());
-        if same && settings == [false, false] {
+        if same && settings == [false, false] && self.current != to {
+            let ids: Vec<&str> = self.list[to].mods.iter().map(|e| e.id.as_str()).collect();
+            order::set_ids(game, &ids)?;
             self.current = to;
         }
         Ok(self.current == to)
@@ -970,14 +976,14 @@ mod tests {
         off();
         p.save(&g).unwrap();
         p.switch("Default", &g).unwrap();
-        assert!(!p.adopt("Other", &mods::list(&g)).unwrap());
+        assert!(!p.adopt("Other", &g).unwrap());
         off();
-        assert!(p.adopt("Other", &mods::list(&g)).unwrap());
+        assert!(p.adopt("Other", &g).unwrap());
         assert!(!p.view(&mods::list(&g)).edited);
         p.switch("Default", &g).unwrap();
         assert!(mods::list(&g).iter().all(|m| m.enabled));
         p.add("Own", true, &g).unwrap();
-        assert!(!p.adopt("Default", &mods::list(&g)).unwrap());
+        assert!(!p.adopt("Default", &g).unwrap());
     }
 
     #[test]

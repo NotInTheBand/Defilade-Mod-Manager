@@ -14,7 +14,7 @@ echo '{"disabled_mods": ["switched"]}' > "$user/defiladese_config.json"
 cp -r "$here/project" "$dir/project"
 cp -r "$3" "$dir/mods/DefiladeSE"
 cp -r "$here/mods/plain" "$here/mods/switched" "$here/mods/paged" "$here/mods/needy" "$here/../../docs/example_page_mod" "$dir/mods"
-cp -r "$here/mods/late" "$here/mods/child" "$here/mods/broken" "$here/mods/looks" "$here/mods/rules" "$here/mods/messy" "$here/mods/half" "$here/mods/parts" "$dir/mods_disabled"
+cp -r "$here/mods/late" "$here/mods/child" "$here/mods/broken" "$here/mods/looks" "$here/mods/rules" "$here/mods/messy" "$here/mods/half" "$here/mods/parts" "$here/mods/share_a" "$here/mods/share_b" "$here/mods/share_c" "$here/mods/share_d" "$dir/mods_disabled"
 cp -r "$here/mods/late" "$dir/mods_disabled/lobbied"
 sed -i 's/late/lobbied/g' "$dir/mods_disabled/lobbied/"*
 cp -r "$here/mods/late" "$dir/mods_disabled/percent"
