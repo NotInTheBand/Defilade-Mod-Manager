@@ -734,6 +734,15 @@ async function install(picks, expected = () => false) {
   // It may also go on using what was switched off under F9 or taken out meanwhile.
   const stays = view.live && !view.live_problem ? view.mods.filter((m) => !m.enabled && m.active_folder && isAmong(picks)(m)) : [];
   for (const m of running) if (await invoke("live_stays", { key: keyOf(m) }).catch(() => false)) stays.push(m);
+  // The mods that need them go out of the game and in again too. Nobody can be asked about their
+  // warnings once that is under way, or later, when the battle is over.
+  const again = running.filter((m) => !stays.includes(m));
+  if (withUsers(again).length > again.length) await waitForCheck();
+  const others = withUsers(again).slice(again.length).filter((m) => unasked(checkOf(m)).length);
+  if (others.length && !(await sureAbout(others, "Reload"))) {
+    say(`Nothing was added, because ${named(others.map((m) => m.name))} would have to be loaded again with ${named(again.map((m) => m.name))}. You can also update once Defilade is closed.`);
+    return [];
+  }
   const waits = view.live_busy ? [...new Set([...running, ...stays])] : stays;
   if (waits.length) {
     const isFor = (m) => (p) => p.id.toLowerCase() === m.id.toLowerCase();

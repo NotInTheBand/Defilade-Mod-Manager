@@ -290,6 +290,8 @@ func _load(id: String, folder: String) -> String:
 	var there := _nodes()
 	if _se.has_signal("log_added"):
 		_se.log_added.connect(_hear)
+	# The manager's report goes by this line: what the log says about an earlier try is over.
+	_api.log_info("Starting mod: " + id)
 	_se._load_single_mod(record)
 	if _se.has_signal("log_added"):
 		_se.log_added.disconnect(_hear)

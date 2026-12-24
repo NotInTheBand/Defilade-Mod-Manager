@@ -57,6 +57,7 @@ func _ready() -> void:
 	_turn_on("child")
 	_check("one that builds on another", await _ask("child") == "" and _runs("child"))
 	_check("it says that in the game, too", said_there.has("late is on now.") and said_there.has("child is on now."))
+	_check("the manager's report can tell from the log when", se.log_lines.any(func(l): return l.ends_with("] [INFO] [dmm_live] Starting mod: late")))
 	Lobby.i.lobby = 7
 	await get_tree().create_timer(0.6).timeout
 	_check("the manager can see that a lobby is open", _where().busy == "" and _where().lobby == true)

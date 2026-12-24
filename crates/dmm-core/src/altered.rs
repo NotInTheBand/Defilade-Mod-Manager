@@ -221,6 +221,14 @@ impl Mods {
     pub fn add(&mut self, game: &Game, added: Added) {
         let Added { whole, files } = added;
         self.files.retain(|p, _| !p.is_in(&whole));
+        // An update of a mod that was on: taken out, replaced, and maybe loaded again by now. Then
+        // the version from before the game is gone, unless both places have a copy.
+        let old = whole.elsewhere();
+        let there = |p: &Place| path_of(game, p).is_some_and(|dir| is_real_folder(&dir));
+        if !(there(&whole) && there(&old)) {
+            self.files.retain(|p, _| !p.is_in(&old));
+            self.folders.remove(&old);
+        }
         let mut left = MAX_READ_ALL;
         for (path, print) in files {
             let place = Place {
@@ -721,6 +729,40 @@ mod tests {
         let found = before.changes(&g, &loaded);
         assert_eq!(found.new, ["spoiled", "stowaway"]);
         assert!(found.different.is_empty() && found.gone.is_empty());
+    }
+
+    #[test]
+    fn an_update_of_a_mod_that_was_on_is_no_change() {
+        let name = ["victim".to_string()];
+        // The guard can hear of it before or after the new version is loaded, or while it is off.
+        for (heard_late, loads) in [(false, true), (true, true), (true, false)] {
+            let t = tempfile::tempdir().unwrap();
+            let g = setup(t.path());
+            let mut before = Mods::take(&g);
+            let (on, off) = (
+                g.dir.join("mods/victim"),
+                g.dir.join("mods_disabled/victim"),
+            );
+            fs::create_dir_all(g.dir.join("mods_disabled")).unwrap();
+            fs::rename(&on, &off).unwrap();
+            put(&g, "mods_disabled/victim/main.gd", "extends Node # new");
+            let added = mods::list(&g).into_iter().find(|m| m.entry == "victim");
+            let added = Added::of(&g, &added.unwrap()).unwrap();
+            if !heard_late {
+                before.add(&g, added.clone());
+            }
+            if loads {
+                fs::rename(&off, &on).unwrap();
+            }
+            if heard_late {
+                before.add(&g, added);
+            }
+            assert_eq!(before.changes(&g, &name), Changes::default());
+            let now = if loads { "mods" } else { "mods_disabled" };
+            put(&g, &format!("{now}/victim/main.gd"), "extends Node # worse");
+            let found = before.changes(&g, &name);
+            assert_eq!([found.different, found.new].concat(), name);
+        }
     }
 
     #[test]
