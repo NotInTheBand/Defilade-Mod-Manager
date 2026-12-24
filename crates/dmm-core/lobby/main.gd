@@ -1163,9 +1163,13 @@ func _say(text: String) -> void:
 static func folder() -> String:
 	return OS.get_temp_dir().path_join("dmm-lobby")
 
+# Without that folder, Godot would write an error into the game's log each time.
+static func _files() -> PackedStringArray:
+	return DirAccess.get_files_at(folder()) if DirAccess.dir_exists_absolute(folder()) else PackedStringArray()
+
 # What a crash left there, once nobody can come back to it.
 static func sweep() -> void:
-	for file in DirAccess.get_files_at(folder()):
+	for file in _files():
 		var whole := folder().path_join(file)
 		if file.trim_suffix(".tmp").get_extension() in ["json", "battle", "answer"] and Time.get_unix_time_from_system() - FileAccess.get_modified_time(whole) > FORGOTTEN:
 			DirAccess.remove_absolute(whole)
@@ -1210,7 +1214,7 @@ func _cards() -> Array:
 	var out := []
 	var own := _own_file().get_file()
 	var seen := {}
-	for found in DirAccess.get_files_at(folder()):
+	for found in _files():
 		var file := found.trim_suffix(".tmp") # See `_read`.
 		if file == own or file.get_extension() != "json" or seen.has(file) or out.size() >= MAX_CARDS:
 			continue
