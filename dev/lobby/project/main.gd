@@ -313,6 +313,7 @@ func _holds(what: Callable, seconds: float) -> bool:
 func _changes_in_the_lobby() -> void:
 	se.set_mod_enabled("hosted", false)
 	_check("a mod switched off under F9 is no longer in the lobby", await _until(func(): return not _here("hosted") and _row("hosted").here == false, 2.0))
+	_check("the pop-up knows that F9 is enough to get it back", _consent().is_off_here(_row("hosted")) and not _consent().is_off_here(_row("looks")))
 	_check("nobody is asked because of that", await _holds(func(): return _consent().state() == "yes", 1.0))
 	se.set_mod_enabled("hosted", true)
 	_check("on again", await _until(func(): return _here("hosted"), 2.0))

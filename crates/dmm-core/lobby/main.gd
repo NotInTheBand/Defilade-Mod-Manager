@@ -413,6 +413,7 @@ func _look_at_mods() -> void:
 			if not _mods.has(id) or _mods[id].get("print") != now[id].get("print"):
 				_hold(id, now[id])
 				now.erase(id)
+	_tell_off(now)
 	if now == _mods and now.keys() == _mods.keys():
 		return
 	_mods = now
@@ -495,6 +496,16 @@ static func scripts_in(dir: String, inside := "", found := {}) -> Dictionary:
 		if found.size() < MOST_SCRIPTS and not folder_in.begins_with(".") and not at.is_link(folder_in):
 			scripts_in(dir.path_join(folder_in), inside + folder_in + "/", found)
 	return found
+
+# What is in the mods folder but switched off under F9: there it takes one click, and no download.
+func _tell_off(running: Dictionary) -> void:
+	if _asking == null:
+		return
+	var off := {}
+	for id in _listed:
+		if not running.has(id) and _se.get("mods") is Dictionary and _se.get("mods").get(id) is Dictionary and _se.get("mods")[id].get("status") == "disabled":
+			off[id] = _listed[id].get("print", "")
+	_asking.consent.off_here = off
 
 func _tell_mods() -> void:
 	if _asking != null:

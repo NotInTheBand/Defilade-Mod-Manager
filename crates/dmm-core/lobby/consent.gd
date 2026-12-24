@@ -28,6 +28,7 @@ const FILLING := 5.0                  # after somebody came in, others may be ri
 const FILLING_MOST := 15.0
 
 var line                             # lobby_line.gd
+var off_here := {}                   # id -> print of the mods that are only switched off under F9 on this PC
 var question := ""                   # code of what is asked now, "" if there is nothing to ask
 
 var _mods := []                      # this PC's
@@ -255,6 +256,11 @@ func people() -> Array:
 	for id in _owner_first():
 		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id), "why": _why_unreadable(id)})
 	return out
+
+
+## Whether that mod is on this PC with the same files as somebody's in the lobby, only switched off.
+func is_off_here(row: Dictionary) -> bool:
+	return not row.here and off_here.has(row.id) and row.versions.any(func(v): return v.print == off_here[row.id])
 
 
 # --- For the chat -------------------------------------------------------------------------------
