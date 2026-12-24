@@ -74,7 +74,7 @@ var _mods := {}
 # The same from the manager, for everything that is in `mods`. `scripts` tells which files it is
 # about, and `left` that the mod was taken out but left something behind.
 var _listed := {}
-# id -> {run, scripts, about, word}: what was found out about each mod when it was loaded.
+# id -> {run, scripts, about, word, is_old}: what was found out about each mod when it was loaded.
 var _looked := {}
 var _agree := false
 var _scripts := {}
@@ -391,7 +391,8 @@ func _process(_delta: float) -> void:
 # The manager writes what it knows about the mods, also while the game runs.
 func _look_at_list() -> void:
 	var time := FileAccess.get_modified_time(_api.resolve_path(CONFIG))
-	if time != _list_time:
+	# The time has whole seconds, and the manager can write it twice in one.
+	if time != _list_time or absf(Time.get_unix_time_from_system() - time) < 3.0:
 		var config := _read(_api.resolve_path(CONFIG))
 		if int(config.get("format", 0)) == FORMAT and config.get("mods") is Dictionary: # Or it is being written right now.
 			_list_time = time
@@ -457,14 +458,18 @@ func _about(id: String, record: Dictionary) -> Dictionary:
 	# DefiladeSE makes this anew each time it loads a mod.
 	var run: int = record["api"].get_instance_id() if _alive(record.get("api")) else 0
 	if not _looked.has(id) or _looked[id]["run"] != run:
-		_looked[id] = {"run": run, "scripts": scripts_in(str(record.get("dir"))), "about": {}, "word": null}
+		_looked[id] = {"run": run, "scripts": scripts_in(str(record.get("dir"))), "about": {}, "word": null, "is_old": false}
 	var found: Dictionary = _looked[id]
-	if _listed.has(id) and not is_same(found["word"], _listed[id]):
+	if _listed.has(id) and found["word"] != _listed[id]:
 		var word: Dictionary = _listed[id]
 		found["word"] = word
 		# Not what else is there: some mods write scripts of their own while they run.
 		if word.get("files") is Array and word.get("scripts") == print_of(found["scripts"], word["files"]):
 			found["about"] = word
+		found["is_old"] = not found["about"].is_empty() and found["about"] != word
+		if found["is_old"] and asks(found["about"]):
+			# The battle's own process would load the new files, which nobody in the lobby knows of.
+			_show("The files of %s changed while Defilade runs. Choose Reload Mods in the F9 menu. Until then it stays off in matches that you host." % found["about"].get("name", id))
 	if found["about"].is_empty():
 		var manifest: Dictionary = record["manifest"] if record.get("manifest") is Dictionary else {}
 		var kind = _listed[id].get("kind") if _listed.has(id) else manifest.get("lobby_mods", "")

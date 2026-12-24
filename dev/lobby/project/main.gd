@@ -337,6 +337,8 @@ func _changes_in_the_lobby() -> void:
 	FileAccess.open(file, FileAccess.WRITE).store_string(before + "# changed\n")
 	await _until(func(): return false, 1.5)
 	_check("a changed file means nothing while the old one runs", _helper()._mods.looks.print == print_before)
+	_helper()._listed.looks = _helper()._listed.looks.merged({"scripts": "new"}, true) # As the manager would.
+	_check("the player hears that it needs Reload Mods", await _until(func(): return _helper()._looked.looks.is_old and _helper()._mods.looks.print == print_before, 3.0))
 	se.reload_all_mods()
 	_check("loaded again it is another version", await _until(func(): return _helper()._mods.looks.print != print_before and _consent().state() == "wait", 3.0))
 	FileAccess.open(file, FileAccess.WRITE).store_string(before)
