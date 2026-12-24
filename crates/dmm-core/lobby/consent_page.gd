@@ -20,6 +20,9 @@ const WIDE := 680.0
 const MOST_LIST := 360.0
 const HOLD := 0.7                    # seconds in which a press doesn't count, after it opened or changed
 const MOST_ROWS := 250
+const OFTEN := 3                     # after so many times it waits before it opens by itself again,
+const REST := 20.0                   # first so long and then twice as long each time,
+const LONGEST_REST := 300.0          # up to this. The small button is there meanwhile
 const MOST_ORDERS := 3
 const AFTER := 0.4                   # seconds in which clicks and keys still stay here after it closed
 const WRITING := 4.0                 # seconds since the last key, after which nobody is writing any more
@@ -68,6 +71,16 @@ var _is_open := false
 var _may := false
 var _first_catch_up := false         # "Get missing mods" is the golden button, not Agree
 var _after := 0.0                    # how long clicks and keys still stay here
+var _times := 0                      # how often it opened by itself lately
+var _quiet := 0.0                    # how long it leaves the player alone, see `REST`
+var starting := false:               # the game counts down
+	set(on):
+		if on != starting:
+			starting = on
+			_tell_news()
+var _since_choice := 99.0            # seconds since a key that chooses something in the game's lobby
+var _way_back := ""                  # what opens it again for somebody who closed it without a mouse
+var _needs := 0.0                    # how high it has to be with the shortest list
 var _held := 0                       # the key that closed it, until it is let go
 var _since_key := 1000.0
 var _looked := 0
@@ -101,6 +114,7 @@ func _on_size() -> void:
 	var room := get_viewport().get_visible_rect().size
 	var small := minf(1.0, minf(room.x / (WIDE + 40.0), room.y / 620.0))
 	var by := maxf(small, room.y / 1080.0) if room.y > 1300.0 and small == 1.0 else small
+	by = minf(by, room.y / maxf(_needs, 1.0))
 	scale = Vector2(by, by)
 	_root.size = room / by
 
@@ -117,6 +131,7 @@ func look(may: bool) -> void:
 	# anybody has seen the pop-up.
 	var now := Time.get_ticks_msec()
 	_since_key += (now - _looked) / 1000.0
+	_since_choice += (now - _looked) / 1000.0
 	var seconds := minf((now - _looked) / 1000.0, 0.1)
 	_looked = now
 	_hold = maxf(_hold - seconds, 0.0)
@@ -124,15 +139,20 @@ func look(may: bool) -> void:
 		_after -= seconds
 		if _after <= 0.0 and not _is_open:
 			_back.hide()
+	_quiet = maxf(_quiet - seconds, -LONGEST_REST)
+	if _quiet <= -LONGEST_REST:
+		_times = 0
 	if not may:
 		_may = false
+		_times = 0
+		_quiet = 0.0
 		_shut()
 		_chip.hide()
 		return
 	if not _may:
 		_may = true
 		_update_chip()
-	if not is_open() and consent.asks_me() and not _is_put_off() and not consent.still_filling() and not _is_busy():
+	if not is_open() and _quiet <= 0.0 and consent.asks_me() and not _is_put_off() and not consent.still_filling() and not _is_busy():
 		_open(false)
 	elif is_open() and not _by_hand and consent.question == "":
 		_shut()                      # nothing to ask any more
@@ -171,6 +191,7 @@ func update() -> void:
 func _open(by_hand: bool) -> void:
 	_by_key = false
 	_by_hand = by_hand
+	_times += 0 if by_hand else 1
 	_code = consent.question
 	_shown = ""
 	_tell_news()
@@ -196,6 +217,11 @@ func _shut() -> void:
 	if not is_open():
 		return
 	_is_open = false
+	_needs = 0.0
+	_on_size()
+	if not _by_hand:
+		# Somebody who turns mods on and off all the time, or wants to annoy, can't keep others busy.
+		_quiet = minf(REST * pow(2, _times - OFTEN), LONGEST_REST) if _times >= OFTEN else 0.0
 	_by_hand = false
 	_after = AFTER
 	_back.color.a = 0.0
@@ -219,6 +245,8 @@ func _is_put_off() -> bool:
 # Why it is asked again, or what has changed under the player's eyes.
 func _tell_news() -> void:
 	var text := PackedStringArray()
+	if starting:
+		text.append("The match is starting.")
 	if consent.question != "":
 		var new: Dictionary = consent.news(_shown) if consent.mine() == null or consent.no_was_for_more() else {}
 		if not new.is_empty():
@@ -236,13 +264,13 @@ func _tell_news() -> void:
 	_news.visible = not text.is_empty()
 
 
-# Writing, holding a mouse button, or in an open list or another menu: it waits until that is done.
+# Writing, going through the game's lobby with keys, holding a mouse button, or in an open list or another menu: it waits until that is done.
 func _is_busy() -> bool:
 	var at := get_viewport().gui_get_focus_owner()
 	if at is LineEdit or at is TextEdit:
 		if _since_key < WRITING or at.has_ime_text():
 			return true
-	return Input.get_mouse_button_mask() != 0 or is_covered.call() \
+	return _since_choice < 1.0 or Input.get_mouse_button_mask() != 0 or is_covered.call() \
 			or get_viewport().get_embedded_subwindows().any(func(w): return w.visible and (w.popup_window or w.exclusive))
 
 
@@ -265,6 +293,9 @@ func _decide_later() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		_by_key = false              # a click leaves the focus on a button, even on one that is off
+		if _way_back != "":
+			_way_back = ""
+			_update_chip()
 	var key := 0
 	var is_echo := false
 	if event is InputEventKey:
@@ -278,16 +309,26 @@ func _input(event: InputEvent) -> void:
 	if key == menu_key or is_covered.call():
 		return
 	if not _is_open:
+		if key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ENTER, KEY_KP_ENTER]:
+			_since_choice = 0.0
 		if event.pressed and not is_echo and _after <= 0.0:
 			_held = 0                # let go while another window had the keys
 		if key != 0 and (key == _held or (_after > 0.0 and key in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE])):
 			get_viewport().set_input_as_handled()
 			if not event.pressed:
 				_held = 0
+		elif event.pressed and not is_echo and _is_way_back(event) and _chip.visible:
+			get_viewport().set_input_as_handled()
+			_open(true)
 		return
+	if key == KEY_F11:
+		return                       # the game goes to the whole screen and back
 	get_viewport().set_input_as_handled()
+	if key == KEY_TAB and event.shift_pressed:
+		return                       # opens and closes Steam's overlay, and Agree would be chosen after that
 	if not event.pressed or (event is InputEventKey and (event.alt_pressed or event.ctrl_pressed or event.meta_pressed)):
 		return                       # Alt and Tab only leaves the window
+	_way_back = "Tab" if event is InputEventKey else "Y"
 	var all: Array = [_catch_up, _later, _no, _yes].filter(func(b): return b.visible and not b.disabled)
 	var at := all.find(get_viewport().gui_get_focus_owner()) if _by_key else -1
 	match key:
@@ -297,8 +338,7 @@ func _input(event: InputEvent) -> void:
 				_decide_later()
 		KEY_TAB, KEY_RIGHT, KEY_LEFT:
 			if not all.is_empty():
-				var back: bool = key == KEY_LEFT or (event is InputEventKey and event.shift_pressed)
-				all[posmod(at + (-1 if back else 1), all.size()) if at >= 0 else 0].grab_focus()
+				all[posmod(at + (-1 if key == KEY_LEFT else 1), all.size()) if at >= 0 else 0].grab_focus()
 				_by_key = true
 		KEY_DOWN:
 			_scroll.scroll_vertical += 60
@@ -316,6 +356,15 @@ func _input(event: InputEvent) -> void:
 			if at >= 0 and not is_echo:
 				_held = key
 				all[at].pressed.emit()
+
+
+# The game's lobby can be used with keys alone, and the small button isn't among its buttons.
+func _is_way_back(event: InputEvent) -> bool:
+	if event is InputEventJoypadButton:
+		return _way_back == "Y" and event.button_index == JOY_BUTTON_Y
+	var at := get_viewport().gui_get_focus_owner()
+	return _way_back == "Tab" and event.keycode == KEY_TAB and not (at is LineEdit or at is TextEdit) \
+			and not (event.shift_pressed or event.alt_pressed or event.ctrl_pressed or event.meta_pressed)
 
 
 # --- What it shows -------------------------------------------------------------------------------
@@ -367,7 +416,7 @@ func _update_chip() -> void:
 				colour = GOLD
 			else:
 				text = "Mods: waiting for %s" % (_short(waiting[0].name) if waiting.size() == 1 else "%d players" % waiting.size())
-	_chip.text = text
+	_chip.text = text + (" (%s)" % _way_back if _way_back != "" else "")
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)
 	_chip.show()
@@ -380,7 +429,8 @@ func _fill() -> void:
 	var people: Array = consent.people()
 	var blocked := _blocked(people)
 	if asks and blocked:
-		_about.text = "This can't be asked at the moment, so they stay off. Everyone can still play. The reason is below."
+		_title.text = "These mods stay off for now"
+		_about.text = "Nobody can be asked about them at the moment. Everyone can still play. The reason is below."
 	elif asks:
 		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer also holds for whoever joins later, as long as the mods stay the same."
 	else:
@@ -427,7 +477,7 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool, more: Array) -> v
 			on.append(row)
 		else:
 			off.append(row)
-	_section("Stay off for now" if blocked else "If everyone agrees", "", on, names)
+	_section("These mods" if blocked else "If everyone agrees", "", on, names)
 	_section("Off until everyone has them", "" if blocked else "Your answer counts for these too, but they can only be on once everyone has them.", late, names)
 	var order: Array = consent.other_order()
 	for one in order.slice(0, MOST_ORDERS):
@@ -448,6 +498,10 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool, more: Array) -> v
 # only know their height once they have been laid out.
 func _fit() -> void:
 	var others := _pane.get_combined_minimum_size().y - _scroll.custom_minimum_size.y
+	# With much to say and many people, all of it gets smaller. Or the buttons would leave the window.
+	if absf(others + 84.0 - _needs) > 0.5:
+		_needs = others + 84.0
+		_on_size()
 	var high := clampf(_list.get_combined_minimum_size().y, 0.0, clampf(_root.size.y - 24.0 - others, 60.0, MOST_LIST))
 	if not is_equal_approx(high, _scroll.custom_minimum_size.y):
 		_scroll.custom_minimum_size.y = high
@@ -566,7 +620,7 @@ func _line(p: Dictionary) -> Dictionary:
 			text = "has a list of mods that can't be read, so nobody can agree to it"
 	elif p.way == "unknown":
 		text = "just came in"
-	elif consent.question == "":
+	elif consent.question == "" or _blocked(consent.people()):
 		text = "plays without the mod manager" if p.way == "chat" else ""
 	elif p.said == true:
 		text = "agreed"
