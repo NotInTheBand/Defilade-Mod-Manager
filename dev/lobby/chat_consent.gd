@@ -1092,3 +1092,12 @@ func test_do_i_have_to() -> void:
 		line(BOB, t)
 		wait(20)
 		check(not ours(before).is_empty() and said.is_empty(), "%s: %s" % [t, ours(before)])
+
+
+func test_said_to_others() -> void:
+	for t in ["accept it guys", "accept it", "just say yes", "type y bob", "vote yes", "bob says yes", "we all agree", "off", "-1", "enable"]:
+		fresh()
+		ask()
+		line(BOB, t)
+		wait(12)
+		check(said.is_empty() and "Bob" in ours()[-1] and "[Y]" in ours()[-1], "%s: %s" % [t, ours()[-1]])
