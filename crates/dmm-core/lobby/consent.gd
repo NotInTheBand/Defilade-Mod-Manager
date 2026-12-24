@@ -15,6 +15,8 @@ const MODS := "dmm_mods"
 const SAID := "dmm_said"
 const ROUND := "dmm_round"
 const CHAT := "dmm_chat"
+const ACCENTS := [[0x300, 0x36f], [0x483, 0x489], [0x591, 0x5bd], [0x610, 0x61a], [0x64b, 0x65f], [0xe34, 0xe3a], [0xe47, 0xe4e],
+		[0x1ab0, 0x1aff], [0x1dc0, 0x1dff], [0x20d0, 0x20ff], [0xfe20, 0xfe2f]]
 const KINDS := ["visual", "host", "everyone", "never", ""]
 
 const LATE := 6.0                    # seconds after which somebody without the mark has no companion
@@ -821,7 +823,11 @@ static func plain(text: Variant, most: int) -> String:
 	var out := ""
 	for c in str(text).left(most * 4):
 		var u := c.unicode_at(0)
-		if u < 32 or (u >= 0x7f and u <= 0xa0) or u == 0xad or u == 0x61c or u == 0x3164 or (u >= 0x200b and u <= 0x200f) or (u >= 0x2028 and u <= 0x202e) \
+		if (u >= 0x2000 and u <= 0x200a) or u == 0x3000:
+			out += " "               # wide and narrow spaces, or a name could look like nothing
+		elif u in [0x115f, 0x1160, 0x17b4, 0x17b5, 0x180e, 0x2800, 0xffa0]:
+			continue                 # letters that nobody can see
+		elif u < 32 or (u >= 0x7f and u <= 0xa0) or u == 0xad or u == 0x61c or u == 0x3164 or (u >= 0x200b and u <= 0x200f) or (u >= 0x2028 and u <= 0x202e) \
 				or (u >= 0x2060 and u <= 0x206f) or u == 0xfeff or (u >= 0xe0000 and u <= 0xe0fff):
 			out += " " if u in [9, 10, 13, 0xa0] else ""
 		elif _is_accent(u) and out.length() > 2 and _is_accent(out.unicode_at(out.length() - 1)) and _is_accent(out.unicode_at(out.length() - 2)):
@@ -837,4 +843,4 @@ static func _hint(text: Variant) -> String:
 
 
 static func _is_accent(u: int) -> bool:
-	return u >= 0x300 and u <= 0x36f
+	return u >= 0x300 and ACCENTS.any(func(a): return u >= a[0] and u <= a[1])

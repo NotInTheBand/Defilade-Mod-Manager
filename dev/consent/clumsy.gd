@@ -16,14 +16,11 @@ func run() -> void:
 	theirs.set_mods([])
 	lobby.members = {ANA: {"name": "Ana"}, ME: {"name": "NotInTheBand"}}
 	lobby.owner_id = ANA
-	await twice()
-	await busy()
-	await other_menus()
-	await back_to_the_window()
-	await odd_games()
-	await sizes()
-	await lacking()
-	await unreadable()
+	var part := OS.get_environment("PART")      # 1 or 2, to run both halves at once
+	for one in [twice, busy, other_menus, again_and_again, no_mouse] if part != "2" else []:
+		await one.call()
+	for one in [back_to_the_window, odd_games, sizes, lacking, unreadable] if part != "1" else []:
+		await one.call()
 
 func enter(number: int) -> void:
 	lobby.lobby = 0
@@ -35,9 +32,11 @@ func enter(number: int) -> void:
 
 func until(what: Callable, longest: float) -> bool:
 	var end := Time.get_ticks_msec() + longest * 1000
-	while not what.call() and Time.get_ticks_msec() < end:
+	while not what.call():
+		if Time.get_ticks_msec() > end:
+			return false
 		await get_tree().process_frame
-	return what.call()
+	return true
 
 func twice() -> void:
 	await enter(1)
@@ -156,6 +155,59 @@ func other_menus() -> void:
 	await wait(0.3)
 	ok("the small button is back after another window", page._chip.visible)
 
+# Somebody turns one mod after the other on and off.
+func again_and_again() -> void:
+	await enter(41)
+	var opened := 0
+	for n in 5:
+		theirs.set_mods([mod("rain%d" % n, "Rain %d" % n, "1", "visual", 1)])
+		if await until(func(): return page.is_open(), 2.5):
+			opened += 1
+			await until(func(): return not page._yes.disabled, 2.5)
+			await click(page._yes)
+	ok("mods that change all the time don't open it each time: %d of 5" % opened, opened == 3 or opened == 2)
+	ok("but the small button says that an answer is missing", page._chip.visible and "answer" in page._chip.text)
+	page._quiet = 0.0
+	ok("and after a while it asks again", await until(func(): return page.is_open(), 1.0))
+	await until(func(): return not page._yes.disabled, 2.0)
+	await click(page._yes)
+
+# The game's lobby can be used with arrows, Enter and Escape alone.
+func no_mouse() -> void:
+	lobby.lobby = 0
+	await wait(0.6)
+	lobby.lobby = 43
+	theirs.look()
+	for n in 25:                     # through the game's rows, for longer than it takes to open
+		key(KEY_DOWN)
+		await wait(0.1)
+	ok("it doesn't open while somebody goes through the lobby with keys", not page.is_open())
+	ok("but right after", await until(func(): return page.is_open(), 2.0))
+	await enter(42)
+	keys_below = 0
+	key(KEY_F11)
+	ok("F11 still switches to the whole screen", keys_below > 0 and page.is_open())
+	key(KEY_ESCAPE)
+	await wait(0.6)
+	ok("put off with Escape: the small button names the key", not page.is_open() and "(Tab)" in page._chip.text)
+	chat.grab_focus()
+	key(KEY_TAB)
+	ok("the chat keeps that key", not page.is_open())
+	chat.release_focus()
+	press(KEY_TAB, true, false, true)
+	press(KEY_TAB, false)
+	ok("and Alt and Tab only leaves", not page.is_open())
+	key(KEY_TAB)
+	ok("it brings the pop-up back", page.is_open())
+	await wait(0.9)
+	key(KEY_ENTER)
+	ok("without agreeing", page.is_open() and asking.consent.mine() == null)
+	key(KEY_ESCAPE)
+	await wait(0.6)
+	await click_at(Vector2(700, 600))
+	key(KEY_TAB)
+	ok("with a mouse, that key stays the game's", not page.is_open() and not "Tab" in page._chip.text)
+
 func back_to_the_window() -> void:
 	await enter(9)
 	page.notification(NOTIFICATION_APPLICATION_FOCUS_IN)
@@ -165,6 +217,15 @@ func back_to_the_window() -> void:
 	press(KEY_TAB, false)
 	key(KEY_ENTER)
 	ok("Alt and Tab chooses no button", asking.consent.mine() == null and page.is_open())
+	for n in 2:                      # Steam's overlay opens and closes
+		var e := InputEventKey.new()
+		e.keycode = KEY_TAB
+		e.shift_pressed = true
+		e.pressed = true
+		Input.parse_input_event(e)
+		press(KEY_TAB, false)
+	key(KEY_ENTER)
+	ok("nor do the keys for Steam's overlay", asking.consent.mine() == null and page.is_open())
 
 func odd_games() -> void:
 	await enter(40)
@@ -201,12 +262,36 @@ func sizes() -> void:
 		var pane: Rect2 = page._pane.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, page._pane.size)
 		ok("all of it is in a window of %d x %d" % [size.x, size.y], Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).encloses(pane) and page._scroll.size.y >= 60)
 		await picture("size-%d" % size.x)
+	var words: String = page._about.text
+	page._about.text = " ".join(range(12).map(func(_n): return words))
+	for size in [Vector2i(800, 600), Vector2i(1600, 900), Vector2i(2560, 1440)]:
+		get_window().size = size
+		await wait(0.3)
+		var pane: Rect2 = page._pane.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, page._pane.size)
+		ok("however much there is to say, in %d x %d" % [size.x, size.y], Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).encloses(pane))
+		await picture("wordy-%d" % size.x)
+	get_window().size = Vector2i(1600, 900)
+	page._about.text = words
+	await wait(0.3)
+	ok("and then it's as big as before", is_equal_approx(page.scale.y, 1.0))
 	page._scroll.scroll_vertical = 400
 	await wait(0.2)
 	var at: int = page._scroll.scroll_vertical
 	theirs.answer(true, theirs.question)
 	await wait(0.6)
 	ok("an answer of somebody else doesn't move the list", at > 0 and page._scroll.scroll_vertical == at and "Ana" in names_shown())
+	theirs.set_mods(theirs._mods + [mod("zz", "One more", "1", "host", 1)])
+	await wait(0.6)
+	ok("nor does a new mod", page._scroll.scroll_vertical == at)
+	page._decide_later()
+	await wait(0.6)
+	for n in 12:                     # clicks all over in one second
+		await click(page._chip if page._chip.visible else page._no)
+		await wait(0.08)
+	await wait(1.2)
+	ok("nobody gets stuck by clicking wildly", page.is_open() != page._chip.visible)
+	if not page.is_open():
+		page._open(true)
 	var from := Time.get_ticks_usec()
 	theirs.set_mods([])
 	asking.set_mods(range(70).map(func(n): return mod("x%d" % n, "X", "1", "host", 1)))
@@ -244,7 +329,7 @@ func unreadable() -> void:
 	ok("too many mods: the small button doesn't wait for an answer that can't be given", page._chip.visible and "see why" in page._chip.text)
 	await click(page._chip)
 	await wait(0.9)
-	ok("it says so and offers no answer", "too many mods" in names_shown() and not page._yes.visible and not page._no.visible)
+	ok("it says so and offers no answer", "too many mods" in names_shown() and not "answered" in names_shown() and not "?" in page._title.text and not page._yes.visible and not page._no.visible)
 	await picture("too-many")
 	page._decide_later()
 	link.data[ANA]["dmm"] = "99"
