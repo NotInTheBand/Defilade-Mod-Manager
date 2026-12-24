@@ -145,7 +145,7 @@ func _mod_init(api) -> void:
 		_catchup.setup(_api, _asking)
 		add_child(_catchup)
 		_parts = _api.load_script("parts.gd").new()
-		_parts.setup(_api, _asking.line)
+		_parts.setup(_api, _asking.line, _asking.consent)
 		_part_sign = _api.load_script("part_sign.gd").new()
 		add_child(_part_sign)
 		_tell_mods()

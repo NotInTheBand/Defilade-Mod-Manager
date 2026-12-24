@@ -18,6 +18,7 @@ const USE_MARK := "dmm_use"           # beside the host in the lobby: the part t
 const MOST := 4                      # parts of one mod
 
 var line                             # lobby_line.gd, null in a process without a lobby
+var _consent                         # consent.gd, which may know on whose PC a match runs
 var _tell: Callable
 var _wanted := {}                    # "<mod>/<part>" -> true
 var _lobby := 0
@@ -26,8 +27,9 @@ var _using := ""
 var _marked := false
 
 
-func setup(api, the_line) -> void:
+func setup(api, the_line, the_consent = null) -> void:
 	line = the_line
+	_consent = the_consent
 	_tell = api.emit
 	api.on(ASKS, _heard)
 	api.on(USES, _heard_use)
@@ -104,13 +106,18 @@ func _look_at_lobby() -> void:
 		_wanted = {}
 
 
-## Whether the next match of this lobby runs on this PC, as far as we know.
+## Whether the match of this lobby runs on this PC, as far as we know: the next one, or the one under way.
 func runs_here() -> bool:
 	return _host() != 0 and _host() == line.me()
 
 
+# Where players can choose whose PC runs it, that can change for the next match while one is under way.
 func _host() -> int:
-	return line.next_host() if line.has_method("next_host") else line.owner()
+	var known = _consent.runs_on() if _consent != null and _consent.has_method("runs_on") else null
+	if known is Dictionary:
+		return int(known.id)
+	var way := "next_host" if line.phase() == "open" else "host"
+	return line.call(way) if line.has_method(way) else line.owner()
 
 
 ## After every look at the lobby or match. `on` and `off` are what the match decided, `why` the reason.
