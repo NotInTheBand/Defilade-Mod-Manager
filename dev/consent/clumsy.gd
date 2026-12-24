@@ -395,34 +395,6 @@ func other_lobby() -> void:
 	ok("it asks there", await until(func(): return page.is_open(), 4.0))
 	asking.set_mods(range(40).map(func(n): return mod("mod_%d" % n, "Mod %d" % n, "1", "host", 1)))
 	await wait(2.0)
-	stick(JOY_AXIS_LEFT_Y, 1.0)
-	await wait(0.5)
-	stick(JOY_AXIS_LEFT_Y, 0.0)
-	var down: int = page._scroll.scroll_vertical
-	await wait(0.2)
-	ok("the stick goes through a long list and stops: %d" % down, down > 50 and page._scroll.scroll_vertical == down)
-
-func other_lobby() -> void:
-	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
-	theirs.set_mods([])
-	await enter(60)
-	page._decide_later()
-	await wait(0.6)
-	link.data.clear()                # Steam keeps the marks for each lobby
-	lobby.lobby = 61                 # an invitation, without a moment outside of both
-	theirs.look()
-	ok("'Decide later' doesn't hold in another lobby", await until(func(): return page.is_open() and not page._yes.disabled, 4.0))
-	await click(page._yes)
-	await wait(0.6)
-	link.data.clear()                # Steam keeps the marks for each lobby
-	lobby.lobby = 62
-	theirs.look()
-	await get_tree().process_frame
-	await get_tree().process_frame
-	ok("nor does a yes", asking.consent.mine() == null)
-	ok("it asks there", await until(func(): return page.is_open(), 4.0))
-	asking.set_mods(range(40).map(func(n): return mod("mod_%d" % n, "Mod %d" % n, "1", "host", 1)))
-	await wait(2.0)
 	stick(JOY_AXIS_LEFT_Y, 0.0)
 	stick(JOY_AXIS_LEFT_Y, 1.0)
 	await wait(0.5)
