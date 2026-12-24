@@ -105,6 +105,7 @@ fn manifest() -> serde_json::Value {
         // First, so it also hears about mods that fail to load.
         "priority": -1_000_000,
         "entry": "main.gd",
+        (mods::BATTLE_PROCESS): "works",
     })
 }
 
