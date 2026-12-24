@@ -51,15 +51,15 @@ player mods stay off.
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_round` | On the asker: 8 letters, new after every match |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
-| `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
+| `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n,<id>=a`, what people without the companion said in chat. `a`: asked, no answer yet |
 
 - **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up
   later, they get the pop-up and their chat answer no longer counts.
 - **The asker** is one player: the lobby's owner if they have the companion, else the lowest Steam number among those who
   have it. Only the asker writes in chat and reads answers there. If the asker leaves, the next one goes on with the same round.
   Whoever stops being the asker forgets the answers from chat, because they no longer hear when somebody changes their mind.
-  The next one takes over what the last one had passed on (`dmm_chat`) about the same question, so nobody has to say it twice. A
-  no that was written just then counts, whether or not it was passed on.
+  The next one takes over what the last one had passed on (`dmm_chat`) about the same question, so nobody has to say it twice, and
+  whoever was asked but hasn't answered is only reminded. A no that was written just then counts, whether or not it was passed on.
 - From Start until the match runs, nothing is written in chat, but a no there still counts. Later it doesn't, because it is
   about something else then.
 - Nobody writes a line in chat if everybody has the companion.
@@ -123,6 +123,8 @@ question covers what is there now: same round and no other mods. For one's own a
 
     signal say(text)                  # one line of at most 120 letters, already with `[Mods] ` in front
     signal answered(id, "yes" | "no" | "", code)     # "" takes an answer back. code: the question it was an answer to
+    signal asked(ids, code)           # these have the whole question in front of them. Goes to consent.asked_in_chat
+    knows(id, "yes" | "no" | "", code)     # what the last asker passed on. "": asked, but not answered
 
 What was answered goes into `dmm_chat`. `consent.gd` decides whether it still counts.
 

@@ -100,12 +100,15 @@ func come(id: int, companion: bool, mods: Array) -> void:
 	chat.still = func(code: String) -> bool: return consent.still(code)
 	chat.say.connect(func(text: String) -> void: said.append([id, text]))
 	chat.answered.connect(func(who: int, what: String, code: String) -> void: consent.heard_in_chat(who, what, code))
+	chat.asked.connect(func(ids: Array, code: String) -> void: consent.asked_in_chat(ids, code))
 	consent.asks_in_chat.connect(func(code: String) -> void:
 		chat.people(consent.chat_people())
 		chat.question(code, consent.rows() if code != "" else [])
 		for p in consent.people() if code != "" else []:
 			if p.way == "chat" and p.said != null:
-				chat.knows(p.id, "yes" if p.said else "no", code))
+				chat.knows(p.id, "yes" if p.said else "no", code)
+			elif p.way == "chat" and consent.was_asked(p.id) != "":
+				chat.knows(p.id, "", consent.was_asked(p.id)))
 	pcs[id] = {"consent": consent, "chat": chat}
 
 
@@ -164,7 +167,7 @@ func go(id: int) -> void:
 	steam.data.erase(id)
 	if pcs.has(id):
 		var chat = pcs[id].chat
-		for signal_of in [chat.say, chat.answered, pcs[id].consent.asks_in_chat]:
+		for signal_of in [chat.say, chat.answered, chat.asked, pcs[id].consent.asks_in_chat]:
 			for c in signal_of.get_connections():
 				signal_of.disconnect(c.callable)
 		chat.still = Callable()

@@ -53,6 +53,7 @@ var _calm_since := 0.0
 var _seen := ""                      # what the last `changed` was about
 var _told_chat := ""
 var _handed := ""                    # what another asker wrote last about the answers from chat
+var _asked_there := {}               # id -> the question they were asked in chat
 var _nos := {}                       # id -> when somebody in chat said no while another player was the asker
 
 
@@ -295,6 +296,19 @@ func heard_in_chat(id: int, said: String, code: String) -> void:
 	look()
 
 
+## They have the question in front of them, so the next asker needn't write it again.
+func asked_in_chat(ids: Array, code: String) -> void:
+	for id in ids:
+		_asked_there[id] = code
+	look()
+
+
+## The question that somebody in chat was asked, if an answer to it would still count, or "".
+func was_asked(id: int) -> String:
+	var code: String = _asked_there.get(id, "")
+	return code if code != "" and _covers(code) else ""
+
+
 ## On everybody but the asker: a clear no in chat, in case the asker leaves before passing it on.
 func overheard_no(id: int) -> void:
 	_nos[id] = _now
@@ -315,6 +329,8 @@ func _take_over() -> void:
 			_remember(_chat.get_or_add(id, []), false, code, {})
 		elif "%d=y" % id in list:
 			_remember(_chat.get_or_add(id, []), true, code, {})
+		if ["y", "n", "a"].any(func(what: String) -> bool: return "%d=%s" % [id, what] in list):
+			_asked_there[id] = code
 
 
 # --- Looking at the lobby -----------------------------------------------------------------------
@@ -333,6 +349,7 @@ func look() -> void:
 	_find_asker()
 	if _asker != line.me():
 		_chat = {}                   # whoever asks now hears the answers, also when somebody changes their mind
+		_asked_there = {}
 		_handed = line.mark_of(_asker, CHAT) if _asker != 0 else ""
 	elif _handed != "":
 		_take_over()
@@ -356,6 +373,7 @@ func _forget(lobby: int) -> void:
 	_chat = {}
 	_names = {}
 	_handed = ""
+	_asked_there = {}
 	_nos = {}
 	_calm_since = _now
 	_filling_since = _now
@@ -566,11 +584,16 @@ func _write() -> void:
 		line.set_mark(SAID, "")
 	else:
 		line.set_mark(SAID, ("y." if mine_now else "n.") + question)
+	for id in _asked_there.keys():
+		if not _people.has(id):
+			_asked_there.erase(id)
 	var parts := PackedStringArray()
 	if _asker == line.me():
 		for p in people():
 			if p.way == "chat" and p.said != null:
 				parts.append("%d=%s" % [p.id, "y" if p.said else "n"])
+			elif p.way == "chat" and _asked_there.get(p.id, "") == question and question != "":
+				parts.append("%d=a" % p.id)
 	line.set_mark(CHAT, question + ";" + ",".join(parts) if not parts.is_empty() else "")
 
 

@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 89
+const ALL := 90
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -281,6 +281,13 @@ func asker_comes_back() -> void:
 	run(8)
 	for p in [5, 3]:
 		says(p, true)
+	pcs[5].asked_in_chat([8], pcs[5].question)
+	run(1)
+	steam.owner = 3
+	run(1)
+	ok("another asker knows who has read the question", pcs[3].was_asked(8) == pcs[3].question and pcs[3].mine() == true)
+	steam.owner = 5
+	run(1)
 	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
 	run(1)
 	steam.owner = 3

@@ -41,6 +41,7 @@ func setup(api) -> void:
 		_chat.still = func(code: String) -> bool: return consent.still(code)
 		_chat.say.connect(func(text: String) -> void: line.say(text))
 		_chat.answered.connect(func(id: int, said: String, code: String) -> void: consent.heard_in_chat(id, said, code))
+		_chat.asked.connect(func(ids: Array, code: String) -> void: consent.asked_in_chat(ids, code))
 	# Online battles of a host can run in a process without a window. There is nobody to ask.
 	if DisplayServer.get_name() != "headless":
 		_page = api.load_script("consent_page.gd").new()
@@ -116,3 +117,5 @@ func _on_asks_in_chat(code: String) -> void:
 		for p in consent.people() if code != "" else []:
 			if p.way == "chat" and p.said != null:
 				_chat.knows(p.id, "yes" if p.said else "no", code)
+			elif p.way == "chat" and consent.was_asked(p.id) != "":
+				_chat.knows(p.id, "", consent.was_asked(p.id))

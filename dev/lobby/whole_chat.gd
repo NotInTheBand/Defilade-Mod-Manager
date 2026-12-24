@@ -13,14 +13,22 @@ const TALK := ["y", "Y", "yes", "yes", "ok", "n", "no", "nah", "yse", "what mods
 const STEP := 0.25
 
 class Line:                          # what lobby_line.gd is for one PC
-	var steam: Dictionary
+	var steam: Dictionary            # what is true
+	var past: Array                  # what was, the newest last: [when, the same as `steam`]
 	var id := 0
+	var lag := 0.0                   # how late this PC hears of the others
+	func seen() -> Dictionary:
+		var until: float = past[-1][0] - lag if not past.is_empty() else 0.0
+		for n in range(past.size() - 1, -1, -1):
+			if past[n][0] <= until and past[n][1].people.has(id):
+				return past[n][1]
+		return steam
 	func lobby() -> int: return 7 if steam.people.has(id) else 0
 	func me() -> int: return id
-	func owner() -> int: return steam.owner
-	func phase() -> String: return steam.phase
-	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": NAMES[p]})
-	func mark_of(who: int, key: String) -> String: return steam.data.get(who, {}).get(key, "")
+	func owner() -> int: return seen().owner
+	func phase() -> String: return seen().phase
+	func people() -> Array: return seen().people.keys().map(func(p): return {"id": p, "name": NAMES[p]})
+	func mark_of(who: int, key: String) -> String: return (steam if who == id else seen()).data.get(who, {}).get(key, "")
 	func set_mark(key: String, value: String) -> void: steam.data.get_or_add(id, {})[key] = value
 
 var Consent: GDScript
@@ -28,11 +36,15 @@ var Chat: GDScript
 var steam := {}
 var pcs := {}                        # id -> {"consent", "chat"}
 var now := 0.0
+var past := []
+var came := {}                       # who -> when they last came in
+var lag := 0.0                       # the longest that any PC hears late
 var way := []                        # lines on their way: [when, from, text]
 var slow := 0.3
 var last := {}                       # who -> [when, "yes" or "no"], their last clear word since they came in
 var ours := 0
 var show := false
+var told := []
 var bad := {}                        # what went wrong -> [how often, first seed]
 var evening := 0
 
@@ -47,6 +59,7 @@ func _init() -> void:
 	if Consent == null or Chat == null:
 		quit(1)
 		return
+	_asker_goes()
 	for i in many:
 		evening = first + i
 		seed(evening)
@@ -73,6 +86,7 @@ func _wrong(what: String) -> void:
 
 
 func _tell(text: String) -> void:
+	told.append(text)
 	if show:
 		print("%7.1f  %s" % [now, text])
 
@@ -82,6 +96,7 @@ func _come(id: int) -> void:
 		return
 	_tell("-> " + NAMES[id])
 	steam.people[id] = true
+	came[id] = now
 	steam.data.erase(id)
 	last.erase(id)
 	if not steam.people.has(steam.owner):
@@ -96,17 +111,22 @@ func _companion(id: int) -> void:
 	consent.line = Line.new()
 	consent.line.steam = steam
 	consent.line.id = id
+	consent.line.past = past
+	consent.line.lag = lag * randf()
 	chat.still = func(code: String) -> bool: return consent.still(code)
 	chat.say.connect(func(text: String) -> void:
 		ours += 1
 		_write(id, text))
 	chat.answered.connect(func(who: int, said: String, code: String) -> void: consent.heard_in_chat(who, said, code))
+	chat.asked.connect(func(ids: Array, code: String) -> void: consent.asked_in_chat(ids, code))
 	consent.asks_in_chat.connect(func(code: String) -> void:
 		chat.people(consent.chat_people())
 		chat.question(code, consent.rows() if code != "" else [])
 		for p in consent.people() if code != "" else []:
 			if p.way == "chat" and p.said != null:
-				chat.knows(p.id, "yes" if p.said else "no", code))
+				chat.knows(p.id, "yes" if p.said else "no", code)
+			elif p.way == "chat" and consent.was_asked(p.id) != "":
+				chat.knows(p.id, "", consent.was_asked(p.id)))
 	consent.set_mods(_mods())
 	pcs[id] = {"consent": consent, "chat": chat}
 
@@ -140,6 +160,10 @@ func _wait(seconds: float) -> void:
 	var until := now + seconds
 	while now < until:
 		now += STEP
+		if lag > 0.0:
+			past.append([now, steam.duplicate(true)])
+			if past.size() > 20:
+				past.pop_front()
 		for l in way.filter(func(l: Array) -> bool: return l[0] <= now):
 			way.erase(l)
 			_tell("%s: %s" % [NAMES[l[1]], l[2]])
@@ -167,11 +191,42 @@ func _look() -> void:
 	for id in pcs:
 		var c = pcs[id].consent
 		for p in c.people():
-			if p.way == "chat" and p.said == true and (not last.has(p.id) or (last[p.id][1] == "no" and now - last[p.id][0] > 1.0)):
+			# Who hears late may still see somebody who has gone, or has come back since.
+			if not steam.people.has(p.id) or now - came.get(p.id, 0.0) <= 1.0 + 2 * lag:
+				continue
+			if p.way == "chat" and p.said == true and (not last.has(p.id) or (last[p.id][1] == "no" and now - last[p.id][0] > 1.0 + 2 * lag)):
 				_wrong("somebody counts as yes whose last clear word was " + ("no" if last.has(p.id) else "never said"))
 
 
-func _evening() -> void:
+# The one who writes in chat goes right after asking. Nobody wants to read all of it again.
+func _asker_goes() -> void:
+	_start()
+	slow = 0.3
+	for id in [1, 2, 11, 12]:
+		_come(id)
+	var one := [{"id": "tough", "name": "Tough", "version": "1", "print": "aaaaaaaaaaaa", "kind": "host", "asks": 1, "page": 0, "hint": ""}]
+	for id in pcs:
+		pcs[id].consent.set_mods(one)
+	_wait(25)
+	_write(11, "y")
+	_wait(5)
+	told.clear()
+	_go(1)
+	steam.owner = 2
+	_write(12, "y")
+	_wait(15)
+	if told.any(func(t: String) -> bool: return "This is a modded lobby" in t):
+		_wrong("everybody is asked again because somebody else writes now")
+	_wait(20)
+	if not told.any(func(t: String) -> bool: return "Ann: would you like to consent to the mods" in t):
+		_wrong("whoever answered while the asker went isn't reminded")
+	_write(12, "y")
+	_wait(5)
+	if pcs[2].consent.people().any(func(p: Dictionary) -> bool: return p.way == "chat" and p.said != true):
+		_wrong("a yes got lost when the asker went")
+
+
+func _start() -> void:
 	steam = {"owner": 0, "phase": "open", "people": {}, "data": {}}
 	for id in pcs.keys():
 		_go(id)
@@ -180,7 +235,15 @@ func _evening() -> void:
 	last = {}
 	now = 0.0
 	ours = 0
+	told = []
+
+
+func _evening() -> void:
+	_start()
 	slow = [0.05, 0.3, 2.0][randi() % 3]
+	lag = [0.0, 0.5, 3.0][randi() % 3]
+	past.clear()
+	came = {}
 	_tell("--- evening %d" % evening)
 	_come(1)
 	_come(CHATTERS[randi() % 3])
@@ -238,7 +301,7 @@ func _evening() -> void:
 		_wait(45 if again == 0 else 5)
 	for id in pcs:
 		pcs[id].consent.answer(true, pcs[id].consent.question)
-	_wait(3)
+	_wait(3 + 3 * lag)
 	for id in pcs:
 		var state: String = pcs[id].consent.state()
 		if steam.people.size() > 1 and state != "yes":

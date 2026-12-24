@@ -11,6 +11,7 @@ extends RefCounted
 
 signal say(text: String)                           # one line for the lobby's chat, at most LONGEST letters
 signal answered(id: int, said: String, code: String)      # "yes" or "no", and the question that was answered
+signal asked(ids: Array, code: String)            # they have the whole question in front of them now
 
 const TAG := "[Mods]"
 const LONGEST := 120                # the game cuts what is longer
@@ -185,10 +186,11 @@ func people(list: Array) -> void:
 			_people.erase(id)
 
 
-## Somebody has answered this question already, to whoever asked in chat before us.
+## Somebody has answered this question already, to whoever asked in chat before us. With "" they were only
+## asked, and whatever they wrote in between may be lost. So they are reminded sooner.
 func knows(id: int, said: String, code: String) -> void:
 	if _people.has(id) and _people[id].code == "":
-		_people[id].merge({"code": code, "said": said, "asked_at": _now, "saw": _mods, "battle": _in_battle, "since": _count}, true)
+		_people[id].merge({"code": code, "said": said, "asked_at": _now if said != "" else _now - REMIND + REMIND_SOONEST, "saw": _mods, "battle": _in_battle, "since": _count}, true)
 
 
 ## What has come out so far, for everybody in the lobby: "wait", "yes", "no", or "" if that isn't known.
@@ -577,6 +579,8 @@ func _arrived() -> void:
 			_help(id)
 		elif early.half:
 			_hint(id, HINT_LATER)
+	if o.kind == "asked":
+		asked.emit(o.ids, o.code)
 
 
 func _others_talked(id: int) -> bool:
