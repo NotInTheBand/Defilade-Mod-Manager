@@ -90,6 +90,7 @@ fn manifest() -> Value {
         "description": "Takes and starts battle snapshots for Defilade Mod Management. Turn off developer mode there to remove it.",
         "priority": -999_999,
         "entry": "main.gd",
+        (mods::BATTLE_PROCESS): "works",
     })
 }
 
