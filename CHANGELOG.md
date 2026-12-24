@@ -26,7 +26,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Those notes come with a guide to how Defilade is built, for AI assistants and for people. You can also copy it from the log's options and paste it into a chat.
 - Developer mode is stricter about never running a script while it checks it.
 - A new tab, **Mod pages**, shows the settings of all your mods in one place. Find any setting by name, undo what you changed, or go back to a mod's defaults.
-- Mods can bring their own page for that tab, with numbers, tables and buttons. It comes with the mod's zip, and removing the mod removes it. Pages only hold data, so a mod can't run anything in the manager.
+- Mods can bring their own page for that tab, with numbers, tables and buttons. It comes with the mod's zip, and removing the mod removes it. Pages only hold data, so a mod can't run anything in the manager. The page and its warnings are marked as coming from the mod.
 - Change mod settings while Defilade is running, if you started it with **Play**.
 - Fixed: a mod with a huge script or an endless setting name could freeze the manager or bury its window.
 - Save a battle as a snapshot and start Defilade straight into it, to test a mod (developer mode). It can also start a battle of the size you choose and save that.
@@ -40,6 +40,7 @@ Only versions that players could download are listed, newest first. The manager 
 - A mod that only searches a text for backslashes is no longer said to use files outside the game's folders.
 - Get asked again when an update of a mod you trust reaches another website, program or folder.
 - "I trust this mod" counts only for what the manager showed you. If the mod changed since then, you get to look again first. Your mods are also checked again after each game.
+- Switching to a preset asks once about all mods in it whose warnings you haven't accepted yet, and says what they can do.
 - Get a warning when a mod has a name that is easy to mistake for Defilade or a mod you have, such as "DefiIade" with a capital i.
 - Update the manager with one button. If you got it from GitHub, press Update when a new version is out. It never updates by itself, and if the new version doesn't start, you get your old one back.
 - Some mods could crash Defilade while it closed, because they left models behind. The manager now clears those away first.

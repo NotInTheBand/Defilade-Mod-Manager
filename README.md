@@ -130,7 +130,7 @@ With the keyboard, use Ctrl or Shift with the space bar on a mod's name. The box
 
 ### Presets
 
-A preset remembers which mods are on and the order they load in. Your first one, **Default**, is made from the mods you have. When you change mods, **Save** appears next to the preset's name, and **Undo changes** in the preset menu goes back to what you saved. If you switch presets before saving, the manager asks whether to save first. All presets share the mods' settings, unless you tick **Also keep the mods' settings** when you save a new one. Such a preset has settings of its own: what you change while you use it only counts there, once you choose **Save**, and switching to another preset puts the shared settings back. Mods the preset doesn't know are turned off.
+A preset remembers which mods are on and the order they load in. Your first one, **Default**, is made from the mods you have. When you change mods, **Save** appears next to the preset's name, and **Undo changes** in the preset menu goes back to what you saved. If you switch presets before saving, the manager asks whether to save first. If a preset has mods with a [warning](#what-a-mod-can-do) you haven't accepted, it asks once about all of them before it switches. All presets share the mods' settings, unless you tick **Also keep the mods' settings** when you save a new one. Such a preset has settings of its own: what you change while you use it only counts there, once you choose **Save**, and switching to another preset puts the shared settings back. Mods the preset doesn't know are turned off.
 
 If the file with your presets ever gets damaged, the manager offers **Start over**. That makes a new one and keeps the damaged file beside it.
 
@@ -167,7 +167,7 @@ You can also change them while you play, if you started the game with **Play**. 
 
 ### Mod pages
 
-The **Mod pages** tab lists every mod that is on and has settings. A link below a mod's settings in the **Mods** tab opens its page, and **Show in Mods** goes back. You can find a setting of any mod by its name, undo what you changed until you close the manager, and put a mod back to its own defaults.
+The **Mod pages** tab lists every mod that is on and has settings. A link below a mod's settings in the **Mods** tab opens its page, and **Show in Mods** goes back. You can find a setting of any mod by its name, undo what you changed until you close the manager, and put a mod back to its own defaults. A page that a mod brings says **From the mod**, and so do its warnings, because the manager didn't write them.
 
 A mod can also have a page of its own there, with numbers, tables and buttons. It comes with the mod's zip, so you add it like any mod. The manager draws the page itself: a mod can't run anything in the manager, and its page can only show data from the mod's own folder. Buttons and live numbers work while Defilade runs, started with **Play**.
 
