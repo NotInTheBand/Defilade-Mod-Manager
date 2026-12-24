@@ -168,6 +168,19 @@ const tries = {
     t.is((await t.calls("preset_save")).length, 0);
     await t.hasNot("#issues", "still on from");
   },
+  "taking a mod out again leaves nothing behind": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT));
+    await t.use();
+    await t.click("#missing-on");
+    await t.has("#missing-list", "On");
+    await t.click("#missing-close");
+    t.is(await t.page.evaluate(async () => {
+      const before = borrowed.size;
+      await takeOutNow(view.mods.find((m) => m.id === "night"));
+      await refresh();
+      return `${before} ${view.running} ${view.presets.edited} ${borrowed.size}`;
+    }), "1 true false 0");
+  },
   "a change of the player's own is still asked about": async (t) => {
     await t.set("failing", { load_now: "It didn't work." });
     await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT.with(2, "0.4.0")));

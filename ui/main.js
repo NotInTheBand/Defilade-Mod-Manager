@@ -2312,6 +2312,8 @@ async function refresh() {
   if (turn !== loads) return; // A newer refresh has started.
   // A mod can change any other while the game runs, so all of them are looked at again.
   if ((view.running || view.guarded) && !next.running && !next.guarded) checks.asked = "";
+  // Back to a saved preset, whichever way: what was loaded for a game before says nothing any more.
+  if (view.presets?.edited && !next.presets?.edited) borrowed.clear();
   view = next;
   // Once the game is there, or closed again, this is old news.
   if (startNote.text && (view.running || Date.now() - startNote.at > 180000)) {
