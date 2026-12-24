@@ -298,7 +298,8 @@ func _box() -> Node:
 # The host wants the one part of a mod that is held back online. The battle runs in the window then.
 func _part_of_a_mod() -> void:
 	var id := "scenario_box/gods_eye"
-	_check("nobody was asked about a part that nobody wanted", _box().heard.get("state") == "none" and not _consent().rows().any(func(row): return row.id == id))
+	_lobby().put_in(CHATTER, "Chatter", {})
+	_check("nobody was asked about a part that nobody wanted", await _until(func(): return _box().heard.get("state") == "none") and not _consent().rows().any(func(row): return row.id == id))
 	_check("the last question is through", await _agree(3))
 	var before: String = _consent().question
 	_lobby().said.clear()
@@ -319,6 +320,12 @@ func _part_of_a_mod() -> void:
 	_check("the part runs", await _until(func(): return _box().online() == false and _box().heard.get("state") == "on"))
 	_check("DefiladeSE itself tells the truth", await _until(func(): return se.is_online_mp()))
 	await _heard("pal-eye")
+	_box().use(true)
+	_check("the host doesn't need the line", await _until(func(): return _lobby().link.member_data(_lobby().lobby, _lobby().link.my_id, "dmm_use") == id) and _helper()._part_sign.shown() == "")
+	_say("eye-used")
+	await _heard("pal-saw")
+	_box().use(false)
+	_check("and it is taken back", await _until(func(): return _lobby().link.member_data(_lobby().lobby, _lobby().link.my_id, "dmm_use") == ""))
 	_lobby().put_in(LATE, "Late", {})
 	_check("off when somebody comes in who didn't agree", await _until(func(): return _box().online(), 2.0))
 	_check("and the mod hears it", await _until(func(): return _box().heard.get("state") == "off" and _box().heard.why != ""))
@@ -428,7 +435,11 @@ func _pal() -> void:
 	net.join("steam", PORT + 2)
 	_check("a good lobby", await _until(func(): return _state() == "good", 20.0))
 	_check("but the part runs only at the host", _box().online() == true)
+	_check("no line before the host goes up", _helper()._part_sign.shown() == "")
 	_say("pal-eye")
+	_check("the others see that the host is up there", await _until(func(): return _helper()._part_sign.shown() == "The host is in Gods Eye View"))
+	_say("pal-saw")
+	_check("and that they came back", await _until(func(): return _helper()._part_sign.shown() == ""))
 	await _heard("eye-over")
 	net.stop()
 	await _heard("eye-done")

@@ -8,10 +8,13 @@ extends RefCounted
 #
 # The two talk through DefiladeSE's events, so the mod needs nothing from us:
 #   lobby_part     {mod, part, on}                      from the mod, whenever its player decides
+#   lobby_part_use {mod, part, on}                      from the mod, when its player begins to use it and ends
 #   lobby_part_is  {mod, part, state, why, yes, all}    from here, whenever anything of it changes
 
 const ASKS := "lobby_part"
+const USES := "lobby_part_use"
 const TELLS := "lobby_part_is"
+const USE_MARK := "dmm_use"           # beside the host in the lobby: the part they are using now
 const MOST := 4                      # parts of one mod
 
 var line                             # lobby_line.gd, null in a process without a lobby
@@ -19,12 +22,15 @@ var _tell: Callable
 var _wanted := {}                    # "<mod>/<part>" -> true
 var _lobby := 0
 var _told := {}
+var _using := ""
+var _marked := false
 
 
 func setup(api, the_line) -> void:
 	line = the_line
 	_tell = api.emit
 	api.on(ASKS, _heard)
+	api.on(USES, _heard_use)
 
 
 # Any mod can send this, so nothing in it is taken for granted.
@@ -38,6 +44,30 @@ func _heard(wish) -> void:
 	else:
 		_wanted.erase(id)
 	_told.erase(id)                  # whoever asks gets an answer, also if nothing is new
+
+
+func _heard_use(use) -> void:
+	if not use is Dictionary or not use.get("mod") is String or not use.get("part") is String:
+		return
+	var id := key(use.mod, use.part)
+	if use.get("on") == true:
+		_using = id
+	elif _using == id:
+		_using = ""
+
+
+## On the host's PC: tells the others what is in use. On the others: what the host is using, "" for nothing.
+func in_use(good: bool, on: Dictionary) -> String:
+	if line == null or line.lobby() == 0:
+		_marked = false
+		return ""
+	if runs_here():
+		var use := _using if good and on.has(_using) else ""
+		if use != "" or _marked:
+			line.set_mark(USE_MARK, use)
+			_marked = use != ""
+		return ""
+	return line.mark_of(_host(), USE_MARK) if good else ""
 
 
 static func key(mod: String, part: String) -> String:
@@ -76,8 +106,11 @@ func _look_at_lobby() -> void:
 
 ## Whether the next match of this lobby runs on this PC, as far as we know.
 func runs_here() -> bool:
-	var host: int = line.next_host() if line.has_method("next_host") else line.owner()
-	return host != 0 and host == line.me()
+	return _host() != 0 and _host() == line.me()
+
+
+func _host() -> int:
+	return line.next_host() if line.has_method("next_host") else line.owner()
 
 
 ## After every look at the lobby or match. `on` and `off` are what the match decided, `why` the reason.

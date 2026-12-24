@@ -70,6 +70,7 @@ var _mods := {}
 # The same, with the parts of mods that are asked about now. See parts.gd.
 var _asked := {}
 var _parts
+var _part_sign: CanvasLayer
 var _agree := false
 var _scripts := {}
 var _broken := ""
@@ -139,6 +140,8 @@ func _mod_init(api) -> void:
 		add_child(_catchup)
 		_parts = _api.load_script("parts.gd").new()
 		_parts.setup(_api, _asking.line)
+		_part_sign = _api.load_script("part_sign.gd").new()
+		add_child(_part_sign)
 		_tell_mods()
 	_write_state()
 
@@ -366,6 +369,7 @@ func _look_at_parts() -> void:
 	if _parts.with(_mods, _asked).keys() != _asked.keys():
 		_tell_mods()
 	_parts.tell(_mods, _asked, _asking.consent, _state, _on, _left_out, _why)
+	_part_sign.show_use(_parts.in_use(_state == "good", _on))
 
 func _forget() -> void:
 	_drop_card()

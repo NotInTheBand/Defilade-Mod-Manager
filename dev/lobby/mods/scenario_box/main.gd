@@ -11,5 +11,8 @@ func _mod_init(api) -> void:
 func online() -> bool:
 	return _api.is_online_mp()
 
+func use(on: bool) -> void:
+	_api.emit("lobby_part_use", {"mod": "scenario_box", "part": "gods_eye", "on": on})
+
 func want(on: bool) -> void:
 	_api.emit("lobby_part", {"mod": "scenario_box", "part": "gods_eye", "on": on})

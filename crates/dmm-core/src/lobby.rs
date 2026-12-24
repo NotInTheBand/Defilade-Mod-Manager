@@ -23,13 +23,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Also its id. `install` refuses a mod that calls itself this.
 pub(crate) const FOLDER: &str = "dmm_lobby";
 /// Its scripts. `main.gd` loads the others.
-const PARTS: [(&str, &str); 8] = [
+const PARTS: [(&str, &str); 9] = [
     ("main.gd", include_str!("../lobby/main.gd")),
     ("asking.gd", include_str!("../lobby/asking.gd")),
     ("consent.gd", include_str!("../lobby/consent.gd")),
     ("consent_page.gd", include_str!("../lobby/consent_page.gd")),
     ("lobby_line.gd", include_str!("../lobby/lobby_line.gd")),
     ("parts.gd", include_str!("../lobby/parts.gd")),
+    ("part_sign.gd", include_str!("../lobby/part_sign.gd")),
     ("chat_consent.gd", include_str!("../lobby/chat_consent.gd")),
     ("catchup.gd", include_str!("../lobby/catchup.gd")),
 ];

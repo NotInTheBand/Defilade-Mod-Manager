@@ -43,6 +43,7 @@ player mods stay off.
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_round` | On the asker: 8 letters, new after every match |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
+| `dmm_use` | On the PC that runs the match: the part of a mod in use now, `scenario_box/gods_eye`, or empty |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
 
 - **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up
@@ -76,6 +77,7 @@ question covers what is there now: same round, no other people, no other mods.
 | `asking.gd` | A node that puts these and the chat together. `main.gd` adds it |
 | `chat_consent.gd` | Question, answers and confirmation in chat. Plain data in and out |
 | `parts.gd` | One mode of a mod that is asked about only while the host wants it. See "One part of a mod" |
+| `part_sign.gd` | The line that says the host is using it |
 | `main.gd` | Whether the lobby is good or bad for mods, and what mods hear. See "In the match" |
 
 ### For `main.gd`
@@ -139,6 +141,8 @@ about that mode, and only while the player whose PC runs the match wants it.
 - We answer with `lobby_part_is` `{mod, part, state, why, yes, all}` after each wish and whenever something changes. `state`: `none` (no
   lobby, or the match runs elsewhere), `wait`, `yes`, `no`, and in a match `on` or `off`. A mod that gets no answer is without
   the companion, so the mode has to stay off online.
+- While the player uses it, the mod sends `lobby_part_use` `{mod, part, on}`. The others then see a line at the top of the battle
+  (`part_sign.gd`, again in our words). Players without the companion see nothing of that.
 - After everybody's yes, `is_online_mp()` answers "not online" to the whole mod, because the question carries no more than the mod's
   name. So a mod with parts has to ask `get_se().is_online_mp()`, which is always true to fact, about everything else.
 - What a mode does is told by us, in `ABOUT` in `consent_page.gd` and `chat_consent.gd`, and never by the mod: a mod could make
