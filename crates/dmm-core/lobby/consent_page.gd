@@ -173,29 +173,37 @@ func _input(event: InputEvent) -> void:
 func _update_chip() -> void:
 	var rows: Array = consent.rows()
 	var people: Array = consent.people()
-	if is_open() or rows.is_empty() or people.size() < 2:
+	if is_open() or rows.is_empty():
 		_chip.hide()
 		return
 	var text := "Mods in this lobby: %d" % rows.size()
 	var colour := SOFT
+	var start := ". START now leaves them off" if consent.i_lead() else ""
+	if people.size() == 1:
+		text = "Your mods: %d. Whoever joins is asked" % rows.size() if rows.any(consent.depends) else "Your mods: %d" % rows.size()
+	elif consent.question == "" and rows.any(consent.depends):
+		var new_here := people.filter(func(p): return p.way == "unknown")
+		if not new_here.is_empty():
+			text = "Mods: %s just came in" % new_here[0].name + start
 	match consent.state():
 		"yes":
 			text = "Mods: everyone agreed"
 			colour = GOOD
-			if _in_the_way() != "":
-				text = "Mods: everyone agreed, but they can't be on yet"
+			var asked: Array = rows.filter(consent.depends)
+			var stuck: int = asked.filter(consent.is_stuck).size()
+			if _in_the_way() != "" or stuck > 0:
+				var all: bool = _in_the_way() != "" or stuck == asked.size()
+				text = "Mods: everyone agreed, but %s can't be on yet" % ("they" if all else "%d of %d" % [stuck, asked.size()])
 				colour = WARN
 		"no":
 			text = "Mods stay off in this match"
 		"wait":
 			if consent.mine() == null:
-				text = "Mods: your answer is missing"
+				text = "Mods: your answer is missing" + start
 				colour = GOLD
 			else:
-				var waiting := people.filter(func(p): return p.said == null).size()
-				text = "Mods: waiting for %s" % ("1 player" if waiting == 1 else "%d players" % waiting)
-				if consent.i_lead():
-					text += ". START now leaves them off"
+				var waiting := people.filter(func(p): return p.said == null)
+				text = "Mods: waiting for %s" % (waiting[0].name if waiting.size() == 1 else "%d players" % waiting.size()) + start
 	_chip.text = text
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)
@@ -208,6 +216,8 @@ func _fill() -> void:
 	_title.text = "May these mods be on in this match?" if asks else "Mods in this lobby"
 	if asks:
 		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play."
+	elif consent.people().size() == 1:
+		_about.text = "Nobody else is here yet. Whoever joins sees this list, and everyone is asked. If you want other mods, change them before anybody joins: after that, everyone is asked again."
 	else:
 		_about.text = "There is nothing to decide right now."
 	_where.text = _in_the_way()
@@ -298,8 +308,8 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 	for v in row.versions:
 		have.append(_who_has(v.who, names) + (" version " + v.version if v.version != "" else " it"))
 	out.add_child(_wrapped("; ".join(have) + ".", 13, FAINT))
-	var on = consent.runs_on()
-	if row.kind == "host" and row.asks > 0 and on != null and on.can and not row.versions.any(func(v): return on.id in v.who):
+	if row.kind == "host" and consent.is_stuck(row):
+		var on: Dictionary = consent.runs_on()
 		out.add_child(_wrapped("The match is set to run on %s, which doesn't have it, so it won't run. %s" % ["your PC" if on.me else on.name + "'s PC", _runs_on_advice()], 13, WARN))
 	if row.versions.size() > 1:
 		out.add_child(_wrapped("The files differ between players." + (" It stays off until they are the same." if row.kind in ["", "everyone"] else ""), 13, WARN))

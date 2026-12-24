@@ -110,7 +110,7 @@ func _ready() -> void:
 	await click(page._yes)
 	ok("Agree", asking.consent.mine() == true and not page.is_open())
 	await wait(0.4)
-	ok("the small button waits for Ana", "waiting for 1 player" in page._chip.text)
+	ok("the small button waits for Ana", page._chip.text == "Mods: waiting for Ana")
 	await picture("4-agreed-waiting")
 	theirs.answer(true, theirs.question)
 	await wait(0.6)
@@ -202,7 +202,31 @@ func _ready() -> void:
 	await wait(2.5)
 	ok("nor in a quick match", not page.is_open() and not page._chip.visible)
 	QUICK.room = false
+	lobby.members = {ME: {"name": "NotInTheBand"}}
+	lobby.owner_id = ME
 	await wait(1)
+	ok("a host who is still alone sees what the others will be asked", page._chip.text == "Your mods: 3. Whoever joins is asked")
+	await click(page._chip)
+	await wait(0.3)
+	ok("and when to change mods", "before anybody joins" in page._about.text and not page._yes.visible)
+	await picture("13-host-alone")
+	key(KEY_ESCAPE)
+	theirs.set_mods([])
+	lobby.members = {ME: {"name": "NotInTheBand"}, WORF: {"name": "Worf"}}
+	link.data.erase(WORF)
+	await wait(1)
+	ok("somebody just came in: START is too early", page._chip.text == "Mods: Worf just came in. START now leaves them off")
+	lobby.members = {ME: {"name": "NotInTheBand"}, ANA: {"name": "Ana"}}
+	await wait(2.3)
+	await click(page._yes)
+	theirs.answer(true, theirs.question)
+	HOSTING.who = ANA
+	await wait(1)
+	ok("agreed, but not everything can be on", page._chip.text == "Mods: everyone agreed, but 1 of 2 can't be on yet")
+	await picture("14-agreed-but")
+	HOSTING.who = 0
+	await wait(1)
+	ok("and all of it on the host's own PC", page._chip.text == "Mods: everyone agreed")
 	ok("marks are there", link.data[ME].dmm == "1")
 	asking.free()
 	ok("and taken away when the mod is unloaded", link.data[ME].values().all(func(t): return t == ""))

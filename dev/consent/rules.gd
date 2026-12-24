@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 70
+const ALL := 71
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -362,8 +362,10 @@ func many_mods() -> void:
 
 # People come, go, change mods and answer. "yes" may only ever be there if everybody who is in said
 # yes to at least these mods and these people since the last match.
+# The owner may be the one who goes. Then somebody else leads the lobby, and may not have the companion.
 func at_random() -> void:
 	seed(4)
+	var apart := []
 	var bad := 0
 	var yes := 0
 	for game in 25:
@@ -375,11 +377,15 @@ func at_random() -> void:
 				0:
 					var id := randi_range(1, 9)
 					if not steam.people.has(id):
-						come(id, [mod("m%d" % (randi() % 3))])
+						come(id, [mod("m%d" % (randi() % 3))] if id < 8 else null)
 				1:
-					if pcs.size() > 2 and who != steam.owner:
+					if randi() % 4 == 0:
+						who = steam.people.keys().pick_random()
+					if pcs.size() > 2 or not pcs.has(who):
 						go(who)
 						agreed.erase(who)
+						if who == steam.owner:
+							steam.owner = steam.people.keys().pick_random()
 				2:
 					pcs[who].set_mods(range(randi() % 3).map(func(n): return mod("m%d" % n, "host", 1, ["a", "a", "a", "b"].pick_random())))
 				3:
@@ -392,6 +398,11 @@ func at_random() -> void:
 						if pcs[id].asks_me():
 							pcs[id].answer(true, pcs[id].question)
 							agreed[id] = [steam.people.keys(), pcs[id].all_mods().map(Consent._key)]
+						if pcs[id].i_am_asker() and steam.phase == "open":
+							for p in pcs[id].chat_people():
+								if pcs[id].question != "" and pcs[id].answer_of(p.id) == null:
+									pcs[id].heard_in_chat(p.id, "yes", pcs[id].question)
+									agreed[p.id] = [steam.people.keys(), pcs[id].all_mods().map(Consent._key)]
 			run(1)
 			for id in pcs:
 				if pcs[id].state() == "yes":
@@ -400,4 +411,15 @@ func at_random() -> void:
 						var there: Array = agreed.get(p, [[], []])
 						if not steam.people.keys().all(func(x): return x in there[0]) or not pcs[id].all_mods().all(func(m): return Consent._key(m) in there[1]):
 							bad += 1
+			if turn % 5 > 0:
+				continue
+			run(7)                   # It takes a while until everybody knows who has no companion.
+			var said := {}
+			for id in pcs:
+				said[pcs[id].state()] = true
+			if said.size() > 1:
+				apart.append([game, turn, steam.duplicate(true), pcs.keys().map(func(p): return [p, pcs[p].state(), pcs[p]._round])])
 	ok("%d times agreed at random, never without everybody's yes" % yes, bad == 0 and yes > 1000)
+	ok("and all of them see the same", apart.is_empty())
+	if not apart.is_empty():
+		print(apart.size(), " ", apart[0])

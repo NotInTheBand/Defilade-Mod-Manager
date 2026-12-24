@@ -119,6 +119,19 @@ func depends(m: Dictionary) -> bool:
 	return m.asks > 0 and m.kind != "never" and (m.kind in ["visual", "host"] or not somebody_without())
 
 
+## Whether a row of `rows` can't be on in the next match although everybody agrees: somebody lacks
+## what every PC needs, or the PC that runs the match lacks what runs there.
+func is_stuck(row: Dictionary) -> bool:
+	if not depends(row):
+		return false
+	match row.kind:
+		"visual":
+			return false
+		"host":
+			return _people.has(_host) and _people[_host].mods != null and not row.versions.any(func(v): return _host in v.who)
+	return row.versions.size() > 1 or row.versions[0].who.size() < _people.size()
+
+
 func somebody_without() -> bool:
 	return _people.keys().any(func(id): return _way(id) == "chat")
 
