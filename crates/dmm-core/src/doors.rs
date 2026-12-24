@@ -450,12 +450,17 @@ mod pipe {
     use windows_sys::Win32::Foundation::{
         CloseHandle, GetLastError, LocalFree, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
     };
-    use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
-    use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+    };
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, TokenUser, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
     };
     use windows_sys::Win32::System::Pipes::*;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
     /// How many copies of the game can talk at once. A battle runs in a second one.
     const COPIES: usize = 8;
@@ -463,7 +468,36 @@ mod pipe {
 
     /// Full access for the person and Windows. The fenced game (`prototypes/containment`) may
     /// read and write, but not put up a pipe of the same name to answer in our place.
-    const WHO_MAY: &str = "D:(A;;GA;;;SY)(A;;GA;;;OW)(A;;0x12019B;;;S-1-9-5246700-1)";
+    /// The person is named by their id: with "OW", for the owner, Windows refuses the fenced game.
+    fn who_may() -> Result<String> {
+        unsafe {
+            let failed = || Error::last_os_error().to_string();
+            let mut own = null_mut();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut own) == 0 {
+                return Err(failed());
+            }
+            // Of u64 so that the structure in it is aligned. An id has at most 68 bytes.
+            let (mut buf, mut len) = ([0u64; 32], 0);
+            let size = size_of_val(&buf) as u32;
+            let got = GetTokenInformation(own, TokenUser, buf.as_mut_ptr().cast(), size, &mut len);
+            let why = failed();
+            CloseHandle(own);
+            if got == 0 {
+                return Err(why);
+            }
+            let mut text = null_mut();
+            let user = (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+            if ConvertSidToStringSidW(user, &mut text) == 0 {
+                return Err(failed());
+            }
+            let n = (0..).take_while(|&i| *text.add(i) != 0).count();
+            let user = String::from_utf16_lossy(std::slice::from_raw_parts(text, n));
+            LocalFree(text.cast());
+            Ok(format!(
+                "D:(A;;GA;;;SY)(A;;GA;;;{user})(A;;0x12019B;;;S-1-9-5246700-1)"
+            ))
+        }
+    }
 
     /// Handles are plain numbers, and each is used by one thread at a time.
     struct End(HANDLE);
@@ -486,10 +520,11 @@ mod pipe {
 
     fn make(name: &str, first: bool) -> Result<End> {
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let may = who_may()?;
         unsafe {
             let mut sd = null_mut();
             let made = ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                wide(WHO_MAY).as_ptr(),
+                wide(&may).as_ptr(),
                 1,
                 &mut sd,
                 null_mut(),

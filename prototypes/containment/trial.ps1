@@ -61,4 +61,7 @@ foreach ($want in 'opened the mods folder', 'ignored a repeated request', "didn'
   $n = (Select-String $want "$trial\Send this.txt" -SimpleMatch).Count
   "$want`: $n times"; if ($n -ne 3) { $bad++ } # in B, C and D
 }
+# The guard has to reach the program outside with the fence (D) and without it (C).
+$n = (Select-String '^\d+ x Web' "$trial\Send this.txt").Count
+"told outside of the web request: $n times"; if ($n -ne 2) { $bad++ }
 "problems: $bad"
