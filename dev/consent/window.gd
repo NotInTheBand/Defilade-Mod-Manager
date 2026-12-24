@@ -244,6 +244,16 @@ func run() -> void:
 	lobby.state = "open"
 	await wait(3)
 	ok("but whoever wrote that they want no mods has taken back their yes", asking.consent.others()[0].agree == false and "Worf: no, noted" in lobby.said[-1])
+	lobby.link.lobby_message.emit(9, WORF, "yes i agree", 1)
+	await wait(1.5)
+	for early in [true, false]:
+		lobby.state = "playing"
+		await wait(0.6)
+		lobby.link.lobby_message.emit(9, WORF, "n", 1)
+		await wait(4.6 if early else 0.4)
+		lobby.state = "open"
+		await wait(2)
+		ok("a bare n during a match %s" % ("is about something else" if early else "counts if the match was just over"), asking.consent.others()[0].agree == early)
 	await wait(1)
 	ok("marks are there", link.data[ME].dmm == "2")
 	asking.free()
