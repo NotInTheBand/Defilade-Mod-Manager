@@ -283,10 +283,10 @@ function gameText() {
       : view.live_problem ? "Close Defilade to add downloads."
       : "Downloads can't be added to this game, because this window was closed since you pressed Play. You can add them once Defilade is closed."),
     atEnd && closed.length && `${areFew(closed, "can't", "can't")} be downloaded any more. You can go on without ${closed.length === 1 ? "it" : "them"}, or ask the host to turn ${closed.length === 1 ? "it" : "them"} off.`,
-    other.some((i) => !swap.includes(i)) && "In a lobby, everybody needs the same version of a mod. Earlier ones are often under Old files on its Files page.",
+    other.some((i) => !swap.includes(i)) && "In a lobby, everybody needs the same version of a mod. Earlier ones are often under Old files on its Files page. If yours is newer, the others can also update theirs.",
     there.length && (view.live_busy ? `The other ${there.length === 1 ? "version" : "versions"} of ${few(there)} can be added now, and ${there.length === 1 ? "goes" : "go"} in a little later. ${view.live_busy}`
       : `The other ${there.length === 1 ? "version" : "versions"} of ${few(there)} can go into the running game now, without a restart.`),
-    wrong.length && `${areFew(wrong, "is", "are")} on, but not as in the list. Add the right ${wrong.length === 1 ? "one" : "ones"} here, and Defilade changes over without a restart. Earlier versions are often under Old files on a mod's Files page.`,
+    wrong.length && `${areFew(wrong, "is", "are")} on, but not as in the list. Add the right ${wrong.length === 1 ? "one" : "ones"} here, and Defilade changes over without a restart. Earlier versions are often under Old files on a mod's Files page. If yours is newer, the others can also update theirs.`,
     view.live_busy && (soon.length || wrong.length) && !there.length && !ready && `That has to wait a moment. ${view.live_busy}`,
     closing.length && `${areFew(closing, "runs", "run")} already, so close Defilade before you add the right ${closing.length === 1 ? "one" : "ones"}.`,
     !atEnd ? "" : ready && view.live_busy ? `${count(ready, "mod")} can be loaded into the running game, but not right now. ${view.live_busy}`
@@ -364,7 +364,7 @@ function listText() {
   return [
     left > closed.length && howToGet(),
     closed.length && `${areFew(closed, "can't", "can't")} be downloaded any more. The rest works without ${closed.length === 1 ? "it" : "them"}, or ask whoever made the list for another one.`,
-    other && "Some are here in another version than on the list. To play with others you need the same one. Nexus Mods often keeps earlier ones under Old files on the mod's Files page.",
+    other && "Some are here in another version than on the list. To play with others you need the same one. Nexus Mods often keeps earlier ones under Old files on the mod's Files page. If yours is newer, the others can also update theirs.",
     !left && !other && (getting.preset ? (isInUse() && loads ? "All of them are here. Press Play when you're ready." : "All of them are here.")
       : toTurnOn().length ? "All of them are here. New mods start off, so turn them on when you're ready." : "All of them are here and on."),
     !loads && !canGet().length && "Mods only load with DefiladeSE, which isn't ready yet. Close this window, then choose Get DefiladeSE.",
