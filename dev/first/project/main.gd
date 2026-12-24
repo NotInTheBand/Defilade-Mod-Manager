@@ -119,6 +119,11 @@ func _lead() -> void:
 			lobbies.phase("playing")
 		"end":
 			lobbies.phase("open")
+		"without", "with":
+			# As if the host had turned that mod off, or on again.
+			var helper = se.mods.dmm_lobby.instance
+			var on: Array = helper._mods.keys().filter(func(id): return order.get_slice(" ", 1) == "with" or id != order.get_slice(" ", 2))
+			helper._asking.set_mods(on.map(func(id): return helper._mods[id].merged({"id": id})))
 
 func _read(file: String) -> String:
 	var path := folder.path_join(file)
@@ -143,6 +148,8 @@ func _obey() -> void:
 	elif rest.begins_with("picture "):
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(rest.trim_prefix("picture "))
+	elif rest == "quit":
+		get_tree().quit()
 	elif rest.begins_with("key "):
 		_key(OS.find_keycode_from_string(rest.trim_prefix("key ")))
 	var file := folder.path_join("said.txt")
