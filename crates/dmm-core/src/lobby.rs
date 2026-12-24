@@ -184,8 +184,15 @@ fn write_list(dir: &Path, mods: Map<String, Value>) -> Result<()> {
 fn entry(game: &Game, m: &Mod, record: &Record, before: Option<&Value>) -> Option<(String, Value)> {
     let dir = mods::path_of(game, m);
     let manifest = read_json(&dir.join("mod.json")).ok()?;
+    // A mod that writes scripts of its own while it runs is still the same mod.
+    if let Some(b) = before.filter(|b| b["was"] == was(&dir) && is_still(&dir, b)) {
+        return Some((m.id.clone(), b.clone()));
+    }
     let kind = kind_of(&m.id, &manifest);
     let print = record.print.get(..PRINT)?;
+    let mut files = Vec::new();
+    find_scripts(&dir, "", &mut files);
+    files.sort();
     // Only shown to players, as a guess. It never counts as what the author said.
     let hint = match kind {
         // Looking takes a while, and the same files give the same guess.
@@ -203,7 +210,9 @@ fn entry(game: &Game, m: &Mod, record: &Record, before: Option<&Value>) -> Optio
         "name": m.name,
         "version": m.version,
         "print": print,
-        "scripts": scripts_of(&dir),
+        "files": files,
+        "scripts": print_of(&dir, &files),
+        "was": was(&dir),
         "kind": kind,
         "hint": hint,
         "asks": asks(record),
@@ -214,35 +223,64 @@ fn entry(game: &Game, m: &Mod, record: &Record, before: Option<&Value>) -> Optio
 }
 
 /// Tells the helper which files this is about, because only the game knows which ones it loaded. The
-/// helper works it out the same way (`scripts_of` in `main.gd`). It has no part in what players compare.
-fn scripts_of(dir: &Path) -> String {
-    let mut found = Vec::new();
-    find_scripts(dir, "", &mut found);
-    found.sort();
-    hex(&Sha256::digest(found.join("\n")))
+/// helper works it out the same way (`print_of` in `main.gd`). It has no part in what players compare.
+fn print_of(dir: &Path, files: &[String]) -> String {
+    let one = |name: &String| match fs::read(dir.join(name)) {
+        Ok(bytes) => format!("{} {name}", hex(&Sha256::digest(bytes))),
+        Err(_) => format!(" {name}"),
+    };
+    let all: Vec<_> = files.iter().map(one).collect();
+    hex(&Sha256::digest(all.join("\n")))
 }
 
+fn is_still(dir: &Path, about: &Value) -> bool {
+    let names = about["files"].as_array().into_iter().flatten();
+    let files: Vec<_> = names.filter_map(|f| f.as_str().map(String::from)).collect();
+    about["scripts"] == print_of(dir, &files)
+}
+
+/// The names of all scripts.
 fn find_scripts(dir: &Path, inside: &str, found: &mut Vec<String>) {
     let entries = fs::read_dir(dir).into_iter().flatten().flatten();
     for e in entries {
         let name = e.file_name().to_string_lossy().into_owned();
-        let path = e.path();
-        // Godot leaves hidden ones out, and so does the helper.
+        // Such as what a Mac leaves in a zip. The helper leaves them out as well.
         if name.starts_with('.') || found.len() >= MOST_SCRIPTS {
             continue;
         }
-        if path.is_dir() {
+        if e.path().is_dir() {
             if e.file_type().is_ok_and(|t| t.is_dir()) {
-                find_scripts(&path, &format!("{inside}{name}/"), found);
+                find_scripts(&e.path(), &format!("{inside}{name}/"), found);
             }
-        } else if path
-            .extension()
-            .is_some_and(|x| x.eq_ignore_ascii_case("gd"))
-        {
-            let bytes = fs::read(&path).unwrap_or_default();
-            found.push(format!("{} {inside}{name}", hex(&Sha256::digest(bytes))));
+        } else if name.to_lowercase().ends_with(".gd") {
+            found.push(format!("{inside}{name}"));
         }
     }
+}
+
+/// What else an update brings: `mod.json` and everything Godot loads as a whole, by size and date.
+fn was(dir: &Path) -> String {
+    const WHOLE: &[&str] = &[
+        "pck", "zip", "tscn", "scn", "tres", "res", "gdc", "dll", "so",
+    ];
+    let mut found = vec![hex(&fs::read(dir.join("mod.json")).unwrap_or_default())];
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(at) = dirs.pop() {
+        for e in fs::read_dir(&at).into_iter().flatten().flatten() {
+            let path = e.path();
+            let kind = path.extension().map(|x| x.to_string_lossy().to_lowercase());
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                dirs.push(path);
+            } else if kind.is_some_and(|k| WHOLE.contains(&k.as_str()))
+                && found.len() < MOST_SCRIPTS
+            {
+                let about = e.metadata().map(|m| (m.len(), m.modified().ok()));
+                found.push(format!("{path:?} {about:?}"));
+            }
+        }
+    }
+    found.sort();
+    hex(&Sha256::digest(found.join("\n")))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -448,6 +486,15 @@ mod tests {
             assert_ne!(now["tanks"][what], first["tanks"][what]);
         }
         assert_eq!(now["rain"], first["rain"]);
+
+        // What it writes itself while it runs is different on every PC.
+        fs::write(root.join("rain/made.gd"), "extends Node\n# 4711\n").unwrap();
+        refresh(&g).unwrap();
+        assert_eq!(listed(&g)["rain"], first["rain"]);
+        // But an update can also be only a new pack.
+        fs::write(root.join("rain/rain.pck"), "GDPC").unwrap();
+        refresh(&g).unwrap();
+        assert_ne!(listed(&g)["rain"]["print"], first["rain"]["print"]);
 
         // Taken out, but something of it is still in the game.
         fs::remove_dir_all(root.join("byhand")).unwrap();

@@ -73,7 +73,7 @@ var _mods := {}
 # The same from the manager, for everything that is in `mods`. `scripts` tells which files it is
 # about, and `left` that the mod was taken out but left something behind.
 var _listed := {}
-# id -> {run, scripts, about}: what was found out about each mod when it was loaded.
+# id -> {run, scripts, about, word}: what was found out about each mod when it was loaded.
 var _looked := {}
 var _agree := false
 var _scripts := {}
@@ -454,31 +454,39 @@ func _about(id: String, record: Dictionary) -> Dictionary:
 	# DefiladeSE makes this anew each time it loads a mod.
 	var run: int = record["api"].get_instance_id() if _alive(record.get("api")) else 0
 	if not _looked.has(id) or _looked[id]["run"] != run:
-		_looked[id] = {"run": run, "scripts": scripts_of(str(record.get("dir"))), "about": {}}
+		_looked[id] = {"run": run, "scripts": scripts_in(str(record.get("dir"))), "about": {}, "word": null}
 	var found: Dictionary = _looked[id]
-	if _listed.has(id) and _listed[id].get("scripts") == found["scripts"]:
-		found["about"] = _listed[id]
+	if _listed.has(id) and not is_same(found["word"], _listed[id]):
+		var word: Dictionary = _listed[id]
+		found["word"] = word
+		# Not what else is there: some mods write scripts of their own while they run.
+		if word.get("files") is Array and word.get("scripts") == print_of(found["scripts"], word["files"]):
+			found["about"] = word
 	if found["about"].is_empty():
 		var manifest: Dictionary = record["manifest"] if record.get("manifest") is Dictionary else {}
 		var kind = _listed[id].get("kind") if _listed.has(id) else manifest.get("lobby_mods", "")
-		found["about"] = {"name": str(manifest.get("name", id)), "version": str(manifest.get("version", "")), "print": str(found["scripts"]).left(12),
+		found["about"] = {"name": str(manifest.get("name", id)), "version": str(manifest.get("version", "")), "print": print_of(found["scripts"], found["scripts"].keys()).left(12),
 			"kind": kind if kind in ["", "visual", "host", "everyone"] else "never", "hint": "", "asks": 2, "reached": true, "page": 0}
 	return found["about"]
 
-## The same as `scripts_of` in lobby.rs: a fingerprint of every script, whatever else is there.
-static func scripts_of(dir: String) -> String:
-	var found := []
-	_find_scripts(dir, "", found)
-	found.sort()
-	return "\n".join(PackedStringArray(found)).sha256_text()
+## The same as `print_of` in lobby.rs: a fingerprint of these files, whatever else is there.
+static func print_of(scripts: Dictionary, files: Array) -> String:
+	return "\n".join(PackedStringArray(files.map(func(f): return "%s %s" % [scripts.get(f, ""), f]))).sha256_text()
 
-static func _find_scripts(dir: String, inside: String, found: Array) -> void:
-	for file in DirAccess.get_files_at(dir):
-		if file.get_extension().to_lower() == "gd" and found.size() < MOST_SCRIPTS:
-			found.append("%s %s" % [FileAccess.get_sha256(dir.path_join(file)), inside + file])
-	for folder_in in DirAccess.get_directories_at(dir):
-		if found.size() < MOST_SCRIPTS and not DirAccess.open(dir).is_link(folder_in):
-			_find_scripts(dir.path_join(folder_in), inside + folder_in + "/", found)
+## Every script in there: its name -> its fingerprint.
+static func scripts_in(dir: String, inside := "", found := {}) -> Dictionary:
+	var at := DirAccess.open(dir)
+	if at == null:
+		return found
+	# Godot and Windows call other files hidden than the manager does, such as those from a Mac.
+	at.include_hidden = true
+	for file in at.get_files():
+		if file.to_lower().ends_with(".gd") and not file.begins_with(".") and found.size() < MOST_SCRIPTS:
+			found[inside + file] = FileAccess.get_sha256(dir.path_join(file))
+	for folder_in in at.get_directories():
+		if found.size() < MOST_SCRIPTS and not folder_in.begins_with(".") and not at.is_link(folder_in):
+			scripts_in(dir.path_join(folder_in), inside + folder_in + "/", found)
+	return found
 
 func _tell_mods() -> void:
 	if _asking != null:

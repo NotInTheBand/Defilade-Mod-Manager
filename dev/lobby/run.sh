@@ -26,6 +26,8 @@ for who in host friend stranger window pal; do
   cp -r "$3" "$dir/$who/mods/DefiladeSE"
   # What tells the manager that this is the game's folder.
   touch "$dir/$who/Defilade.exe" "$dir/$who/Defilade.pck"
+  # What a Mac leaves in a zip.
+  printf '\000\005' > "$dir/$who/mods/looks/._main.gd"
 done
 for who in friend pal; do echo '# newer' >> "$dir/$who/mods/differs/main.gd"; done
 for who in host friend window pal; do
