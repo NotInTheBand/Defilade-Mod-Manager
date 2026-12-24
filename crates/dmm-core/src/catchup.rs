@@ -139,6 +139,8 @@ pub enum Step {
 pub struct Seen {
     pub running: bool,
     pub guarded: bool,
+    /// Steam was asked and hasn't started the game yet.
+    pub waiting: bool,
     pub here: Option<Place>,
     /// What the helper said about getting in: the number of the try, and why not.
     pub came: Option<(u64, String)>,
@@ -150,6 +152,7 @@ impl Seen {
         Seen {
             running: session::game_running(game.build),
             guarded: session::guarded(game),
+            waiting: session::waiting(game),
             here: here(game),
             came: came.and_then(|c| {
                 let why = one_line(c["problem"].as_str()?, 200);
@@ -247,6 +250,8 @@ impl Back {
         let said = seen.came.as_ref().is_some_and(|(n, _)| *n == self.sent);
         Some(match seen.running {
             true if said || since > SILENT => Step::Missed,
+            // It was there and has closed again, before anybody got to see it.
+            false if !seen.waiting => Step::Closing,
             false if since > SLOW => Step::Slow,
             _ => Step::Coming,
         })
@@ -406,6 +411,7 @@ mod tests {
         Seen {
             running,
             guarded,
+            waiting: guarded && !running,
             here: lobby.map(place),
             came: None,
         }
@@ -435,6 +441,11 @@ mod tests {
         let starting = seen(false, true, None);
         assert_eq!(b.look(&starting, 1201), Some(Step::Coming));
         assert_eq!(b.look(&starting, 1250), Some(Step::Slow));
+        let crashed = Seen {
+            waiting: false,
+            ..seen(false, true, None)
+        };
+        assert_eq!(b.look(&crashed, 1250), Some(Step::Closing));
         assert_eq!(b.look(&closed, 1501), Some(Step::Again));
 
         b.send(&g, 1600);
