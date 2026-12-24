@@ -613,7 +613,7 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool, more: Array) -> v
 	if order.size() > MOST_ORDERS:
 		_list.add_child(_wrapped("That goes for %d more pairs of mods." % (order.size() - MOST_ORDERS) if order.size() > MOST_ORDERS + 1 else "That goes for 1 more pair of mods.", 13, WARN))
 	if not order.is_empty():
-		_list.add_child(_wrapped("A mod that was loaded during the game comes last until Defilade is restarted. Otherwise, use the same mod list in the mod manager, which sets the order too.", 13, SOFT))
+		_list.add_child(_wrapped("The mod manager shows whether yours can be put in their usual order without a restart. Otherwise, use the same mod list there, which sets the order too.", 13, SOFT))
 	# Mods that are only at the host or only here do the same whatever the others have.
 	if consent.newer_loader() != "" and on.any(func(row): return row.kind in ["", "everyone"]):
 		_list.add_child(_wrapped("Your DefiladeSE is version %s, and somebody here has %s. Some of these mods may do less in your game, so the match can turn out differently for you. The mod manager shows where to get the new one." % [consent.loader, consent.newer_loader()], 13, WARN))

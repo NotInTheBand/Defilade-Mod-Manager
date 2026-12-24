@@ -255,10 +255,38 @@ async function setMany(mods, enabled) {
   return all;
 }
 
-// Loaded into the game that is running (`view.late`). They come last on this PC until the next
-// start, in battles too. Other players may have them in the usual place, so where two mods change
-// the same thing, PCs could differ.
-const outOfOrder = () => view.mods.filter((m) => m.enabled && view.late.includes(m.id) && hasClash(m));
+// The game can only add a mod behind those that run. Where two mods change the same thing, the order
+// decides who wins, and other players may have them in the usual one. So `to_start` names the mods
+// that have to be started again, and `fixed` those that only a restart puts right, with the reason.
+const inOrder = { to_start: [], fixed: [] };
+let places = inOrder;
+let placesFor = "";
+async function checkPlaces() {
+  // Without a way in, nothing came late.
+  const now = !view.live ? "" : JSON.stringify([view.order, view.remains, view.mods.filter((m) => m.enabled).map((m) => [placeOf(m), m.version])]);
+  if (now === placesFor) return;
+  placesFor = now;
+  const next = now ? await invoke("live_places").catch(() => inOrder) : inOrder;
+  if (now !== placesFor || JSON.stringify(next) === JSON.stringify(places)) return;
+  places = next;
+  keepFocus(() => {
+    drawIssues();
+    if ($("missing").open) drawMissing();
+  });
+}
+
+// Starts mods again where the order matters, so that they run as after a restart. Says what it did.
+async function putInOrder() {
+  try {
+    const { to_start: names } = await invoke("live_places");
+    if (!names.length) return "";
+    say(`Putting ${named(names)} in order…`);
+    const done = await withWayOut(named(names), true, () => invoke("live_arrange"));
+    return done.length ? `${named(done)} started again, so that your mods run in their usual order.` : "";
+  } catch (e) {
+    return String(e);
+  }
+}
 
 // Into the game that is running.
 async function loadNow(mod) {
@@ -370,7 +398,13 @@ async function workOffQueue() {
     draw();
   }
   const inUse = await adoptIfAllRuns();
-  if (inUse) say(`${$("message-text").textContent} ${inUse}`.trim(), $("message").classList.contains("error"));
+  if (inUse) {
+    const [before, wrong] = [$("message-text").textContent, $("message").classList.contains("error")];
+    // The order of the preset only counts from now on.
+    let order = "";
+    if (view.live && !view.live_busy) await run(async () => { order = await putInOrder(); });
+    say([before, inUse, order].filter(Boolean).join(" "), wrong);
+  }
   if (open) {
     getting.note = $("message-text").textContent;
     showMissing();
@@ -444,7 +478,17 @@ async function oneByOne(mods, on, pick, action) {
 }
 
 // What a mod needs comes before the mod itself.
-const loadEach = (mods) => oneByOne(mods, true,
+async function loadEach(mods, sort = true) {
+  const said = await loadAll(mods);
+  const note = sort && said.done.length ? await putInOrder() : "";
+  if (note) {
+    said.notes.push(note);
+    said.text = `${said.text} ${note}`;
+  }
+  return said;
+}
+
+const loadAll = (mods) => oneByOne(mods, true,
   (waiting) => waiting.find((m) => !m.missing.some((id) => waiting.some((o) => o.id === id && o !== m))) ?? waiting[0],
   async (mod) => {
     if (unasked(checkOf(mod)).length) await trust(mod);
@@ -452,8 +496,9 @@ const loadEach = (mods) => oneByOne(mods, true,
     return errors.length && `${mod.name} logged ${errors.length === 1 ? "an error" : "errors"}, so part of it may not work: ${errors.join("; ")}.`;
   });
 
-// And here after it.
-const takeOutEach = (mods) => oneByOne(mods, false,
+// And here after it. Otherwise the last one that came goes first: then none has to start again because
+// another one leaves.
+const takeOutEach = (mods) => oneByOne([...mods].sort((a, b) => view.order.indexOf(b.id) - view.order.indexOf(a.id)), false,
   (waiting) => waiting.find((m) => !waiting.some((o) => o !== m && o.needs.includes(m.id))) ?? waiting[0],
   // What it left behind is in `view.remains` from the next look on.
   async (mod) => { await invoke("take_out", { key: keyOf(mod) }); });
@@ -1753,8 +1798,11 @@ function drawIssues() {
     add(true, `${named(view.remains)} left something behind in the game. Restart Defilade before you play with others.`);
   if (view.running && view.strays.length)
     add(true, `${named(view.strays)} still ${view.strays.length === 1 ? "runs" : "run"} in this game, although the files were moved or deleted. Restart Defilade before you play with others.`);
-  if (view.running && outOfOrder().length)
-    add(true, `${named(outOfOrder().map((m) => m.name))} came in late and ${outOfOrder().length === 1 ? "changes" : "change"} the same things as another mod. Restart Defilade before you play with others, because their game may use another order.`);
+  if (places.to_start.length)
+    add(true, `${named(places.to_start)} change the same things, but run in another order than after a restart. For other players that can turn out differently.`,
+      !view.live_busy && button("put-in-order", "link", () => run(putInOrder, (text) => text), "Put in order"));
+  for (const [name, why] of places.fixed)
+    add(true, `${name} changes the same things as another mod, and the order can't be put right while Defilade runs. ${why} Restart Defilade before you play with others.`);
   if (view.problem) add(true, view.problem);
   if (view.damaged?.length)
     add(true, `The file with your ${view.damaged.join(" and the one with your ")} is damaged. Starting over makes a new one and keeps the damaged one beside it.`,
@@ -2416,6 +2464,7 @@ async function refresh() {
   if (openTab === "pages") loadPages();
   checkFiles();
   checkTags();
+  checkPlaces();
   if (!view.running) held.clear();
   // Reading every script takes a while, so while the game runs only if other mods are on.
   const on = view.mods.filter((m) => m.enabled).map(placeOf).join("\n");

@@ -16,8 +16,8 @@ const SHOWN := "shown.json"
 # Why loading is off in this version of the game or of DefiladeSE, or nothing. And why it has to
 # wait right now, and whether a lobby is open.
 const STATE := "state.json"
-# The mods that were loaded late, in that order. Also those of which a part waits for the next
-# start, and the names of those that left something behind.
+# The mods that were started late or anew, in that order. Also those of which a part waits for the
+# next start, and the names of those that left something behind.
 const LATE := "late.json"
 const LOBBY := "res://scripts/core/net_lobby.gd"
 const SHOW_MS := 1000
@@ -48,9 +48,19 @@ var _remains := []
 # Remembers how things were before the other mods, to tell what one left behind.
 var _taken
 var _taking := false
+## Until when (`Time.get_ticks_msec`) some mods may be out that come right back. Whoever looks at what
+## runs waits for that, but never longer, whatever goes wrong here.
+var sorting_until := 0
 # Mods that are on and couldn't start, with the reason.
 var _failed := {}
 var _known := {}
+# All that run, in the order in which they were started.
+var _order := []
+# When a mod left or was started anew, by id: those that had come after it and went on running. If one
+# of them changes the same thing, the first has put back what it once found there, over the other's.
+var _past := {}
+# Ids of the mods that left something behind and run again. Another round would only add to it.
+var _messy := []
 # When each mod was started, by the object that DefiladeSE makes for it. Empty until all are.
 var _started := {}
 # The nodes that a mod put into the game while it was loaded.
@@ -79,6 +89,7 @@ func _mod_init(api) -> void:
 	var before := _read(LATE)
 	_partly = before.get("partly", [])
 	_remains = before.get("remains", [])
+	_messy = before.get("messy", [])
 	_held = before.get("held", [])
 	_note()
 	_se.mods_changed.connect(_look_for_late)
@@ -115,8 +126,10 @@ func _process(_delta: float) -> void:
 	var done = request.get("release")
 	for id in done if done is Array else []:
 		_release(str(id))
-	if request.get("do") == "unload":
-		_unload(str(request.get("id", "")), number)
+	if request.get("do") in ["unload", "arrange"]:
+		var out = request.get("out")
+		var back = request.get("back")
+		_take_out(out if out is Array else [str(request.get("id", ""))], back if back is Array else [], number)
 		return
 	_stale = false
 	_errors = []
@@ -136,6 +149,15 @@ func _look_for_late() -> void:
 		if _started.get(id) != now[id]:
 			_late.erase(id)
 			_late.append(id)
+	var order: Array = _se.mod_order.filter(func(id): return id in now and not id in _late) + _late
+	for i in _order.size():
+		if now.get(_order[i]) != _started.get(_order[i]):
+			var stayed := _order.slice(i + 1).filter(func(id): return now.get(id) == _started.get(id))
+			var known_past: Array = _past.get_or_add(_order[i], [])
+			known_past.append_array(stayed.filter(func(id): return not id in known_past))
+	# Others read there who comes after whom.
+	var next := order.duplicate()
+	_se.mod_order.assign(_se.mod_order.map(func(id): return next.pop_front() if id in now else id))
 	_started = now
 	# By id, with the name. Before the first look nobody knows what is there.
 	var known := {}
@@ -145,7 +167,8 @@ func _look_for_late() -> void:
 	for id in _se.mods:
 		if _se.mods[id].get("status") == "error":
 			failed[id] = _why(str(_se.mods[id].get("error", "")))
-	if _late != before or failed != _failed or known != _known:
+	if _late != before or order != _order or failed != _failed or known != _known:
+		_order = order
 		_failed = failed
 		_known = known
 		_note()
@@ -158,7 +181,8 @@ func _save(file: String, data: Dictionary) -> void:
 		_unsaved[file] = data
 
 func _note() -> void:
-	_save(LATE, {"late": _late, "partly": _partly, "remains": _remains, "held": _held, "failed": _failed, "known": _known})
+	_save(LATE, {"late": _late, "partly": _partly, "remains": _remains, "held": _held, "failed": _failed, "known": _known,
+			"order": _order, "past": _past, "messy": _messy})
 
 # So that the manager can say beforehand why something has to wait. Written only when it changes.
 func _tell_where() -> void:
@@ -280,6 +304,19 @@ func _load(id: String, folder: String) -> String:
 		return "It is already running." if known.get("dir") == dir else "Another mod with the same id is running."
 	if dir == "":
 		return "Its files can't be read."
+	var why := _start(id, dir, manifest)
+	if why == "":
+		_look_after([id])
+		_say("%s is on now." % _se.mods[id].manifest.name)
+	else:
+		_se.mods.erase(id)
+		_se.mod_order.erase(id)
+	_se.mods_changed.emit()
+	_refresh_menu()
+	return why
+
+# The same without telling anybody, so that several can start in one go.
+func _start(id: String, dir: String, manifest: Dictionary) -> String:
 	# What DefiladeSE fills in itself when it looks for mods.
 	manifest.merge({"id": id, "name": id, "version": "0.1.0", "author": "Unknown", "description": "", "priority": 100, "depends": [], "entry": "main.gd"})
 	var record := {"id": id, "dir": dir, "manifest": manifest, "status": "pending", "error": "", "script": null, "instance": null, "api": null, "nodes": []}
@@ -297,9 +334,9 @@ func _load(id: String, folder: String) -> String:
 		_se.log_added.disconnect(_hear)
 	_errors = _errors.map(func(e): return e.replace(dir + "/", ""))
 	_made[id] = _new_nodes(there)
-	var good: bool = record["status"] == "loaded"
-	if good:
+	if record["status"] == "loaded":
 		_refresh(dir, manifest.get("packs"))
+		_late.erase(id)
 		_late.append(id)
 		_partly.erase(id)
 		if _stale:
@@ -311,28 +348,26 @@ func _load(id: String, folder: String) -> String:
 		if off is Array and id in off:
 			off.erase(id)
 			_se.save_config()
-		_look_after(id, _nodes())
-		_say("%s is on now." % manifest.name)
-	else:
-		_se.unload_mod(id)
-		_se.mods.erase(id)
-		_se.mod_order.erase(id)
-		_free(_not_the_games(_made[id]))
-		_made.erase(id)
-	_se.mods_changed.emit()
-	_refresh_menu()
-	return "" if good else _why(str(record["error"]))
+		return ""
+	_se.unload_mod(id)
+	_free(_not_the_games(_made[id]))
+	_made.erase(id)
+	return _why(str(record["error"]))
 
 # The game can add something in the same moment. So these are never freed, only named if they stay
 # (`_still_there`).
-func _look_after(id: String, there: Dictionary) -> void:
-	_after.erase(id)
+func _look_after(ids: Array) -> void:
+	var there := _nodes()
+	for id in ids:
+		_after.erase(id)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var made := _not_the_games(_new_nodes(there))
-	_after[id] = made.filter(func(number):
+	made = made.filter(func(number):
 		var parent = instance_from_id(number).get_parent()
 		return parent == null or not parent.get_instance_id() in made)
+	for id in ids:
+		_after[id] = made
 
 # Only what surely belongs to the mod: it names it, or it lies beside the game's own main object.
 func _still_there(id: String, texts: Array) -> Array:
@@ -409,37 +444,118 @@ func _same_order() -> void:
 	_se.mods_changed.connect(_load_late.bind(late), CONNECT_ONE_SHOT)
 
 func _load_late(late: Array) -> void:
+	# All of them first, because a mod can ask which others there are.
 	for id in late:
 		var record = _se.mods.get(id)
 		if record is Dictionary and record.get("status") == "disabled":
+			record["status"] = "pending"
+	for id in late:
+		var record = _se.mods.get(id)
+		if record is Dictionary and record.get("status") == "pending":
 			_se.mod_order.erase(id)
 			_se.mod_order.append(id)
-			record["status"] = "pending"
 			_se._load_single_mod(record)
 
-# Takes a mod out of the running game. It cleans up after itself, DefiladeSE removes what it
-# knows of, and then `taken.gd` looks for what is left. Battles are over by then, and with them
-# most of what mods change.
-func _unload(id: String, number: int) -> void:
+# Takes mods out of the running game, in this order. Each cleans up after itself, DefiladeSE removes
+# what it knows of, and then `taken.gd` looks for what is left. Battles are over by then, and with
+# them most of what mods change.
+#
+# Those in `back` start again right after that, in the order given. That is how mods get the order of a
+# normal start: a mod that changes the same thing as others takes along those that came after it, so
+# that each puts back what it found, and then all of them go in as they belong.
+func _take_out(out: Array, back: Array, number: int) -> void:
 	var problem := _busy()
-	var known = _se.mods.get(id)
-	for other in _se.mods if problem == "" else []:
-		var needs = _se.mods[other].get("manifest", {}).get("depends")
-		if _se.mods[other].get("status") == "loaded" and needs is Array and id in needs:
-			problem = "%s needs it. Take that out first." % str(_se.mods[other].manifest.get("name", other))
-	# One that is on but couldn't start. There is nothing to clean up, and it goes off like any other.
-	if problem == "" and (not known is Dictionary or known.get("status") != "loaded"):
-		_se.mods.erase(id)
-		_se.mod_order.erase(id)
-		_hold(id)
-		_se.mods_changed.emit()
-		_refresh_menu()
-	if problem != "" or not _se.mods.has(id):
+	out = out.map(func(id): return str(id))
+	back = back.map(func(id): return str(id)).filter(func(id): return id in out)
+	for id in out if problem == "" else []:
+		problem = _still_needed(id, out)
+		if problem != "":
+			break
+	var runs := func(id) -> bool: return _se.mods.has(id) and _se.mods[id].get("status") == "loaded"
+	if problem == "" and not back.all(runs):
+		problem = "Other mods run by now. Try again."
+	if problem != "":
 		_save(ANSWER, {"number": number, "problem": problem, "left": []})
 		return
 	_taking = true
 	_save(ANSWER, {"number": number, "begun": true})
-	var title := str(known.get("manifest", {}).get("name", id))
+	var off := out.filter(func(id): return not id in back)
+	var titles := off.map(func(id): return _title(id) if _se.mods.has(id) else "").filter(func(t): return t != "")
+	# Off until the manager has moved it, in case a match starts in between.
+	for id in off:
+		if _se.mods.has(id):
+			_hold(id)
+	# And a battle's own process that starts now has the others in their new order.
+	if not back.is_empty():
+		_late = _late.filter(func(id): return not id in out) + back
+		_note()
+	_stale = false
+	_errors = []
+	sorting_until = 0 if back.is_empty() else Time.get_ticks_msec() + 10000
+	var before: Dictionary = _taken.now() if _taken and not back.is_empty() else {}
+	var dirs := {}
+	var left := []
+	var left_by := {}
+	for id in out:
+		if not runs.call(id):
+			# One that is on but couldn't start. There is nothing to clean up, and it goes off like any other.
+			_se.mods.erase(id)
+			_se.mod_order.erase(id)
+			continue
+		dirs[id] = str(_se.mods[id].dir)
+		left_by[id] = await _take(id)
+		if id in off:
+			_partly.erase(id)
+			left.append_array(left_by[id].filter(func(what): return not what in left))
+			if not left_by[id].is_empty() and not titles[0] in _remains:
+				_remains.append(titles[0])
+	# In one go, as at the start of the game. What they do at the end of the frame then comes in order, too.
+	var started := []
+	for id in back:
+		var known := _manifest(dirs[id])
+		var partly: bool = id in _partly
+		_start(id, dirs[id], known)
+		if partly and not id in _partly:
+			_partly.append(id)
+		started.append(id)
+	if not back.is_empty():
+		await _look_after(started)
+	sorting_until = 0
+	_se.mods_changed.emit()
+	_refresh_menu()
+	# What it left and has now set again, to the same as before, is as it would be without all this.
+	var again: Dictionary = _taken.now() if _taken and not back.is_empty() else {}
+	for id in back:
+		if left_by[id].any(func(what): return not again.has(what) or again[what] != before.get(what)):
+			_messy.append(id)
+			if not _title(id) in _remains:
+				_remains.append(_title(id))
+	_note()
+	if not titles.is_empty():
+		_say("%s is out." % titles[0])
+	elif not back.is_empty():
+		_say("Your mods are in their usual order again.")
+	_save(ANSWER, {"number": number, "problem": "", "left": left})
+	_taking = false
+
+func _title(id: String) -> String:
+	return str(_se.mods[id].get("manifest", {}).get("name", id)) if _se.mods.has(id) else id
+
+func _manifest(dir: String) -> Dictionary:
+	var json := JSON.new()
+	var good := json.parse(FileAccess.get_file_as_string(dir.path_join("mod.json")).trim_prefix("\ufeff")) == OK
+	return json.data if good and json.data is Dictionary else {}
+
+func _still_needed(id: String, out: Array) -> String:
+	for other in _se.mods:
+		var needs = _se.mods[other].get("manifest", {}).get("depends")
+		if not other in out and _se.mods[other].get("status") == "loaded" and needs is Array and id in needs:
+			return "%s needs it. Take that out first." % _title(other)
+	return ""
+
+# Returns what it left behind.
+func _take(id: String) -> Array:
+	var known: Dictionary = _se.mods[id]
 	var texts := []
 	_scripts_of(str(known.dir), texts)
 	var left := []
@@ -448,7 +564,8 @@ func _unload(id: String, number: int) -> void:
 	if packs is Array and not packs.is_empty() or texts.any(func(t): return "load_resource_pack" in t or "mount_pack" in t):
 		left.append("files that take the place of the game's")
 	var own: Array = known.get("nodes", []).duplicate()
-	known = null
+	known = {}
+	var was: Dictionary = _taken.now() if _taken else {}
 	var there := _nodes()
 	_se.unload_mod(id)
 	# They are only deleted at the end of the frame, and would work on until then.
@@ -461,12 +578,6 @@ func _unload(id: String, number: int) -> void:
 	_made.erase(id)
 	_se.mods.erase(id)
 	_se.mod_order.erase(id)
-	# Off until the manager has moved it, in case a match starts in between.
-	_hold(id)
-	_late.erase(id)
-	_partly.erase(id)
-	_se.mods_changed.emit()
-	_refresh_menu()
 	# What was freed is gone at the end of a frame, and mods may finish something in the next.
 	for i in 5:
 		await get_tree().process_frame
@@ -479,18 +590,13 @@ func _unload(id: String, number: int) -> void:
 		for other in _se.mods.values():
 			if other.get("status") == "loaded":
 				_scripts_of(str(other.get("dir", "")), others)
-		left.append_array(_taken.left(texts, others))
+		left.append_array(_taken.left(texts, others, was))
 	else:
 		left.append("something this couldn't check")
 	for what in _still_there(id, texts):
 		if not what in left:
 			left.append(what)
-	if not left.is_empty() and not title in _remains:
-		_remains.append(title)
-	_note()
-	_say("%s is out." % title)
-	_save(ANSWER, {"number": number, "problem": "", "left": left})
-	_taking = false
+	return left
 
 # Everything outside DefiladeSE, which looks after its own.
 func _nodes(from: Node = get_tree().root, into := {}) -> Dictionary:

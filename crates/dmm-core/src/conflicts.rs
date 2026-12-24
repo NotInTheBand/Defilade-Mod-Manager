@@ -184,10 +184,60 @@ pub fn find(game: &Game) -> Report {
     report
 }
 
+/// Two mods that change the same thing.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Shared {
+    pub ids: [String; 2],
+    /// Starting them the other way round can end differently.
+    pub by_order: bool,
+}
+
+/// All pairs that share something, whatever comes of it: when one leaves the running game, it puts
+/// back what it found when it came, and that can undo what the other did. Keys don't count, because
+/// they are each player's own. With the mods in `also`, although they are off.
+pub(crate) fn shared(game: &Game, also: &[String]) -> Vec<Shared> {
+    let mods = mods::list(game).into_iter();
+    let mods = mods.filter(|m| m.enabled || also.contains(&m.id)).collect();
+    let read = read_these(game, mods, &mut vec![]);
+    let mut out = vec![];
+    for (i, a) in read.iter().enumerate() {
+        for b in &read[i + 1..] {
+            let same = |x: &Touch, y: &Touch| match (&x.act, &y.act) {
+                // Both work in any order, but adding first and then doubling comes to something else.
+                (Act::Set(_), Act::Set(_)) if x.relative && y.relative => {
+                    Some(x.when != When::Asked && y.when != When::Asked)
+                }
+                (Act::Set(_), Act::Set(_)) => {
+                    Some(judge(x, y).is_some_and(|(_, _, by_order)| by_order))
+                }
+                // Both swap it at the same moment, and then the one that started later comes last.
+                (Act::Swap(_), Act::Swap(_)) => Some(true),
+                _ => None,
+            };
+            let all = a.touches.iter().flat_map(|x| {
+                let there = b.touches.iter().filter(|y| y.target == x.target);
+                there.filter_map(move |y| same(x, y))
+            });
+            if let Some(by_order) = all.reduce(|a, b| a || b) {
+                out.push(Shared {
+                    ids: [a.info.id.clone(), b.info.id.clone()],
+                    by_order,
+                });
+            }
+        }
+    }
+    out
+}
+
 fn read_all(game: &Game, unread: &mut Vec<Unread>) -> Vec<Read> {
+    let on = mods::list(game).into_iter().filter(|m| m.enabled);
+    read_these(game, on.collect(), unread)
+}
+
+fn read_these(game: &Game, mods: Vec<Mod>, unread: &mut Vec<Unread>) -> Vec<Read> {
     let moves = keys::active(game);
     let mut read = Vec::new();
-    for info in mods::list(game).into_iter().filter(|m| m.enabled) {
+    for info in mods {
         let dir = mods::path_of(game, &info);
         let files = settings::scripts(&dir);
         let mut touches = script::touches(&files, &|name| holds(&dir, name));

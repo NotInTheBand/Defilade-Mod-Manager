@@ -92,7 +92,7 @@ func change(seconds: float, asked: bool) -> void:
 	var end := Time.get_ticks_msec() + seconds * 1000
 	while Time.get_ticks_msec() < end:
 		var id: String = ids.pick_random()
-		match randi() % 13:
+		match randi() % 14:
 			0, 1, 2:
 				if not main.se.mods.has(id):
 					continue
@@ -141,6 +141,9 @@ func change(seconds: float, asked: bool) -> void:
 					await main._until(func(): return false, randf_range(0.0, 2.0))
 					main.net.stop()
 					main._lobby().phase("open")
+			13:
+				if asked:
+					await sort()
 			11:
 				if there(id):
 					note("%s: the folder is moved away by hand" % id)
@@ -204,6 +207,37 @@ func put_in(id: String) -> void:
 	main.se.mod_order.append(id)
 	main.se._load_single_mod(main.se.mods[id])
 	main.se.mods_changed.emit()
+
+# What dmm_live does to put mods in the order of a normal start: some go out for a moment and come back.
+func sort() -> void:
+	var some := running().keys()
+	some.shuffle()
+	some = some.slice(0, randi_range(2, 4))
+	note("put in order: %s" % [some])
+	var helper := GDScript.new()
+	helper.source_code = "extends Node\nvar sorting_until := 0\n"
+	helper.reload()
+	var live: Node = helper.new()
+	live.sorting_until = Time.get_ticks_msec() + 10000
+	var had: Dictionary = main._helper()._mods
+	main.se.mods["dmm_live"] = {"id": "dmm_live", "dir": "", "manifest": {}, "status": "loaded", "error": "", "script": helper, "instance": live, "api": null, "nodes": []}
+	var records := {}
+	for id in some:
+		records[id] = main.se.mods[id]
+		main.se.unload_mod(id)
+		main.se.mods.erase(id)
+		main.se.mod_order.erase(id)
+		await main._until(func(): return false, randf_range(0.0, 0.8))
+	check("nobody hears of mods that are out for a moment", main._helper()._mods == had, [had.keys(), main._helper()._mods.keys()])
+	for id in some:
+		records[id].merge({"status": "pending", "error": "", "script": null, "instance": null, "api": null, "nodes": []}, true)
+		main.se.mods[id] = records[id]
+		main.se.mod_order.append(id)
+		main.se._load_single_mod(records[id])
+	live.sorting_until = 0
+	main.se.mods_changed.emit()
+	main.se.mods.erase("dmm_live")
+	live.free()
 
 # With the buttons of the pop-up, as a player does. `calm`: they want to play now, so they agree. Before
 # that they press anything. Whoever wants to agree has to find a way in the window, or it's a dead end.

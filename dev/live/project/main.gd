@@ -25,6 +25,8 @@ func _ready() -> void:
 	se.name = "DefiladeSE"
 	get_tree().root.add_child(se)
 	await get_tree().process_frame
+	if "random" in OS.get_cmdline_user_args():
+		return add_child(load("res://random.gd").new())
 	if "battle" in OS.get_cmdline_user_args():
 		FileAccess.open("user://battle.json", FileAccess.WRITE).store_string(JSON.stringify({"order": _order(), "off": se.config.disabled_mods}))
 		return get_tree().quit()
@@ -107,6 +109,7 @@ func _ready() -> void:
 	_check("an answer that can't be written comes a moment later", await _ask("", "", "") == "")
 	await _pages()
 	await _taking_out(rule)
+	await _in_order()
 	var here := _order()
 	OS.execute(OS.get_executable_path(), ["--headless", "--", "battle"])
 	var there = JSON.parse_string(FileAccess.get_file_as_string("user://battle.json"))
@@ -130,7 +133,7 @@ func _ready() -> void:
 	_check("also in the middle of taking one out", "reloaded" in await _answer("answer.json", number))
 	await _ask("child", "child", "load")
 	_check("a reload keeps them, once each", ["plain", "late", "child", "lobbied", "switched"].all(func(id): return _runs(id) and _copies(id) == 1))
-	_check("what stayed behind is still known, the late order isn't", _noted().remains == ["rules", "messy"] and _noted().late == ["child"])
+	_check("what stayed behind is still known, the late order isn't", _noted().remains == ["rules", "messy", "share_d"] and _noted().late == ["child"])
 	se.set_mod_enabled("late", false)
 	se.set_mod_enabled("late", true)
 	_check("one that was off and on again in the F9 menu comes last, too", _noted().late == ["child", "late"])
@@ -189,6 +192,62 @@ func _taking_out(rule) -> void:
 	Engine.max_fps = fps
 	for stray in ["Stray", "StrayLabel", "GamesLabel"]:
 		game.get_node(stray).free()
+
+# Two players load the same mods in another order, and both get that of a normal start.
+func _in_order() -> void:
+	# What it comes to if the three start one after the other, as they belong.
+	const RIGHT := (5 * 2 + 1) + 100
+	var ids := ["share_a", "share_b", "share_c"]
+	for id in ids:
+		_turn_on(id)
+	var ends := []
+	var heard := []
+	var hear := func(): heard.append(true)
+	for way in [["share_b", "share_a", "share_c"], ["share_b", "share_c", "share_a"], ids]:
+		for id in way:
+			await _ask(id)
+			await get_tree().create_timer(0.05).timeout
+		var before: int = rule.shared
+		_check("loaded as %s" % [way], _noted().order.slice(-3) == way and (before == RIGHT) == (way == ids))
+		heard.clear()
+		se.mods_changed.connect(hear)
+		var last_first: Array = way.duplicate()
+		last_first.reverse()
+		_check("they are put in order", await _arrange(last_first, ids) == "" and _noted().order.slice(-3) == ids and se.mod_order.slice(-3) == ids)
+		se.mods_changed.disconnect(hear)
+		ends.append(rule.shared)
+		_check("once each, and the others hear of it once", ids.all(func(id): return _runs(id) and _copies(id) == 1) and heard.size() == 1)
+		_check("and nothing is left behind", _noted().messy == [] and _off().all(func(id): return not id in ids))
+		_check("all are gone after that", await _arrange(["share_c", "share_b", "share_a"], []) == "" and rule.shared == 1)
+		await _ask("", "", "", ids)
+	_check("the same for every player", ends == [RIGHT, RIGHT, RIGHT])
+	for id in ids:
+		await _ask(id)
+	_check("not without the one that needs it", "needs it" in await _arrange(["share_b"], ["share_b"]) and _runs("share_b"))
+	_check("one that isn't there changes nothing", "Try again" in await _arrange(["share_a", "nobody"], ["share_a", "nobody"]) and _runs("share_a"))
+	Lobby_i().lobby = 7
+	Lobby_i().state = "starting"
+	_check("not once the match has begun", "begun" in await _arrange(["share_c"], ["share_c"]))
+	Lobby_i().state = "open"
+	# As the manager asks for it when one goes that others came after.
+	_check("one goes from under the others in an open lobby", await _arrange(["share_c", "share_b", "share_a"], ["share_b", "share_c"]) == ""
+		and rule.shared == (1 * 2 + 1) + 100 and "share_a" in _off() and not _runs("share_a") and _runs("share_c"))
+	Lobby_i().lobby = 0
+	DirAccess.rename_absolute(mods.path_join("share_a"), mods.path_join("../mods_disabled/share_a"))
+	await _ask("", "", "", ["share_a"])
+	_check("the manager can't tell that anything went by", not _noted().past.has("share_a") or not "share_c" in _noted().past.share_a)
+	se.set_mod_enabled("share_b", false)
+	se.set_mod_enabled("share_b", true)
+	_check("but it can when somebody does that in the F9 menu", "share_c" in _noted().past.share_b and _noted().order.slice(-2) == ["share_c", "share_b"])
+	_turn_on("share_d")
+	await _ask("share_d")
+	_check("one that never cleans up runs again, and the manager is told", await _arrange(["share_d"], ["share_d"]) == "" and _runs("share_d") and _noted().messy == ["share_d"] and "share_d" in _noted().remains)
+	FileAccess.open(mods.path_join("share_c/main.gd"), FileAccess.WRITE).store_string("this is wrong")
+	_check("one whose files are broken by now is named", await _arrange(["share_c"], ["share_c"]) == "" and "main.gd" in _noted().failed.share_c and not _runs("share_c"))
+
+func _arrange(out: Array, back: Array) -> String:
+	number += 1
+	return await _send({"number": number, "do": "arrange", "id": out[0], "out": out, "back": back, "loaded": [], "release": []}, "request.json", "answer.json")
 
 func Lobby_i():
 	return load("res://scripts/core/net_lobby.gd").i

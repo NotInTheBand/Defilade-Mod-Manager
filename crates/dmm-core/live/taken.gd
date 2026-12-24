@@ -28,9 +28,12 @@ func begin() -> void:
 	_godot = _engine()
 
 # Names of what is left, for the player. `texts` is every script of the mod, `others` those of the
-# mods that go on running: a node with a script that both have is probably theirs.
-func left(texts: Array, others: Array) -> Array:
+# mods that go on running: a node with a script that both have is probably theirs. `was` is what
+# `now` gave just before the mod went. A value that others set too is theirs by now, but only if
+# something happened to it: otherwise the mod didn't put it back.
+func left(texts: Array, others: Array, was: Dictionary) -> Array:
 	var all := "\n".join(texts)
+	var rest := "\n".join(others)
 	var found := []
 	for path in _before:
 		var file: String = path.get_file()
@@ -39,11 +42,13 @@ func left(texts: Array, others: Array) -> Array:
 			continue
 		var now := _statics(script)
 		for key in now:
-			if _before[path].get(key) != now[key] and _sets(key, all):
-				found.append("%s: %s" % [file, key])
+			var name := "%s: %s" % [file, key]
+			if _before[path].get(key) != now[key] and _sets(key, all) and (was.get(name) == now[key] or not _sets(key, rest)):
+				found.append(name)
 	var engine := _engine()
 	for key in engine:
-		if engine[key] != _godot.get(key) and key.get_slice(" ", 0) in all:
+		var name: String = key.get_slice(" ", 0)
+		if engine[key] != _godot.get(key) and name in all and (was.get(key) == engine[key] or not name in rest):
 			found.append(key)
 	var sources := {}
 	for text in texts:
@@ -52,6 +57,16 @@ func left(texts: Array, others: Array) -> Array:
 		sources.erase(text.hash())
 	_nodes(_se.get_tree().root, sources, found)
 	return found
+
+# The same names with their values now, to tell whether something that stayed is as before.
+func now() -> Dictionary:
+	var out := _engine()
+	for path in _before:
+		var script = ResourceLoader.get_cached_ref(path)
+		var values := _statics(script) if script is GDScript else {}
+		for key in values:
+			out["%s: %s" % [path.get_file(), key]] = values[key]
+	return out
 
 func _statics(script: GDScript) -> Dictionary:
 	var out := {}
