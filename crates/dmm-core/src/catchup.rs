@@ -228,6 +228,14 @@ impl Back {
         self.was = own.map(|(_, own)| own).or(name).unwrap_or_default();
     }
 
+    /// They never switched to this preset, so the mods are still those of the restart before.
+    fn give_up_preset(&mut self) -> bool {
+        let before = self.before.take().filter(|_| self.was.is_empty());
+        before
+            .map(|(lobby, own)| (self.preset, self.was) = (lobby, own))
+            .is_some()
+    }
+
     /// Nothing if there is none, or if the file isn't ours any more.
     pub fn read(file: &Path) -> Option<Back> {
         let back: Back = serde_json::from_value(read_json(file).ok()?).ok()?;
@@ -261,6 +269,7 @@ impl Back {
             self.closed = true;
             // The time also counts if the clock was changed.
             if now.abs_diff(self.at) > LONGEST {
+                self.give_up_preset();
                 if self.was.is_empty() {
                     return None;
                 }
@@ -276,7 +285,11 @@ impl Back {
         if !self.closed {
             return Some(Step::Closing);
         }
-        match there(self) {
+        let there = there(self);
+        if there == Some(false) {
+            self.give_up_preset();
+        }
+        match there {
             Some(true) => {
                 (self.arrived, self.still) = (true, true);
                 self.at = now;
@@ -348,7 +361,9 @@ impl Back {
     /// What is left once the player gives the lobby up. While they play, their own preset can't
     /// come back yet, so that is offered after the game.
     pub fn forget(mut self, playing: bool) -> Option<Back> {
-        let later = playing && self.open() && !self.was.is_empty();
+        // Nobody has offered it yet.
+        let unsaid = self.give_up_preset();
+        let later = unsaid || playing && self.open() && !self.was.is_empty();
         self.gone();
         later.then_some(self)
     }
@@ -594,6 +609,13 @@ mod tests {
             second.came_from(now.map(String::from));
             assert_eq!(second.was, "Mine");
         }
+        // The host's newer list led to nothing.
+        let second = new("Ann 2").after(Some(&first));
+        let mut left = second.forget(false).unwrap();
+        assert_eq!((left.preset.as_str(), left.was.as_str()), ("Ann", "Mine"));
+        assert_eq!(left.look(&Seen::default(), 1010), Some(Step::After));
+        assert!(!left.open());
+        assert_eq!(left.forget(false), None);
         // They changed over to another one in between.
         let mut second = new("Ann 2").after(Some(&first));
         second.came_from(Some("Night".into()));
