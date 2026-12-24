@@ -66,6 +66,8 @@ impl Ways {
 #[derive(serde::Serialize)]
 pub struct Where {
     running: bool,
+    /// Ids of mods that are here in the lobby's version, but with other files.
+    other_files: Vec<String>,
     /// The running game is in a lobby whose match hasn't begun.
     open: bool,
     /// Nobody else is in that lobby.
@@ -149,6 +151,11 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
     }
     Ok(Where {
         running: seen.running,
+        other_files: if running {
+            catchup::other_files(&game)
+        } else {
+            vec![]
+        },
         open: lobby.is_some(),
         alone: lobby.as_ref().is_some_and(|l| l.0),
         own: lobby.as_ref().is_some_and(|l| l.1),

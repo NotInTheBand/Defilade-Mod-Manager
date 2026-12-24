@@ -86,6 +86,17 @@ pub fn here(game: &Game) -> Option<Place> {
     })
 }
 
+/// Ids of mods that are on here in the version the lobby has, but with other files, as the game
+/// says. Mods can write to this, so it is only good for a hint.
+pub fn other_files(game: &Game) -> Vec<String> {
+    const MOST: usize = 500;
+    let said = folder(game).and_then(|d| read_json(&d.join(HERE)).ok());
+    let said = said.unwrap_or_default();
+    let ids = said["other_files"].as_array().into_iter().flatten();
+    let ids = ids.filter_map(|id| id.as_str().filter(|id| id.len() <= 400));
+    ids.take(MOST).map(String::from).collect()
+}
+
 /// The way back to a lobby.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -355,6 +366,9 @@ mod tests {
             assert_eq!(say(bad, owner, false), None, "{bad}");
         }
         assert_eq!(say(lobby, lobby, false), None);
+        assert!(other_files(&g).is_empty());
+        fs::write(&file, r#"{"other_files": ["a", 5, "b"]}"#).unwrap();
+        assert_eq!(other_files(&g), ["a", "b"]);
     }
 
     #[test]

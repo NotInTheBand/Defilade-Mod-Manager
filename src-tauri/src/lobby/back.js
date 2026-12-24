@@ -72,7 +72,8 @@ addEventListener("DOMContentLoaded", () => {
   };
 
   const retry = () => go([back]);
-  const seeMods = () => getForGame(where.back.preset, where.back.mods);
+  // What the window knew stays, if it had this list before.
+  const seeMods = () => (getting.preset === where.back.preset ? showMissing() : getForGame({ name: where.back.preset, made: false }, where.back.mods));
   const forget = () => run(() => invoke("lobby_forget")).then(look);
   const putBack = async () => {
     const { was } = where.back;
@@ -85,7 +86,7 @@ addEventListener("DOMContentLoaded", () => {
   // [text, [button, what it does], ...]. The first button is the one that most people want.
   function says(b) {
     const list = plain(b.preset);
-    const missing = (b.mods ?? []).filter((m) => !gotten(m));
+    const missing = (b.mods ?? []).filter((m) => !copyOf(m));
     const get = missing.length > 0 && [missing.length === 1 ? "Get the missing mod" : `Get the ${missing.length} missing mods`, seeMods];
     const again = [b.open ? "Go back to the lobby" : "Start Defilade", () => start(b.mods)];
     const never = ["Forget it", forget];
@@ -137,11 +138,14 @@ addEventListener("DOMContentLoaded", () => {
   const needed = () => toRestart().length + outOfOrder().length + notListed().length + getting.remains.size;
 
   function drawRow() {
-    const left = toGet().length;
+    // One without a link may be nowhere to be found, and that shouldn't keep anybody here.
+    const left = canGet().filter((i) => i.page).length;
+    // Coming back with the same wrong version would help nobody.
+    const other = otherOn().length;
     const step = where.back?.step;
     const gone = Boolean(getting.preset) && where.back?.preset === getting.preset && (step === "left" || step === "again");
     const open = Boolean(getting.preset) && where.open;
-    const toClose = open && left && !view.adding;
+    const toClose = open && ((left && !view.adding) || other);
     const restart = open && !toClose && needed();
     const shown = Boolean(toClose || restart || gone);
     row.hidden = !shown;
@@ -156,7 +160,7 @@ addEventListener("DOMContentLoaded", () => {
       about.textContent = `Defilade starts with exactly the mods of ${plain(getting.preset)}${left ? " that you have" : ""}${back ? " and joins the lobby again, if it is still open and has a place." : ". The lobby has closed, because nobody else was in it."}`;
       act.onclick = () => start(where.back.mods);
     } else if (toClose) {
-      act.textContent = "Close Defilade to add them";
+      act.textContent = `Close Defilade to add ${left + other === 1 ? "it" : "them"}`;
       about.textContent = where.alone ? "You are alone in the lobby, so it closes too. Open a new one afterwards."
         : `You leave the lobby for that, and can go back to it from here. ${come}`;
       act.onclick = close;
@@ -175,13 +179,19 @@ addEventListener("DOMContentLoaded", () => {
     if (!view.game) return; // Nothing has been read yet.
     const now = ++turn;
     // Someone who reads that a restart is needed may well close the game themselves.
-    const waits = view.running && getting.preset && (toGet().length || needed());
+    const waits = view.running && getting.preset && (toGet().length || otherOn().length || needed());
     const next = await invoke("lobby_here", { preset: waits ? getting.preset : "" }).catch(() => null);
     if (now !== turn || !next) return;
     // The window doesn't look by itself while a dialog is open.
     if (next.running !== view.running && !busy && $("missing").open) refresh().catch(() => {});
     const came = next.back?.step === "arrived" && where.back && where.back.step !== "arrived";
     where = next;
+    // The game knows which files others have, and the list only their versions.
+    const others = new Set(where.open ? where.other_files : []);
+    if ([...others].join() !== [...getting.otherFiles].join()) {
+      getting.otherFiles = others;
+      if ($("missing").open) keepFocus(drawMissing); // This looks again.
+    }
     if (came && next.back.open) say("You're back in the lobby.");
     drawBar();
     drawRow();

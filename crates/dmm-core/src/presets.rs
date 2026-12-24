@@ -215,6 +215,15 @@ fn moved(saved: &[Entry], mods: &[Mod]) -> bool {
     shared(order::with_ids_first(readable.clone(), &ids)) != shared(readable)
 }
 
+/// A list kept for later.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct KeptList {
+    /// The preset with it.
+    pub name: String,
+    /// There wasn't one with the same mods already.
+    pub made: bool,
+}
+
 impl Presets {
     /// Reads the saved presets. Before there are any, the mods as they are now become one.
     pub fn read(file: &Path, mods: &[Mod]) -> Result<Presets> {
@@ -490,21 +499,31 @@ impl Presets {
     }
 
     /// Makes a preset of a shared list for later, without switching to it, because the game is
-    /// running. If there is one with the same mods from the same list, that one stays. Returns
-    /// its name.
-    pub fn keep_list(&mut self, name: &str, list: List) -> Result<String> {
+    /// running. If there is one with the same mods from the same list, that one stays. `instead`
+    /// is a preset kept earlier in the same game, which this list replaces: a lobby's host can
+    /// change their mods several times.
+    pub fn keep_list(&mut self, name: &str, list: List, instead: Option<&str>) -> Result<KeptList> {
         let ids = |p: &Preset| -> Vec<_> {
             let on = p.mods.iter().filter(|e| e.on);
             on.map(|e| (e.id.clone(), e.wants.clone())).collect()
         };
         let mut preset = Preset::of(String::new(), list);
         if let Some(same) = self.list.iter().find(|p| ids(p) == ids(&preset)) {
-            return Ok(same.name.clone());
+            return Ok(KeptList {
+                name: same.name.clone(),
+                made: false,
+            });
         }
-        let name = self.usable(name, None)?;
+        let old = instead.and_then(|old| self.find(old).ok());
+        let old = old.filter(|i| *i != self.current);
+        let name = self.usable(name, old)?;
+        if let Some(i) = old {
+            self.list.remove(i);
+            self.current -= usize::from(self.current > i);
+        }
         preset.name.clone_from(&name);
         self.list.push(preset);
-        Ok(name)
+        Ok(KeptList { name, made: true })
     }
 
     /// Gives mods the current preset was waiting for their place, now that they are installed.
@@ -725,7 +744,7 @@ mod tests {
             items: vec![item("b")],
             lost: 0,
         };
-        p.keep_list("Ann", list).unwrap();
+        p.keep_list("Ann", list, None).unwrap();
         // Loaded for the lobby, and taken out for it.
         set("b", true);
         set("a", false);
@@ -947,13 +966,17 @@ mod tests {
         assert_eq!(state(&g), "a+ b+ extra+");
         // For later, while the game runs: nothing is switched, and it is there only once.
         let before = p.current;
-        assert_eq!(p.keep_list("Later", list()).unwrap(), "Later");
-        assert_eq!(p.keep_list("Again", list()).unwrap(), "Later");
+        let kept = |name: &str, made| KeptList {
+            name: name.into(),
+            made,
+        };
+        assert_eq!(p.keep_list("Later", list(), None), Ok(kept("Later", true)));
+        assert_eq!(p.keep_list("Again", list(), None), Ok(kept("Later", false)));
         assert_eq!(
             (p.current, p.list.pop().unwrap().name.as_str()),
             (before, "Later")
         );
-        assert!(p.keep_list("Default", list()).is_err());
+        assert!(p.keep_list("Default", list(), None).is_err());
         p.add_list("Friend", list(), &g).unwrap();
         assert_eq!(state(&g), "b+ a+ extra-");
         let view = p.view(&mods::list(&g));
@@ -989,6 +1012,30 @@ mod tests {
         }
         let view = p.view(&mods::list(&g));
         assert!(!view.edited && view.gone.is_empty());
+    }
+
+    #[test]
+    fn a_newer_list_of_the_same_lobby_replaces_the_one_before() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let mut p = Presets::read(&t.path().join("none"), &[]).unwrap();
+        let list = |id: &str| share::read(&format!("1. X | 1 | {id} | #1")).unwrap();
+        let names =
+            |p: &Presets| -> Vec<String> { p.list.iter().map(|p| p.name.clone()).collect() };
+        p.keep_list("Lobby of Ann", list("a"), None).unwrap();
+        p.keep_list("Lobby of Ann", list("b"), Some("Lobby of Ann"))
+            .unwrap();
+        assert_eq!(names(&p), ["Default", "Lobby of Ann"]);
+        assert_eq!(p.list[1].mods[0].id, "b");
+        // Never the one in use, and never at the price of a name that is taken.
+        assert!(p.keep_list("Default", list("c"), Some("Default")).is_err());
+        p.switch("Lobby of Ann", &g).unwrap();
+        p.keep_list("Again", list("c"), Some("Lobby of Ann"))
+            .unwrap();
+        assert_eq!(names(&p), ["Default", "Lobby of Ann", "Again"]);
+        assert_eq!(p.current, 1);
+        p.keep_list("Last", list("d"), Some("gone")).unwrap();
+        assert_eq!(p.list.len(), 4);
     }
 
     #[test]
