@@ -32,6 +32,7 @@ const OUT_OF_SIGHT := 6
 const TOO_SOON := 1.0               # nobody reads that fast, so it was meant for an older question
 const EARLY := 60.0                 # so long an answer waits for the question that it came before
 const CONFIRM_GAP := 5.0
+const ASKS_AGAIN := 15.0            # a second "y" so long after we confirmed the first asks whether it counts
 const FLIPS := 4                     # whoever changes their mind that often hears of it only now and then
 const FLIPS_GAP := 20.0
 const CONFIRMS_GAP := 3.0           # several who answer at once get one line
@@ -75,7 +76,7 @@ const TWO_WAYS := {"tak": "pl", "так": "uk", "igen": "", "ano": "", "jo": "de
 const POLITE := "tak,tack,graag,bedankt,dank,dankjewel,děkuji,díky,dekuji,prosím,prosim,proszę,prosze,poproszę,dziękuję,dziekuje,teşekkürler,tesekkurler,teşekkür,ederim,lütfen,lutfen,köszönöm,kérem,kiitos," \
 	+ "пожалуйста,пж,дякую,будь,ласка,por,favor,お願いします,谢谢,ありがとう,감사합니다,부탁해요,terima,kasih"
 # Whoever says that needs it in other words, and says which language would help.
-const LOST := {"i dont understand": "", "dont understand": "", "i dont get it": "", "i dont speak english": "", "no english": "", "dont speak english": "", "sorry no english": "", "my english is bad": "",
+const LOST := {"cant type": "", "i cant type": "", "where do i get it": "", "where do i get them": "", "where do i download": "", "link?": "", "link": "", "i dont understand": "", "dont understand": "", "i dont get it": "", "i dont speak english": "", "no english": "", "dont speak english": "", "sorry no english": "", "my english is bad": "",
 	"no entiendo": "es", "no comprendo": "es", "no hablo ingles": "es", "no hablo inglés": "es", "español": "es", "não entendi": "pt", "nao entendi": "pt", "não entendo": "pt", "nao entendo": "pt", "não falo inglês": "pt", "nao falo ingles": "pt",
 	"non capisco": "it", "non ho capito": "it", "je comprends pas": "fr", "je ne comprends pas": "fr", "jcomprends pas": "fr", "jai pas compris": "fr", "ich verstehe nicht": "de", "verstehe nicht": "de", "verstehe ich nicht": "de", "ich verstehe das nicht": "de",
 	"nie rozumiem": "pl", "anlamadım": "tr", "anlamadim": "tr", "anlamıyorum": "tr", "не понимаю": "ru", "не понял": "ru", "я не понимаю": "ru", "не розумію": "uk", "听不懂": "zh", "看不懂": "zh", "不懂": "zh",
@@ -95,7 +96,7 @@ const ABOUT := "mod,mods,modded,modding,моды,мод,модов,mody,模组,�
 const ASKING := ["is", "do", "am", "are", "can", "may", "should", "would", "does"]
 # Around a no, these only say it again: "changed my mind, no", "oops meant n", "we dont want mods".
 const STILL_NO := "meant,mean,changed,mind,oops,ops,nvm,nevermind,said,already,from,hard,big,vote,votes,answer,gonna,going,say,go,going,chance,firm,solid,still"
-const NO_LINES := ["không đồng ý", "bu yao", "nu vreau", "nu multumesc", "nu mulțumesc", "gak mau", "ga mau", "nggak mau", "tidak mau", "ei käy", "ne zelim", "ne želim", "ne nado", "ne hochu", "ne xochu", "net spasibo", "όχι ευχαριστώ", "nei det vil jeg ikke", "det vil jag inte", "nahi yaar", "nahi bhai", "not a chance", "certainly not", "count me out", "none of them", "hard pass", "no way jose", "in your dreams", "over my dead body", "no way", "no way man", "no way bro", "no consent", "vanilla only", "only vanilla", "i prefer vanilla", "id prefer vanilla", "prefer vanilla", "lets play vanilla", "play vanilla", "normal game", "normal game pls", "normal game please", "lets play normal", "play normal"]
+const NO_LINES := ["none", "none of them", "none pls", "none please", "none thanks", "neither", "neither of them", "không đồng ý", "bu yao", "nu vreau", "nu multumesc", "nu mulțumesc", "gak mau", "ga mau", "nggak mau", "tidak mau", "ei käy", "ne zelim", "ne želim", "ne nado", "ne hochu", "ne xochu", "net spasibo", "όχι ευχαριστώ", "nei det vil jeg ikke", "det vil jag inte", "nahi yaar", "nahi bhai", "not a chance", "certainly not", "count me out", "none of them", "hard pass", "no way jose", "in your dreams", "over my dead body", "no way", "no way man", "no way bro", "no consent", "vanilla only", "only vanilla", "i prefer vanilla", "id prefer vanilla", "prefer vanilla", "lets play vanilla", "play vanilla", "normal game", "normal game pls", "normal game please", "lets play normal", "play normal"]
 # What to do with them, said about all of the mods: "turn them off", "disable the mods".
 const TURN_OFF := ["disable", "remove", "uninstal"]
 const TURN_ON := ["enable", "activate"]
@@ -104,9 +105,15 @@ const HANDLING := ["turn", "leave", "kep", "put", "switch", "the", "please", "pl
 # Asked by people who are careful about strangers' mods. Only if nobody else is talking.
 const WORRIES := ["virus", "vírus", "wirus", "вирус", "gefährlich", "banned", "peligroso", "seguro", "seguros", "читы", "бан", "ban", "baned", "vac", "cheat", "cheats", "cheating", "hack", "hacks", "hacking", "malware", "advantage", "crash", "lag", "cost", "fre", "legit", "dangerous"]
 const WORRIED := ["ist", "sind", "es", "est", "é", "jest", "это", "is", "are", "wil", "can", "do", "does", "could", "would", "get"]
-const WHAT_LINES := ["what does it do", "what do they do", "what does this do", "what do these do", "which ones", "which one", "what ones", "list", "show me", "how does this work", "how does it work", "tell me more", "more info", "consent to what", "agree to what", "yes to what", "to what"]
+const WHAT_LINES := ["what does it do", "who said no", "who said n", "who voted no", "why is it off", "why are they off", "what do they do", "what does this do", "what do these do", "which ones", "which one", "what ones", "list", "show me", "how does this work", "how does it work", "tell me more", "more info", "consent to what", "agree to what", "yes to what", "to what"]
 # Whoever is tired of us. Then nobody reminds them, and nothing counts as an answer.
-const ENOUGH := ["stop", "stop it", "stop spamming", "stop spam", "stop asking", "shut up", "shut up bot", "stfu", "leave me alone", "fk off", "fuck off", "piss off", "go away", "bot stop", "enough"]
+const ENOUGH := ["stop", "stop it", "stop spamming", "stop spam", "stop asking", "shut up", "shut up bot", "stfu", "leave me alone", "fk off", "fuck off", "piss off", "go away", "bot stop", "enough", "stop the bot", "stop bot", "stop this bot", "mute", "mute bot", "can you stop", "please stop", "pls stop"]
+# Whoever has answered and wants to know whether it arrived: they hear it once more.
+const DID_IT := ["did that count", "did it count", "did it work", "did that work", "i already said yes", "i already said y", "i said yes already", "i said yes", "i said y", "already said yes", "already said y", "already did", "i already did", "i did", "already voted", "i already voted", "i voted", "already answered", "i already answered", "i answered", "i typed y", "typed y", "am i in", "did you get that", "ive already said yes", "hello i said yes", "i already typed y"]
+# There is one question for all of the mods.
+const SOME := ["both", "the first", "the first one", "first one", "only the first", "just the first", "the second", "the second one", "second one", "only the second", "just the second", "only the first one", "only the second one", "the last one", "just one", "only one", "some", "some of them", "not all", "not all of them"]
+# No answer yet, or a polite no.
+const LATER := ["later", "maybe later", "not yet", "after this match", "after this one", "next match", "next game", "next time", "maybe next time", "not this match", "not this time", "not this game", "not today", "not tonight", "if everyone else does", "if everyone does", "if everyone agrees", "if the others do", "same as everyone"]
 # With these a yes may be about something else: "yes thats me", "you sure", "y do you do that". Not if the line names the
 # mods or says "agree", and not in "im fine with it".
 const ELSEWHERE := ["you", "my", "give", "have", "are", "is", "am", "that", "thats", "this", "these", "those", "them", "it", "its", "any", "of", "can", "may", "use"]
@@ -261,6 +268,16 @@ func heard(id: int, text: String) -> void:
 	elif Array(clean(text, LONGEST).to_lower().replace("?", " ").replace("'", "").replace(",", " ").split(" ", false)).any(func(w: String) -> bool: return w in ENGLISH):
 		p.lang = ""                  # one "que?" was a joke
 	if _code != "" and _asked(p):
+		var plain := _bare(text)
+		if p.said != "" and (DID_IT.has(plain) or p.said == "yes" and plain == "y" and _now - p.confirmed_at > ASKS_AGAIN and not _others_ask(id)):
+			p.confirm = true
+			return
+		if p.said == "" and _mods.size() > 1 and SOME.has(plain):
+			p.part = true
+			_hint(id)
+			return
+		if LATER.has(plain) and line.says == "":
+			line.says = "perhaps"
 		if not line.says in ["yes", "no"] and p.said == "" and _mods.size() > 1 and _is_part(text):
 			p.part = true
 			_hint(id)
@@ -280,6 +297,10 @@ func heard(id: int, text: String) -> void:
 		p.early = {"line": line, "alone": not _others_talked(id), "at": _now, "half": p.half}
 		if line.says == "no":
 			_take_back(id)
+
+
+static func _bare(text: String) -> String:
+	return " ".join(clean(_narrow(text).to_lower(), LONGEST).replace("'", "").replace(",", " ").replace(".", " ").replace("!", " ").replace("?", " ").split(" ", false))
 
 
 func _weigh(id: int, line: Dictionary, alone: bool) -> void:

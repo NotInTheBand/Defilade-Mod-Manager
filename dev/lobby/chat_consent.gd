@@ -982,3 +982,40 @@ func test_flips_all_the_time() -> void:
 		line(BOB, ["what mods?", "maybe", "only snow", "changed my mind", "y?"][i % 5])
 		wait(1)
 	check(ours(before).size() < 40, "%d lines after four minutes" % ours(before).size())
+
+
+func test_did_that_count() -> void:
+	ask()
+	line(BOB, "y")
+	wait(20)
+	for t in ["y", "did that count?", "I already said yes!", "hello? i said yes"]:
+		var before := lines.size()
+		line(BOB, t)
+		wait(8)
+		check(ours(before).size() == 1 and "yes, noted" in ours(before)[0], "%s: %s" % [t, ours(before)])
+		wait(20)
+	var quiet := lines.size()
+	for t in ["yeah lets play", "ok", "yes"]:
+		line(BOB, t)
+		wait(20)
+	check(ours(quiet).is_empty(), "talk gets no answer: %s" % [ours(quiet)])
+	same(said.size(), 1, "one answer")
+
+
+func test_none_later_and_some() -> void:
+	for t in ["none", "none of them", "neither"]:
+		same(chat.read(t).says, "no", t)
+	for t in ["later", "next match", "not yet", "not this match", "if everyone else does", "both", "only the second", "the first one", "not all of them", "who said no", "where do i get it", "cant type"]:
+		fresh()
+		ask()
+		var before := lines.size()
+		line(BOB, t)
+		wait(20)
+		check(ours(before).size() >= 1, t + " gets an answer")
+		check(said.is_empty(), t + " is no answer: %s" % [said])
+	fresh()
+	ask()
+	line(BOB, "stop the bot")
+	var after := lines.size()
+	wait(120)
+	check(ours(after).is_empty(), "stop the bot: %s" % [ours(after)])
