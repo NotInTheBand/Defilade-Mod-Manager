@@ -24,7 +24,7 @@ use dmm_core::{
     mods::{self, Mod},
     names::{self, Affected, Hits, Reference, Show},
     nexus::{self, Source, Trouble},
-    notes,
+    notes, online,
     order::{self, Key},
     pack::{self, Packed},
     pages,
@@ -38,6 +38,7 @@ use dmm_core::{
     settings::{self, Setting, Switch},
     share::{self, Shared},
     snapshots::{self, Ask, Snapshot},
+    tags,
     updates::{self, Check},
     Result,
 };
@@ -861,6 +862,18 @@ struct Checked {
     key: Key,
     findings: Vec<Finding>,
     trusted: bool,
+}
+
+/// How each mod is limited, online and in solo battles.
+#[tauri::command(async)]
+fn mod_tags(app: AppHandle) -> Result<Vec<tags::Tagged>> {
+    let game = game(&app)?;
+    let found = online::all(&game);
+    #[cfg_attr(not(feature = "lobby-mods"), allow(unused_mut))]
+    let mut tagged = tags::all(&game, &found);
+    #[cfg(feature = "lobby-mods")]
+    lobby::add_agreed(&game, &found, &mut tagged);
+    Ok(tagged)
 }
 
 /// Looks through every installed mod, also ones that were put there by hand.
@@ -1932,8 +1945,7 @@ fn main() {
             lobby::back::lobby_return,
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_forget,
-            #[cfg(feature = "lobby-mods")]
-            lobby::mod_marks,
+            mod_tags,
             changelog,
             open_mod_page,
             find_on_nexus,
