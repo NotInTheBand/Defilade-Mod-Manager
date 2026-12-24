@@ -250,7 +250,11 @@ addEventListener("DOMContentLoaded", () => {
   }
   setInterval(take, 1000);
 
-  addEventListener("missing-drawn", look);
+  // At once with what is known, or two buttons would light up until the answer is there.
+  addEventListener("missing-drawn", () => {
+    if (view.game) drawRow();
+    look();
+  });
   const first = setInterval(() => {
     if (!view.game) return;
     clearInterval(first);
