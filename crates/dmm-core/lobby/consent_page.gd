@@ -345,11 +345,12 @@ func _input(event: InputEvent) -> void:
 		elif event.pressed and not is_echo and _is_way_back(event) and _chip.visible:
 			get_viewport().set_input_as_handled()
 			_open(true)
+			_taken[_which(event)] = true         # the game hasn't heard of it, so not of its end either
 		return
 	if key == KEY_F11:
 		return                       # the game goes to the whole screen and back
 	# A key that was down before this opened, such as push to talk: the game has to hear that it's let go.
-	var which: Array = [event.get_class(), event.keycode if event is InputEventKey else event.button_index]
+	var which := _which(event)
 	if event.pressed:
 		_taken[which] = true
 	elif not _taken.erase(which):
@@ -428,6 +429,10 @@ func _choose(step: int) -> void:
 
 func _choices() -> Array:
 	return [_catch_up, _later, _no, _yes].filter(func(b): return b.visible and not b.disabled)
+
+
+static func _which(event: InputEvent) -> Array:
+	return [event.get_class(), event.keycode if event is InputEventKey else event.button_index]
 
 
 # The game's lobby can be used with keys alone, and the small button isn't among its buttons.

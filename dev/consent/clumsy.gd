@@ -255,8 +255,9 @@ func no_mouse() -> void:
 	press(KEY_TAB, true, false, true)
 	press(KEY_TAB, false)
 	ok("and Alt and Tab only leaves", not page.is_open())
+	keys_below = 0
 	key(KEY_TAB)
-	ok("it brings the pop-up back", page.is_open())
+	ok("it brings the pop-up back, and the game hears nothing of it", page.is_open() and keys_below == 0)
 	await wait(0.9)
 	key(KEY_ENTER)
 	ok("without agreeing", page.is_open() and asking.consent.mine() == null)
