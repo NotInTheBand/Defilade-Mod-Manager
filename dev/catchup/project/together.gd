@@ -82,8 +82,8 @@ func _ready() -> void:
 	# The manager loaded them.
 	var question: String = asking.consent.question
 	asking.set_mods([tanks, gore])
-	await _until(func(): return "loaded" in window._rows.get_child(0).text)
-	_check("the first is ticked off", "loaded" in window._rows.get_child(0).text and not "loaded" in window._rows.get_child(1).text)
+	await _until(func(): return _state(window, 1) == "loaded")
+	_check("the first is ticked off", _state(window, 1) == "loaded" and _state(window, 0) == "")
 	asking.set_mods([tanks, gore, rain])
 	await _until(func(): return not window._copy.visible)
 	_check("then all of them", "all of them" in window._say.text)
@@ -114,6 +114,10 @@ func _mod(id: String, name_of: String, kind: String, page: int) -> Dictionary:
 func _check(what: String, good: bool) -> void:
 	failed += 0 if good else 1
 	print("ok      " if good else "FAILED  ", what)
+
+func _state(window, i: int) -> String:
+	var row = window._rows.get_child(i)
+	return row.get_child(1).text if row.get_child_count() > 1 else ""
 
 func _until(what: Callable) -> void:
 	var end := Time.get_ticks_msec() + 5000
