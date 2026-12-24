@@ -257,7 +257,9 @@ const takeOutNow = (mod) => run(() => invoke("take_out", { key: keyOf(mod) }), (
 async function trust(mod) {
   // Looked at again either way, because it refuses a mod that changed since it was checked.
   checks.asked = "";
-  await invoke("trust_mod", { key: keyOf(mod), accepted: { [mod.id]: unasked(checkOf(mod)).map((f) => f.kind) } });
+  const found = checkOf(mod);
+  await invoke("trust_mod", { key: keyOf(mod), accepted: { [mod.id]: unasked(found).map((f) => f.kind) } });
+  if (found) found.trusted = true; // The new check takes a moment, and nobody should be asked twice.
 }
 
 async function removeMod(mod) {
