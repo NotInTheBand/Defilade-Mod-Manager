@@ -15,7 +15,7 @@ const HAS := "dmm"                   # whoever has this gets the pop-up
 const MODS := "dmm_mods"
 const SAID := "dmm_said"
 const CHAT := "dmm_chat"
-const KINDS := ["visual", "host", "everyone", "never", ""]
+const KINDS := ["visual", "host", "everyone", "never", "reload", ""]
 
 const LATE := 6.0                    # seconds after which somebody without the mark has no companion
 const CALM := 1.0                    # so long nothing may change before anybody is asked
@@ -29,8 +29,10 @@ const FILLING := 5.0                  # after somebody came in, others may be ri
 const FILLING_MOST := 15.0
 const MOST_KEPT := 10
 const KEPT_FOR := 3.0                 # it takes a moment until a lobby is known after coming in
+const ONE_BY_ONE := 4.0               # the same after somebody turned on a mod: they may turn on another
 
 var line                             # lobby_line.gd
+var off_here := {}                   # id -> print of the mods that are only switched off under F9 on this PC
 var question := ""                   # code of what is asked now, "" if there is nothing to ask
 
 var _mods := []                      # this PC's, those that fit into `_packed`
@@ -52,6 +54,7 @@ var _last_look := []
 var _filling_since := 0.0
 var _came := 0.0                     # when somebody last came in
 var _calm_since := 0.0
+var _changing_since := 0.0           # when mods first changed after this player's last answer
 var _unknown_since := -1.0           # since when somebody or other has been unknown, -1 for nobody
 var _seen := ""                      # what the last `changed` was about
 var _told_chat := ""
@@ -150,13 +153,10 @@ func answer(yes: bool, code: String) -> bool:
 
 
 ## This player's answers from before, as `keep` gave them away. If the game crashed in a match and they
-## come back to it, they are still what this player said. In an open lobby they only hold if the game
-## ran on (`same_game`), because an answer ends with leaving.
-func take_up(before: Dictionary, same_game: bool) -> void:
-	if ["lobby", "me"].all(func(k): return before.get(k) is String) and before.get("answers") is Array and before.answers.all(_is_answer) \
-			and before.get("chat") is Dictionary and before.chat.values().all(func(a): return a is Dictionary and a.get("said") is bool and a.get("code") is String):
+## come back while one runs, they are still what this player said. In an open lobby they are asked.
+func take_up(before: Dictionary) -> void:
+	if ["lobby", "me"].all(func(k): return before.get(k) is String) and before.get("answers") is Array and before.answers.all(_is_answer):
 		_kept = before.duplicate(true)
-		_kept.same_game = same_game
 
 
 ## Whether an answer decides anything about this mod. One that every PC needs can't be on while
@@ -244,10 +244,11 @@ func is_calm() -> bool:
 	return _now - _calm_since >= CALM
 
 
-## Whether this player had answered already, and more people may be about to come in. Then one
-## question after the last of them is better than one for each.
+## Whether this player had answered already, and more people may be about to come in, or somebody is
+## turning on one mod after the other. Then one question after the last of them is better than one for each.
 func still_filling() -> bool:
-	return not _mine.is_empty() and _now - _came < FILLING and _now - _filling_since < FILLING_MOST
+	return not _mine.is_empty() and (_now - _came < FILLING and _now - _filling_since < FILLING_MOST
+			or _now - _calm_since < ONE_BY_ONE and _now - _changing_since < FILLING_MOST)
 
 
 func has_answered() -> bool:
@@ -288,7 +289,7 @@ func _find_rows() -> Array:
 			var row: Dictionary = out[m.id]
 			# Two people who say different things about one mod: the more careful one counts.
 			if m.kind != row.kind:
-				row.kind = "never" if "never" in [m.kind, row.kind] else ""
+				row.kind = more_careful(m.kind, row.kind)
 			if row.name == row.id and m.name != "":
 				row.name = m.name        # left out where a list was long
 			if m.hint != row.hint:
@@ -306,6 +307,15 @@ func _find_rows() -> Array:
 		if row.versions.any(func(v): return v.asks != row.asks):
 			row.asks = 2
 	return out.values()
+
+
+## Two people say different things about one mod. "reload" is one that has to be loaded again first,
+## because its files changed.
+static func more_careful(a: String, b: String) -> String:
+	for kind in ["never", "reload"]:
+		if kind in [a, b]:
+			return kind
+	return a if a == b else ""
 
 
 ## Mods that change the same thing, where the one that loads last wins, and that load the other way round
@@ -376,6 +386,9 @@ func i_lead() -> bool:
 ## Who does.
 func leader() -> String:
 	return _people[line.owner()].name if _people.has(line.owner()) else ""
+## Whether that mod is on this PC with the same files as somebody's in the lobby, only switched off.
+func is_off_here(row: Dictionary) -> bool:
+	return not row.here and off_here.has(row.id) and row.versions.any(func(v): return v.print == off_here[row.id])
 
 
 # --- For the chat -------------------------------------------------------------------------------
@@ -578,29 +591,18 @@ func _find_asker() -> void:
 func _keep() -> void:
 	if not _kept.is_empty():
 		return                       # not over what may still be needed
-	var chat := {}
-	if _asker == line.me():
-		for id in _from_chat:
-			chat[str(id)] = _from_chat[id]
-	keep.emit({"lobby": str(_lobby), "me": str(line.me()), "running": _running, "answers": _mine.slice(-MOST_KEPT).duplicate(true), "chat": chat})
+	keep.emit({"lobby": str(_lobby), "me": str(line.me()), "running": _running, "answers": _mine.slice(-MOST_KEPT).duplicate(true)})
 
 
 func _look_at_kept() -> void:
 	if _kept.is_empty():
 		return
-	# Without the game having gone, nobody has left. Otherwise only if it went and came back during a match.
-	var counts: bool = _kept.lobby == str(_lobby) and _kept.me == str(line.me()) and (_kept.same_game or (_kept.get("running") == true and _running))
+	var counts: bool = _kept.lobby == str(_lobby) and _kept.me == str(line.me()) and _kept.get("running") == true and _running
 	if counts and _mine.is_empty():
 		for a in _kept.answers:
 			_mine.append({"said": a.said, "code": a.code, "asked": a.asked, "listed": a.listed})
 			for id in a.asked.values() + a.listed.values():
 				_names.get_or_add(id, id)
-		if _kept.same_game:
-			for id in _kept.chat:
-				_from_chat[int(id)] = _kept.chat[id]
-				if _people.has(int(id)):
-					_people[int(id)].way = _find_way(int(id))
-			_notice_changes()
 		_kept = {}
 		_keep()
 	elif not _mine.is_empty() or (not _running and _now - _people[line.me()].since > KEPT_FOR):
@@ -610,7 +612,7 @@ func _look_at_kept() -> void:
 
 # Whether an answer can ever turn it on. A new one of the others is no reason to ask again.
 static func _waits(m: Dictionary) -> bool:
-	return m.asks in [1, 2] and m.kind != "never"
+	return m.asks in [1, 2] and not m.kind in ["never", "reload"]
 
 
 # Which mods the question is about: those that would be on if everybody said yes. One that every PC
@@ -656,6 +658,8 @@ func _find_question() -> void:
 			_known.erase(_known.keys()[0])
 		_known[question] = {"mods": ids}
 	if question != was:
+		if _now - _calm_since >= ONE_BY_ONE:
+			_changing_since = _now
 		_calm_since = _now
 
 
@@ -706,12 +710,14 @@ func answer_of(id: int) -> Variant:
 		return _said(_mine)
 	match _way(id):
 		"popup":
-			return _read_answer(line.mark_of(id, SAID))
+			return _read_answer(id, line.mark_of(id, SAID))
 		"chat":
 			if _asker == line.me():
 				return _said(_chat.get(id, []))
 			var theirs: Dictionary = _from_chat.get(id, {})
-			return theirs.said if not theirs.is_empty() and _covers(theirs.code) else null
+			if not theirs.is_empty():
+				return _heard(id, theirs.said, theirs.code)
+			_people[id].erase("said")
 	return null
 
 
@@ -736,10 +742,21 @@ func _look_at_chat() -> void:
 			_from_chat[int(id)] = {"said": part.ends_with("=y"), "code": text.get_slice(";", 0)}
 
 
-func _read_answer(text: String) -> Variant:
-	if text.length() != 14 or not text.substr(0, 2) in ["y.", "n."] or not _covers(text.substr(2)):
+func _read_answer(id: int, text: String) -> Variant:
+	if text.length() != 14 or not text.substr(0, 2) in ["y.", "n."]:
+		_people[id].erase("said")
 		return null
-	return text[0] == "y"
+	return _heard(id, text[0] == "y", text.substr(2))
+
+
+# Everybody puts their answer under the question they see, and not everybody sees a change in the same
+# moment. So what somebody said before counts as well, as long as they go on saying the same without
+# a break. Otherwise a mod that is turned off during a match would turn off everybody's for a moment.
+func _heard(id: int, yes: bool, code: String) -> Variant:
+	var said: Array = _people[id].get_or_add("said", [])
+	if _known.has(code) and (said.is_empty() or said[-1].code != code or said[-1].said != yes):
+		_remember(said, yes, code, {})
+	return yes if _said(said) == yes else null
 
 
 # Always under the newest code, so that people who never saw the older question can read it.
@@ -762,9 +779,7 @@ func _write() -> void:
 				now[p.id] = {"said": p.said, "code": question}
 			elif p.way == "chat" and _asked_there.get(p.id, "") == question and question != "":
 				parts.append("%d=a" % p.id)
-		if now != _from_chat:
-			_from_chat = now
-			_keep()
+		_from_chat = now
 	line.set_mark(CHAT, question + ";" + ",".join(parts) if not parts.is_empty() else "")
 
 

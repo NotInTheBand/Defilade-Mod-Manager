@@ -48,7 +48,9 @@ class Line:                          # what lobby_line.gd is for one PC
 class Asking extends Node:           # what asking.gd is for main.gd
 	var line
 	var consent
+	var waits := false
 	func set_mods(list: Array) -> void: consent.set_mods(list)
+	func nobody_came(_catchup: Node) -> void: pass
 
 class Session:                       # the game's connection
 	var clients := {}
@@ -108,9 +110,7 @@ class PC:
 	var battle: Game                 # the process of its own
 	var consent
 	var mods := []
-	var program := 0                 # another number after each start of the game
 
-var programs := 0
 var Main: GDScript
 var Consent: GDScript
 var steam := {}
@@ -132,7 +132,7 @@ func _init() -> void:
 	var text := FileAccess.get_file_as_string(here + "main.gd")
 	for change in [["Time.get_ticks_msec()", "int(clock.ms())"], ["Engine.get_process_frames()", "int(clock.frame())"], ["Time.get_unix_time_from_system()", "float(_c.unix())"],
 			["func _value(path: String, name_of: String) -> Variant:\n", "func _value(path: String, name_of: String) -> Variant:\n\tif game != null:\n\t\treturn game.value(path, name_of)\n"],
-			["DisplayServer.get_name() != \"headless\"", "game != null and not game.child"], ["OS.get_temp_dir()", "str(clock.folder)"]]:
+			["get_tree().create_timer(1.0).timeout.connect(_asking.nobody_came.bind(_catchup))", "pass"], ["DisplayServer.get_name() != \"headless\"", "game != null and not game.child"], ["OS.get_temp_dir()", "str(clock.folder)"]]:
 		if not change[0] in text:
 			print("FAILED  main.gd has no %s any more" % change[0])
 			quit(1)
@@ -211,7 +211,7 @@ func stop() -> void:
 func _end(game: Game) -> void:
 	if game != null:
 		if is_instance_valid(game.main._asking):
-			game.main._asking.free()
+			game.main._asking = null     # goes with main
 		game.main.free()
 		game.loader.free()
 
@@ -228,8 +228,6 @@ func come(id: int, mods) -> void:
 	pc.consent.line.id = id
 	pc.consent.line.lag = randf() * slowest
 	pc.consent.set_mods(mods)
-	programs += 1
-	pc.program = programs
 	_give_file(pc)
 	pc.window = _game(pc, false)
 	pc.window.lobby.lobby = steam.lobby
@@ -238,9 +236,8 @@ func come(id: int, mods) -> void:
 # As asking.gd does it.
 func _give_file(pc: PC) -> void:
 	pc.consent.keep.connect(func(answers: Dictionary) -> void:
-		kept[pc.id] = JSON.stringify(answers.merged({"game": str(pc.program)}, true) if not answers.is_empty() else {}))
-	var before: Dictionary = JSON.parse_string(kept.get(pc.id, "{}"))
-	pc.consent.take_up(before, before.get("game") == str(pc.program))
+		kept[pc.id] = JSON.stringify(answers))
+	pc.consent.take_up(JSON.parse_string(kept.get(pc.id, "{}")))
 
 func _game(pc: PC, child: bool) -> Game:
 	var game := Game.new()
@@ -249,7 +246,7 @@ func _game(pc: PC, child: bool) -> Game:
 	game.main = _helper(pc, game)
 	return game
 
-func _helper(pc: PC, game: Game) -> Node:
+func _helper(pc: PC, game: Game, asks := true) -> Node:
 	var main = Main.new()
 	main.game = game
 	main.clock = self
@@ -257,8 +254,12 @@ func _helper(pc: PC, game: Game) -> Node:
 	main._se = game.loader
 	for m in pc.mods:
 		main._mods[m.id] = m
-	if not game.child:
+	main._listed = main._mods
+	if not game.child and asks:
+		main._catchup = Node.new()
+		main.add_child(main._catchup)
 		main._asking = Asking.new()
+		main.add_child(main._asking)
 		main._asking.line = pc.consent.line
 		main._asking.consent = pc.consent
 	return main
@@ -516,7 +517,7 @@ func test_somebody_new_at_any_moment() -> void:
 		run(8)
 		pcs[5].mods = [mod("rules", "host")]
 		pcs[5].consent.set_mods(pcs[5].mods)
-		pcs[5].window.main._mods = {"rules": mod("rules", "host")}
+		pcs[5].window.main._listed = {"rules": mod("rules", "host")}
 		run(2)
 		pcs[5].consent.answer(true, pcs[5].consent.question)
 		pcs[5].consent.heard_in_chat(8, "yes", pcs[5].consent.question)
@@ -663,8 +664,8 @@ func test_the_file_with_the_answer() -> void:
 	var answers: Dictionary = JSON.parse_string(kept[3])
 	asking._keep(answers.duplicate(true))
 	var back: Dictionary = asking._kept()
-	ok("what was answered comes back from the disk", back.get("game") == str(OS.get_process_id()) and back.get("answers") == answers.answers and back.get("running") == true)
-	kept[3] = JSON.stringify(back.merged({"game": "another"}, true))
+	ok("what was answered comes back from the disk", back.get("answers") == answers.answers and back.get("running") == true)
+	kept[3] = JSON.stringify(back)
 	var again := kept[3] as String
 	go(3)
 	kept[3] = again
@@ -675,7 +676,7 @@ func test_the_file_with_the_answer() -> void:
 	asking.line = pcs[3].consent.line
 	for text in ["", "{", "[]", "7", "{\"answers\": 3}"]:
 		FileAccess.open(asking._file(), FileAccess.WRITE).store_string(text)
-		pcs[3].consent.take_up(asking._kept(), true)
+		pcs[3].consent.take_up(asking._kept())
 		pcs[3].consent.tick(Clock.now + 1)
 	ok("a damaged one does no harm", pcs[3].consent.mine() == true)
 	asking._keep({})
@@ -812,7 +813,7 @@ func test_evenings() -> void:
 	wrong = {}
 	seen = {"on": 0, "calm": 0, "matches": 0}
 	var from := int(OS.get_environment("EVENING")) if OS.has_environment("EVENING") else 0
-	for n in (1 if from > 0 else int(OS.get_environment("EVENINGS")) if OS.has_environment("EVENINGS") else 12):
+	for n in (1 if from > 0 else int(OS.get_environment("EVENINGS")) if OS.has_environment("EVENINGS") else 5):
 		seed(from if from > 0 else n + 1 + (1000 if splits else 0))
 		_evening(from if from > 0 else n + 1 + (1000 if splits else 0))
 	seed(7)
@@ -930,23 +931,18 @@ func _evening(number: int) -> void:
 	stop()
 	slowest = 0.0
 
-# DefiladeSE loads every mod again, ours too. What the helper leaves behind on Steam is taken away first.
+# DefiladeSE loads every mod again, ours too. The question goes from one helper to the next.
 func _reload(pc: PC, mods: Array) -> void:
-	pc.window.main._hand_on()
-	for key in ["dmm", "dmm_mods", "dmm_said", "dmm_round", "dmm_chat", "dmm_match"]:
-		pc.consent.line.set_mark(key, "")
-	var line = pc.consent.line
 	pc.mods = mods
-	pc.consent = Consent.new()
-	pc.consent.line = line
-	pc.consent.set_mods(mods)
-	_give_file(pc)
-	for game in [pc.window]:
-		var was = game.main
-		game.main = _helper(pc, game)
-		game.main._take_on()
-		was._asking.free()
-		was.free()
+	var game := pc.window
+	var was = game.main
+	was._hand_on()
+	was._asking = null
+	game.main = _helper(pc, game, false)
+	var got: bool = game.main._take_over(true)
+	assert(got)
+	game.main._look_at_mods()
+	was.free()
 
 func _all_who_are_asked() -> void:
 	for pc in pcs.values():

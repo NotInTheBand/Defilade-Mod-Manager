@@ -17,6 +17,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   taking a seat, having agreed yesterday or having the manager isn't one.
 - **A no** leaves the mods off. Everybody can still play, and the pop-up has a calm line for it, no reproach.
 - **No answer** is never a yes. There is no time limit, the host can start whenever they like, and then the mods stay off.
+  If everybody had agreed and somebody turns on one more mod just before the start, only that one stays off (`_remember_agreed`
+  in `main.gd`): whoever has it lets it wait for the next match, so the question is again the one that everybody answered.
 - Everybody can change their answer as long as they are in the lobby.
 - **Everybody in the lobby** has to agree. Whoever comes in is asked, and until they have answered the mods stay off.
 - **Only whoever came in** is asked then, not the others (the user's choice, December 2026): their yes goes on counting as
@@ -41,6 +43,10 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   all mods were loaded anew. It doesn't count after leaving the lobby, or when they come back to an open one, where they are asked.
   What somebody without the companion said in chat is gone with their game: from outside, a crash and leaving look the same.
 - If the asker's game goes during a match, the yes and no from chat go on counting. Nobody could be asked again.
+- **What counts as on** is what DefiladeSE runs at this moment, not what was on at Play. Its F9 menu can switch a mod on or off,
+  and somebody can put a mod into the folder by hand. "Reload Mods" there asks nobody again.
+- A mod that is switched on during a match isn't part of what everybody agreed to. It hears the truth until the match is over,
+  and the others' mods go on. One that is switched off is off at once.
 - During a match nobody is asked. Whoever comes in then has no answer, so nothing is agreed while they are there.
 - Whoever stands at the game's password door isn't in the lobby yet: not counted, not asked, not shown a list.
 - Someone with a changed companion can lie. This helps honest people agree. It is no protection against cheating.
@@ -82,8 +88,15 @@ player mods stay off.
 - Lines that the companion writes in chat begin with `[Mods] `. For people with the companion they are taken out of the
   chat box on their own PC, but only if they come from the asker.
 
+What is known about each mod comes from the manager, in `lobby.json`: at Play for everything in `mods`, and again whenever the
+manager's window looks and something there has changed. `scripts` in it says which files it is about. `main.gd` compares that
+with the scripts at the moment DefiladeSE loaded the mod. Without a match, the mod counts as one that can't be told (`asks` 2) with
+a fingerprint of its own, until the manager has looked. So a file that changes under a running mod means nothing until the mod is loaded again.
+Only at the lobby's owner the mod then is `reload` and stays off at everybody, also if its folder is gone: the battle's own process
+would load other files than the others have agreed to, or none.
+
 `dmm_mods` is JSON: `[[id, name, version, print, kind, asks, page, hint], ...]`. `print`: the first 12 letters of
-the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never` or `""` (nobody said: shown as "Not tested online", treated like
+the fingerprint of what the mod runs. `kind`: `visual`, `host`, `everyone`, `never`, `reload` (its owner has to choose Reload Mods first) or `""` (nobody said: shown as "Not tested online", treated like
 `everyone`). `asks`: 1 asks whether it is online, 0 doesn't, 2 can't tell, 3 looks at the connection itself, so that no answer changes it. `page`: number on Nexus Mods or 0. `hint`: `host`,
 `everyone` or `""`, what the manager guesses when nobody gave a label. It is shown as a guess and never counts. If it gets
 too long, the names go first, then the versions, each time first of those that no answer changes. After that these mods
@@ -167,6 +180,8 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
   `<folder for temporary files>/dmm-lobby/<nonce>.battle`, named after the match, again every second. On Windows a file is gone for a
   moment while a newer one takes its place, so whoever reads it then takes the one that ends in `.tmp`. The battle hears the
   truth without that file, when no new one has come for 60 seconds (by its own time, because a PC's clock can be set in the middle of a battle), and when more players are connected than were in the lobby.
+- The file names each mod with its fingerprint. The battle's process loads the mods from the disk again, and one whose files have
+  changed since the window loaded it hears the truth there.
 - Where a mod runs: `host` only where the battle runs, `visual` and the others in every window that has them and in the battle.
 - If somebody comes in, mods go off at once and the players read who it was. If they haven't gone again after 20 seconds, that holds for
   the rest of the match. The time in which a window stood still, as when it loads a map, isn't counted in these seconds.
@@ -203,7 +218,7 @@ godot --path dev/consent setups_window.tscn
 SEED=5 godot --path dev/consent monkey.tscn
 ```
 
-`matches.gd` also plays 12 evenings at random. `EVENINGS=100` plays more, and `EVENING=<number>` repeats one and tells what happened.
+`matches.gd` also plays 5 evenings at random. `EVENINGS=100` plays more, and `EVENING=<number>` repeats one and tells what happened.
 
 ## Not tried yet
 

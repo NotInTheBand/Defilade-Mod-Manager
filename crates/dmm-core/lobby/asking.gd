@@ -12,6 +12,7 @@ signal get_missing(list: Array)
 
 var consent
 var line
+var waits := false                   # taken out of the game for a moment, for the next `main.gd`
 
 var _api
 var _page
@@ -77,8 +78,7 @@ func _process(_seconds: float) -> void:
 		return
 	if not _asked_before and line.me() != 0:
 		_asked_before = true
-		var before := _kept()
-		consent.take_up(before, before.get("game") == str(OS.get_process_id()))
+		consent.take_up(_kept())
 	var now := Time.get_ticks_msec() / 1000.0
 	consent.tick(now)
 	if _chat != null:
@@ -96,6 +96,10 @@ func _process(_seconds: float) -> void:
 		if line.phase() in ["ready", "playing"]:
 			_page.later_is_over()
 		line.hide_lines(consent.asker())
+
+
+func _enter_tree() -> void:
+	waits = false
 
 
 # DefiladeSE's own menu lies over the pop-up, and people type in it.
@@ -121,7 +125,16 @@ static func say_out_of_step(api, after := 6.0) -> void:
 
 
 func _exit_tree() -> void:
-	line.let_go()
+	if not waits:
+		line.let_go()
+
+
+## All mods were loaded again, but there was no `main.gd` that took this over.
+func nobody_came(catchup) -> void:
+	if waits:
+		line.let_go()
+		catchup.queue_free()
+		queue_free()
 
 
 # This player's own answers, in this PC's folder for temporary files, for when the game crashes in a
@@ -130,13 +143,17 @@ func _file() -> String:
 	return OS.get_temp_dir().path_join("dmm-lobby").path_join("%d.answer" % line.me())
 
 
+## The player switched all of this off, so they don't stand by what they said.
+func take_back() -> void:
+	_keep({})
+
+
 func _keep(answers: Dictionary) -> void:
 	if line.me() == 0:
 		return
 	if answers.is_empty():
 		DirAccess.remove_absolute(_file())
 		return
-	answers["game"] = str(OS.get_process_id())
 	DirAccess.make_dir_recursive_absolute(_file().get_base_dir())
 	var out := FileAccess.open(_file(), FileAccess.WRITE)
 	if out != null:

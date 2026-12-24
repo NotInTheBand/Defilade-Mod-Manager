@@ -5,6 +5,7 @@
 // of a preset kept for later, if the list was pasted while the game ran, and `made` says whether
 // that paste made it.
 const nothingToGet = () => ({ title: "", list: [], opened: new Set(), note: "", preset: "", made: false,
+  clean: false, // Whether the preset in use had no unsaved changes when this one was opened.
   partly: new Set(), remains: new Set(),
   otherFiles: new Set(), // Ids of mods whose version is right and files aren't, if the game says so.
   closed: new Map(), // Page numbers to why Nexus Mods doesn't offer them any more.
@@ -22,7 +23,7 @@ const toTurnOn = () => canTurnOn(getting.list.map(copyOf).filter(Boolean));
 function getMissing(title, list, preset = "", made = false) {
   closeMenus();
   const before = getting;
-  getting = { ...nothingToGet(), title, list, preset, made };
+  getting = { ...nothingToGet(), title, list, preset, made, clean: !view.presets?.edited };
   // The next list of the same lobby: what is known about the running game still holds.
   if (preset && before.preset) for (const what of ["opened", "partly", "remains", "closed"]) getting[what] = before[what];
   showMissing();
@@ -46,6 +47,20 @@ function getNeeds(title, needs) {
 function getForGame({ name, made }, mods) {
   getMissing(`Get the mods for ${name}`,
     mods.map((m) => ({ id: m.id, name: m.name, version: m.version, page: m.mod_id })), name, made);
+}
+
+// Another preset while the game runs, such as in a lobby. Its settings and its order wait until the game is closed.
+async function presetInGame({ name, own_settings }) {
+  closeMenus();
+  let mods;
+  try {
+    mods = await invoke("preset_mods", { name });
+  } catch (e) {
+    return say(String(e), true);
+  }
+  getMissing(`Use ${name} in the running game`, mods.map((m) => ({ id: m.id, name: m.name, version: m.version, page: m.mod_id })), name);
+  if (own_settings) getting.note = `${name} keeps settings of its own. They only come with it once Defilade is closed and you switch to it.`;
+  drawMissing();
 }
 
 const forRunning = () => Boolean(getting.preset) && view.running;
@@ -188,7 +203,8 @@ function gameText() {
     other.length && "In a lobby, everybody needs the same version of a mod. Nexus Mods often keeps earlier ones under Old files on the mod's Files page.",
     running.length && `${areFew(running, "runs", "run")} already, so close Defilade before you add the right one.`,
     ready && !loadsOther() && `${count(ready, "mod")} can be loaded into the running game now.`,
-    !left && !ready && !restart.length && !other.length && "All of them are on in the running game. Go back to Defilade.",
+    !getting.list.length ? "No mods are on in this preset."
+      : !left && !ready && !restart.length && !other.length && "All of them are on in the running game. Go back to Defilade.",
     restart.length && `${areFew(restart, "needs", "need")} a restart: close Defilade, then come back to this window.`,
     mixed.length && `${areFew(mixed, "changes", "change")} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
     getting.remains.size && `${named([...getting.remains])} left something behind in the game. Restart before the match.`,
@@ -201,6 +217,19 @@ const howToGet = () => [
   "Download each mod from its page. It shows up here when it is in your Downloads folder, or drop the files on this window.",
   getting.unfinished && `${count(getting.unfinished, "download is", "downloads are")} still running.`,
 ].filter(Boolean).join(" ");
+
+// Once exactly its mods run, that preset is the one in use. Otherwise Save would write them into the
+// one before. Unsaved changes of that one stay where they are.
+async function adopted() {
+  if (!getting.clean || !forRunning() || isInUse() || notListed().length || getting.list.some((i) => !copyOf(i)?.enabled)) return "";
+  try {
+    if (!(await invoke("preset_adopt", { name: getting.preset }))) return "";
+    await refresh();
+    return `${getting.preset} is the preset in use now.`;
+  } catch {
+    return ""; // Everything runs, and it can still be switched once the game is closed.
+  }
+}
 
 // Takes out what the list doesn't name. The game refuses a mod that another one still needs, so
 // those get another try once the other one is out.
@@ -227,7 +256,7 @@ async function takeOutOthers() {
       waiting = again;
     }
   });
-  getting.note = [done && `Took ${count(done, "mod")} out of the game.`, ...failed].filter(Boolean).join(" ");
+  getting.note = [done && `Took ${count(done, "mod")} out of the game.`, ...failed, await adopted()].filter(Boolean).join(" ");
   showMissing();
 }
 
@@ -355,7 +384,7 @@ async function loadListed() {
       }
     }
   });
-  getting.note = [done && `Loaded ${count(done, "mod")} into the game.`, ...failed].filter(Boolean).join(" ");
+  getting.note = [done && `Loaded ${count(done, "mod")} into the game.`, ...failed, await adopted()].filter(Boolean).join(" ");
   showMissing();
 }
 
