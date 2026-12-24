@@ -154,6 +154,11 @@ func _play(game: int) -> void:
 	_run(2)
 	for turn in 40:
 		place = "round %d, turn %d" % [game, turn]
+		if pcs.is_empty():           # Nobody with the companion is left.
+			for id in steam.people.keys():
+				_go(id)
+			steam.owner = 5
+			_come(5, _some_mods())
 		match randi() % 8:
 			0:
 				var id := randi_range(1, 9)
@@ -172,8 +177,6 @@ func _play(game: int) -> void:
 			_:
 				_answer()
 				_run(8 if randi() % 2 == 0 else 1)
-	if pcs.is_empty():
-		return
 
 func _answer() -> void:
 	for id in pcs:
@@ -224,6 +227,15 @@ func _match() -> void:
 				_wrong("somebody came in and mods stay on")
 		_go(10)
 		_run(1)
+	if randi() % 6 == 0:             # The PC that runs the match is gone, before the others notice.
+		var had: bool = pcs.has(leads)
+		_go(leads)
+		_run(3)
+		for id in pcs:
+			if had and "doesn't have" in pcs[id].main._why:
+				_wrong("whoever ran the match has left, and it says that they don't have the mods")
+			if not pcs[id].main._on.is_empty():
+				_wrong("whoever ran the match has left, and mods stay on")
 	for id in pcs:
 		pcs[id].playing = false
 	steam.phase = "open"

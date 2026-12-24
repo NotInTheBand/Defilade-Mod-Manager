@@ -462,6 +462,8 @@ func _keep_out(verdict: Dictionary, why: String) -> void:
 # The host's word counts too, so that a mod never runs at one player and not at the other.
 func _as_host_says(others: Array, verdict: Dictionary) -> Dictionary:
 	var host: int = _asking.line.host()
+	if not others.any(func(o): return o["number"] == host):
+		return {"said": "bad", "why": "The player whose PC ran the match has left."}
 	if not others.any(func(o): return o["number"] == host and o["mods"] is Dictionary):
 		return {"said": "bad", "why": "The match runs on the PC of a player who doesn't have \"Allow Multiplayer Mods\" on."}
 	match _asking.line.mark_of(host, OUTCOME):
