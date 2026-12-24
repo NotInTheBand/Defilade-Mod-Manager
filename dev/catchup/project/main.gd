@@ -145,6 +145,9 @@ func _ready() -> void:
 	page.grab_focus()
 	await _click(Vector2(20, 20))
 	_check("a click beside it doesn't press the lobby's page", pressed[0] == 0)
+	for at in [Vector2(20, 20), window._copy.get_global_rect().position - Vector2(0, 8)]:
+		await _click(at, MOUSE_BUTTON_WHEEL_DOWN)
+	_check("the mouse wheel doesn't move the lobby's page", _rolled == 0)
 	_check("Escape closes only this window", _press(KEY_ESCAPE) and not window.is_open() and not _leaked)
 	await _click(Vector2(20, 20))
 	_check("nor does a second click or Escape", _press(KEY_ESCAPE) and not _leaked and pressed[0] == 0)
@@ -267,6 +270,11 @@ var _leaked := false
 func _unhandled_key_input(_event: InputEvent) -> void:
 	_leaked = true
 
+var _rolled := 0
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		_rolled += 1
+
 func _states(window) -> Array:
 	return window._rows.get_children().map(func(r): return r.get_child(1).text if r.get_child_count() > 1 else "")
 
@@ -278,10 +286,10 @@ func _press(key: Key) -> bool:
 		get_viewport().push_input(event)
 	return true
 
-func _click(at: Vector2) -> void:
+func _click(at: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
 	for down in [true, false]:
 		var event := InputEventMouseButton.new()
-		event.button_index = MOUSE_BUTTON_LEFT
+		event.button_index = button
 		event.position = at
 		event.global_position = at
 		event.pressed = down

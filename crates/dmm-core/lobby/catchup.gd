@@ -74,10 +74,11 @@ func setup(api, asking) -> void:
 	_asking = asking
 	layer = 120
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	# Keeps clicks from the lobby's page underneath.
+	# Keeps clicks from the lobby's page underneath. Godot would still hand on the mouse wheel.
 	_shield = ColorRect.new()
 	_shield.color = Color(0, 0, 0, 0.45)
 	_shield.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shield.mouse_force_pass_scroll_events = false
 	_shield.hide()
 	add_child(_shield)
 	# What was asked before this game is settled.
@@ -302,6 +303,7 @@ func _frame(over: Control) -> VBoxContainer:
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	over.add_child(middle)
 	var frame := PanelContainer.new()
+	frame.mouse_force_pass_scroll_events = false
 	var look := StyleBoxFlat.new()
 	look.bg_color = Color("14181c")
 	look.border_color = Color(1, 1, 1, 0.14)
