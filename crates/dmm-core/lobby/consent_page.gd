@@ -76,6 +76,7 @@ var starting := false:               # the game counts down
 		if on != starting:
 			starting = on
 			_tell_news()
+var _since_choice := 99.0            # seconds since a key that chooses something in the game's lobby
 var _way_back := ""                  # what opens it again for somebody who closed it without a mouse
 var _needs := 0.0                    # how high it has to be with the shortest list
 var _held := 0                       # the key that closed it, until it is let go
@@ -128,6 +129,7 @@ func look(may: bool) -> void:
 	# anybody has seen the pop-up.
 	var now := Time.get_ticks_msec()
 	_since_key += (now - _looked) / 1000.0
+	_since_choice += (now - _looked) / 1000.0
 	var seconds := minf((now - _looked) / 1000.0, 0.1)
 	_looked = now
 	_hold = maxf(_hold - seconds, 0.0)
@@ -253,13 +255,13 @@ func _tell_news() -> void:
 	_news.visible = not text.is_empty()
 
 
-# Writing, holding a mouse button, or in an open list or another menu: it waits until that is done.
+# Writing, going through the game's lobby with keys, holding a mouse button, or in an open list or another menu: it waits until that is done.
 func _is_busy() -> bool:
 	var at := get_viewport().gui_get_focus_owner()
 	if at is LineEdit or at is TextEdit:
 		if _since_key < WRITING or at.has_ime_text():
 			return true
-	return Input.get_mouse_button_mask() != 0 or is_covered.call() \
+	return _since_choice < 1.0 or Input.get_mouse_button_mask() != 0 or is_covered.call() \
 			or get_viewport().get_embedded_subwindows().any(func(w): return w.visible and (w.popup_window or w.exclusive))
 
 
@@ -298,6 +300,8 @@ func _input(event: InputEvent) -> void:
 	if key == menu_key or is_covered.call():
 		return
 	if not _is_open:
+		if key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ENTER, KEY_KP_ENTER]:
+			_since_choice = 0.0
 		if event.pressed and not is_echo and _after <= 0.0:
 			_held = 0                # let go while another window had the keys
 		if key != 0 and (key == _held or (_after > 0.0 and key in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE])):

@@ -16,16 +16,11 @@ func run() -> void:
 	theirs.set_mods([])
 	lobby.members = {ANA: {"name": "Ana"}, ME: {"name": "NotInTheBand"}}
 	lobby.owner_id = ANA
-	await twice()
-	await busy()
-	await other_menus()
-	await again_and_again()
-	await no_mouse()
-	await back_to_the_window()
-	await odd_games()
-	await sizes()
-	await lacking()
-	await unreadable()
+	var part := OS.get_environment("PART")      # 1 or 2, to run both halves at once
+	for one in [twice, busy, other_menus, again_and_again, no_mouse] if part != "2" else []:
+		await one.call()
+	for one in [back_to_the_window, odd_games, sizes, lacking, unreadable] if part != "1" else []:
+		await one.call()
 
 func enter(number: int) -> void:
 	lobby.lobby = 0
@@ -179,6 +174,15 @@ func again_and_again() -> void:
 
 # The game's lobby can be used with arrows, Enter and Escape alone.
 func no_mouse() -> void:
+	lobby.lobby = 0
+	await wait(0.6)
+	lobby.lobby = 43
+	theirs.look()
+	for n in 25:                     # through the game's rows, for longer than it takes to open
+		key(KEY_DOWN)
+		await wait(0.1)
+	ok("it doesn't open while somebody goes through the lobby with keys", not page.is_open())
+	ok("but right after", await until(func(): return page.is_open(), 2.0))
 	await enter(42)
 	keys_below = 0
 	key(KEY_F11)
