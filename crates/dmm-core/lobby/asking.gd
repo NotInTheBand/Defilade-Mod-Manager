@@ -84,6 +84,8 @@ func _process(seconds: float) -> void:
 		_page.menu_key = _menu_key()
 		_page.can_get = not get_missing.get_connections().is_empty()
 		_page.look(not _aside and line.lobby() != 0 and line.phase() == "open" and not _api.is_in_match(), seconds)
+		if line.phase() in ["ready", "playing"]:
+			_page.later_is_over()
 		line.hide_lines(consent.asker())
 
 

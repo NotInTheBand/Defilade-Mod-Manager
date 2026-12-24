@@ -188,12 +188,17 @@ func _shut() -> void:
 	_update_chip()
 
 
-# "Decide later" holds until there is another mod.
+# "Decide later" holds until there is another mod, or a match has begun.
 func _is_put_off() -> bool:
 	if _put_off == "":
 		return false
 	var new: Dictionary = consent.news(_put_off)
 	return not new.is_empty() and new.mods.is_empty() and new.changed.is_empty()
+
+
+## A match has begun. "Decide later" meant until then.
+func later_is_over() -> void:
+	_put_off = ""
 
 
 # Why it is asked again, or what has changed under the player's eyes.
@@ -347,7 +352,7 @@ func _update_chip() -> void:
 func _fill() -> void:
 	var asks: bool = consent.question != ""
 	var said = consent.mine()
-	_title.text = "May these mods be on in this match?" if asks else "Mods in this lobby"
+	_title.text = "May these mods be on in this lobby's matches?" if asks else "Mods in this lobby"
 	var people: Array = consent.people()
 	var blocked := _blocked(people)
 	if asks and blocked:
@@ -355,9 +360,13 @@ func _fill() -> void:
 	elif said != false and consent.state() == "no" and consent.i_lead():
 		_about.text = "Somebody would rather play without them, so they stay off. You can start as usual. If it is only about one of them, turn that one off with %s: then they are asked about the rest." % OS.get_keycode_string(menu_key)
 	elif asks:
+<<<<<<< HEAD
 		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer also holds for whoever joins later, as long as the mods stay the same."
 	elif people.size() == 1:
 		_about.text = "Nobody else is here yet. Whoever joins sees this list, and everyone is asked. If you want other mods, change them before anybody joins: after that, everyone is asked again."
+=======
+		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer holds for every match in this lobby, also when others join, as long as the mods stay the same."
+>>>>>>> origin/claude/project-thread-r7xm9s
 	else:
 		_about.text = "There is nothing to decide right now."
 	_where.text = _in_the_way()

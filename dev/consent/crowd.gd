@@ -1,7 +1,8 @@
 extends SceneTree
 # A made-up lobby in which people come, go, come back, change mods and take over as owner at random, some of
-# them without the companion, and each PC hears of everything a little later. Two things must hold:
+# them without the companion, and each PC hears of everything a little later. Three things must hold:
 # - Nobody counts as agreed who didn't say yes to all of these mods, in one question, after their last no.
+# - Nobody is asked again about what they have agreed to.
 # - Once it is calm and everybody wants the mods, everybody ends up agreed: nobody is left who isn't asked, or
 #   whose answer isn't heard.
 #   godot --headless --path dev/consent --script crowd.gd [-- first seed, how many]
@@ -108,18 +109,20 @@ func come(id: int, companion: bool, mods: Array) -> void:
 
 
 # What somebody said is seen elsewhere for a moment longer.
-func take_back(id: int) -> void:
+func take_back(id: int, seconds := 5.0) -> void:
 	for y in gave.get(id, []):
-		y.until = minf(y.until, now + 5.0)
+		y.until = minf(y.until, now + seconds)
 
 
 func answer(id: int, yes: bool) -> void:
 	var c = pcs[id].consent
 	var about: Array = c.all_mods().map(Consent._key)
+	# What came into the list in the very last moment may be asked about again.
+	var seen := about.filter(func(key): return now - c._listed.get(key, now) >= 1.0 or c._known.get(c.question, {"mods": {}}).mods.has(key))
 	if c.answer(yes, c.question):
 		note("%d %s" % [id, "agrees" if yes else "says no"])
 		if yes:
-			gave.get_or_add(id, []).append({"mods": about, "until": INF})
+			gave.get_or_add(id, []).append({"mods": about, "seen": seen, "until": INF})
 		else:
 			take_back(id)
 
@@ -168,7 +171,7 @@ func go(id: int) -> void:
 		chat.still = Callable()
 	pcs.erase(id)
 	plain.erase(id)
-	if steam.owner == id:
+	if steam.owner == id and not steam.people.is_empty():
 		steam.owner = steam.people.keys().pick_random()
 		note("%d is the owner now" % steam.owner)
 
@@ -206,6 +209,8 @@ func run(seconds: float) -> void:
 			pcs[id].chat.people(c.chat_people() if c.i_am_asker() else [])
 			if c.i_am_asker():
 				pcs[id].chat.tick(now)
+			if c.asks_me() and gave.get(id, []).any(func(y): return y.until == INF and c._known[c.question].mods.keys().all(func(key): return key in y.get("seen", []))):
+				wrong = "%.1f: %d is asked again about what they have agreed to" % [now, id]
 			if c.asks_me() and randf() < 0.1:
 				asked[id] = asked.get(id, 0) + 1
 				answer(id, not moody or randf() < 0.85)
@@ -252,6 +257,20 @@ func one_lobby() -> String:
 					steam.phase = "playing"
 					run(20)
 					steam.phase = "open"
+			7:
+				if not pcs.is_empty():
+					# The game crashes and is back before Steam notices, or all mods are loaded anew.
+					var id: int = pcs.keys().pick_random()
+					var place: Dictionary = steam.data.get(id, {}) if randf() < 0.5 else {}
+					var owner: int = steam.owner
+					var yes: Array = gave.get(id, []).duplicate_deep()
+					go(id)
+					gave[id] = yes   # Until they are back, their last word holds.
+					steam.owner = owner
+					steam.data[id] = place
+					run([0.0, 3.0].pick_random() if not place.is_empty() else 0.0)
+					come(id, true, mods[id])
+					take_back(id, 8.0)       # It's slow to come in, too.
 	# At most: a chat question can wait 120 seconds, and what is said to it is confirmed.
 	moody = false
 	for n in 60:
