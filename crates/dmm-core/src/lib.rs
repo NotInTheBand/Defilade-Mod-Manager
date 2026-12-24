@@ -72,15 +72,8 @@ pub fn write_json(
 ) -> Result<()> {
     let tmp = path.with_extension("json.tmp");
     let text = serde_json::to_string_pretty(json).map_err(|e| e.to_string())?;
-    // A new file, so nothing is written through a link left at this name.
-    let _ = std::fs::remove_file(&tmp);
-    let written = std::fs::File::create_new(&tmp).and_then(|mut file| {
-        std::io::Write::write_all(&mut file, text.as_bytes())?;
-        // On disk before it takes the old one's place, or a power cut can leave it empty.
-        file.sync_all()?;
-        drop(file);
-        files::writable(path);
-        std::fs::rename(&tmp, path)
+    let written = files::replace_through(tmp, path, |file| {
+        std::io::Write::write_all(file, text.as_bytes())
     });
     ctx(written, what)
 }

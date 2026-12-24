@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 47
+const ALL := 65
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -37,6 +37,10 @@ func _init() -> void:
 	strangers()
 	what_is_missing()
 	many_mods()
+	different_labels()
+	asker_comes_back()
+	match_is_over()
+	a_file_changes()
 	at_random()
 	# A mistake in here ends a test early without a word.
 	if done != ALL:
@@ -238,6 +242,80 @@ func strangers() -> void:
 	ok("nobody is asked about mods that can't be shown", not pcs[5].asks_me() and pcs[5].state() != "yes")
 	ok("no hidden letters", Consent.plain("a\u202eb\nc\u200bd\u0301\u0301\u0301\u0301", 60) == "ab cd\u0301\u0301")
 	ok("a number that's too large", Consent.unpack("[%s]" % good.replace("1,0,", "1e300,1e300,"))[0].page == 10000000)
+
+# The label isn't part of the files, so two players can have the same files and different labels.
+# What runs has to be the same for both, and what the pop-up said.
+func different_labels() -> void:
+	var Main := GDScript.new()
+	Main.source_code = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join(PARTS + "main.gd"))
+	Main.reload()
+	var runs := func(id: int) -> Array:
+		var mine := {}
+		for m in pcs[id]._mods:
+			mine[m.id] = m
+		return Main.judge(true, mine, pcs[id].others()).on.keys()
+	for pair in [["everyone", "never"], ["", "never"], ["host", "never"], ["host", "everyone"], ["visual", ""]]:
+		for same in [true, false]:
+			start([5, 3], {5: [mod("maps", pair[0]), mod("tanks")], 3: [mod("maps", pair[1], 1, "a" if same else "b")]})
+			run(2)
+			says(5, true)
+			says(3, true)
+			var on: Array = ["maps"] if same and pair[1] != "never" else []
+			ok("\"%s\" here and \"%s\" there%s: the same runs at both" % [pair[0], pair[1], "" if same else ", with other files"],
+				all_say("yes") and runs.call(5) == on + ["tanks"] and runs.call(3) == on)
+	start([5, 3], {5: [mod("maps", "host")], 3: [mod("maps", "never")]})
+	run(2)
+	ok("no question about a mod that somebody's copy keeps out", all_say("none") and not pcs[5].asks_me())
+	start([5, 3], {5: [mod("maps", "everyone")], 3: [mod("maps", "")]})
+	run(2)
+	says(5, true)
+	says(3, true)
+	ok("needed by everyone and nobody said are treated alike", runs.call(5) == ["maps"] and runs.call(3) == ["maps"])
+
+func asker_comes_back() -> void:
+	start([5, 3, 8], {5: [mod("tanks")], 3: []})
+	run(8)
+	for p in [5, 3]:
+		says(p, true)
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	steam.owner = 3
+	run(1)
+	ok("another asker doesn't know the answers from chat", pcs[3].i_am_asker() and all_say("wait"))
+	pcs[3].heard_in_chat(8, "no", pcs[3].question)
+	run(1)
+	steam.owner = 5
+	run(1)
+	ok("the first asker is back: the old yes from chat is over", pcs[5].i_am_asker() and pcs.values().all(func(c): return c.state() != "yes"))
+
+func match_is_over() -> void:
+	start([5, 3], {5: [mod("tanks")], 3: []})
+	run(2)
+	for p in [5, 3]:
+		says(p, true)
+	var round_before: String = pcs[5].line.mark_of(5, "dmm_round")
+	steam.phase = "playing"
+	run(2)
+	pcs.erase(5)                     # It never makes a new round.
+	steam.phase = "open"
+	run(1)
+	ok("one's own yes ends with the match, whatever the asker says", pcs[3]._round == round_before and pcs[3].mine() == null and not pcs[3].asks_me())
+	run(4)
+	ok("and they are asked again", pcs[3].asks_me())
+
+# On Windows, a file is gone for a moment while a newer one takes its place.
+func a_file_changes() -> void:
+	var Main := GDScript.new()
+	Main.source_code = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join(PARTS + "main.gd"))
+	Main.reload()
+	var main = Main.new()
+	var file := OS.get_temp_dir().path_join("dmm-rules-%d.battle" % OS.get_process_id())
+	FileAccess.open(file + ".tmp", FileAccess.WRITE).store_string('{"state": "good"}')
+	ok("the battle finds the new word before it has its name", main._read(file) == {"state": "good"})
+	main._word_file = file
+	main._drop_word()
+	ok("and nothing once it is taken back", main._read(file) == {})
+	main.free()
 
 func what_is_missing() -> void:
 	start([5, 3, 9], {5: [mod("maps", "everyone"), mod("tanks"), mod("untold", "")], 3: [mod("untold", "", 1, "b")], 9: [mod("maps", "everyone", 1, "c"), mod("own", "")]})

@@ -43,6 +43,8 @@ const NOT := "not,dont,cant,wont,cannot"
 const FILLER := "please,pls,plz,thanks,thank,you,thx,ty,man,bro,mate,dude,sir,guys,to,the,mod,mods,modded,with,me,by,i,im,am,do,it,its,is,thats,that,for,of"
 # These say that the question is meant, whatever else is being talked about.
 const SURE := "y,agree,agreed,accept,accepted,consent,mod,mods,modded,同意"
+# In front of a yes they make it a question, also without a question mark: "is it ok", "do i agree".
+const ASKING := ["is", "do", "am"]
 const NEITHER := ["not sure", "no sure", "no fine", "no problem", "no worries"]
 const MARKS := ".,!()[]{}<>*\"“”„«»:;-_/\\~|+=…！。、，「」【】"
 
@@ -66,7 +68,7 @@ static var _words := {}
 
 
 ## The question there is now, or "" when there is none, as during a match.
-## `mods`: [{"id", "name", "version", "kind", "asks"}].
+## `mods`: [{"id", "name", "kind", "asks"}], each mod once.
 func question(code: String, mods: Array) -> void:
 	if code == _code:
 		return
@@ -77,8 +79,8 @@ func question(code: String, mods: Array) -> void:
 	if code == "":
 		_sent = {}
 	# Without the mod on their own PC, they can only play along with these two kinds. And what runs online
-	# anyway isn't up to them.
-	var theirs := mods.filter(func(m: Dictionary) -> bool: return m.kind in ["visual", "host"] and int(m.asks) == 1)
+	# anyway isn't up to them. If that can't be told, their yes counts for it, so they have to hear of it.
+	var theirs := mods.filter(func(m: Dictionary) -> bool: return m.kind in ["visual", "host"] and int(m.asks) > 0)
 	_mods = theirs.map(func(m: Dictionary) -> String: return clean(str(m.name), MOD_LONGEST, str(m.id)))
 	_in_battle = theirs.any(func(m: Dictionary) -> bool: return m.kind == "host")
 
@@ -105,6 +107,9 @@ func people(list: Array) -> void:
 ## back, with the number that Steam gives as its sender.
 func heard(id: int, text: String) -> void:
 	if _code == "":
+		# The match is about to start, and nobody is asked any more. A no still counts.
+		if _people.has(id) and _people[id].said == "yes" and _asked(_people[id]) and read(text).says == "no":
+			_take(id, "no")
 		return
 	_count += 1
 	if is_ours(text) and not _people.has(id):
@@ -169,7 +174,7 @@ func _asked(p: Dictionary) -> bool:
 
 func _plan() -> void:
 	for said in ["no", "yes"]:
-		var ids := _those(func(p: Dictionary) -> bool: return p.confirm and p.said == said and _now - p.confirmed_at >= CONFIRM_GAP)
+		var ids := _those(func(p: Dictionary) -> bool: return p.confirm and p.said == said and _asked(p) and _now - p.confirmed_at >= CONFIRM_GAP)
 		if not ids.is_empty():
 			for id in ids:
 				_people[id].confirm = false
@@ -344,7 +349,8 @@ static func read(text: String) -> Dictionary:
 			return {"says": "", "sure": false}
 		if not asks and not other:
 			if no != yes and not turned:
-				says = "yes" if yes else "no"
+				if no or not _short(words[0]) in ASKING:
+					says = "yes" if yes else "no"
 			elif turned and yes and not no:
 				says = "no"
 		# In a longer sentence the word means something else.
