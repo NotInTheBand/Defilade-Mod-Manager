@@ -423,8 +423,10 @@ func _in_lobby(now: int) -> void:
 		var others: Array = consent.others()
 		var verdict := {"said": "off", "why": "There is nothing to ask."}
 		if consent.state() != "none":
-			verdict = {"said": "wait", "why": "Somebody came in who wasn't asked." if _was_good else "You haven't answered."} if consent.mine() == null else _judge_shown(consent, others)
-			if verdict["said"] == "wait" and not _was_good and not consent.can_agree():
+			verdict = {"said": "wait", "why": "You haven't answered."} if consent.mine() == null else _judge_shown(consent, others)
+			if verdict["said"] == "wait" and _was_good:
+				verdict["why"] = "Somebody came in who wasn't asked."
+			elif verdict["said"] == "wait" and not consent.can_agree():
 				verdict = {"said": "bad", "why": "Not everybody's mods could be shown, so nobody could be asked."}
 			if shape.ends_with("true"):
 				verdict = {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
