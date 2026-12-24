@@ -205,6 +205,12 @@ pub struct Mod {
     pub page: bool,
 }
 
+/// The installed copy of a mod that counts: the one that is on, if there are several.
+pub(crate) fn copy_of<'a>(mods: &'a [Mod], id: &str) -> Option<&'a Mod> {
+    let copies = mods.iter().filter(|m| m.id.eq_ignore_ascii_case(id));
+    copies.min_by_key(|m| (!m.enabled, !m.active_folder))
+}
+
 pub(crate) fn sibling(root: &Path, name: &str) -> PathBuf {
     root.with_file_name(name)
 }

@@ -8,7 +8,7 @@
 //! A restore never throws anything away: what is there at that moment becomes a copy too.
 
 use crate::{
-    ctx, files::replace, game::Game, mods::sibling, scenarios, session, snapshots, Result,
+    ctx, files::replace, game::Game, install, mods::sibling, scenarios, session, snapshots, Result,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -23,6 +23,8 @@ const FOLDER: &str = "saves_backup";
 const STORE: &str = "files";
 /// Each copy is a different state. Without saved battles, one is about 0.2 MB.
 const KEEP: usize = 20;
+/// The year 3000, in milliseconds. A later copy isn't ours, and would stay the newest forever.
+const LATEST: u64 = 32_503_680_000_000;
 /// For saved battles in all copies together. One battle was 22 MB in
 /// December 2026.
 const MAX_BYTES: u64 = 500 << 20;
@@ -166,6 +168,10 @@ fn seconds(time: SystemTime) -> u64 {
 
 /// What is never copied or changed.
 fn skipped(path: &str) -> bool {
+    // Defilade makes no such names, and only some systems see one name in them.
+    if path.contains('\\') {
+        return true;
+    }
     let top = path.split('/').next().unwrap_or_default();
     // Windows and Mac see `Mods` as `mods`, and Windows also `mods.` and `mods::$DATA`.
     let top = top.split(':').next().unwrap_or_default();
@@ -176,7 +182,7 @@ fn skipped(path: &str) -> bool {
     let lock = Kind::of(path) == Kind::Battles && (name == "lock" || name.ends_with(".lock"));
     // Notes between us and The Scenario Box, which only count for minutes.
     let notes = Path::new(path).starts_with(scenarios::SHARED);
-    is(FOLDER) || SKIP.iter().any(|s| is(s)) || lock || notes
+    is(FOLDER) || top.starts_with(install::STAGING) || SKIP.iter().any(|s| is(s)) || lock || notes
 }
 
 /// Copies everything and returns its SHA-256.
@@ -317,7 +323,8 @@ fn parse(id: &str) -> Option<(u64, Reason)> {
     };
     // Only digits, because this is also what keeps an id from leading to another folder.
     let digits = !time.is_empty() && time.bytes().all(|b| b.is_ascii_digit());
-    Some((digits.then(|| time.parse().ok())??, reason))
+    let time = digits.then(|| time.parse().ok())??;
+    (time < LATEST).then_some((time, reason))
 }
 
 /// Names of the copies, newest first.
@@ -593,7 +600,8 @@ fn check_target(root: &Path, path: &Path) -> Result<()> {
     while let Some(part) = parts.next() {
         at.push(part);
         let Ok(meta) = fs::symlink_metadata(&at) else {
-            return Ok(()); // Not there yet.
+            at.pop();
+            break; // Not there yet.
         };
         let fine = match parts.peek() {
             Some(_) => meta.is_dir(),
@@ -606,7 +614,30 @@ fn check_target(root: &Path, path: &Path) -> Result<()> {
             ));
         }
     }
+    if !root.exists() {
+        return Ok(()); // The game's folder is made anew.
+    }
+    // A folder can have more than one name, so ask for the real one.
+    let real = root
+        .canonicalize()
+        .and_then(|r| Ok((at.canonicalize()?, r)));
+    let (real, root) = ctx(real, format!("Could not read {}", at.display()))?;
+    let name = real.strip_prefix(root).unwrap_or(&real).to_string_lossy();
+    if skipped(&name.replace('\\', "/")) {
+        return Err(format!(
+            "{} isn't part of your saves, so nothing was changed",
+            at.display()
+        ));
+    }
     Ok(())
+}
+
+/// What goes comes first. Windows and Mac don't tell `Front.json` from `front.json`, so taking
+/// out one after writing the other would leave neither.
+fn in_order<'a>(then: &Files, paths: &'a [String]) -> Vec<&'a String> {
+    let mut paths: Vec<_> = paths.iter().collect();
+    paths.sort_by_key(|p| then.contains_key(*p));
+    paths
 }
 
 /// Makes these files the same as in the copy.
@@ -614,7 +645,7 @@ fn apply(root: &Path, folder: &Path, then: &Files, paths: &[String]) -> Result<(
     for path in paths {
         check_target(root, Path::new(path))?;
     }
-    for path in paths {
+    for path in in_order(then, paths) {
         let to = root.join(path);
         let done = match then.get(path) {
             Some(file) => put(&stored(folder, file), &to, file),
@@ -1083,6 +1114,9 @@ mod tests {
             "mods::$INDEX_ALLOCATION/x/main.gd",
             "Defiladese_Config.json",
             "Saves_Backup/files/x",
+            "mods\\x\\main.gd",
+            "mods\\x\\look.cfg",
+            ".dmm-staging-123/x/main.gd",
         ] {
             assert!(skipped(path), "{path}");
         }
@@ -1134,5 +1168,56 @@ mod tests {
         lock(CAMPAIGNS, 0);
         assert!(keep(&g).is_err());
         lock(CAMPAIGNS, 0o700);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn another_name_for_a_folder_counts_as_that_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        player(&g);
+        save(&g, "mods_disabled/x/main.gd", "mod");
+        let root = user_data(&g).unwrap();
+        // Only there on drives that make short names.
+        if !root.join("MODS_D~1").exists() {
+            return;
+        }
+        let e = check_target(root, Path::new("MODS_D~1/x/main.gd")).unwrap_err();
+        assert!(e.contains("isn't part of your saves"), "{e}");
+        check_target(root, Path::new(CAMPAIGN)).unwrap();
+    }
+
+    #[test]
+    fn a_name_that_only_differs_in_its_capitals_survives_a_failed_restore() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        player(&g);
+        keep(&g).unwrap();
+        let (root, dir) = (user_data(&g).unwrap(), folder(&g).unwrap());
+        let then = newest(&dir).unwrap().1;
+        // Windows and Mac keep both under one name, so what goes has to go first.
+        let paths = ["a.cfg", CAMPAIGN, "z.cfg"].map(String::from);
+        let order = in_order(&then, &paths);
+        assert_eq!(order, ["a.cfg", "z.cfg", CAMPAIGN]);
+        save(&g, "a.cfg", "new");
+        apply(root, &dir, &then, &["a.cfg".into(), CAMPAIGN.into()]).unwrap();
+        assert_eq!(text(&g, "a.cfg"), None);
+    }
+
+    #[test]
+    fn a_copy_from_the_far_future_is_not_taken_for_ours() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        player(&g);
+        keep(&g).unwrap();
+        let dir = folder(&g).unwrap();
+        let files = newest(&dir).unwrap().1;
+        let far = format!("{}-play", u64::MAX);
+        super::write(&dir, &far, &files).unwrap();
+        save(&g, CAMPAIGN, "day 2");
+        keep(&g).unwrap();
+        let v = view(&g).unwrap();
+        assert_eq!(v.copies.len(), 2);
+        assert_eq!(v.copies[0].campaign.changes, 0);
     }
 }

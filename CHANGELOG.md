@@ -11,7 +11,9 @@ Only versions that players could download are listed, newest first. The manager 
 - Stop a frozen game from the manager. After a crash or a stop, see which mods are new since your last good game, and play without them.
 - The report on your last game with mods tells you when new program files turned up next to Defilade, and can move them out.
 - Get told when your mods were changed while you played, and put them back with one click. A bad mod can hide in another one that way.
+- Defilade goes back to how it was before you played in more cases where something got in the way of that, and the report on your last game tells you more often when its files were changed.
 - The manager puts back which mod warnings you accepted if something changes that while you play, and tells you.
+- Checking mods for updates no longer fails for all of them when Nexus Mods can't answer for one.
 - Get told when something was set to start by itself with your computer while you played.
 - See which of your mods use something that an update of Defilade removed or changed.
 - Load a mod that is off while Defilade is running, without a restart. At the main menu, or in a lobby before the match starts, open the mod in the manager and press **Load now**. Most mods then count from your next battle.
@@ -52,6 +54,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Put back a mod you removed, or go back to the version you had before an update. Look for **Put back a mod** in Options.
 - Save a preset with its own mod settings, so "Hard" and "With friends" can use the same mods with different options. Your other presets keep sharing theirs.
 - Get all mods a preset, a scenario or a lobby still needs from one window. It opens each page in turn, takes the files you drop on it and ticks the mods off.
+- Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
 
 ## 0.6.0 (2026-12-22)
 
