@@ -77,7 +77,7 @@ func look(may: bool, seconds: float) -> void:
 		_shut()
 		_chip.hide()
 		return
-	if not is_open() and consent.asks_me() and consent.question != _put_off and not _is_typing():
+	if not is_open() and consent.asks_me() and not consent.still(_put_off) and not _is_typing():
 		_open(false)
 	elif is_open() and not _by_hand and consent.question == "":
 		_shut()                      # nothing to ask any more
@@ -93,8 +93,7 @@ func update() -> void:
 		return
 	if consent.question != _code:
 		if _code != "" and consent.question != "":
-			_news.text = "The players or mods have changed since you opened this."
-			_news.show()
+			_say_news(_code)
 		_code = consent.question
 		_hold = HOLD
 		_by_key = false
@@ -105,7 +104,7 @@ func _open(by_hand: bool) -> void:
 	_by_key = false
 	_by_hand = by_hand
 	_code = consent.question
-	_news.hide()
+	_say_news()
 	_hold = HOLD
 	_back.show()
 	_chip.hide()
@@ -129,6 +128,7 @@ func _press(yes: bool) -> void:
 	if _hold > 0.0 or _code == "":
 		return
 	var code := _code
+	_put_off = ""
 	_shut()
 	answered.emit(yes, code)
 
@@ -168,6 +168,34 @@ func _input(event: InputEvent) -> void:
 
 
 # --- What it shows -------------------------------------------------------------------------------
+
+# Why there is a question again, although this player may have answered already.
+func _say_news(before := "") -> void:
+	var news: Dictionary = consent.news(before)
+	var text := PackedStringArray()
+	if not news.people.is_empty():
+		text.append("%s came in." % _some(news.people))
+	if not news.mods.is_empty():
+		text.append("New: %s." % _some(news.mods))
+	if not news.changed.is_empty():
+		text.append("Changed: %s." % _some(news.changed))
+	if not news.gone.is_empty():
+		text.append("No longer on: %s." % _some(news.gone))
+	if consent.no_was_for_more():
+		text.append("Your no still counts, unless you agree now.")
+	elif text.is_empty() and before != "":
+		text.append("The players or mods have changed since you opened this.")
+	_news.text = " ".join(text)
+	_news.visible = not text.is_empty()
+
+
+static func _some(names: Array) -> String:
+	if names.size() == 1:
+		return names[0]
+	if names.size() > 3:
+		return "%s and %d more" % [", ".join(names.slice(0, 3)), names.size() - 3]
+	return "%s and %s" % [", ".join(names.slice(0, -1)), names[-1]]
+
 
 func _update_chip() -> void:
 	var rows: Array = consent.rows()

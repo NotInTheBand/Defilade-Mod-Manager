@@ -35,9 +35,10 @@ var _people := {}                    # id -> {name, since, has, raw, mods: Array
 var _asker := 0
 var _round := ""
 var _ran := false                    # a match really began in this round
-var _known := {}                     # code -> {round, people: {id: true}, mods: {key: true}}
-var _mine := {}                      # {said: bool, code}
-var _chat := {}                      # on the asker: id -> {said: bool, code}
+var _known := {}                     # code -> {round, people: {id: name}, mods: {key: id}}
+var _mine := {}                      # {said: bool, code, mods: {key: id}}: what it was an answer to
+var _chat := {}                      # on the asker: id -> the same
+var _names := {}                     # id -> name of every mod that was ever in a question here
 var _calm_since := 0.0
 var _seen := ""                      # what the last `changed` was about
 var _told_chat := ""
@@ -107,7 +108,7 @@ func answer(yes: bool, code: String) -> bool:
 	look()
 	if question == "" or not _covers(code):
 		return false
-	_mine = {"said": yes, "code": code}
+	_mine = _answer(yes, code)
 	look()
 	return true
 
@@ -129,7 +130,40 @@ func still(code: String) -> bool:
 
 ## Whether the pop-up should ask this player now.
 func asks_me() -> bool:
-	return question != "" and line.phase() == "open" and mine() == null and is_calm() and _can_agree()
+	return question != "" and line.phase() == "open" and (mine() == null or no_was_for_more()) and is_calm() and _can_agree()
+
+
+## Whether this player said no when there were more mods than now. That no still counts, but it may
+## have been about the one that is gone, so they get to see the question once more.
+func no_was_for_more() -> bool:
+	return mine() == false and _known[question].mods.size() < _mine.mods.size()
+
+
+## What is new since this player answered, or since the question `code` if they haven't: {people:
+## [names], mods: [names], changed: [names], gone: [names]}. `changed`: other files or another label.
+func news(code := "") -> Dictionary:
+	var out := {"people": [], "mods": [], "changed": [], "gone": []}
+	if not _mine.is_empty():
+		code = _mine.code
+	if question == "" or not _known.has(code) or _known[code].round != _known[question].round:
+		return out
+	var now: Dictionary = _known[question]
+	for id in now.people:
+		if not _known[code].people.has(id):
+			out.people.append(now.people[id])
+	var had: Dictionary = _mine.mods if not _mine.is_empty() else _known[code].mods
+	var names := {}
+	for m in rows():
+		names[m.id] = m.name
+	for key in now.mods:
+		var id: String = now.mods[key]
+		var list: Array = out.changed if id in had.values() else out.mods
+		if not had.has(key) and not names[id] in list:
+			list.append(names[id])
+	for key in had:
+		if not had[key] in now.mods.values() and not _names.get(had[key], had[key]) in out.gone:
+			out.gone.append(_names.get(had[key], had[key]))
+	return out
 
 
 func is_calm() -> bool:
@@ -212,7 +246,7 @@ func heard_in_chat(id: int, said: String, code: String) -> void:
 	if said == "":
 		_chat.erase(id)
 	elif said in ["yes", "no"] and _known.has(code) and _people.has(id):
-		_chat[id] = {"said": said == "yes", "code": code}
+		_chat[id] = _answer(said == "yes", code)
 	look()
 
 
@@ -246,6 +280,7 @@ func _forget(lobby: int) -> void:
 	_known = {}
 	_mine = {}
 	_chat = {}
+	_names = {}
 	_told_chat = ""
 	_calm_since = _now
 
@@ -314,26 +349,37 @@ func _find_question() -> void:
 		if not _people.keys().any(func(id): return _way(id) == "unknown"):
 			var who := _people.keys()
 			who.sort()
-			var mods := all_mods().map(_key)
+			var ids := {}
+			for m in all_mods():
+				ids[_key(m)] = m.id
+				_names[m.id] = m.name if m.name != "" else m.id
+			var mods := ids.keys()
 			mods.sort()
 			question = JSON.stringify([_round, who.map(func(id): return str(id)), mods]).sha256_text().left(12)
 			if not _known.has(question):
 				if _known.size() >= MOST_KNOWN:
 					_known.erase(_known.keys()[0])
-				_known[question] = {"round": _round, "people": _as_set(who), "mods": _as_set(mods)}
+				_known[question] = {"round": _round, "people": _names_of(who), "mods": ids}
 	if question != was:
 		_calm_since = _now
 
 
 # An answer to a larger question holds for a smaller one: somebody left, or a mod was turned off.
-func _covers(code: String) -> bool:
+# `mods`: what the answer was about, if that was more than what `code` stands for.
+func _covers(code: String, mods := {}) -> bool:
 	if question == "" or not _known.has(code):
 		return false
 	if code == question:
 		return true
 	var then: Dictionary = _known[code]
 	var now: Dictionary = _known[question]
-	return then.round == now.round and then.people.has_all(now.people.keys()) and then.mods.has_all(now.mods.keys())
+	return then.round == now.round and then.people.has_all(now.people.keys()) and (then.mods if mods.is_empty() else mods).has_all(now.mods.keys())
+
+
+# The mods stay with it when `_write` puts it under a newer code. So one that is turned off and on
+# again was agreed to already, but somebody who leaves and comes back is asked like anybody new.
+func _answer(yes: bool, code: String) -> Dictionary:
+	return {"said": yes, "code": code, "mods": _known[code].mods}
 
 
 ## true, false, or null if there is no answer that counts.
@@ -341,13 +387,13 @@ func answer_of(id: int) -> Variant:
 	if not _people.has(id) or question == "":
 		return null
 	if id == line.me():
-		return _mine.said if not _mine.is_empty() and _covers(_mine.code) else null
+		return _mine.said if not _mine.is_empty() and _covers(_mine.code, _mine.mods) else null
 	match _way(id):
 		"popup":
 			return _read_answer(line.mark_of(id, SAID))
 		"chat":
 			if _asker == line.me():
-				return _chat[id].said if _chat.has(id) and _covers(_chat[id].code) else null
+				return _chat[id].said if _chat.has(id) and _covers(_chat[id].code, _chat[id].mods) else null
 			var text: String = line.mark_of(_asker, CHAT)
 			var code := text.get_slice(";", 0)
 			if text.length() > 2000 or not ";" in text or not _covers(code):
@@ -434,10 +480,10 @@ static func _key(m: Dictionary) -> String:
 	return JSON.stringify([m.id, m.print, m.kind]).sha256_text().left(16)
 
 
-static func _as_set(list: Array) -> Dictionary:
+func _names_of(ids: Array) -> Dictionary:
 	var out := {}
-	for x in list:
-		out[x] = true
+	for id in ids:
+		out[id] = _people[id].name
 	return out
 
 
