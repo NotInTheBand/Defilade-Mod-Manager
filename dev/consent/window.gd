@@ -5,10 +5,12 @@ extends Node
 class Api:                           # what DefiladeSE gives a mod, as far as asking.gd uses it
 	var parts := ProjectSettings.globalize_path("res://").path_join("../../crates/dmm-core/lobby")
 	var in_match := false
+	var se: Node                     # DefiladeSE itself
 	var warned := []
 	func resolve_path(name: String) -> String: return parts.path_join(name)
 	func is_in_match() -> bool: return in_match
 	func log_warn(text: String) -> void: warned.append(text)
+	func get_se() -> Node: return se
 	func load_script(name: String) -> GDScript:
 		var made := GDScript.new()
 		made.source_code = FileAccess.get_file_as_string(resolve_path(name))
@@ -67,6 +69,11 @@ func _ready() -> void:
 	theirs.line.link = link
 	theirs.line.lb = lobby
 	theirs.line.id = ANA
+	await run()
+	print("All good" if failed == 0 else "%d failed" % failed)
+	get_tree().quit(1 if failed > 0 else 0)
+
+func run() -> void:
 	await wait(0.3)
 	ok("nothing without a lobby", not page.is_open() and not page._chip.visible)
 	LOBBY.i = lobby
@@ -80,18 +87,19 @@ func _ready() -> void:
 	await wait(1.6)
 	ok("nothing while still at the password door", not page.is_open() and link.data.get(ME, {}).is_empty())
 	DOOR.out = []
-	chat.text = "hello everyb"
 	chat.grab_focus()
-	await wait(2.0)
+	for n in 10:
+		key(KEY_A)
+		await wait(0.2)
 	ok("doesn't interrupt somebody who is writing", not page.is_open() and page._chip.visible)
 	await picture("1-while-writing")
-	chat.text = ""
-	await wait(0.2)
+	await wait(4.2)
 	ok("then it opens", page.is_open())
 	await click(page._yes)
 	ok("a press in the first moment doesn't count", page.is_open() and asking.consent.mine() == null)
 	await wait(0.9)
 	await picture("2-asks")
+	keys_below = 0
 	key(KEY_ENTER)
 	key(KEY_A)
 	await wait(0.1)
@@ -217,7 +225,8 @@ func _ready() -> void:
 	await wait(1)
 	ok("somebody just came in: START is too early", page._chip.text == "Mods: Worf just came in. START now leaves them off")
 	lobby.members = {ME: {"name": "NotInTheBand"}, ANA: {"name": "Ana"}}
-	await wait(2.3)
+	await wait(5)
+	ok("Ana is asked and so is the host", page.is_open() and not page._yes.disabled)
 	await click(page._yes)
 	theirs.answer(true, theirs.question)
 	HOSTING.who = ANA
@@ -230,8 +239,6 @@ func _ready() -> void:
 	ok("marks are there", link.data[ME].dmm == "1")
 	asking.free()
 	ok("and taken away when the mod is unloaded", link.data[ME].values().all(func(t): return t == ""))
-	print("All good" if failed == 0 else "%d failed" % failed)
-	get_tree().quit(1 if failed > 0 else 0)
 
 func _process(_seconds: float) -> void:
 	if theirs != null:
@@ -264,10 +271,13 @@ func key(code: Key) -> void:
 	Input.flush_buffered_events()
 
 func click(on: Control) -> void:
+	await click_at(on.get_global_transform_with_canvas() * (on.size / 2))
+
+func click_at(place: Vector2) -> void:
 	for down in [true, false]:
 		var e := InputEventMouseButton.new()
 		e.button_index = MOUSE_BUTTON_LEFT
-		e.position = on.get_global_rect().get_center()
+		e.position = place
 		e.global_position = e.position
 		e.pressed = down
 		Input.parse_input_event(e)
