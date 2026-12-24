@@ -8,6 +8,7 @@ extends RefCounted
 const LOBBY := "res://scripts/core/net_lobby.gd"
 const DOOR := "res://scripts/core/lobby_door.gd"
 const QUICK := "res://scripts/core/quick_match.gd"
+const DEFEND := "res://scripts/modes/front_defend.gd"
 const HOSTING := "res://scripts/core/lobby_host.gd"
 const NEEDS := ["link", "lobby", "owner_id", "host_id", "members", "state", "lines"]
 const LINK_NEEDS := ["my_id"]
@@ -23,6 +24,7 @@ var _link: Node
 var _door: Script
 var _quick: Script
 var _hosting: Script
+var _defend: Script
 var _hiding := false
 
 
@@ -43,6 +45,10 @@ func find() -> bool:
 	_hosting = load(HOSTING) if ResourceLoader.exists(HOSTING) else null
 	if _hosting != null and not _hosting.get_script_method_list().any(func(m): return m.name == "chosen"):
 		_hosting = null
+	# Only to know whether the page shows the chat. Without it, it's taken to be there.
+	_defend = load(DEFEND) if lb.has_method("front_game") and ResourceLoader.exists(DEFEND) else null
+	if _defend != null and not _defend.get_script_method_list().any(func(m): return m.name == "of_lobby" and m.args.size() == 1):
+		_defend = null
 	for name in NEEDS:
 		if not name in lb:
 			problem = "net_lobby.gd: " + name
@@ -138,6 +144,11 @@ func set_mark(key: String, value: String) -> void:
 func say(text: String) -> void:
 	if lobby() != 0:
 		_lb.say(text)
+
+
+## The game's page for a front that is defended has something else in the place of the chat.
+func shows_chat() -> bool:
+	return _defend == null or not is_instance_valid(_lb) or not (_lb.front_game() and _defend.of_lobby(_lb))
 
 
 ## Takes the companion's own lines by `asker` out of the chat box on this PC, for a player who gets

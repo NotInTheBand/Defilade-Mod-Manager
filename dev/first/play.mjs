@@ -234,7 +234,7 @@ async function follow({ manager, screen, opened, download, files = {} }, most = 
 async function enter({ manager, screen }) {
   check("Play", await manager.press("Play"));
   if (!await screen.press("Join Ana's lobby", 60)) throw new Error("The game didn't open");
-  check("the question comes", await screen.shows("May these mods be on in this match?"));
+  check("the question comes", await screen.shows("May these mods be on in this lobby's matches?"));
 }
 
 async function match({ screen, tell }, on, off = []) {
@@ -258,7 +258,9 @@ const ways = {
     check("one press is enough", (await follow(all)) === 1);
     await match(all, ["Snow"]);
     all.tell("end");
-    check("asked again after the match", await all.screen.shows("May these mods be on in this match?"));
+    check("still agreed after the match", await all.screen.shows("Mods: everyone agreed", 10), await all.screen.seen());
+    check("and not asked again", !await all.screen.shows("May these mods be on in this lobby's matches?", 4));
+    await match(all, ["Snow"]);
   }],
 
   "One mod is missing": [{

@@ -7,7 +7,8 @@ class Api:                           # what DefiladeSE gives a mod, as far as as
 	var in_match := false
 	var se: Node                     # DefiladeSE itself
 	var warned := []
-	func resolve_path(name: String) -> String: return parts.path_join(name)
+	func resolve_path(name: String) -> String: return (OS.get_user_data_dir() if name.get_extension() == "json" else parts).path_join(name)
+	func is_online_mp() -> bool: return in_match
 	func is_in_match() -> bool: return in_match
 	func log_warn(text: String) -> void: warned.append(text)
 	func get_se() -> Node: return se
@@ -26,6 +27,7 @@ const LOBBY := preload("res://scripts/core/net_lobby.gd")
 const DOOR := preload("res://scripts/core/lobby_door.gd")
 const HOSTING := preload("res://scripts/core/lobby_host.gd")
 const QUICK := preload("res://scripts/core/quick_match.gd")
+const DEFEND := preload("res://scripts/modes/front_defend.gd")
 
 var api := Api.new()
 var link: Node
@@ -142,6 +144,13 @@ func run() -> void:
 	ok("another mod: asked again, and it says which", page.is_open() and page._news.text == "New: More Snow.")
 	ok("no button for mods that can't be on with them", not page._catch_up.visible)
 	await picture("7-with-a-chat-player")
+	lobby.front = true
+	DEFEND.on = true
+	await wait(0.2)
+	ok("it says that nobody can be asked where the lobby shows no chat", says("no chat in the lobby"))
+	DEFEND.on = false
+	await wait(0.2)
+	ok("and that they are asked once it does", says("is asked in chat"))
 	lobby.members[BO] = {"name": "Bo"}
 	await wait(1)
 	ok("somebody comes in while it is open: it stays and can be answered", page.is_open() and not page._yes.disabled)
@@ -155,14 +164,14 @@ func run() -> void:
 	ok("the chat question isn't shown here, other people's lines are", lobby.lines.size() == 2)
 	key(KEY_ESCAPE)
 	await wait(0.4)
-	ok("Escape decides nothing", not page.is_open() and asking.consent.mine() == null and "your answer is missing" in page._chip.text)
+	ok("Escape decides nothing", not page.is_open() and asking.consent.mine() == null and page._chip.text.contains("your answer"))
 	await wait(2)
 	ok("and it doesn't come back by itself", not page.is_open())
 	lobby.members[BO] = {"name": "Bo"}
 	await wait(8)
 	lobby.members.erase(BO)
 	await wait(1.5)
-	ok("nor because somebody comes and goes", not page.is_open() and "your answer is missing" in page._chip.text)
+	ok("nor because somebody comes and goes", not page.is_open() and page._chip.text.contains("your answer"))
 	await click(page._chip)
 	await wait(0.9)
 	for n in 3:                      # Decide later, Keep them off, Agree
@@ -228,6 +237,31 @@ func run() -> void:
 	await wait(2.5)
 	ok("nor in a quick match", not page.is_open() and not page._chip.visible)
 	QUICK.room = false
+	# A lobby of one's own with somebody who has no manager, so the question goes into the chat from here.
+	lobby.lobby = 0
+	await wait(0.4)
+	lobby.members = {ME: {"name": "NotInTheBand"}, WORF: {"name": "Worf"}}
+	lobby.owner_id = ME
+	lobby.said.clear()
+	lobby.lines.clear()
+	lobby.front = true
+	DEFEND.on = true
+	lobby.lobby = 9
+	await wait(12)
+	ok("nothing is written where the page shows no chat", lobby.said.is_empty() and page.is_open())
+	DEFEND.on = false
+	await wait(9)
+	ok("asked in chat once it does", lobby.said.size() == 3 and "consent" in lobby.said[2])
+	lobby.link.lobby_message.emit(9, WORF, "yep", 1)
+	await wait(1.5)
+	ok("the answer counts and is confirmed", asking.consent.others()[0].agree == true and "Worf: yes, noted" in lobby.said[-1] and "Others still" in lobby.said[-1])
+	asking.consent.answer(true, asking.consent.question)
+	await wait(4.5)
+	ok("and they hear that everybody agreed", asking.consent.state() == "yes" and "Everybody agreed" in lobby.said[-1])
+	ok("none of it is in the host's own chat box", lobby.lines.is_empty())
+	lobby.lobby = 0
+	await wait(0.4)
+	lobby.lobby = 9
 	lobby.members = {ME: {"name": "NotInTheBand"}}
 	lobby.owner_id = ME
 	await wait(1)
@@ -311,6 +345,9 @@ func click_at(place: Vector2) -> void:
 		Input.parse_input_event(e)
 		await get_tree().process_frame
 	await get_tree().process_frame
+
+func says(text: String) -> bool:
+	return page._who.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return text in l.text)
 
 func picture(name: String) -> void:
 	var to := OS.get_environment("PICTURES")

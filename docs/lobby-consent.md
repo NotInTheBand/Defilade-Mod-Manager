@@ -27,7 +27,8 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   mods" asks nobody again, as long as the files are the same.
 - Every answer is kept with the question it was given to, for all matches in this lobby (the user's choice, December 2026). So when a mod is turned off and on
   again, or whoever has it leaves and comes back, the others aren't asked: they have agreed to exactly that.
-- An answer ends with leaving, so whoever comes back is asked. A no takes back every yes before it.
+- An answer ends with leaving, so whoever comes back is asked. A no takes back every yes before it. So
+  does a clear no in chat while there is no question, as when whoever has the mods has just left.
 - A no holds, too, when a mod it may have been about is gone. But they are shown the question once more.
 - If several come in one after the other and bring mods, whoever had answered before is asked once after the last of
   them, at most 15 seconds later. The same when they come one after the other and it isn't known
@@ -55,16 +56,27 @@ player mods stay off.
 | `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if there are too many: then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC. Behind the host's `good` can be a list of mods that stay off |
-| `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
+| `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n,<id>=a`, what people without the companion said in chat. `a`: asked, no answer yet |
 
 - **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up
   later, they get the pop-up and their chat answer no longer counts.
 - **The asker** is one player: the lobby's owner if they have the companion, else the lowest Steam number among those who
   have it. Only the asker writes in chat and reads answers there. If the asker leaves, the next one goes on.
   Whoever stops being the asker forgets the answers from chat, because they no longer hear when somebody changes their mind.
+  The next one takes over what the last one had passed on (`dmm_chat`) about the same question, so nobody has to say it twice, and
+  whoever was asked but hasn't answered is only reminded. A no that was written just then counts, whether or not it was passed on.
 - From Start until the match runs, nothing is written in chat, but a no there still counts. Later it doesn't, because it is
   about something else then.
 - Nobody writes a line in chat if everybody has the companion.
+- A clear yes in chat is one of the words in `chat_consent.gd`, in about 25 languages, with nothing else in the line but words
+  like "please". Everything that only might be one ("sounds good", "yse", "ok lets go") is asked back, at most three times.
+  "What mods?" gets an explanation, and "mods" the whole list. Whoever writes in one of 12 languages gets the question back in that language. Nobody who
+  speaks them has read these texts yet.
+- An answer typed while there is no question for a moment, because somebody is coming in or the question is only half
+  written, isn't lost: a no counts for the next question, a yes only if the same question comes back, or it is asked back.
+- People in chat hear when everybody has agreed, and when that no longer holds.
+- For a front that is defended, the game's lobby page has no chat. Then nothing is written, and the pop-up says why somebody
+  can't be asked. If that can't be told, the chat is taken to be there.
 - Lines that the companion writes in chat begin with `[Mods] `. For people with the companion they are taken out of the
   chat box on their own PC, but only if they come from the asker.
 
@@ -110,10 +122,14 @@ question covers what is there now: no other mods. For one's own answer, everythi
     question(code, mods)              # a new question, or "" when there is none or a match starts. mods: [{id, name, kind, asks}], each once
     heard(id, text)                   # every chat line of anybody, also our own when Steam sends them back
     tick(now)                         # seconds
+    outcome(state)                    # consent.state(), before each tick
+    hidden = bool                     # whether the lobby's page shows no chat just now
     still = func(code) -> bool        # set by asking.gd: whether an answer to that older question would still count
 
     signal say(text)                  # one line of at most 120 letters, already with `[Mods] ` in front
     signal answered(id, "yes" | "no" | "", code)     # "" takes an answer back. code: the question it was an answer to
+    signal asked(ids, code)           # these have the whole question in front of them. Goes to consent.asked_in_chat
+    knows(id, "yes" | "no" | "", code)     # what the last asker passed on. "": asked, but not answered
 
 What was answered goes into `dmm_chat`. `consent.gd` decides whether it still counts.
 
@@ -155,19 +171,24 @@ from the game. `rules.gd` puts several made-up PCs in one lobby, `crowd.gd` lets
 anybody who is left without a question or an answer, `matches.gd` plays whole evenings of matches with crashes, rematches and
 people who come late, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same with somebody who clicks twice, has another
-menu open or a tiny window: add whatever a player found to break.
+menu open or a tiny window: add whatever a player found to break. `monkey.tscn` clicks at random, with another `SEED` each time.
 
 ```
+godot --headless --script dev/lobby/chat_consent.gd
+godot --headless --script dev/lobby/whole_chat.gd -- 60
+PICTURES=<folder> godot --path dev/consent --script "$PWD/dev/lobby/chat_pictures.gd"
 godot --headless --path dev/consent --script rules.gd
 godot --headless --path dev/consent --script crowd.gd
 godot --headless --path dev/consent --script matches.gd [-- part of a test's name]
 PICTURES=<folder> godot --path dev/consent window.tscn
 godot --path dev/consent clumsy.tscn
+SEED=5 godot --path dev/consent monkey.tscn
 ```
 
 `matches.gd` also plays 12 evenings at random. `EVENINGS=100` plays more, and `EVENING=<number>` repeats one and tells what happened.
 
 ## Not tried yet
 
-The real game and Steam. To look at first: whether the small button lies over something of the game's lobby page, whether a
-quick match really stays without a question, and how fast Steam passes the marks on.
+Tried in the real game (24 December 2026) with one player and a made-up second one: the pop-up, its answers and the small
+button, which covers nothing of the game's page at 1600x900. Not tried: a second real player, other sizes of the window,
+whether a quick match really stays without a question, and how fast Steam passes the marks on.
