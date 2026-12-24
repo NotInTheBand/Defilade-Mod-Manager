@@ -1849,6 +1849,8 @@ fn main() {
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_forget,
             #[cfg(feature = "lobby-mods")]
+            lobby::back::lobby_use,
+            #[cfg(feature = "lobby-mods")]
             lobby::mod_marks,
             changelog,
             open_mod_page,

@@ -125,12 +125,15 @@ addEventListener("DOMContentLoaded", () => {
     if (!said || now === drawn) return drawn = now;
     drawn = now;
     const [line, ...buttons] = said;
-    text.style.flex = "1";
+    text.style.cssText = "flex: 1; min-width: 0; overflow-wrap: anywhere";
     text.textContent = line;
-    does.style.cssText = "flex: none; display: flex; gap: 8px";
+    // Names of presets can be long.
+    does.style.cssText = "flex: none; max-width: 65%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px";
     keepFocus(() => does.replaceChildren(...buttons.map(([name, action], i) => {
       const node = make("button", { textContent: name, onclick: action, className: i ? "" : "primary" });
       node.dataset.focus = `lobby-back ${name}`;
+      node.style.cssText = "display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap";
+      node.title = name;
       return node;
     })));
   }
@@ -195,6 +198,18 @@ addEventListener("DOMContentLoaded", () => {
     }
   }
   addEventListener("missing-drawn", look);
+  // The host may send a newer list while the game is closed. The way back then leads there with it.
+  let before = "";
+  $("paste-form").addEventListener("submit", () => {
+    before = where.back && !view.running ? view.presets.list.find((p) => p.current)?.name ?? "" : "";
+  }, true);
+  $("paste").addEventListener("close", async () => {
+    const [was, preset] = [before, $("paste-name").value.trim()];
+    before = "";
+    if (!was || was === preset) return;
+    await invoke("lobby_use", { preset, was }).catch(() => {});
+    look();
+  });
   const first = setInterval(() => {
     if (!view.game) return;
     clearInterval(first);

@@ -592,18 +592,38 @@ impl Presets {
     /// Switches to another preset for a while. Changes that weren't saved become a preset of
     /// their own first, unless they only led towards the other one, such as mods from its list
     /// that were loaded into the game. Returns the preset to come back to, or nothing if this
-    /// one was in use already.
+    /// one was in use already. Then changes the player made to it since stay, and of `lacked`,
+    /// what wasn't installed the last time, whatever has arrived is turned on.
     #[cfg(feature = "lobby-mods")]
-    pub fn step_aside(&mut self, name: &str, game: &Game) -> Result<Option<String>> {
+    pub fn step_aside(
+        &mut self,
+        name: &str,
+        lacked: &[String],
+        game: &Game,
+    ) -> Result<Option<String>> {
         let to = self.find(name)?;
         let mods = mods::list(game);
         let current = &self.list[self.current];
         let on = |list: &[Entry], id: &str| list.iter().any(|e| e.on && e.id == id);
+        let same = to == self.current;
+        let new: Vec<&Mod> = mods
+            .iter()
+            .filter(|m| same && !m.enabled && m.problem.is_none() && lacked.contains(&m.id))
+            .collect();
         let own = snapshot(&mods).into_iter().any(|e| {
-            let there = on(&self.list[to].mods, &e.id);
-            e.on != on(&current.mods, &e.id) && e.on != there
+            let there = !same && e.on == on(&self.list[to].mods, &e.id);
+            let arrived = new.iter().any(|m| m.id == e.id);
+            e.on != on(&current.mods, &e.id) && !there && !arrived
         });
-        let changed = own || moved(&current.mods, &mods) || self.settings_changed(&mods, game);
+        // Whatever has just arrived is still out of its place.
+        let moved = new.is_empty() && moved(&current.mods, &mods);
+        let changed = own || moved || self.settings_changed(&mods, game);
+        if same && changed {
+            for m in new {
+                mods::set_enabled(game, m.root, &m.entry, m.active_folder, true)?;
+            }
+            return Ok(None);
+        }
         if to != self.current && changed {
             let short: String = current.name.chars().take(LONGEST_NAME - 16).collect();
             let mut names = (1..).map(|n| match n {
@@ -729,21 +749,66 @@ mod tests {
         // Loaded for the lobby, and taken out for it.
         set("b", true);
         set("a", false);
-        assert_eq!(p.step_aside("Ann", &g).unwrap().as_deref(), Some("Default"));
+        assert_eq!(
+            p.step_aside("Ann", &[], &g).unwrap().as_deref(),
+            Some("Default")
+        );
         assert_eq!(p.list.len(), 2);
         // A second try.
-        assert_eq!(p.step_aside("Ann", &g).unwrap(), None);
+        assert_eq!(p.step_aside("Ann", &[], &g).unwrap(), None);
         p.switch("Default", &g).unwrap();
         assert_eq!(state(&g), "a+ b- c-");
         // The player's own change.
         set("c", true);
-        let was = p.step_aside("Ann", &g).unwrap().unwrap();
+        let was = p.step_aside("Ann", &[], &g).unwrap().unwrap();
         assert_eq!(was, "Default (unsaved)");
         assert_eq!(state(&g), "b+ a- c-");
         p.switch(&was, &g).unwrap();
         assert_eq!(state(&g), "a+ b- c+");
         assert_eq!(p.items("Ann").unwrap()[0].id, "b");
         assert!(p.items("nobody").is_none());
+    }
+
+    #[cfg(feature = "lobby-mods")]
+    #[test]
+    fn what_the_player_changed_for_the_lobby_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "a", "");
+        add(&g.mod_roots[0], "b", "");
+        let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
+        let item = |id: &str| Item {
+            id: id.into(),
+            name: id.into(),
+            version: String::new(),
+            mod_id: None,
+        };
+        let list = List {
+            name: "Ann".into(),
+            items: vec![item("c"), item("a"), item("b")],
+            lost: 0,
+        };
+        p.keep_list("Ann", list).unwrap();
+        let lacked = ["c".to_string()];
+        p.step_aside("Ann", &[], &g).unwrap();
+        assert_eq!(state(&g), "a+ b+");
+        // Got it since. New mods start turned off.
+        add(&g.mod_roots[0], "c", "");
+        let set = |id: &str, on: bool| {
+            let all = mods::list(&g);
+            let m = all.iter().find(|m| m.id == id).unwrap();
+            mods::set_enabled(&g, m.root, &m.entry, m.active_folder, on).unwrap();
+        };
+        set("c", false);
+        assert_eq!(p.step_aside("Ann", &lacked, &g).unwrap(), None);
+        assert_eq!(state(&g), "c+ a+ b+");
+        // "Turn off a", the host says.
+        set("a", false);
+        set("c", false);
+        assert_eq!(p.step_aside("Ann", &lacked, &g).unwrap(), None);
+        assert!(mods::list(&g).iter().all(|m| m.enabled == (m.id != "a")));
+        assert_eq!(p.step_aside("Ann", &[], &g).unwrap(), None);
+        assert!(mods::list(&g).iter().all(|m| m.enabled == (m.id != "a")));
     }
 
     #[test]

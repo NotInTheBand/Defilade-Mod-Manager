@@ -98,6 +98,8 @@ pub struct Back {
     pub preset: String,
     /// The one to go back to in the end. Empty if there is nothing to go back to.
     pub was: String,
+    /// What the preset has and wasn't there at the last start.
+    pub lacked: Vec<String>,
     /// Nobody else was in it, so it closed.
     pub alone: bool,
     pub own: bool,

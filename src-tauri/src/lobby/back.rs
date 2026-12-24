@@ -205,17 +205,21 @@ pub fn lobby_return(app: AppHandle, busy: State<Busy>, left: State<Left>) -> Res
         ways.keep(Some(back), &file);
         return Ok(LeftOut::default());
     }
-    if presets(&app, &game).is_some_and(|p| p.items(&back.preset).is_some()) {
+    if let Some(items) = presets(&app, &game).and_then(|p| p.items(&back.preset)) {
         let mut was = None;
         change_presets(&app, &game, |p, _| {
-            was = p.step_aside(&back.preset, &game)?;
+            was = p.step_aside(&back.preset, &back.lacked, &game)?;
             Ok(())
         })?;
         if let Some(was) = was.filter(|_| back.was.is_empty()) {
             back.was = was;
-            // Before the start, which can fail.
-            ways.keep(Some(back.clone()), &file);
         }
+        let there = mods::list(&game);
+        let lacked = items.into_iter().map(|i| i.id);
+        let lacked = lacked.filter(|id| !there.iter().any(|m| m.id == *id));
+        back.lacked = lacked.collect();
+        // Before the start, which can fail.
+        ways.keep(Some(back.clone()), &file);
     }
     let dir = config_dir(&app)?;
     let early = found_early(&app);
@@ -229,6 +233,25 @@ pub fn lobby_return(app: AppHandle, busy: State<Busy>, left: State<Left>) -> Res
     ways.keep(Some(back), &file);
     show_splash(&app, game);
     Ok(left_out)
+}
+
+/// The player pasted a newer list while the game was closed, and is using it. `was` is what they
+/// had before that.
+#[tauri::command(async)]
+pub fn lobby_use(app: AppHandle, left: State<Left>, preset: String, was: String) -> Result<()> {
+    let game = game(&app)?;
+    let there = |name: &str| presets(&app, &game).is_some_and(|p| p.items(name).is_some());
+    let (mut ways, file) = left.ways(&app)?;
+    let Some(mut back) = ways.back.clone().filter(|_| there(&preset)) else {
+        return Ok(());
+    };
+    if back.was.is_empty() && was != preset && there(&was) {
+        back.was = was;
+    }
+    back.preset = preset;
+    back.lacked.clear();
+    ways.keep(Some(back), &file);
+    Ok(())
 }
 
 /// The player doesn't want to go back any more.
