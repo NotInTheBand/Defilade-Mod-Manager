@@ -68,6 +68,7 @@ var _first_catch_up := false         # "Get missing mods" is the golden button, 
 var _after := 0.0                    # how long clicks and keys still stay here
 var _held := 0                       # the key that closed it, until it is let go
 var _since_key := 1000.0
+var _looked := 0
 var _focus_before: Control           # where the player was in the game's page
 var _was_editing := false
 var _listed := ""                    # what the list shows, so that it is only built again if it's different
@@ -109,9 +110,14 @@ func is_open() -> bool:
 
 
 ## Something changed, or time has passed. `may`: whether a pop-up or the small button may be there.
-func look(may: bool, seconds: float) -> void:
+func look(may: bool) -> void:
+	# Not the frame's own time: the game can slow that down, and after a hitch it's longer than
+	# anybody has seen the pop-up.
+	var now := Time.get_ticks_msec()
+	_since_key += (now - _looked) / 1000.0
+	var seconds := minf((now - _looked) / 1000.0, 0.1)
+	_looked = now
 	_hold = maxf(_hold - seconds, 0.0)
-	_since_key += seconds
 	if _after > 0.0:
 		_after -= seconds
 		if _after <= 0.0 and not _is_open:
@@ -429,6 +435,7 @@ func _section(name: String, about: String, rows: Array, names: Dictionary) -> vo
 		return
 	var head := _label(name if rows.size() < 4 else "%s: %d mods" % [name, rows.size()], 12, FAINT, 620)
 	head.uppercase = true
+	head.language = "en"             # Turkish has another large i
 	_list.add_child(head)
 	if about != "":
 		_list.add_child(_wrapped(about, 13, FAINT))
@@ -554,6 +561,9 @@ func _person(line: Dictionary) -> Control:
 func _build() -> void:
 	_root = Control.new()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# The words are English, so it isn't mirrored in Arabic or Hebrew. The small button would lie
+	# over the game's page.
+	_root.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	add_child(_root)
 	_back = ColorRect.new()
 	_back.color = Color(0, 0, 0, SHADE)

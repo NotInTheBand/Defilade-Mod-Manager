@@ -20,6 +20,7 @@ func run() -> void:
 	await busy()
 	await other_menus()
 	await back_to_the_window()
+	await odd_games()
 	await sizes()
 	await lacking()
 	await unreadable()
@@ -164,6 +165,27 @@ func back_to_the_window() -> void:
 	press(KEY_TAB, false)
 	key(KEY_ENTER)
 	ok("Alt and Tab chooses no button", asking.consent.mine() == null and page.is_open())
+
+func odd_games() -> void:
+	await enter(40)
+	page._decide_later()
+	Engine.time_scale = 0.0          # a mod or the game stopped its clock
+	await until(func(): return page._after <= 0.0, 2.0)
+	await click(page._chip)
+	ok("it works while the game's clock stands still", await until(func(): return page.is_open() and not page._yes.disabled, 3.0))
+	Engine.time_scale = 1.0
+	page._decide_later()
+	await wait(0.6)
+	page._open(true)
+	OS.delay_msec(1500)              # the game hangs for a moment
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok("a hitch isn't time to read", page._yes.disabled)
+	page._decide_later()
+	TranslationServer.set_locale("ar")
+	await wait(0.6)
+	ok("the small button stays on the right in Arabic", page._chip.visible and page._chip.get_global_rect().position.x > 1000)
+	TranslationServer.set_locale("en")
 
 func sizes() -> void:
 	var before: Dictionary = lobby.members
