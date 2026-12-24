@@ -111,6 +111,7 @@ const LANGUAGES := {
 var _code := ""                     # the question there is now, "" for none
 var _mods := []                     # names of the mods that a yes from these players could turn on
 var _in_battle := false             # whether one of them can change the battle, or only its owner's picture
+var _given := []                    # as it was given
 var _people := {}                   # Steam number -> what is known about somebody without the manager
 var _rounds := {}                   # Steam number -> when they were asked
 var _talk := {}                     # Steam number -> when they last said something that was no answer
@@ -156,6 +157,9 @@ func question(code: String, mods: Array) -> void:
 
 ## Everybody in the lobby who has to be asked in chat: [{"id", "name"}]. Whoever leaves is forgotten.
 func people(list: Array) -> void:
+	if list == _given:
+		return                       # called in every frame
+	_given = list.duplicate(true)
 	var here := {}
 	for p in list:
 		var id := int(p.id)
