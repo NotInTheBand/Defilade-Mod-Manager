@@ -19,7 +19,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -583,11 +583,15 @@ fn ask_godot(godot: &Path, scripts: &[(String, Script)]) -> Result<(Vec<Mistake>
     let answer = answer.ok_or(
         "That Godot can't do the check, so only the basic one was done. Defilade uses Godot 4.7.",
     )?;
+    let mut names: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (id, script) in scripts {
+        names.entry(id).or_default().extend(declared(&script.text));
+    }
     let mut found = Vec::new();
     for ((id, script), results) in scripts.iter().zip(&answer.results) {
         let last = script.text.lines().count().max(1);
         for (line, text) in results {
-            let Some((text, sure)) = understand(text) else {
+            let Some((text, sure)) = understand(text, &names[id.as_str()]) else {
                 continue;
             };
             let mistake = Mistake {
@@ -614,9 +618,18 @@ fn ask_godot(godot: &Path, scripts: &[(String, Script)]) -> Result<(Vec<Mistake>
     Ok((found, note))
 }
 
+/// The functions, variables and so on that a script has. Too many do no harm.
+fn declared(text: &str) -> impl Iterator<Item = &str> {
+    let mut words = text.split(|c| !is_word(c)).filter(|w| !w.is_empty());
+    std::iter::from_fn(move || {
+        words.find(|w| ["func", "var", "const", "signal", "enum", "class"].contains(w))?;
+        words.next()
+    })
+}
+
 /// Godot's message in the form shown, and whether it is certain. Nothing if it says nothing
-/// about the mod.
-fn understand(text: &str) -> Option<(String, bool)> {
+/// about the mod, whose scripts have the names in `own`.
+fn understand(text: &str, own: &BTreeSet<&str>) -> Option<(String, bool)> {
     let text = text.strip_prefix("Parse Error: ").unwrap_or(text);
     // Our own last line.
     if text.contains("__dmm_") {
@@ -624,11 +637,24 @@ fn understand(text: &str) -> Option<(String, bool)> {
     }
     if let Some(warning) = text.strip_suffix(" (Warning treated as error.)") {
         // Ways to say "anything", which is how mods hold the game's own objects.
-        let vague = ["Variant", "Object", "RefCounted", "Resource", "InputEvent"];
+        let vague = [
+            "Variant",
+            "Object",
+            "RefCounted",
+            "Resource",
+            "InputEvent",
+            "Node",
+            "GDScript",
+        ];
         if vague
             .iter()
             .any(|v| warning.contains(&format!("type \"{v}\"")))
         {
+            return None;
+        }
+        // Godot doesn't know that an object has one of the mod's own scripts.
+        let name = warning.split('"').nth(1).unwrap_or_default();
+        if own.contains(name.trim_end_matches("()")) {
             return None;
         }
         return Some((warning.into(), false));
@@ -745,7 +771,8 @@ func _mod_init(api) -> void:
 
     #[test]
     fn sorts_godots_messages() {
-        let sure = |t: &str| understand(t).map(|(_, sure)| sure);
+        let own: BTreeSet<_> = declared("static func mine(a):\n\tvar other := 1\n").collect();
+        let sure = |t: &str| understand(t, &own).map(|(_, sure)| sure);
         assert_eq!(
             sure("Parse Error: Expected \":\" after \"if\" condition."),
             Some(true)
@@ -766,7 +793,12 @@ func _mod_init(api) -> void:
             format!("Parse Error: The method \"a()\" is not present on the inferred type \"{t}\" (but may be present on a subtype). (Warning treated as error.)")
         };
         assert_eq!(sure(&unsafe_on("Variant")), None);
+        assert_eq!(sure(&unsafe_on("Node")), None);
         assert_eq!(sure(&unsafe_on("Label")), Some(false));
+        for name in ["mine", "other"] {
+            let text = unsafe_on("Label").replace("\"a()\"", &format!("\"{name}()\""));
+            assert_eq!(sure(&text), None);
+        }
     }
 
     /// Needs Godot: DMM_TEST_GODOT=<path> cargo test -p dmm-core with_a_real_godot
@@ -778,7 +810,7 @@ func _mod_init(api) -> void:
         let ran = std::env::temp_dir().join(format!("dmm-ran-{}", std::process::id()));
         let script = format!(
             "extends Node\nstatic var x = FileAccess.open(\"{}\", FileAccess.WRITE)\nfunc a():\n\tvar l := Label.new()\n\tl.set_txt(\"a\")\n\tmissing = 1\n",
-            ran.display()
+            ran.display().to_string().replace('\\', "/")
         );
         let files = [
             ("mod.json", r#"{"id":"mine"}"#),

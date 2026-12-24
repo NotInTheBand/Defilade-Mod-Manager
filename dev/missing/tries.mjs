@@ -31,6 +31,7 @@ const begins = {
   "only the Enter key": "lobby",
   "somebody new learns that mods need DefiladeSE": "first",
   "another version counts before the game starts, too": "none",
+  "the window with snapshots notices that the game started": "none",
   "the way back follows a preset with another name": "lobbylacks",
   "two copies of a mod are one line": "twice",
   "a list doesn't turn on a mod with warnings unasked": "risky",
@@ -427,6 +428,10 @@ const tries = {
     }
     await t.page.waitForTimeout(100);
     t.is((await t.calls("load_now")).length, 0);
+  },
+  "the window with snapshots notices that the game started": async (t) => {
+    await t.page.evaluate(() => { document.getElementById("dev-snapshots").click(); window.startGame(); window.dispatchEvent(new Event("focus")); });
+    await t.has("#snapshot-take", "Take snapshot");
   },
   "Escape by accident loses nothing": async (t) => {
     await t.paste(listOf("Lobby of Ann", ROADS, SMOKE));
