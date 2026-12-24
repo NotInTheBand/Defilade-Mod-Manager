@@ -18,7 +18,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 pub const EXTENDER_FOLDER: &str = "DefiladeSE";
@@ -117,7 +117,7 @@ pub fn status(game: &Game) -> Status {
     let Some(folder) = folder(game) else {
         return Status::Missing;
     };
-    if folder.join(PARKED).is_file() || is_ours(&places(game).0) {
+    if starts_well(&folder.join(PARKED)) || is_ours(&places(game).0) {
         Status::Installed
     } else {
         Status::NeedsReinstall
@@ -185,14 +185,26 @@ fn put_bytes(bytes: &[u8], to: &Path) -> Result<()> {
     replaced(replace(to, |out| out.write_all(bytes)), to)
 }
 
-/// Nothing if the file isn't there. An empty one is what a crash can leave, and no library.
+/// Whether a library begins with zeros, or is empty. A power cut can leave both, and no
+/// library starts that way.
+fn blank(start: &[u8]) -> bool {
+    start.iter().take(16).all(|b| *b == 0)
+}
+
+fn starts_well(library: &Path) -> bool {
+    let mut start = Vec::new();
+    let file = fs::File::open(library).map(|f| f.take(16));
+    file.and_then(|mut f| f.read_to_end(&mut start)).is_ok() && !blank(&start)
+}
+
+/// Nothing if the file isn't there, or is a blank one from a power cut.
 /// Any other trouble is an error, because a file that can't be read may still be the loader.
 fn read(file: &Path) -> Result<Option<Vec<u8>>> {
     if fs::metadata(file).is_ok_and(|m| m.len() > MAX_LIBRARY) {
         return Err(format!("{} is far too large", name_of(file)));
     }
     match fs::read(file) {
-        Ok(bytes) => Ok(Some(bytes).filter(|b| !b.is_empty())),
+        Ok(bytes) => Ok(Some(bytes).filter(|b| !blank(b))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("Could not read {}: {e}", name_of(file))),
     }
@@ -259,7 +271,7 @@ pub(crate) fn disarm(game: &Game, adopt: bool) -> Result<()> {
         return Ok(());
     }
     if let Some(parked) = parked {
-        if !parked.is_file() || (adopt && read(&live).ok() != read(&parked).ok()) {
+        if !starts_well(&parked) || (adopt && read(&live).ok() != read(&parked).ok()) {
             park(game, &live, &parked)?;
         }
     }
@@ -461,6 +473,9 @@ pub(crate) fn arm(game: &Game) -> Result<()> {
     // Such as after a crash. Copying that would spoil the kept original, the only good one left.
     if read(&live)?.is_none() {
         return Err("The game's own libsentry file is missing or empty. To fix it, open Defilade's Properties in Steam, then Installed Files, and choose Verify integrity of game files.".into());
+    }
+    if !starts_well(&parked) {
+        return Err("DefiladeSE's own file is damaged. Install DefiladeSE again.".into());
     }
     // Copied every time, because a Steam update can change it.
     put(&live, &original)?;
@@ -848,9 +863,31 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         for g in while_playing(t.path()) {
             let (live, original) = places(&g);
-            fs::write(&live, "").unwrap();
+            for blank in ["", "\0\0\0\0\0\0"] {
+                fs::write(&live, blank).unwrap();
+                assert!(arm(&g).is_err());
+                assert_eq!(fs::read_to_string(&original).unwrap(), "game");
+            }
+            disarm(&g, false).unwrap();
+            assert_eq!(fs::read_to_string(live).unwrap(), "game");
+        }
+    }
+
+    #[test]
+    fn a_blank_loader_is_replaced_or_named_but_never_used() {
+        let t = tempfile::tempdir().unwrap();
+        for g in while_playing(t.path()) {
+            let parked = folder(&g).unwrap().join(PARKED);
+            let good = fs::read(places(&g).0).unwrap();
+            fs::write(&parked, [0; 40]).unwrap();
+            disarm(&g, false).unwrap();
+            assert_eq!(live(&g), "game");
+            assert_eq!(fs::read(&parked).unwrap(), good);
+
+            fs::write(&parked, [0; 40]).unwrap();
+            assert_eq!(status(&g), Status::NeedsReinstall);
             assert!(arm(&g).is_err());
-            assert_eq!(fs::read_to_string(original).unwrap(), "game");
+            assert_eq!(live(&g), "game");
         }
     }
 }

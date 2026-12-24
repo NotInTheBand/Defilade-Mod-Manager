@@ -67,6 +67,7 @@ Only versions that players could download are listed, newest first. The manager 
 - When the disk is full, or something else holds on to a file, the manager says so in plain words and what to do. If the computer goes off while a game with mods starts, no odd mod called "dmm_..." stays behind in your list.
 - Shutting down your computer while you play with mods now puts Defilade's own file back first, so the next start from Steam is without mods.
 - Uninstalling the manager on Windows puts Defilade's own file back first, and tells you if the game is still open with mods.
+- If a power cut leaves Defilade's own library empty or blank, the manager puts the good copy back instead of starting with it.
 - When Steam has to update Defilade before it starts, the picture says so, and your mods are on afterwards however long the download takes.
 - Opening the manager while it updates itself waits for the new version instead of bringing up the old one.
 - Press **Play** again right after closing Defilade, or if Steam didn't start it. The manager no longer says that the game is already starting.
