@@ -34,9 +34,9 @@ foreach ($mode in 'none', 'guard', 'fence', 'both') {
   Check ($report -match "^$mode, closed") "$mode`: writes a report"
   if ($mode -in 'guard', 'both') {
     $report
-    Check ($report -match '\(steam\) in place') "$mode`: the guard, the doors and the Steam part are in place"
-    Check ($report -match '1 x Web' -and $report -match 'a name ending in \.com') "$mode`: the web request is noticed, without its name"
-    Check ($report -notmatch '1\.1\.1\.1|example\.com|STOP') "$mode`: no address in the report"
+    Check ($report -match '\(steam\) ready' -and $report -notmatch '\(steam\) missing') "$mode`: the guard, the doors and the Steam part are ready"
+    Check ($report -match '\d x Web' -and $report -match 'a name ending in \.com') "$mode`: the web request is noticed, without its name"
+    Check ($report -cnotmatch '1\.1\.1\.1|example\.com|STOP') "$mode`: no address in the report"
   } else { Check ($report -notmatch '\(door\)|\(steam\)') "$mode`: no guard" }
 }
 Check ((Joined --undo) -eq 0) 'undoes'

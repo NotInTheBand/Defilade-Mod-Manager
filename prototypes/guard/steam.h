@@ -440,5 +440,6 @@ static bool open_steam(void *get_proc_address) {
 			if (e.hModule != GetModuleHandleW(nullptr) && uses_steam(e.hModule) && !change_kept(e.hModule)) ok = false;
 		CloseHandle(all);
 	}
+	if (ok) steam_note("ready"); // "in place" follows once GodotSteam tells of its first function
 	return ok ? true : fail(L"the place where GodotSteam keeps them");
 }
