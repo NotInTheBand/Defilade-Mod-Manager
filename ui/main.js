@@ -637,6 +637,8 @@ async function install(picks) {
     items.get(path).accepted[id] = findings.map((f) => f.kind);
   }
   const before = new Set(view.mods.map(placeOf));
+  const used = runningCopies(picks);
+  if (used.length) return updateInGame(used, [...items.values()]);
   await run(() => {
     say(`Adding ${count(picks.length, "mod")}…`);
     return invoke("install_mods", { items: [...items.values()] });
@@ -659,6 +661,43 @@ async function install(picks) {
   $("filter").value = "";
   choose(added.map(placeOf));
   document.querySelector("tr.chosen")?.scrollIntoView({ block: "nearest" });
+}
+
+// The mods among these that run in the game now, which holds on to their files.
+const runningCopies = (picks) => (view.live && !view.live_busy && !view.live_problem
+  ? view.mods.filter((m) => m.enabled && picks.some((p) => p.id.toLowerCase() === m.id.toLowerCase())) : []);
+
+// Out of the game, replaced, and in again, with the mods that need them. Whatever goes wrong on the
+// way, those that are still there come back.
+async function updateInGame(used, items) {
+  const all = withUsers(used);
+  const others = all.slice(used.length).map((m) => m.name);
+  const it = used.length === 1 ? "It is" : "They are";
+  const question = `${named(used.map((m) => m.name))} ${used.length === 1 ? "is" : "are"} running. Update ${used.length === 1 ? "it" : "them"} in the game? ${it} taken out${others.length ? ` with ${named(others)}` : ""} and loaded again.`;
+  if (!(await ask(question, "Update now"))) return say("Nothing was added. Mods that are running can also be updated once Defilade is closed.");
+  await run(async () => {
+    forget(all);
+    const out = await takeOutEach(all);
+    const said = [];
+    let wrong = out.failed > 0;
+    if (wrong) said.push(out.text);
+    else {
+      say(`Adding ${count(items.flatMap((i) => i.ids).length, "mod")}…`);
+      try {
+        said.push(`Added ${named(await invoke("install_mods", { items }))}.`);
+      } catch (e) {
+        wrong = true;
+        said.push(String(e));
+      }
+    }
+    await refresh();
+    const back = view.mods.filter((m) => !m.enabled && !m.problem && out.done.some((o) => o.id.toLowerCase() === m.id.toLowerCase()));
+    const again = await loadEach(back);
+    said.push(again.text);
+    const text = said.filter(Boolean).join(" ");
+    if (wrong || again.failed) throw text;
+    return text;
+  }, (text) => text);
 }
 
 const agoOf = (seconds) => {

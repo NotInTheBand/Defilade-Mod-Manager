@@ -292,6 +292,13 @@ fn load_within(
     if let Some(problem) = &m.problem {
         return Err(format!("{}: {problem}", m.name));
     }
+    // Before the game switches that one off to make room.
+    if let Some(other) = mods::copy_of(&all, &m.id).filter(|o| o.enabled) {
+        return Err(format!(
+            "Another copy of {} is on, in the folder {}. Take that out first.",
+            m.name, other.entry
+        ));
+    }
     if !m.missing.is_empty() {
         let needs = needed(&m, &all).join(", ");
         let there = m.missing.iter().all(|id| mods::copy_of(&all, id).is_some());
@@ -774,6 +781,21 @@ mod tests {
         assert!(is_there(&g));
         clean(&g);
         assert!(!folder(&g).unwrap().exists() && loaded(&g).is_empty());
+    }
+
+    #[test]
+    fn asks_the_game_nothing_about_a_second_copy() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "maps", "");
+        let off = t.path().join("mods_disabled");
+        add(&off, "maps", "");
+        fs::rename(off.join("maps"), off.join("maps-old")).unwrap();
+        prepare(&g).unwrap();
+        starts(&g);
+        let why = load(&g, &key("maps-old")).unwrap_err();
+        assert!(why.contains("in the folder maps."), "{why}");
+        assert!(!folder(&g).unwrap().join(REQUEST).exists());
     }
 
     #[test]

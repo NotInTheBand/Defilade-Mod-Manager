@@ -271,6 +271,7 @@ func _load(id: String, folder: String) -> String:
 	_se.mods[id] = record
 	_se.mod_order.erase(id)
 	_se.mod_order.append(id)
+	_forget(dir)
 	var there := _nodes()
 	if _se.has_signal("log_added"):
 		_se.log_added.connect(_hear)
@@ -303,6 +304,19 @@ func _load(id: String, folder: String) -> String:
 	_se.mods_changed.emit()
 	_refresh_menu()
 	return "" if good else _why(str(record["error"]))
+
+# Godot keeps scripts and some other files that it loaded once. Without this, an update that comes
+# into the running game would go on with parts of the version before. What still uses the old ones
+# keeps them, under no name.
+func _forget(dir: String) -> void:
+	for file in DirAccess.get_files_at(dir):
+		var path := dir.path_join(file)
+		if ResourceLoader.has_cached(path):
+			var old := ResourceLoader.get_cached_ref(path)
+			if old:
+				old.resource_path = ""
+	for folder in DirAccess.get_directories_at(dir):
+		_forget(dir.path_join(folder))
 
 func _hear(entry) -> void:
 	var text := str(entry)

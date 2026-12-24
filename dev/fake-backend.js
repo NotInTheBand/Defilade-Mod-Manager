@@ -318,6 +318,9 @@ const commands = {
   install_mods: changeBeside(({ items }) => {
     const ids = items.flatMap((i) => i.ids);
     if (ids.includes("DefiladeSE")) { none = false; return ["DefiladeSE"]; }
+    const used = running && mods.find((m) => ids.includes(m.id) && m.enabled);
+    if (used) throw `${used.id}.zip: Close Defilade to update "${used.name}", or take it out of the game first.`;
+    for (const { version, id } of ids.map((id) => ({ id, version: { radio: "1.2.0", sight: "1.0" }[id] }))) if (version && mods.some((m) => m.id === id)) find({ key: mods.find((m) => m.id === id) }).version = version;
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),

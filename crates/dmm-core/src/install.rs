@@ -283,11 +283,14 @@ fn install(
         let name = if m.name.is_empty() { &m.id } else { &m.name };
         refuse_unless(trusted, &m.id, name, &check::folder(dir))?;
         // Also one that is switched off under F9: the game may have loaded it before that.
-        let used = |o: &mods::Mod| same(&o.id, m) && o.active_folder;
-        if running && installed.iter().any(used) {
-            return Err(format!(
-                "Close Defilade to update \"{name}\". The game may be using it."
-            ));
+        let used = |o: &&mods::Mod| same(&o.id, m) && o.active_folder;
+        if let Some(old) = installed.iter().find(used).filter(|_| running) {
+            return Err(match old.enabled {
+                true => format!(
+                    "Close Defilade to update \"{name}\", or take it out of the game first."
+                ),
+                false => format!("Close Defilade to update \"{name}\". The game may be using it."),
+            });
         }
         // Two mods in one folder would both break. It needs a free place to be turned on, too.
         let taken = root.join(&m.id).exists() || off.join(&m.id).exists();
