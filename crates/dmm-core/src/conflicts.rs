@@ -309,6 +309,12 @@ fn packs(files: &[(String, String)], manifest: &Value) -> Vec<String> {
     out
 }
 
+/// Whether a mod puts files of its own among the game's.
+pub(crate) fn has_packs(dir: &Path) -> bool {
+    let manifest = mods::read_json(&dir.join("mod.json")).unwrap_or_default();
+    !packs(&settings::scripts(dir), &manifest).is_empty()
+}
+
 fn compare(a: &Read, b: &Read, all: &[Read]) -> Vec<Clash> {
     #[derive(Default)]
     struct Found<'r> {

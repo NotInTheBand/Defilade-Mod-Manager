@@ -8,7 +8,7 @@ export DISPLAY=:$(cat "$number")
 rm "$number"
 openbox >/dev/null 2>&1 &
 code=0
-timeout 150 node "$(dirname "$0")/play.mjs" || code=$?
+timeout ${WAY_TIME:-150} node "$(dirname "$0")/play.mjs" || code=$?
 [ $code != 124 ] || echo "FAILED  took too long"
 kill $screen
 wait $screen

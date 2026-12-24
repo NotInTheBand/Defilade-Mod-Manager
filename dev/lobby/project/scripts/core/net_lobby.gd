@@ -7,6 +7,8 @@ static var i
 var lobby := 0
 var link: Node
 var owner_id := 0
+# On whose PC the match runs, from START on. The game may choose somebody else than the owner.
+var host_id := 0
 var members := {}
 var state := "open"
 var lines := []
@@ -35,7 +37,9 @@ func put_in(id: int, called: String, data: Dictionary) -> bool:
 func take_out(id: int) -> void:
 	DirAccess.remove_absolute(link.folder.path_join("%d.json" % id))
 
-func phase(now: String) -> void:
+func phase(now: String, host := 0) -> void:
+	if now != "open":
+		link.set_member_data(lobby, "host_id", str(host if host != 0 else owner_id))
 	link.set_member_data(lobby, "state", now)
 	_look()
 
@@ -59,3 +63,4 @@ func _look() -> void:
 	members = there
 	var now: String = link.member_data(lobby, owner_id, "state")
 	state = now if now != "" else "open"
+	host_id = int(link.member_data(lobby, owner_id, "host_id"))
