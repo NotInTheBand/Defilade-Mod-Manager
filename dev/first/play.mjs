@@ -336,6 +336,35 @@ const ways = {
     check("and in the match why one is off", await all.screen.shows("Heavy Rain stays off", 5), await all.screen.seen());
   }],
 
+  "Another preset in the lobby": [{
+    host: (pc) => { mod(pc.mods, "roads", { page: 79 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => {
+      mod(pc.mods, "rain", { page: 77 });
+      mod(pc.mods, "snow", { page: 78 });
+      mod(pc.off, "roads", { page: 79 });
+      const preset = (name, ...on) => ({ name, mods: ["rain", "roads", "snow"].map((id) => ({ id, name: NAMES[id], on: on.includes(id) })) });
+      fs.writeFileSync(join(pc.place, "config/presets.json"), JSON.stringify({ current: 0, list: [preset("Everyday", "rain", "snow"), preset("With Ana", "roads", "snow")] }));
+    },
+  }, async (all) => {
+    const choose = async (name) => {
+      await all.manager.run(`document.getElementById("preset").click()`);
+      return all.manager.press(name);
+    };
+    const title = (text) => until(async () => (await all.manager.text()).includes(text), 10);
+    await enter(all);
+    check("the other preset can be chosen", await choose("With Ana"));
+    check("and shows what can be done now", await title("Use With Ana in the running game"), await all.manager.text());
+    check("loads", await all.manager.press("Load 1 mod"));
+    check("takes out", await all.manager.press("Take out 1 mod"));
+    check("it is the preset in use then", await title("With Ana is the preset in use now"), await all.manager.text());
+    await all.manager.press("Close");
+    check("nothing is left to save", !(await all.manager.buttons()).includes("Save"));
+    check("the game asks about the new ones", await all.screen.press("AGREE"), await all.screen.seen());
+    await match(all, ["Roads", "Snow"]);
+    const { list } = JSON.parse(fs.readFileSync(join(all.me.place, "config/presets.json")));
+    check("the first preset is as it was", list[0].name === "Everyday" && list[0].mods.filter((m) => m.on).map((m) => m.id).join() === "rain,snow", JSON.stringify(list));
+  }],
+
   "The match starts too early": [{
     host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
     me: (pc) => mod(pc.mods, "snow", { page: 78 }),

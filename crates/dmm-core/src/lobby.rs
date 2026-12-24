@@ -185,17 +185,25 @@ pub fn refresh(game: &Game) -> Result<()> {
     write_list(&dir, now)
 }
 
+/// What `add` needs to know about a mod, from before the game loads it: some write scripts of their
+/// own as they start, and with those it would count as another version than at the other players.
+pub fn look(game: &Game, key: &Key) -> Option<(String, Value)> {
+    folder(game).filter(|d| is_ours(d))?;
+    let m = mods::list(game).into_iter().find(|m| Key::of(m) == *key)?;
+    let record = online::look(&mods::path_of(game, &m));
+    entry(game, &m, &record, None)
+}
+
 /// Adds a mod that was loaded into the running game. Everybody has to agree again then. Does
 /// nothing if the game was started without the helper.
-pub fn add(game: &Game, m: &Mod) -> Result<()> {
-    let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
+pub fn add(game: &Game, seen: Option<(String, Value)>) -> Result<()> {
+    let (Some(dir), Some((id, about))) = (folder(game).filter(|d| is_ours(d)), seen) else {
         return Ok(());
     };
     let list = read_json(&dir.join(LIST))?;
     let mut known = list["mods"].as_object().cloned().unwrap_or_default();
-    let old = known.shift_remove(&m.id);
-    let record = online::look(&mods::path_of(game, m));
-    known.extend(entry(game, m, &record, old.as_ref()));
+    known.shift_remove(&id);
+    known.insert(id, about);
     name_clashes(game, &mut known, &find_clashes(game));
     write_list(&dir, known)
 }
@@ -339,7 +347,9 @@ fn was(dir: &Path) -> String {
                 && found.len() < MOST_SCRIPTS
             {
                 let about = e.metadata().map(|m| (m.len(), m.modified().ok()));
-                found.push(format!("{path:?} {about:?}"));
+                // Not the whole path, because loading a mod moves its folder.
+                let inside = path.strip_prefix(dir).unwrap_or(&path);
+                found.push(format!("{inside:?} {about:?}"));
             }
         }
     }
@@ -496,16 +506,23 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());
         asking(&g.mod_roots[0], "late", "");
-        let m = mods::list(&g).remove(0);
+        let key = || Key::of(&mods::list(&g)[0]);
         // A game without the helper.
-        add(&g, &m).unwrap();
+        assert!(look(&g, &key()).is_none());
+        add(&g, None).unwrap();
         assert!(!folder(&g).unwrap().exists());
         mods::set_enabled(&g, 0, "late", true, false).unwrap();
         prepare(&g).unwrap();
         assert_eq!(listed(&g), json!({}));
+        let seen = look(&g, &key());
         mods::set_enabled(&g, 0, "late", false, true).unwrap();
-        add(&g, &m).unwrap();
+        // As it starts it writes a script of its own, which is no other version.
+        let made = g.mod_roots[0].join("late/made.gd");
+        fs::write(made, "extends Node\n# 4711\n").unwrap();
+        add(&g, seen.clone()).unwrap();
         assert_eq!(listed(&g)["late"]["name"], "late");
+        refresh(&g).unwrap();
+        assert_eq!(listed(&g)["late"]["print"], seen.unwrap().1["print"]);
     }
 
     /// Such as one from the manager in the game's folder and an older one by hand in the user's.
