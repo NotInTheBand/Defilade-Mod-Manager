@@ -385,6 +385,31 @@ const ways = {
     await match(all, ["Rain", "Snow"], ["Roads"]);
   }],
 
+  "Restarts into the lobby": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => { mod(pc.mods, "roads", { page: 79 }); mod(pc.mods, "snow", { page: 78 }); },
+  }, async (all) => {
+    const { manager, screen, me } = all;
+    const bar = () => manager.run(`const bar = document.getElementById("lobby-back"); return bar.checkVisibility() ? bar.innerText : ""`);
+    await enter(all);
+    check("the way to the missing mod", await screen.press("GET MISSING MODS"));
+    await until(async () => (await manager.text()).includes("Heavy Rain"));
+    await manager.drop([all.download("rain", 77)]);
+    check("a restart is offered", await manager.press("Restart into the lobby", 15), await manager.text());
+    const back = async () => (await manager.text("#message")).includes("You're back in the lobby.");
+    check("the bar says what happens", await until(async () => (await bar()).includes("Going back to the lobby"), 30), await bar());
+    check("the manager says when it is done", await until(back, 40), await manager.text());
+    check("the question comes again", await screen.shows("May these mods be on in this match?"));
+    check("one press is enough then", (await follow(all)) === 1);
+    await match(all, ["Rain", "Snow"], ["Roads"]);
+    all.tell("end");
+    await screen.shows("LOBBY of Ana");
+    screen.order("quit", 1);
+    check("the way back to the own mods", await manager.press("Back to Default", 30), await bar());
+    check("which are on again", await until(() => ["roads", "snow"].every((id) => fs.existsSync(join(me.mods, id))) && !fs.existsSync(join(me.mods, "rain")), 10), fs.readdirSync(me.mods).join());
+    check("nothing is left to do", await until(async () => !(await bar()), 10), await bar());
+  }],
+
   "The manager's window is busy": [{
     host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
     me: (pc) => mod(pc.mods, "snow", { page: 78 }),
