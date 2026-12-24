@@ -34,6 +34,7 @@ const begins = {
   "the way back follows a preset with another name": "lobbylacks",
   "two copies of a mod are one line": "twice",
   "a list doesn't turn on a mod with warnings unasked": "risky",
+  "an update asks about the mods that have to come back with it": "lobbyrisky",
 };
 
 const tries = {
@@ -513,6 +514,24 @@ const tries = {
     await t.page.evaluate(() => { endBattle(); dispatchEvent(new Event("focus")); });
     await t.has("#message", "Added Quiet Radio Chatter. Loaded Quiet Radio Chatter");
     t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "radio").version), "1.2.0");
+  },
+  "an update asks about the mods that have to come back with it": async (t) => {
+    await t.page.evaluate(async () => { mods.find((m) => m.id === "drone").needs = ["radio"]; await refresh(); });
+    const version = () => t.page.evaluate(() => view.mods.find((m) => m.id === "radio").version);
+    await t.drop("radio@1.2.0");
+    await t.has("#confirm-text", "Reload Drone Controls Plus?");
+    await t.click("#confirm button[value=no]");
+    await t.has("#message", "Nothing was added, because Drone Controls Plus would have to be loaded again");
+    t.is((await t.calls("take_out")).length, 0);
+    t.is(await version(), "1.1.0");
+    await t.drop("radio@1.2.0");
+    await t.click("#confirm-yes");
+    await t.has("#confirm-text", "Replace it with the new file?");
+    await t.click("#confirm-yes");
+    await t.has("#message", "Added Quiet Radio Chatter. Loaded");
+    t.is(await version(), "1.2.0");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "drone").enabled), true);
+    t.is((await t.calls("trust_mod")).map((c) => c.accepted.drone.length > 0).join(), "true");
   },
   "a mod whose files the game reads until it closes waits for that": async (t) => {
     await t.set("otherFiles", ["sight"]);
