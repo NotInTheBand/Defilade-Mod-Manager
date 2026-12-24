@@ -957,3 +957,12 @@ func test_a_slip_makes_no_yes() -> void:
 			if line.says == "yes" and line.two_ways == "" and not s in ["yah", "i want agree"]:    # what people do write for yes
 				check(false, "'%s' for '%s' is a yes" % [s, t])
 	count += 1
+
+
+func test_other_keyboards() -> void:
+	for t in ["nyet", "nahi", "không", "không đồng ý", "ไม่", "bu yao", "gak mau", "ne nado", "net spasibo", "nu vreau", "нельзя", "iie"]:
+		same(chat.read(t).says, "no", t)
+	for t in ["net", "davai", "hao de", "keyi", "đồng ý", "ได้", "boleh", "nai", "la", "natuurlijk", "sige", "мне пофиг", "я за", "hai"]:
+		same(chat.read(t).says, "perhaps", t)
+	for t in ["soglasen", "haan"]:
+		same(chat.read(t).says, "yes", t)
