@@ -8,8 +8,11 @@ class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary
 	var id := 0
 	func lobby() -> int: return 77 if steam.people.has(id) else 0
+	func number() -> int: return lobby()
 	func me() -> int: return id
 	func owner() -> int: return 5
+	func host() -> int: return owner()
+	func next_host() -> int: return steam.get("next", owner())
 	func phase() -> String: return "open"
 	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": steam.people[p]})
 	func mark_of(who: int, key: String) -> String: return steam.data.get(who, {}).get(key, "")
@@ -78,6 +81,7 @@ func on(id: int, mods: Array = pcs[id]._mods) -> Array:
 	var main = Main.new()
 	for m in mods:
 		main._mods[m.id] = m
+		main._asked[m.id] = m
 	var out: Array = main._judge_shown(pcs[id], pcs[id].others()).get("on", {}).keys()
 	main.free()
 	out.sort()
@@ -130,6 +134,9 @@ func order() -> void:
 	ok("clashing mods in another order: the owner and that player hear of it, nobody else", pcs[5].other_order() == [{"who": 3, "mods": ["a", "b"]}]
 		and pcs[3].other_order() == [{"who": 5, "mods": ["b", "a"]}] and pcs[8].other_order() == [])
 	ok("  and can agree all the same", agree())
+	steam.next = 3
+	run(1)
+	ok("if the match runs on another player's PC, that one counts", pcs[3].other_order().map(func(o): return o.who) == [5, 8] and pcs[8].other_order().map(func(o): return o.who) == [3])
 	start({5: [clash.call("a", ["b"], "host"), b], 3: [b, clash.call("a", ["b"], "host")]})
 	ok("not if one of them only runs at the host", pcs[5].other_order() == [] and pcs[3].other_order() == [])
 

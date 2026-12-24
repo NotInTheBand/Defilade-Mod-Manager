@@ -6,6 +6,7 @@ class Api:
 	var dir: String
 	var in_match := false
 	var tree: SceneTree
+	var mods := {}                   # as DefiladeSE keeps them
 	func get_se(): return self
 	func resolve_path(name_of_file: String) -> String: return dir.path_join(name_of_file)
 	func is_in_match() -> bool: return in_match
@@ -20,15 +21,22 @@ class Consent:
 	func rows() -> Array: return here.map(func(m): return {"id": m.id, "versions": [{"version": m.version, "who": [1]}]})
 	var lacking := []
 	var people := []
+	var told := 0
 	func missing() -> Array: return lacking
+	func my_mods() -> Array: return here
 	func others() -> Array: return people
+	func away() -> Array: return []
+	func going_to_restart() -> void: told = Time.get_ticks_msec()
 
 class Asking extends Node:
 	signal changed
 	signal get_missing(list)
 	var consent := Consent.new()
 	var is_aside := false
+	var menu_open := false           # DefiladeSE's
 	func aside(on: bool) -> void: is_aside = on
+	func is_covered() -> bool: return menu_open
+	func menu_key() -> int: return KEY_F9
 
 const HOST := [
 	{"id": "drone_controls_plus", "name": "Drone *Controls*", "version": "2.0.3", "page": 41.0},
@@ -43,13 +51,14 @@ const HOST := [
 var failed := 0
 var args := OS.get_cmdline_user_args()
 var api := Api.new()
+var asking: Asking
 
 func _ready() -> void:
 	api.dir = args[0]
 	var Lobby = load("res://scripts/core/net_lobby.gd")
 	Lobby.i = Lobby.new()
 	add_child(Lobby.i)
-	var asking := Asking.new()
+	asking = Asking.new()
 	add_child(asking)
 	_put("leave.json", {"number": 4})
 	var script := GDScript.new()
@@ -65,7 +74,7 @@ func _ready() -> void:
 	Lobby.i.members = {76561198000000001: {}, 76561198000000002: {}}
 	Lobby.i.seats.a2 = 76561198000000002
 	await _wait()
-	_check("the lobby is told with every digit", _got("here.json") == {"lobby": "109775241234567890", "owner": "76561198000000001", "match": false, "people": 2.0, "own": false, "with": "76561198000000001", "seat": "a2", "other_files": []})
+	_check("the lobby is told with every digit", _got("here.json") == {"lobby": "109775241234567890", "owner": "76561198000000001", "match": false, "people": 2.0, "own": false, "with": "76561198000000001", "seat": "a2", "other_files": [], "away": ""})
 	Lobby.i.owner_id = 76561198000000002
 	await _wait()
 	_check("whoever leads the lobby comes back through somebody else", _got("here.json").own and _got("here.json").with == "76561198000000001")
@@ -104,11 +113,13 @@ func _ready() -> void:
 	await _wait()
 	_check("once the manager has it open, the player is sent there", "Switch to Defilade Mod Management" in window._say.text)
 	await _picture("opened")
-	asking.consent.people[1].mods = HOST
-	asking.consent.lacking = [HOST[2]]
+	var last := {"id": "last", "name": "Last one", "version": "1", "page": 8}
+	asking.consent.people[1].mods = HOST + [more, last]
+	asking.consent.lacking = [HOST[2], more, last]
 	asking.changed.emit()
 	var next: Dictionary = _got("wanted.json")
-	_check("which gets the next list by itself", next.number > wanted.number and not "Late one" in next.text and not "changed since" in window._say.text)
+	_check("which gets the next list by itself", next.number > wanted.number and "Last one" in next.text and not "changed since" in window._say.text)
+	window._wanted = window._wanted.filter(func(m): return m[0] != "last")
 	asking.consent.people[1].mods = HOST + [more]
 	asking.consent.lacking = [HOST[2], more]
 	asking.changed.emit()
@@ -118,6 +129,24 @@ func _ready() -> void:
 	await _picture("others")
 	await _wait()
 	_check("the manager hears of other files", _got("here.json").other_files == ["late"])
+	# A lobby with very many mods: versions are left out, and some mods aren't named at all.
+	asking.consent.people[1].more = 12
+	asking.consent.lacking = [HOST[2], {"id": "late", "name": "late", "version": "", "page": 0}]
+	asking.changed.emit()
+	await _wait()
+	_check("without a version, a mod that differs still counts", _got("here.json").other_files == ["late"] and "yours has other files" in _states(window))
+	window._copy.pressed.emit()
+	_check("the list says how many aren't on it", "\nAnd 12 more that the lobby had no room to name\nTo use it" in DisplayServer.clipboard_get())
+	asking.consent.people[1].erase("more")
+	asking.consent.lacking = [HOST[2], more]
+	asking.consent.here = [HOST[0]]
+	api.mods = {"plain": {"status": "disabled"}, "late": {"status": "error"}}
+	asking.changed.emit()
+	_check("a mod that is here but doesn't run needs F9, no download", _states(window) == ["turned off here", "couldn't start here", "loaded"] and "Press F9" in window._say.text and not window._copy.visible)
+	await _picture("resting")
+	api.mods.erase("late")
+	asking.changed.emit()
+	_check("with one to download as well, the list is still the way", _states(window) == ["turned off here", "", "loaded"] and not "Press F9" in window._say.text)
 	asking.consent.here = [HOST[0], HOST[2]]
 	asking.consent.lacking = []
 	asking.changed.emit()
@@ -132,6 +161,27 @@ func _ready() -> void:
 	page.grab_focus()
 	await _click(Vector2(20, 20))
 	_check("a click beside it doesn't press the lobby's page", pressed[0] == 0)
+	asking.menu_open = true
+	_press(KEY_ESCAPE)
+	_check("keys belong to DefiladeSE's menu while that is open", window.is_open() and _leaked)
+	asking.menu_open = false
+	_leaked = false
+	page.grab_focus()
+	for down in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = JOY_BUTTON_A
+		event.pressed = down
+		get_viewport().push_input(event)
+	_check("a controller doesn't press the lobby's page", pressed[0] == 0 and window.is_open())
+	var away := InputEventKey.new()
+	away.keycode = KEY_TAB
+	away.alt_pressed = true
+	away.pressed = true
+	get_viewport().push_input(away)
+	_check("Alt and Tab chooses no button", not window._by_key)
+	for at in [Vector2(20, 20), window._copy.get_global_rect().position - Vector2(0, 8)]:
+		await _click(at, MOUSE_BUTTON_WHEEL_DOWN)
+	_check("the mouse wheel doesn't move the lobby's page", _rolled == 0)
 	_check("Escape closes only this window", _press(KEY_ESCAPE) and not window.is_open() and not _leaked)
 	await _click(Vector2(20, 20))
 	_check("nor does a second click or Escape", _press(KEY_ESCAPE) and not _leaked and pressed[0] == 0)
@@ -152,6 +202,28 @@ func _ready() -> void:
 	asking.get_missing.emit(many)
 	await _picture("many")
 	_check("a long list fits", window._copy.get_global_rect().end.y < get_viewport().get_visible_rect().size.y)
+
+	# Somebody else than the owner has one that is missing here.
+	var guests := {"id": "guests", "name": "A guest's", "version": "3", "page": 0}
+	asking.consent.lacking = [guests]
+	asking.get_missing.emit([guests])
+	window._copy.pressed.emit()
+	var text := DisplayServer.clipboard_get()
+	_check("the owner's list comes with what only a guest has", "drone_controls_plus" in text and "A guest's | 3 | guests" in text)
+	Lobby.i.owner_id = 5
+	asking.consent.here = [HOST[0], {"id": "guests", "name": "Mine", "version": "2", "page": 0}]
+	window._copy.pressed.emit()
+	text = DisplayServer.clipboard_get()
+	_check("without an owner's list it has the mods from here", "2 mods" in text and "drone_controls_plus" in text and "A guest's | 3 | guests" in text)
+	asking.consent.here = [guests, HOST[0]]
+	asking.consent.lacking = [{"id": "last", "name": "Last", "version": "1", "page": 0}]
+	asking.changed.emit()
+	_check("something else that is missing needs a new copy", "have changed" in window._say.text)
+	window._copy.pressed.emit()
+	asking.consent.here.append({"id": "extra", "name": "Extra", "version": "1", "page": 0})
+	asking.changed.emit()
+	_check("a mod that was loaded here doesn't", not "have changed" in window._say.text)
+	Lobby.i.owner_id = 76561198000000001
 
 	Lobby.i.state = "starting"
 	await _wait()
@@ -232,6 +304,11 @@ var _leaked := false
 func _unhandled_key_input(_event: InputEvent) -> void:
 	_leaked = true
 
+var _rolled := 0
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		_rolled += 1
+
 func _states(window) -> Array:
 	return window._rows.get_children().map(func(r): return r.get_child(1).text if r.get_child_count() > 1 else "")
 
@@ -243,10 +320,10 @@ func _press(key: Key) -> bool:
 		get_viewport().push_input(event)
 	return true
 
-func _click(at: Vector2) -> void:
+func _click(at: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
 	for down in [true, false]:
 		var event := InputEventMouseButton.new()
-		event.button_index = MOUSE_BUTTON_LEFT
+		event.button_index = button
 		event.position = at
 		event.global_position = at
 		event.pressed = down
@@ -256,6 +333,8 @@ func _click(at: Vector2) -> void:
 func _exit_tree() -> void:
 	if _got("left.json") == {"number": 6.0, "problem": ""}:
 		print("ok      the game closes when the manager asks")
+		var since: int = Time.get_ticks_msec() - asking.consent.told
+		print("%s  the others have a moment to hear that this player comes back" % ("ok    " if asking.consent.told > 0 and since >= 600 else "FAILED"))
 
 func _button(from: Node, text: String) -> Button:
 	for b in from.find_children("*", "Button", true, false):

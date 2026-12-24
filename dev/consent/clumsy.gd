@@ -9,6 +9,8 @@ class Menu extends CanvasLayer:
 	var _is_open := false
 
 var escapes := 0
+var mouse_below := 0
+var other_below := 0
 
 func run() -> void:
 	LOBBY.i = lobby
@@ -19,12 +21,13 @@ func run() -> void:
 	var part := OS.get_environment("PART")      # 1 or 2, to run both halves at once
 	for one in [twice, busy, other_menus, again_and_again, no_mouse] if part != "2" else []:
 		await one.call()
-	for one in [back_to_the_window, odd_games, sizes, lacking, unreadable] if part != "1" else []:
+	for one in [back_to_the_window, odd_games, sizes, lacking, other_lobby, unreadable] if part != "1" else []:
 		await one.call()
 
 func enter(number: int) -> void:
 	lobby.lobby = 0
 	await wait(0.6)
+	lobby.link.data.clear()          # Steam keeps them for one lobby only.
 	lobby.lobby = number
 	theirs.look()
 	await until(func(): return page.is_open(), 4.0)
@@ -109,6 +112,10 @@ func busy() -> void:
 	await click(page._yes)
 	await wait(0.4)
 	ok("a long name doesn't stretch the small button over the page", page._chip.size.x < 340)
+	lobby.owner_id = ME
+	await wait(0.4)
+	ok("nor for the host, who also hears what START does", "START" in page._chip.text and page._chip.size.x < 350)
+	lobby.owner_id = ANA
 	lobby.members[ANA].name = "Ana"
 	var list := OptionButton.new()
 	for n in 5:
@@ -165,6 +172,9 @@ func again_and_again() -> void:
 			opened += 1
 			await until(func(): return not page._yes.disabled, 2.5)
 			await click(page._yes)
+			if page.is_open():       # on a slow PC the click can come too early
+				await until(func(): return not page._yes.disabled, 2.5)
+				await click(page._yes)
 	ok("mods that change all the time don't open it each time: %d of 5" % opened, opened == 3 or opened == 2)
 	ok("but the small button says that an answer is missing", page._chip.visible and "answer" in page._chip.text)
 	page._quiet = 0.0
@@ -176,6 +186,14 @@ func again_and_again() -> void:
 func no_mouse() -> void:
 	lobby.lobby = 0
 	await wait(0.6)
+	lobby.lobby = 44
+	theirs.look()
+	for n in 40:                     # the throttle of a flight stick, all the way back and never quite still
+		stick(JOY_AXIS_LEFT_Y, -1.0 + 0.01 * (n % 2), 3)
+		await wait(0.1)
+	ok("a throttle that trembles doesn't keep it away", page.is_open())
+	lobby.lobby = 0
+	await wait(0.6)
 	lobby.lobby = 43
 	theirs.look()
 	for n in 25:                     # through the game's rows, for longer than it takes to open
@@ -184,6 +202,42 @@ func no_mouse() -> void:
 	ok("it doesn't open while somebody goes through the lobby with keys", not page.is_open())
 	ok("but right after", await until(func(): return page.is_open(), 2.0))
 	await enter(42)
+	mouse_below = 0
+	for at in [Vector2(20, 20), Vector2(800, 450), page._scroll.get_global_rect().get_center()]:
+		for which in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_XBUTTON1]:
+			for down in [true, false]:
+				var e := InputEventMouseButton.new()
+				e.button_index = which
+				e.position = at
+				e.global_position = at
+				e.pressed = down
+				Input.parse_input_event(e)
+				Input.flush_buffered_events()
+	ok("no wheel and no other mouse button reaches the game: %d" % mouse_below, mouse_below == 0 and page.is_open())
+	other_below = 0
+	var pan := InputEventPanGesture.new()       # two fingers on a Mac
+	pan.position = Vector2(20, 20)
+	pan.delta = Vector2(0, 3)
+	Input.parse_input_event(pan)
+	var touch := InputEventScreenTouch.new()
+	touch.position = Vector2(20, 20)
+	for down in [true, false]:
+		touch.pressed = down
+		Input.parse_input_event(touch.duplicate())
+	Input.flush_buffered_events()
+	ok("nor do two fingers or a touch: %d" % other_below, other_below == 0 and page.is_open())
+	stick(JOY_AXIS_LEFT_X, 0.0)
+	stick(JOY_AXIS_LEFT_X, 1.0)
+	stick(JOY_AXIS_LEFT_X, 0.0)
+	ok("a stick doesn't lead through the game's page behind it: %d" % other_below, other_below == 0)
+	ok("it goes through the buttons", get_viewport().gui_get_focus_owner() in [page._catch_up, page._later, page._no, page._yes])
+	stick(JOY_AXIS_LEFT_X, 0.6)
+	var at := get_viewport().gui_get_focus_owner()
+	for much in [0.8, 0.9, 1.0]:
+		stick(JOY_AXIS_LEFT_X, much)
+	ok("one button for each push", at == get_viewport().gui_get_focus_owner())
+	stick(JOY_AXIS_LEFT_X, 0.0)
+	ok("and agrees to nothing", asking.consent.mine() == null and page.is_open())
 	keys_below = 0
 	key(KEY_F11)
 	ok("F11 still switches to the whole screen", keys_below > 0 and page.is_open())
@@ -318,7 +372,36 @@ func lacking() -> void:
 	await picture("lacking-agreed")
 	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1), mod("winter", "Winter Uniforms", "3.1", "everyone", 1)])
 	await wait(0.6)
-	ok("until it is there", page._chip.text.ends_with("everyone agreed"))
+	ok("until it is there", "everyone agreed" in page._chip.text and not "missing" in page._chip.text)
+
+func other_lobby() -> void:
+	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
+	theirs.set_mods([])
+	await enter(60)
+	page._decide_later()
+	await wait(0.6)
+	link.data.clear()                # Steam keeps the marks for each lobby
+	lobby.lobby = 61                 # an invitation, without a moment outside of both
+	theirs.look()
+	ok("'Decide later' doesn't hold in another lobby", await until(func(): return page.is_open() and not page._yes.disabled, 4.0))
+	await click(page._yes)
+	await wait(0.6)
+	link.data.clear()                # Steam keeps the marks for each lobby
+	lobby.lobby = 62
+	theirs.look()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok("nor does a yes", asking.consent.mine() == null)
+	ok("it asks there", await until(func(): return page.is_open(), 4.0))
+	asking.set_mods(range(40).map(func(n): return mod("mod_%d" % n, "Mod %d" % n, "1", "host", 1)))
+	await wait(2.0)
+	stick(JOY_AXIS_LEFT_Y, 0.0)
+	stick(JOY_AXIS_LEFT_Y, 1.0)
+	await wait(0.5)
+	stick(JOY_AXIS_LEFT_Y, 0.0)
+	var down: int = page._scroll.scroll_vertical
+	await wait(0.2)
+	ok("the stick goes through a long list and stops: %d" % down, down > 50 and page._scroll.scroll_vertical == down)
 
 func unreadable() -> void:
 	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
@@ -341,6 +424,14 @@ func unreadable() -> void:
 	await wait(1.0)
 	ok("and who has to update", "older version" in names_shown() and "until they update" in names_shown())
 	await picture("other-version")
+
+func stick(axis: JoyAxis, value: float, device := 0) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.device = device
+	e.axis = axis
+	e.axis_value = value
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
 
 func press(code: Key, down: bool, echo := false, alt := false) -> void:
 	var e := InputEventKey.new()
@@ -370,5 +461,9 @@ func button(place: Vector2, down: bool) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	super(event)
+	if event is InputEventMouseButton:
+		mouse_below += 1
+	if event is InputEventPanGesture or event is InputEventScreenTouch or event is InputEventJoypadMotion:
+		other_below += 1
 	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed:
 		escapes += 1

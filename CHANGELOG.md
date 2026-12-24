@@ -16,10 +16,13 @@ Only versions that players could download are listed, newest first. The manager 
 - Checking mods for updates no longer fails for all of them when Nexus Mods can't answer for one.
 - Get told when something was set to start by itself with your computer while you played.
 - See which of your mods use something that an update of Defilade removed or changed.
-- Load a mod that is off while Defilade is running, without a restart. At the main menu, or in a lobby before the match starts, open the mod in the manager and press **Load now**. Most mods then count from your next battle.
+- Load a mod that is off while Defilade is running, without a restart. At the main menu, or in a lobby before the match starts, turn it on in the list or press **Load now** in its details, and the mods it needs come with it. In a battle, the manager offers to load it as soon as the battle is over. Most mods then count from your next battle.
 - Take a mod out while Defilade is running, at the main menu or in a lobby before the match starts. The manager tells you if it finds something the mod left behind.
-- Add mods you just downloaded while Defilade is running, and load them right away.
+- See which mods are on but couldn't start in the running game, with the reason, and try them again without a restart.
+- Add mods you just downloaded while Defilade is running, and load them right away. A mod that is running can be updated without a restart, too, at the main menu or in a lobby before the match starts. In a battle, the new version waits until it is over. A mod that replaces files of the game is updated once Defilade is closed.
+- If Steam doesn't start Defilade, press **Play** again after a few seconds. Before, that could take five minutes.
 - Paste a list of mods while Defilade is running. It is kept as a preset, and you see which mods to get, which you can load right away and which need a restart.
+- Choose another preset while Defilade is running, and load or take out what differs without a restart.
 - Developer mode: look up the functions, variables, signals and constants mods can use in the game.
 - Developer mode can find mistakes that Defilade itself never reports. Turn on "Find hidden mistakes" in the log's options, play with your mod, and the log names the file and line.
 - Developer mode can write notes for an AI assistant into your mod's folder, with what works in DefiladeSE and what to avoid.
@@ -60,10 +63,20 @@ Only versions that players could download are listed, newest first. The manager 
 - Put back a mod you removed, or go back to the version you had before an update. Look for **Put back a mod** in Options.
 - Save a preset with its own mod settings, so "Hard" and "With friends" can use the same mods with different options. Your other presets keep sharing theirs.
 - Get all mods a preset, a scenario or a lobby still needs from one window. It opens each page in turn, finds the files in your Downloads folder, adds them with one click and ticks the mods off. If you close it, **Get mods** at the bottom brings it back.
-- That window also tells you when a mod on the list can't be downloaded any more, and when you have another version than the list.
+- That window also tells you when a mod on the list can't be downloaded any more, and when you have another version than the list. While Defilade runs, it can put the right version in the place of the other one without a restart.
+- Paste a list you already have as a preset, and the manager offers to switch to it. A newer list from the same friend can replace the earlier one.
+- Get every mod of a pasted list with only the Enter key.
+- Mods you loaded for a list while playing no longer slip into your own preset. After the game, one press takes them out again.
+- When a download has no mod in it, is damaged or is another version than the list has, the manager says so.
+- Copying a whole chat with several mod lists takes the last one, and a list still works without its first line.
 - Adding a file that your browser hasn't finished says so, instead of calling it broken.
 - Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
-- When the disk is full, the manager says so in plain words. If the computer goes off while a game with mods starts, no odd mod called "dmm_..." stays behind in your list.
+- If switching presets or updating DefiladeSE can't finish, for example because another program uses a file, everything goes back to how it was.
+- When the disk is full, or something else holds on to a file, the manager says so in plain words and what to do. If the computer goes off while a game with mods starts, no odd mod called "dmm_..." stays behind in your list.
+- Shutting down your computer while you play with mods now puts Defilade's own file back first, so the next start from Steam is without mods.
+- Uninstalling the manager on Windows puts Defilade's own file back first, and tells you if the game is still open with mods.
+- Opening the manager while it updates itself waits for the new version instead of bringing up the old one.
+- Press **Play** again right after closing Defilade, or if Steam didn't start it. The manager no longer says that the game is already starting.
 - Opening the manager twice brings up the window you already have. If you close it while you play with mods, it comes back as you left it, and you can still add mods to the running game.
 - If your saves can't be copied, for example because the disk is full, you can choose to start Defilade without a copy.
 - If Defilade's folder is gone, for example because its drive isn't connected, the manager says where it was instead of starting from zero.

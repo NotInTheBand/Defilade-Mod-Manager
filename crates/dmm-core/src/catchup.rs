@@ -54,6 +54,8 @@ pub struct Place {
     pub own: bool,
     /// Its match has begun.
     pub begun: bool,
+    /// Somebody who is restarting and means to come back to it, or nothing.
+    pub away: String,
 }
 
 /// Mods can write to these files, so only real numbers of a lobby and a player count.
@@ -85,6 +87,7 @@ pub fn here(game: &Game) -> Option<Place> {
         people: said["people"].as_f64().map_or(0, |n| n as u64),
         own: said["own"] == json!(true),
         begun: said["match"] != json!(false),
+        away: one_line(said["away"].as_str().unwrap_or_default(), 32),
     })
 }
 
@@ -136,6 +139,10 @@ pub struct Back {
     pub preset: String,
     /// The one to go back to in the end. Empty if there is nothing to go back to.
     pub was: String,
+    /// The lobby's preset and `was` of the restart before this one, if there was one.
+    before: Option<(String, String)>,
+    /// What the preset has and wasn't there at the last start.
+    pub lacked: Vec<String>,
     /// Nobody else was in it, so it closed.
     pub alone: bool,
     pub own: bool,
@@ -167,6 +174,8 @@ pub enum Step {
     Missed,
     /// Somebody started the game in another way.
     Elsewhere,
+    /// The same, and from Steam, so without mods.
+    Vanilla,
     Arrived,
     /// Closed again after the player was in the lobby.
     After,
@@ -176,7 +185,13 @@ pub enum Step {
 #[derive(Default)]
 pub struct Seen {
     pub running: bool,
+    /// When that game was started, in seconds, or 0 if that isn't known.
+    pub since: u64,
     pub guarded: bool,
+    /// Steam was asked and hasn't started the game yet.
+    pub waiting: bool,
+    /// The helper is there. Without it, nobody says where the player is.
+    pub helper: bool,
     pub here: Option<Place>,
     /// What the helper said about getting in: the number of the try, and why not.
     pub came: Option<(u64, String)>,
@@ -185,9 +200,13 @@ pub struct Seen {
 impl Seen {
     pub fn of(game: &Game) -> Seen {
         let came = folder(game).and_then(|d| read_json(&d.join(CAME)).ok());
+        let since = session::running_since(game.build);
         Seen {
-            running: session::game_running(game.build),
+            running: since.is_some(),
+            since: since.unwrap_or_default(),
             guarded: session::guarded(game),
+            waiting: session::waiting(game),
+            helper: folder(game).is_some(),
             here: here(game),
             came: came.and_then(|c| {
                 let why = one_line(c["problem"].as_str()?, 200);
@@ -214,6 +233,48 @@ impl Back {
             at: now,
             ..Back::default()
         }
+    }
+
+    /// The player gave a preset another name.
+    pub fn follow(&mut self, from: &str, to: &str) {
+        let before = self.before.iter_mut().flat_map(|(lobby, own)| [lobby, own]);
+        for name in [&mut self.preset, &mut self.was].into_iter().chain(before) {
+            if name == from {
+                *name = to.into();
+            }
+        }
+    }
+
+    /// The second restart in one evening. The player's own preset is still the one from before
+    /// the first.
+    pub fn after(mut self, last: Option<&Back>) -> Back {
+        self.before = last.and_then(|b| match b.was.is_empty() {
+            true => b.before.clone(),
+            false => Some((b.preset.clone(), b.was.clone())),
+        });
+        self
+    }
+
+    /// `name` is the preset that was in use until now. Nothing if it is the lobby's already.
+    pub fn came_from(&mut self, name: Option<String>) {
+        if !self.was.is_empty() {
+            return;
+        }
+        let own = self.before.take().filter(|(lobby, _)| {
+            name.as_ref().is_none_or(|n| {
+                let rest = n.strip_prefix(lobby.as_str());
+                rest.is_some_and(|r| r.is_empty() || r.starts_with(" (unsaved"))
+            })
+        });
+        self.was = own.map(|(_, own)| own).or(name).unwrap_or_default();
+    }
+
+    /// They never switched to this preset, so the mods are still those of the restart before.
+    fn give_up_preset(&mut self) -> bool {
+        let before = self.before.take().filter(|_| self.was.is_empty());
+        before
+            .map(|(lobby, own)| (self.preset, self.was) = (lobby, own))
+            .is_some()
     }
 
     /// Nothing if there is none, or if the file isn't ours any more.
@@ -249,7 +310,12 @@ impl Back {
             self.closed = true;
             // The time also counts if the clock was changed.
             if now.abs_diff(self.at) > LONGEST {
-                return None;
+                self.give_up_preset();
+                if self.was.is_empty() {
+                    return None;
+                }
+                // The lobby is gone by now, but the player's own preset isn't.
+                self.gone();
             }
             return Some(match self {
                 b if b.arrived => Step::After,
@@ -257,22 +323,40 @@ impl Back {
                 _ => Step::Left,
             });
         }
+        // Nobody looked between the end of the game that they left with and the start of this one.
+        self.closed |= seen.running && seen.since > self.at;
         if !self.closed {
             return Some(Step::Closing);
         }
-        match there(self) {
+        let there = there(self);
+        if there == Some(false) {
+            self.give_up_preset();
+        }
+        match there {
             Some(true) => {
                 (self.arrived, self.still) = (true, true);
                 self.at = now;
                 return Some(Step::Arrived);
             }
-            // They have found another one.
-            Some(false) => return None,
+            // They have found another one. Their own preset is still worth a word afterwards.
+            Some(false) if self.was.is_empty() => return None,
+            Some(false) => {
+                self.gone();
+                return Some(Step::Arrived);
+            }
             None if self.arrived => {
                 self.still = false;
                 return Some(Step::Arrived);
             }
             None => {}
+        }
+        if seen.running && !seen.guarded {
+            return Some(Step::Vanilla);
+        }
+        // The player may have switched mods in lobbies off meanwhile.
+        if seen.running && !seen.helper && self.sent > 0 {
+            self.gone();
+            return Some(Step::Arrived);
         }
         if self.sent == 0 {
             return Some(Step::Elsewhere);
@@ -281,6 +365,8 @@ impl Back {
         let said = seen.came.as_ref().is_some_and(|(n, _)| *n == self.sent);
         Some(match seen.running {
             true if said || since > SILENT => Step::Missed,
+            // It was there and has closed again, before anybody got to see it.
+            false if !seen.waiting => Step::Closing,
             false if since > SLOW => Step::Slow,
             _ => Step::Coming,
         })
@@ -290,15 +376,39 @@ impl Back {
     pub fn send(&mut self, game: &Game, now: u64) {
         // A number of its own for each try, also within one second.
         self.sent = now.max(self.sent + 1);
+        // Nobody may have looked between the end of the last game and this start.
+        self.closed = true;
+        // They may have been in it before, with a game that has closed since.
+        (self.arrived, self.still) = (false, false);
         if let Some(dir) = folder(game) {
             let wish = json!({"number": self.sent, "lobby": self.lobby, "seat": self.seat});
             let _ = write_json(&dir.join(BACK), &wish, "");
         }
     }
 
+    /// Whether Steam was asked to go there and the player hasn't got in yet.
+    pub fn sent(&self) -> bool {
+        self.sent > 0 && !self.arrived
+    }
+
+    /// Whether the game that the player left the lobby with is known to be gone.
+    pub fn closed(&self) -> bool {
+        self.closed
+    }
+
     /// There is no lobby any more. The game was started all the same.
     pub fn gone(&mut self) {
         (self.arrived, self.still) = (true, false);
+    }
+
+    /// What is left once the player gives the lobby up. While they play, their own preset can't
+    /// come back yet, so that is offered after the game.
+    pub fn forget(mut self, playing: bool) -> Option<Back> {
+        // Nobody has offered it yet.
+        let unsaid = self.give_up_preset();
+        let later = unsaid || playing && self.open() && !self.was.is_empty();
+        self.gone();
+        later.then_some(self)
     }
 
     /// Whether the lobby may still be there.
@@ -316,9 +426,14 @@ impl Back {
 /// Asks the game to close itself, and returns once everything is as before Play. `keep` gets the
 /// lobby as soon as the game has agreed.
 pub fn leave(game: &Game, keep: impl FnOnce(&Place) -> Result<()>) -> Result<()> {
-    let place = here(game).filter(|p| !p.begun);
-    let place = place.ok_or("Defilade isn't in a lobby that is still open")?;
-    ask(game, ANSWER_TIME)?;
+    let place = here(game).ok_or("Defilade isn't in a lobby any more")?;
+    if place.begun {
+        return Err("The match has begun, so Defilade stays open.".into());
+    }
+    ask(game, ANSWER_TIME).map_err(|e| match session::game_running(game.build) {
+        true => e,
+        false => "Defilade closed by itself.".into(),
+    })?;
     keep(&place)?;
     let begun = Instant::now();
     while session::active(game) {
@@ -449,16 +564,31 @@ mod tests {
             people: 3,
             own: false,
             begun: false,
+            away: String::new(),
         }
     }
 
     fn seen(running: bool, guarded: bool, lobby: Option<u64>) -> Seen {
         Seen {
             running,
+            since: 0,
             guarded,
+            waiting: guarded && !running,
+            helper: true,
             here: lobby.map(place),
             came: None,
         }
+    }
+
+    #[test]
+    fn a_renamed_preset_is_still_the_one_to_go_back_with() {
+        let mut b = Back::new(&place(NUMBER), "Lobby of Ann", None, 1000);
+        b.was = "Everyday".into();
+        b.follow("Lobby of Ann", "Fridays");
+        b.follow("Something else", "Other");
+        assert_eq!((b.preset.as_str(), b.was.as_str()), ("Fridays", "Everyday"));
+        b.follow("Everyday", "Alone");
+        assert_eq!((b.preset.as_str(), b.was.as_str()), ("Fridays", "Alone"));
     }
 
     #[test]
@@ -485,6 +615,11 @@ mod tests {
         let starting = seen(false, true, None);
         assert_eq!(b.look(&starting, 1201), Some(Step::Coming));
         assert_eq!(b.look(&starting, 1250), Some(Step::Slow));
+        let crashed = Seen {
+            waiting: false,
+            ..seen(false, true, None)
+        };
+        assert_eq!(b.look(&crashed, 1250), Some(Step::Closing));
         assert_eq!(b.look(&closed, 1501), Some(Step::Again));
 
         b.send(&g, 1600);
@@ -503,12 +638,103 @@ mod tests {
         // It crashed there, or was closed.
         assert_eq!(b.look(&closed, 9000), Some(Step::After));
         assert!(b.open());
+        // The second time it can go wrong as well.
+        let mut second = b.clone();
+        second.send(&g, 9001);
+        menu.came = None;
+        assert_eq!(second.look(&menu, 9002), Some(Step::Coming));
+        menu.came = Some((9001, "It is full.".into()));
+        assert_eq!(second.look(&menu, 9003), Some(Step::Missed));
         // They left the lobby and then closed the game.
         b.look(&there, 9010);
         b.look(&seen(true, true, None), 9020);
         assert_eq!(b.look(&closed, 9030), Some(Step::After));
         assert!(!b.open());
+        // The next morning.
+        b.was = "Mine".into();
+        b.still = true;
+        assert_eq!(b.look(&closed, 90_000), Some(Step::After));
+        assert!(!b.open());
+        b.was.clear();
         assert_eq!(b.look(&closed, 90_000), None);
+    }
+
+    #[test]
+    fn giving_up_the_lobby_keeps_the_way_to_the_own_preset() {
+        let back = Back {
+            was: "Mine".into(),
+            closed: true,
+            sent: 1010,
+            ..Back::new(&place(NUMBER), "Lobby of Ann", None, 1000)
+        };
+        assert_eq!(back.clone().forget(false), None);
+        let mut b = back.forget(true).unwrap();
+        let menu = seen(true, true, None);
+        assert_eq!(b.look(&menu, 1020), Some(Step::Arrived));
+        assert_eq!(b.look(&seen(false, false, None), 1030), Some(Step::After));
+        assert!(!b.open());
+        assert_eq!(b.forget(false), None);
+    }
+
+    #[test]
+    fn a_new_game_is_not_the_one_that_was_closing() {
+        let mut b = Back::new(&place(NUMBER), "Ann", None, 1000);
+        let mut game = seen(true, true, None);
+        game.since = 400;
+        assert_eq!(b.look(&game, 1001), Some(Step::Closing));
+        game.since = 1005;
+        assert_eq!(b.look(&game, 1010), Some(Step::Elsewhere));
+    }
+
+    #[test]
+    fn the_own_preset_is_the_one_from_before_the_first_restart() {
+        let new = |preset: &str| Back::new(&place(NUMBER), preset, None, 1000);
+        let mut first = new("Ann").after(None);
+        first.came_from(Some("Mine".into()));
+        assert_eq!(first.was, "Mine");
+        for now in [Some("Ann"), Some("Ann (unsaved)"), None] {
+            // Asked twice, because the first time the game didn't close.
+            let second = new("Ann 2").after(Some(&first));
+            let mut second = new("Ann 2").after(Some(&second));
+            second.came_from(now.map(String::from));
+            assert_eq!(second.was, "Mine");
+        }
+        // The host's newer list led to nothing.
+        let second = new("Ann 2").after(Some(&first));
+        let mut left = second.forget(false).unwrap();
+        assert_eq!((left.preset.as_str(), left.was.as_str()), ("Ann", "Mine"));
+        assert_eq!(left.look(&Seen::default(), 1010), Some(Step::After));
+        assert!(!left.open());
+        assert_eq!(left.forget(false), None);
+        // They changed over to another one in between.
+        let mut second = new("Ann 2").after(Some(&first));
+        second.came_from(Some("Night".into()));
+        assert_eq!(second.was, "Night");
+    }
+
+    #[test]
+    fn says_nothing_that_nobody_can_know() {
+        let mut b = Back {
+            was: "Mine".into(),
+            sent: 1010,
+            closed: true,
+            ..Back::new(&place(NUMBER), "", None, 1000)
+        };
+        let blind = Seen {
+            helper: false,
+            ..seen(true, true, None)
+        };
+        // Started from Steam after a crash. The way back stays.
+        let vanilla = Seen {
+            guarded: false,
+            helper: false,
+            ..seen(true, false, None)
+        };
+        assert_eq!(b.look(&vanilla, 1015), Some(Step::Vanilla));
+        assert!(b.open());
+        assert_eq!(b.look(&blind, 1020), Some(Step::Arrived));
+        assert!(!b.open());
+        assert_eq!(b.look(&seen(false, false, None), 1030), Some(Step::After));
     }
 
     #[test]
@@ -522,12 +748,30 @@ mod tests {
         // A friend's invitation led to the same lobby, or to another.
         let there = seen(true, false, Some(NUMBER));
         assert_eq!(new().look(&there, 1010), Some(Step::Arrived));
-        assert_eq!(new().look(&seen(true, true, Some(NUMBER + 1)), 1010), None);
+        let other = seen(true, true, Some(NUMBER + 1));
+        assert_eq!(new().look(&other, 1010), None);
+        let mut b = new();
+        b.was = "Mine".into();
+        assert_eq!(b.look(&other, 1010), Some(Step::Arrived));
+        assert_eq!(b.look(&other, 1015), Some(Step::Arrived));
+        assert_eq!(b.look(&seen(false, false, None), 1020), Some(Step::After));
+        assert!(!b.open());
         // Without the helper, nobody says anything.
         let mut b = new();
         b.sent = 1100;
         assert_eq!(b.look(&menu, 1101), Some(Step::Coming));
         assert_eq!(b.look(&menu, 1100 + SILENT + 1), Some(Step::Missed));
+    }
+
+    #[test]
+    fn a_restart_in_one_go_is_no_game_that_still_closes() {
+        let t = tempfile::tempdir().unwrap();
+        let mut b = Back::new(&place(NUMBER), "", None, 1000);
+        b.send(&game(t.path()), 1010);
+        let running = seen(true, true, None);
+        assert_eq!(b.look(&running, 1015), Some(Step::Coming));
+        let there = seen(true, true, Some(NUMBER));
+        assert_eq!(b.look(&there, 1020), Some(Step::Arrived));
     }
 
     #[test]

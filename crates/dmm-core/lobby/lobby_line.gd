@@ -9,7 +9,8 @@ const LOBBY := "res://scripts/core/net_lobby.gd"
 const DOOR := "res://scripts/core/lobby_door.gd"
 const QUICK := "res://scripts/core/quick_match.gd"
 const DEFEND := "res://scripts/modes/front_defend.gd"
-const NEEDS := ["link", "lobby", "owner_id", "members", "state", "lines"]
+const HOSTING := "res://scripts/core/lobby_host.gd"
+const NEEDS := ["link", "lobby", "owner_id", "host_id", "members", "state", "lines"]
 const LINK_NEEDS := ["my_id"]
 const LINK_CALLS := ["member_data", "set_member_data", "lobby_data"]
 const SIGN := "[Mods] "              # what the companion's lines in chat begin with
@@ -25,6 +26,7 @@ var _link: Node
 var _door: Script
 var _quick: Script
 var _defend: Script
+var _hosting: Script
 var _hiding := false
 var _written := {}                   # key -> [lobby, text, when]
 
@@ -46,6 +48,10 @@ func find() -> bool:
 	_defend = load(DEFEND) if lb.has_method("front_game") and ResourceLoader.exists(DEFEND) else null
 	if _defend != null and not _defend.get_script_method_list().any(func(m): return m.name == "of_lobby" and m.args.size() == 1):
 		_defend = null
+	# Only for telling people beforehand, so nothing stops without it.
+	_hosting = load(HOSTING) if ResourceLoader.exists(HOSTING) else null
+	if _hosting != null and not ["chosen", "offered"].all(func(f): return _hosting.get_script_method_list().any(func(m): return m.name == f)):
+		_hosting = null
 	for name in NEEDS:
 		if not name in lb:
 			problem = "net_lobby.gd: " + name
@@ -73,7 +79,7 @@ func let_go() -> void:
 	if is_instance_valid(_link) and _link.lobby_message.is_connected(_on_message):
 		_link.lobby_message.disconnect(_on_message)
 	if is_instance_valid(_lb) and int(_lb.lobby) != 0:
-		for key in ["dmm", "dmm_mods", "dmm_said", "dmm_round", "dmm_chat"]:
+		for key in ["dmm", "dmm_mods", "dmm_said", "dmm_chat", "dmm_back", "dmm_use", "dmm_host"]:
 			set_mark(key, "")
 	_lb = null
 	_link = null
@@ -88,12 +94,40 @@ func lobby() -> int:
 	return int(_lb.lobby)
 
 
+## The same as far as the game itself goes. When Steam loses its connection, the list of players can be
+## empty for a moment although nobody has left.
+func number() -> int:
+	return int(_lb.lobby) if is_instance_valid(_lb) else 0
+
+
 func me() -> int:
 	return int(_link.my_id) if is_instance_valid(_link) else 0
 
 
 func owner() -> int:
 	return int(_lb.owner_id) if is_instance_valid(_lb) else 0
+
+
+## On whose PC the match runs, or ran last. The owner opened the lobby and presses START, but the
+## game may run the match on another player's PC: the one the owner chose with "Runs on", or by
+## itself a clearly faster one.
+func host() -> int:
+	if not is_instance_valid(_lb):
+		return 0
+	return int(_lb.host_id) if int(_lb.host_id) != 0 else owner()
+
+
+## The same for the next match, as the lobby is set now.
+func next_host() -> int:
+	if _hosting == null or lobby() == 0:
+		return owner()
+	var said = _hosting.chosen(_lb)
+	return said if said is int and said != 0 else owner()
+
+
+## Whether this kind of lobby has "Runs on". If it hasn't, the match runs on the owner's PC.
+func can_choose() -> bool:
+	return _hosting != null and lobby() != 0 and _hosting.offered(_lb) == true
 
 
 func people() -> Array:
@@ -104,9 +138,12 @@ func people() -> Array:
 	return out
 
 
-## "open", "starting", "ready" or "playing".
+## "open", "starting", "ready" or "playing". If the game of whoever ran the match is gone, the lobby
+## can go on saying that it runs. It is over then.
 func phase() -> String:
-	return str(_lb.state) if is_instance_valid(_lb) else "open"
+	if not is_instance_valid(_lb) or str(_lb.state) in ["ready", "playing"] and not _lb.members.has(host()):
+		return "open"
+	return str(_lb.state)
 
 
 func mark_of(id: int, key: String) -> String:

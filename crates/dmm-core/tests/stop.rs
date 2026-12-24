@@ -86,14 +86,15 @@ fn stops_a_running_game_and_says_so() {
     fs::remove_file(&mark).unwrap();
     fs::create_dir_all(mark.join("x")).unwrap();
     let mut second = Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "guards_too"])
+        .args(["--ignored", "--exact", "--nocapture", "guards_too"])
         .env("DMM_TEST_GAME", &dir)
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
     std::thread::sleep(Duration::from_secs(5));
     let own = std::process::id().to_string();
-    assert_eq!(fs::read_to_string(&mark).unwrap(), own);
+    let marked = fs::read_to_string(&mark).unwrap();
+    assert_eq!(marked.split(' ').collect::<Vec<_>>(), [&*own, "seen"]);
     // As a mod could.
     let left = program.with_file_name("version.dll");
     fs::write(&left, "x").unwrap();
