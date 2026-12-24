@@ -60,7 +60,7 @@ const DIRECTLY := 3
 const DIRECT := "it looks at the connection itself"
 const NO_WAY := "Players can only be asked in a normal lobby, or between two copies of Defilade on one PC."
 const FOR_HOST := "Waiting for the host."
-const MISSING_HERE := "you don't have it, or it is off here"
+const MISSING_HERE := "you don't have it, or it isn't running here"
 const ELSEWHERE := "it runs in the battle's own process"
 
 var _api
@@ -68,6 +68,8 @@ var _se: Node
 var _plain: GDScript
 var _swapped: GDScript
 # id -> {name, version, print, kind, asks, reached, page}, from the manager. Every mod that is on.
+var _listed := {}
+# Those of them that really run here. The others think that whatever we name does.
 var _mods := {}
 var _agree := false
 var _scripts := {}
@@ -122,7 +124,8 @@ func _mod_init(api) -> void:
 		return
 	_se.set_meta(KEEP, true)
 	_agree = config.get("agree") == true
-	_mods = config["mods"]
+	_listed = config["mods"]
+	_mods = _running()
 	_list_time = FileAccess.get_modified_time(_api.resolve_path(CONFIG))
 	_broken = _missing()
 	if _broken == "" and not _redirect():
@@ -340,16 +343,39 @@ func _process(_delta: float) -> void:
 func _look_at_list() -> void:
 	var time := FileAccess.get_modified_time(_api.resolve_path(CONFIG))
 	if time == _list_time:
+		var running := _running()
+		if running.keys() != _mods.keys():
+			# A match in which mods had to stay off stays like that, whatever is switched under F9.
+			var why := _why if _refused and _where() != "" else ""
+			_take_list(running)
+			if why != "":
+				_refused = true
+				_settle("bad", why)
 		return
 	var config := _read(_api.resolve_path(CONFIG))
 	if int(config.get("format", 0)) != FORMAT or not config.get("mods") is Dictionary:
 		return # Being written right now.
 	_list_time = time
 	_agree = config.get("agree") == true
-	_mods = config["mods"]
+	_listed = config["mods"]
+	_take_list(_running())
+
+func _take_list(mods: Dictionary) -> void:
+	_mods = mods
 	_tell_mods()
 	_forget()
 	_settle("off", "")
+
+# Without those that were switched off under F9 or couldn't start. While DefiladeSE is still loading,
+# a mod that comes after us counts as running.
+func _running() -> Dictionary:
+	var out := {}
+	var loaded = _se.get("mods")
+	for id in _listed:
+		var record = loaded.get(id) if loaded is Dictionary else null
+		if not record is Dictionary or not record.get("status") in ["error", "disabled"]:
+			out[id] = _listed[id]
+	return out
 
 func _tell_mods() -> void:
 	if _asking != null:

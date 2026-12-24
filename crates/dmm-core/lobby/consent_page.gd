@@ -512,8 +512,8 @@ func _other_order(one: Dictionary, rows: Array, names: Dictionary) -> String:
 
 func _who_lacks(ids: Array, names: Dictionary) -> String:
 	if consent.line.me() in ids:
-		return "You don't have it, or it is turned off here."
-	return "%s %s have it, or it is turned off there." % [_some(ids.map(func(id): return names[id])), "doesn't" if ids.size() == 1 else "don't"]
+		return "You don't have it, or it isn't running here."
+	return "%s %s have it, or it isn't running there." % [_some(ids.map(func(id): return names[id])), "doesn't" if ids.size() == 1 else "don't"]
 
 
 func _who_has(ids: Array, names: Dictionary) -> String:

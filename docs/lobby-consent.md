@@ -47,7 +47,7 @@ player mods stay off.
 | Key | Value |
 | --- | --- |
 | `dmm` | `2`: the version of these rules. Whoever has it gets the pop-up |
-| `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if those that an answer changes don't fit (about 50): then nobody can agree |
+| `dmm_mods` | The mods that run there, see below. Not one that was switched off under F9 or couldn't start. At most 3,500 bytes. `!` if those that an answer changes don't fit (about 50): then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_round` | On the asker: 8 letters, new after every match |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
