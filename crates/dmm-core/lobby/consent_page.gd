@@ -386,7 +386,8 @@ func _fill() -> void:
 	var people: Array = consent.people()
 	var blocked := _blocked(people)
 	if asks and blocked:
-		_about.text = "This can't be asked at the moment, so they stay off. Everyone can still play. The reason is below."
+		_title.text = "These mods stay off for now"
+		_about.text = "Nobody can be asked about them at the moment. Everyone can still play. The reason is below."
 	elif asks:
 		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer also holds for whoever joins later, as long as the mods stay the same."
 	else:
@@ -428,7 +429,7 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool) -> void:
 			on.append(row)
 		else:
 			off.append(row)
-	_section("Stay off for now" if blocked else "If everyone agrees", "", on, names)
+	_section("These mods" if blocked else "If everyone agrees", "", on, names)
 	_section("Off until everyone has them", "" if blocked else "Your answer counts for these too, but they can only be on once everyone has them.", late, names)
 	_section("On whatever you answer", "These mods don't check whether a match is online, so your answer doesn't change them.", anyway, names)
 	_section("Off in this match", "", off, names)
@@ -540,7 +541,7 @@ func _line(p: Dictionary) -> Dictionary:
 			text = "has a list of mods that can't be read, so nobody can agree to it"
 	elif p.way == "unknown":
 		text = "just came in"
-	elif consent.question == "":
+	elif consent.question == "" or _blocked(consent.people()):
 		text = "plays without the mod manager" if p.way == "chat" else ""
 	elif p.said == true:
 		text = "agreed"

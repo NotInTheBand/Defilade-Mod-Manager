@@ -285,7 +285,7 @@ func unreadable() -> void:
 	ok("too many mods: the small button doesn't wait for an answer that can't be given", page._chip.visible and "see why" in page._chip.text)
 	await click(page._chip)
 	await wait(0.9)
-	ok("it says so and offers no answer", "too many mods" in names_shown() and not page._yes.visible and not page._no.visible)
+	ok("it says so and offers no answer", "too many mods" in names_shown() and not "answered" in names_shown() and not "?" in page._title.text and not page._yes.visible and not page._no.visible)
 	await picture("too-many")
 	page._decide_later()
 	link.data[ANA]["dmm"] = "99"
