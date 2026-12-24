@@ -42,6 +42,7 @@ func setup(api) -> void:
 		_page = api.load_script("consent_page.gd").new()
 		_page.consent = consent
 		_page.answered.connect(func(yes: bool, code: String) -> void: consent.answer(yes, code))
+		_page.is_covered = _is_covered
 		_page.wants_missing.connect(func() -> void: get_missing.emit(consent.missing()))
 		add_child(_page)
 
@@ -61,6 +62,7 @@ func _process(seconds: float) -> void:
 		if line.problem != "" and _told == "":
 			_told = line.problem
 			_api.log_warn("Can't ask about mods in lobbies: this version of the game has no " + _told)
+			say_out_of_step(_api)
 		if _page != null:
 			_page.look(false, seconds)
 		return
@@ -72,9 +74,32 @@ func _process(seconds: float) -> void:
 		if consent.i_am_asker():
 			_chat.tick(now)
 	if _page != null:
+		_page.menu_key = _menu_key()
 		_page.can_get = not get_missing.get_connections().is_empty()
 		_page.look(not _aside and line.lobby() != 0 and line.phase() == "open" and not _api.is_in_match(), seconds)
 		line.hide_lines(consent.asker())
+
+
+# DefiladeSE's own menu lies over the pop-up, and people type in it.
+func _is_covered() -> bool:
+	var se = _api.get_se()
+	var menu = se.get("_mod_menu") if is_instance_valid(se) else null
+	return is_instance_valid(menu) and menu.get("_is_open") == true
+
+
+func _menu_key() -> int:
+	var se = _api.get_se()
+	var config = se.get("config") if is_instance_valid(se) else null
+	return int(config.get("menu_hotkey", KEY_F9)) if config is Dictionary else KEY_F9
+
+
+## An update of the game or of DefiladeSE took away something that the question in lobbies needs. The
+## others only see a player without the manager then, so this player has to hear why. Not at once,
+## because the game is still showing its first pictures.
+static func say_out_of_step(api, after := 6.0) -> void:
+	if DisplayServer.get_name() != "headless":
+		Engine.get_main_loop().create_timer(after).timeout.connect(func() -> void:
+			api.notify("Your mods can't be agreed on in lobbies with this version of Defilade or DefiladeSE. Look for updates of DefiladeSE and the mod manager. Until then, mods hold back online as always.", "warn", 14.0))
 
 
 func _exit_tree() -> void:

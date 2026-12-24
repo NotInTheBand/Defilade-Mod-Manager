@@ -126,6 +126,8 @@ func _mod_init(api) -> void:
 		_broken = "This version of DefiladeSE asks in another way."
 	if _broken != "":
 		_say("Not in use: %s Mods get the truth, as always." % _broken)
+		if _value(SOLO_SPLIT, "is_child") != true:
+			_api.load_script("asking.gd").say_out_of_step(_api)
 	elif _value(SOLO_SPLIT, "is_child") != true:
 		_asking = _api.load_script("asking.gd").new()
 		_asking.setup(_api)
@@ -422,6 +424,8 @@ func _in_lobby(now: int) -> void:
 		var verdict := {"said": "off", "why": "There is nothing to ask."}
 		if consent.state() != "none":
 			verdict = {"said": "wait", "why": "Somebody came in who wasn't asked." if _was_good else "You haven't answered."} if consent.mine() == null else _judge_shown(consent, others)
+			if verdict["said"] == "wait" and not _was_good and not consent.can_agree():
+				verdict = {"said": "bad", "why": "Not everybody's mods could be shown, so nobody could be asked."}
 			if shape.ends_with("true"):
 				verdict = {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
 			if verdict["said"] == "good" and others.any(func(o): return o["number"] != _asking.line.owner() and _asking.line.mark_of(o["number"], OUTCOME) == "bad"):

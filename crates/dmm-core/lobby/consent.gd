@@ -141,7 +141,7 @@ func still(code: String) -> bool:
 
 ## Whether the pop-up should ask this player now.
 func asks_me() -> bool:
-	return question != "" and line.phase() == "open" and mine() == null and is_calm() and _can_agree()
+	return question != "" and line.phase() == "open" and mine() == null and is_calm() and can_agree()
 
 
 func is_calm() -> bool:
@@ -190,11 +190,11 @@ func rows() -> Array:
 
 
 ## For the pop-up: [{id, name, me, way, said}]. `way`: "popup", "chat", "unknown" (just came in),
-## "unreadable" (too many mods, or another version of these rules).
+## "unreadable", and then `why`: "many" mods, an "older" or "newer" version of these rules, or "broken".
 func people() -> Array:
 	var out := []
 	for id in _owner_first():
-		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id), "more": _more(id)})
+		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id), "more": _more(id), "why": _why_unreadable(id)})
 	return out
 
 
@@ -408,7 +408,7 @@ func _tell() -> void:
 	if now != _seen:
 		_seen = now
 		changed.emit()
-	var ask := question if i_am_asker() and line.phase() == "open" else ""
+	var ask := question if i_am_asker() and line.phase() == "open" and can_agree() else ""
 	if ask != _told_chat:
 		_told_chat = ask
 		asks_in_chat.emit(ask)
@@ -432,8 +432,16 @@ func _more(id: int) -> int:
 	return left_out(_people[id].raw) if _people[id].has and _people[id].mods != null else 0
 
 
-# As long as somebody's mods can't be read, nobody can say yes to them.
-func _can_agree() -> bool:
+func _why_unreadable(id: int) -> String:
+	if _way(id) != "unreadable":
+		return ""
+	if _people[id].get("other", false):
+		return "newer" if int(line.mark_of(id, HAS)) > int(RULES) else "older"
+	return "many" if id == line.me() or _people[id].raw == "!" else "broken"
+
+
+## As long as somebody's mods can't be read, nobody can say yes to them.
+func can_agree() -> bool:
 	return not _people.keys().any(func(id): return _way(id) == "unreadable")
 
 

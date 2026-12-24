@@ -1,0 +1,222 @@
+extends "res://window.gd"
+# The same pop-up with somebody who clicks twice, does things at the wrong moment or has a tiny
+# window. Each of these went wrong once. Needs a screen, or xvfb-run.
+
+class Se extends Node:               # DefiladeSE's own node, as far as asking.gd looks at it
+	var config := {"menu_hotkey": KEY_F10}
+	var _mod_menu: Menu
+class Menu extends CanvasLayer:
+	var _is_open := false
+
+var escapes := 0
+
+func run() -> void:
+	LOBBY.i = lobby
+	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
+	theirs.set_mods([])
+	lobby.members = {ANA: {"name": "Ana"}, ME: {"name": "NotInTheBand"}}
+	lobby.owner_id = ANA
+	await twice()
+	await busy()
+	await other_menus()
+	await back_to_the_window()
+	await sizes()
+	await unreadable()
+
+func enter(number: int) -> void:
+	lobby.lobby = 0
+	await wait(0.6)
+	lobby.lobby = number
+	theirs.look()
+	await until(func(): return page.is_open(), 4.0)
+	await wait(0.9)
+
+func until(what: Callable, longest: float) -> bool:
+	var end := Time.get_ticks_msec() + longest * 1000
+	while not what.call() and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	return what.call()
+
+func twice() -> void:
+	await enter(1)
+	var under := Button.new()        # of the game, right under Agree
+	add_child(under)
+	under.global_position = page._yes.get_global_transform_with_canvas().origin
+	under.size = page._yes.size
+	under.pressed.connect(func() -> void: pressed_below += 1)
+	pressed_below = 0
+	var place := under.get_global_rect().get_center()
+	await click_at(place)
+	await click_at(place)
+	ok("a second click on Agree presses nothing in the game", asking.consent.mine() == true and not page.is_open() and pressed_below == 0)
+	await wait(0.6)
+	await click_at(place)
+	ok("a moment later the game has its clicks back", pressed_below == 1)
+	under.free()
+	await enter(2)
+	escapes = 0
+	key(KEY_ESCAPE)
+	key(KEY_ESCAPE)
+	ok("a second Escape doesn't leave the lobby", not page.is_open() and escapes == 0)
+	await wait(0.6)
+	key(KEY_ESCAPE)
+	ok("a later one is the game's", escapes == 1)
+	await enter(3)
+	escapes = 0
+	press(KEY_ESCAPE, true)
+	await wait(0.6)
+	press(KEY_ESCAPE, true, true)
+	ok("nor does one that is held down", escapes == 0)
+	press(KEY_ESCAPE, false)
+
+func busy() -> void:
+	chat.grab_focus()
+	chat.text = "I'll be right b"
+	page._since_key = 0.0
+	await enter(4)
+	ok("a line that was left half written doesn't keep the question away for ever", await until(func(): return page.is_open(), 3.0))
+	await wait(0.9)
+	await click(page._yes)
+	chat.edit()
+	type("a")
+	ok("and the player can go on writing", chat.text.contains("a") and get_viewport().gui_get_focus_owner() == chat)
+	chat.text = ""
+	chat.release_focus()
+	var list := OptionButton.new()
+	for n in 5:
+		list.add_item("Map %d" % n)
+	add_child(list)
+	list.position = Vector2(700, 300)
+	list.show_popup()
+	await enter(5)
+	ok("it doesn't open over a list that is open", not page.is_open() and page._chip.visible)
+	list.get_popup().hide()
+	ok("but after that", await until(func(): return page.is_open(), 1.0))
+	list.free()
+	lobby.lobby = 0
+	await wait(0.6)
+	button(Vector2(20, 20), true)
+	await enter(6)
+	ok("nor while a mouse button is held", not page.is_open())
+	button(Vector2(20, 20), false)
+	ok("but once it is let go", await until(func(): return page.is_open(), 1.0))
+
+func other_menus() -> void:
+	api.se = Se.new()
+	api.se._mod_menu = Menu.new()
+	api.se.add_child(api.se._mod_menu)
+	add_child(api.se)
+	await enter(7)
+	keys_below = 0
+	key(KEY_F10)
+	ok("the key for DefiladeSE's menu gets through, also another one", keys_below > 0)
+	api.se._mod_menu._is_open = true
+	keys_below = 0
+	key(KEY_A)
+	key(KEY_ESCAPE)
+	ok("keys belong to a menu that lies over it", keys_below == 4 and page.is_open())
+	await enter(8)
+	ok("it doesn't open under one", not page.is_open())
+	api.se._mod_menu._is_open = false
+	ok("but once that is closed", await until(func(): return page.is_open(), 1.0))
+	await wait(0.9)
+	await click(page._yes)
+	asking.aside(true)
+	await wait(0.3)
+	asking.aside(false)
+	await wait(0.3)
+	ok("the small button is back after another window", page._chip.visible)
+
+func back_to_the_window() -> void:
+	await enter(9)
+	page.notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+	await click(page._yes)
+	ok("the click that brings the game to the front agrees to nothing", asking.consent.mine() == null and page.is_open())
+	press(KEY_TAB, true, false, true)
+	press(KEY_TAB, false)
+	key(KEY_ENTER)
+	ok("Alt and Tab chooses no button", asking.consent.mine() == null and page.is_open())
+
+func sizes() -> void:
+	var before: Dictionary = lobby.members
+	lobby.members = lobby.members.duplicate()
+	for n in 10:
+		lobby.members[100 + n] = {"name": ["Bo", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "Søren", "晴れのち曇り", "Kim"][n % 5] + str(n)}
+	theirs.set_mods(range(40).map(func(n): return mod("m%d" % n, "A mod with quite a long name, as some of them have, number %d" % n, "1.%d" % n, ["host", "visual"][n % 2], 1)))
+	await wait(9.0)
+	page._open(true)
+	for size in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1024, 576), Vector2i(800, 600), Vector2i(640, 480), Vector2i(2560, 1080), Vector2i(3840, 2160), Vector2i(1600, 900)]:
+		get_window().size = size
+		await wait(0.3)
+		var pane: Rect2 = page._pane.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, page._pane.size)
+		ok("all of it is in a window of %d x %d" % [size.x, size.y], Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).encloses(pane) and page._scroll.size.y >= 60)
+		await picture("size-%d" % size.x)
+	page._scroll.scroll_vertical = 400
+	await wait(0.2)
+	var at: int = page._scroll.scroll_vertical
+	theirs.answer(true, theirs.question)
+	await wait(0.6)
+	ok("an answer of somebody else doesn't move the list", at > 0 and page._scroll.scroll_vertical == at and "Ana" in names_shown())
+	var from := Time.get_ticks_usec()
+	theirs.set_mods([])
+	asking.set_mods(range(70).map(func(n): return mod("x%d" % n, "X", "1", "host", 1)))
+	await wait(0.5)
+	ok("all mods of a long list are there", page._list.get_child_count() >= 71)
+	lobby.members = before
+	print("        (%d ms)" % ((Time.get_ticks_usec() - from) / 1000))
+
+func names_shown() -> String:
+	return " ".join(page._who.find_children("*", "Label", true, false).map(func(l): return l.text))
+
+func unreadable() -> void:
+	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
+	await enter(20)
+	page._decide_later()
+	theirs.set_mods(range(150).map(func(n): return mod("a_mod_with_quite_a_long_id_%d" % n, "X", "1", "host", 1)))
+	await wait(2.0)
+	ok("too many mods: the small button doesn't wait for an answer that can't be given", page._chip.visible and "see why" in page._chip.text)
+	await click(page._chip)
+	await wait(0.9)
+	ok("it says so and offers no answer", "too many mods" in names_shown() and not page._yes.visible and not page._no.visible)
+	await picture("too-many")
+	page._decide_later()
+	link.data[ANA]["dmm"] = "2"
+	theirs = null
+	await wait(1.0)
+	await click(page._chip)
+	ok("and when a manager is older or newer", "newer version" in names_shown() and "Update yours" in names_shown())
+	link.data[ANA]["dmm"] = "0"
+	await wait(1.0)
+	ok("and who has to update", "older version" in names_shown() and "until they update" in names_shown())
+	await picture("other-version")
+
+func press(code: Key, down: bool, echo := false, alt := false) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.pressed = down
+	e.echo = echo
+	e.alt_pressed = alt
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+func type(letter: String) -> void:
+	var e := InputEventKey.new()
+	e.keycode = OS.find_keycode_from_string(letter.to_upper())
+	e.unicode = letter.unicode_at(0)
+	e.pressed = true
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+func button(place: Vector2, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.position = place
+	e.global_position = place
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+func _unhandled_input(event: InputEvent) -> void:
+	super(event)
+	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed:
+		escapes += 1

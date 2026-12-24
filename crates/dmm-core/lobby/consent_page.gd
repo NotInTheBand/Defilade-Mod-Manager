@@ -19,7 +19,14 @@ const LINE := Color(1, 1, 1, 0.12)
 const WIDE := 680.0
 const MOST_LIST := 360.0
 const HOLD := 0.7                    # seconds in which a press doesn't count, after it opened or changed
-const MOST_ROWS := 60
+const MOST_ROWS := 250
+const AFTER := 0.4                   # seconds in which clicks and keys still stay here after it closed
+const WRITING := 4.0                 # seconds since the last key, after which nobody is writing any more
+const FEW := 6                       # so many players get a line each
+
+const SHADE := 0.55
+const PAD := {JOY_BUTTON_A: KEY_ENTER, JOY_BUTTON_B: KEY_ESCAPE, JOY_BUTTON_DPAD_LEFT: KEY_LEFT, JOY_BUTTON_DPAD_RIGHT: KEY_RIGHT,
+	JOY_BUTTON_DPAD_UP: KEY_UP, JOY_BUTTON_DPAD_DOWN: KEY_DOWN}
 
 const KIND := {
 	"visual": ["Visual", "Only changes the picture on the PC that has it."],
@@ -31,7 +38,10 @@ const KIND := {
 
 var consent                          # consent.gd
 var can_get := false                 # whether "Get missing mods" leads anywhere
+var is_covered := func() -> bool: return false    # whether another menu lies over this one
+var menu_key: int = KEY_F9           # opens DefiladeSE's menu, so it always gets through
 
+var _root: Control                   # as large as the window, whatever `scale` is
 var _back: ColorRect
 var _pane: PanelContainer
 var _title: Label
@@ -51,6 +61,14 @@ var _by_key := false                 # a button was chosen with the keyboard, so
 var _by_hand := false                # opened with the small button
 var _put_off := ""                   # "Decide later" for this question
 var _fonts := {}
+var _is_open := false
+var _may := false
+var _after := 0.0                    # how long clicks and keys still stay here
+var _held := 0                       # the key that closed it, until it is let go
+var _since_key := 1000.0
+var _focus_before: Control           # where the player was in the game's page
+var _was_editing := false
+var _listed := ""                    # what the list shows, so that it is only built again if it's different
 
 
 func _init() -> void:
@@ -62,26 +80,55 @@ func _ready() -> void:
 	_build()
 	_back.hide()
 	_chip.hide()
+	get_viewport().size_changed.connect(_on_size)
+	_on_size()
+
+
+# The click that brings the game back to the front may be right on a button.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and _is_open:
+		_hold = HOLD
+		_yes.disabled = true
+		_no.disabled = true
+
+
+func _on_size() -> void:
+	var room := get_viewport().get_visible_rect().size
+	var small := minf(1.0, minf(room.x / (WIDE + 40.0), room.y / 620.0))
+	var by := maxf(small, room.y / 1080.0) if room.y > 1300.0 and small == 1.0 else small
+	scale = Vector2(by, by)
+	_root.size = room / by
 
 
 # --- What asking.gd says -------------------------------------------------------------------------
 
 func is_open() -> bool:
-	return _back.visible
+	return _is_open
 
 
 ## Something changed, or time has passed. `may`: whether a pop-up or the small button may be there.
 func look(may: bool, seconds: float) -> void:
 	_hold = maxf(_hold - seconds, 0.0)
+	_since_key += seconds
+	if _after > 0.0:
+		_after -= seconds
+		if _after <= 0.0 and not _is_open:
+			_back.hide()
 	if not may:
+		_may = false
 		_shut()
 		_chip.hide()
 		return
-	if not is_open() and consent.asks_me() and consent.question != _put_off and not _is_typing():
+	if not _may:
+		_may = true
+		_update_chip()
+	if not is_open() and consent.asks_me() and consent.question != _put_off and not _is_busy():
 		_open(false)
 	elif is_open() and not _by_hand and consent.question == "":
 		_shut()                      # nothing to ask any more
 	_catch_up.visible = can_get and not consent.missing().is_empty()
+	if _is_open:
+		_fit()
 	for b in [_yes, _no]:
 		b.disabled = _hold > 0.0 or consent.question == "" or not consent.is_calm()
 
@@ -107,22 +154,47 @@ func _open(by_hand: bool) -> void:
 	_code = consent.question
 	_news.hide()
 	_hold = HOLD
+	_is_open = true
+	_after = 0.0
+	_focus_before = get_viewport().gui_get_focus_owner()
+	_was_editing = _focus_before is LineEdit and _focus_before.is_editing()
+	_back.color.a = SHADE
+	_pane.show()
 	_back.show()
 	_chip.hide()
 	_scroll.scroll_vertical = 0
 	_fill()
+	# Whoever is in another window would never know that everybody waits for them.
+	if not by_hand and not get_window().has_focus():
+		get_window().request_attention()
 
 
+# It stays there for a moment without being seen, so that a second click or Escape doesn't press
+# or leave something in the game's page.
 func _shut() -> void:
-	if is_open():
-		_back.hide()
-		_by_hand = false
-		_update_chip()
+	if not is_open():
+		return
+	_is_open = false
+	_by_hand = false
+	_after = AFTER
+	_back.color.a = 0.0
+	_pane.hide()
+	if is_instance_valid(_focus_before) and _focus_before.is_visible_in_tree() and get_viewport().gui_get_focus_owner() == null:
+		_focus_before.grab_focus()
+		if _was_editing:
+			_focus_before.edit()
+	_focus_before = null
+	_update_chip()
 
 
-func _is_typing() -> bool:
+# Writing, holding a mouse button, or in an open list or another menu: it waits until that is done.
+func _is_busy() -> bool:
 	var at := get_viewport().gui_get_focus_owner()
-	return (at is LineEdit or at is TextEdit) and at.text != ""
+	if at is LineEdit or at is TextEdit:
+		if _since_key < WRITING or at.has_ime_text():
+			return true
+	return Input.get_mouse_button_mask() != 0 or is_covered.call() \
+			or get_viewport().get_embedded_subwindows().any(func(w): return w.visible)
 
 
 func _press(yes: bool) -> void:
@@ -143,27 +215,54 @@ func _decide_later() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		_by_key = false              # a click leaves the focus on a button, even on one that is off
-	if not is_open() or not event is InputEventKey or event.keycode == KEY_F9:
+	var key := 0
+	var is_echo := false
+	if event is InputEventKey:
+		key = event.keycode
+		is_echo = event.echo
+		_since_key = 0.0
+	elif event is InputEventJoypadButton:
+		key = PAD.get(event.button_index, 0)
+	else:
+		return
+	if key == menu_key or is_covered.call():
+		return
+	if not _is_open:
+		if key != 0 and (key == _held or (_after > 0.0 and key in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE])):
+			get_viewport().set_input_as_handled()
+			if not event.pressed:
+				_held = 0
 		return
 	get_viewport().set_input_as_handled()
-	if not event.pressed:
-		return
+	if not event.pressed or (event is InputEventKey and (event.alt_pressed or event.ctrl_pressed or event.meta_pressed)):
+		return                       # Alt and Tab only leaves the window
 	var all: Array = [_catch_up, _later, _no, _yes].filter(func(b): return b.visible and not b.disabled)
 	var at := all.find(get_viewport().gui_get_focus_owner()) if _by_key else -1
-	match event.keycode:
+	match key:
 		KEY_ESCAPE:
-			_decide_later()
+			if not is_echo:
+				_held = key
+				_decide_later()
 		KEY_TAB, KEY_RIGHT, KEY_LEFT:
 			if not all.is_empty():
-				var back: bool = event.keycode == KEY_LEFT or event.shift_pressed
+				var back: bool = key == KEY_LEFT or (event is InputEventKey and event.shift_pressed)
 				all[posmod(at + (-1 if back else 1), all.size()) if at >= 0 else 0].grab_focus()
 				_by_key = true
 		KEY_DOWN:
 			_scroll.scroll_vertical += 60
 		KEY_UP:
 			_scroll.scroll_vertical -= 60
+		KEY_PAGEDOWN:
+			_scroll.scroll_vertical += int(_scroll.size.y * 0.9)
+		KEY_PAGEUP:
+			_scroll.scroll_vertical -= int(_scroll.size.y * 0.9)
+		KEY_HOME:
+			_scroll.scroll_vertical = 0
+		KEY_END:
+			_scroll.scroll_vertical = int(_list.size.y)
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
-			if at >= 0 and not event.echo:
+			if at >= 0 and not is_echo:
+				_held = key
 				all[at].pressed.emit()
 
 
@@ -172,7 +271,7 @@ func _input(event: InputEvent) -> void:
 func _update_chip() -> void:
 	var rows: Array = consent.rows()
 	var people: Array = consent.people()
-	if is_open() or rows.is_empty() or people.size() < 2:
+	if is_open() or not _may or rows.is_empty() or people.size() < 2:
 		_chip.hide()
 		return
 	var text := "Mods in this lobby: %d" % rows.size()
@@ -184,12 +283,14 @@ func _update_chip() -> void:
 		"no":
 			text = "Mods stay off in this match"
 		"wait":
-			if consent.mine() == null:
+			var waiting := people.filter(func(p): return p.said == null)
+			if _blocked(people):
+				text = "Mods stay off: see why"
+			elif consent.mine() == null:
 				text = "Mods: your answer is missing"
 				colour = GOLD
 			else:
-				var waiting := people.filter(func(p): return p.said == null).size()
-				text = "Mods: waiting for %s" % ("1 player" if waiting == 1 else "%d players" % waiting)
+				text = "Mods: waiting for %s" % (waiting[0].name if waiting.size() == 1 else "%d players" % waiting.size())
 	_chip.text = text
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)
@@ -200,21 +301,45 @@ func _fill() -> void:
 	var asks: bool = consent.question != ""
 	var said = consent.mine()
 	_title.text = "May these mods be on in this match?" if asks else "Mods in this lobby"
-	if asks:
+	var people: Array = consent.people()
+	var blocked := _blocked(people)
+	if asks and blocked:
+		_about.text = "This can't be asked at the moment, so they stay off. Everyone can still play. The reason is below."
+	elif asks:
 		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play."
 	else:
 		_about.text = "There is nothing to decide right now."
-	_clear(_list)
-	var people: Array = consent.people()
 	var names := {}
 	for p in people:
 		# Kept apart, or a name in Arabic would turn the rest of the sentence around.
 		names[p.id] = "You" if p.me else "\u2068%s\u2069" % p.name
+	var rows: Array = consent.rows()
+	var more := people.filter(func(p): return p.more > 0)
+	var shows := JSON.stringify([rows, names, more.map(func(p): return [p.id, p.more]), consent.somebody_without(), blocked])
+	if shows != _listed:
+		_listed = shows
+		_fill_list(rows, names, blocked, more)
+	_clear(_who)
+	for line in _lines(people):
+		_who.add_child(_person(line))
+	# Only what would change something.
+	_yes.visible = asks and said != true and not blocked
+	_no.visible = asks and said != false and not blocked
+	_later.text = "DECIDE LATER" if asks and said == null and not blocked else "CLOSE"
+
+
+# Somebody's mods can't be shown, so nobody can say yes to them.
+func _blocked(people: Array) -> bool:
+	return consent.question != "" and people.any(func(p): return p.way == "unreadable")
+
+
+func _fill_list(rows: Array, names: Dictionary, blocked: bool, more: Array) -> void:
+	_clear(_list)
 	var on := []
 	var anyway := []
 	var off := []
 	var alone := []
-	for row in consent.rows():
+	for row in rows:
 		if row.asks == 0:
 			anyway.append(row)
 		elif row.asks == 3 and row.kind != "never":
@@ -223,28 +348,24 @@ func _fill() -> void:
 			on.append(row)
 		else:
 			off.append(row)
-	_section("If everyone agrees", "", on, names)
+	_section("Stay off for now" if blocked else "If everyone agrees", "", on, names)
 	_section("On whatever you answer", "These mods don't check whether a match is online, so your answer doesn't change them.", anyway, names)
 	_section("Decide for themselves", "These mods look at the connection themselves. They hold back in a match as they always do, whatever you answer.", alone, names)
 	_section("Off in this match", "", off, names)
-	for p in people:
-		if p.more > 0:
-			_list.add_child(_wrapped("%s %s %s that the list has no room for. Your answer doesn't change %s." % [names[p.id], "have" if p.me else "has",
-				"1 more mod" if p.more == 1 else "%d more mods" % p.more, "it" if p.more == 1 else "them"], 13, SOFT))
-	_clear(_who)
-	for p in people:
-		_who.add_child(_person(p))
-	# Only what would change something.
-	_yes.visible = asks and said != true
-	_no.visible = asks and said != false
-	_later.text = "DECIDE LATER" if asks and said == null else "CLOSE"
-	_fit.call_deferred()
+	for p in more:
+		_list.add_child(_wrapped("%s %s %s that the list has no room for. Your answer doesn't change %s." % [names[p.id], "have" if p.me else "has",
+			"1 more mod" if p.more == 1 else "%d more mods" % p.more, "it" if p.more == 1 else "them"], 13, SOFT))
 
 
+# What isn't the list keeps its size, and the list gets the rest. In every frame, because labels
+# only know their height once they have been laid out.
 func _fit() -> void:
-	var room := get_viewport().get_visible_rect().size.y - 430.0 - _who.get_combined_minimum_size().y
-	_scroll.custom_minimum_size.y = clampf(_list.get_combined_minimum_size().y, 0.0, clampf(room, 120.0, MOST_LIST))
-	_pane.reset_size()
+	var others := _pane.get_combined_minimum_size().y - _scroll.custom_minimum_size.y
+	var high := clampf(_list.get_combined_minimum_size().y, 0.0, clampf(_root.size.y - 24.0 - others, 60.0, MOST_LIST))
+	if not is_equal_approx(high, _scroll.custom_minimum_size.y):
+		_scroll.custom_minimum_size.y = high
+	if not _pane.size.is_equal_approx(_pane.get_combined_minimum_size()):
+		_pane.get_parent().queue_sort()
 
 
 func _section(name: String, about: String, rows: Array, names: Dictionary) -> void:
@@ -307,18 +428,34 @@ func _who_has(ids: Array, names: Dictionary) -> String:
 	return ", ".join(who.slice(0, -1)) + " and " + who[-1] + " have"
 
 
-func _person(p: Dictionary) -> Control:
-	var out := HBoxContainer.new()
-	out.add_theme_constant_override("separation", 10)
-	var name := _label("You" if p.me else p.name, 14, INK)
-	name.custom_minimum_size.x = 200
-	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	out.add_child(name)
+# [{who, text, colour}]: a line for each player, or for each answer if there are many.
+func _lines(people: Array) -> Array:
+	var out := []
+	for p in people:
+		var line := _line(p)
+		line.who = ["You" if p.me else p.name]
+		var same: Array = out.filter(func(l): return l.text == line.text) if people.size() > FEW and not p.me else []
+		if same.is_empty() or same[0].me:
+			line.me = p.me
+			out.append(line)
+		else:
+			same[0].who.append(p.name)
+	return out
+
+
+func _line(p: Dictionary) -> Dictionary:
 	var text := "hasn't answered yet" if not p.me else "haven't answered yet"
 	var colour := FAINT
 	if p.way == "unreadable":
-		text = "has a list of mods that can't be shown, so nobody can agree to it"
 		colour = WARN
+		if p.why == "many":
+			text = "%s too many mods on to show them all, so nobody can agree to them. Fewer mods would help." % ("have" if p.me else "has")
+		elif p.why == "newer":
+			text = "has a newer version of the mod manager. Update yours, then you can agree."
+		elif p.why == "older":
+			text = "has an older version of the mod manager. Nobody can agree until they update it."
+		else:
+			text = "has a list of mods that can't be read, so nobody can agree to it"
 	elif p.way == "unknown":
 		text = "just came in"
 	elif consent.question == "":
@@ -331,19 +468,38 @@ func _person(p: Dictionary) -> Control:
 		text = "would rather play without them"
 	elif p.way == "chat":
 		text = "is asked in chat, because they play without the mod manager"
-	var says := _wrapped(text, 14, colour)
-	out.add_child(says)
+	return {"text": text, "colour": colour, "me": false}
+
+
+func _person(line: Dictionary) -> Control:
+	var out := HBoxContainer.new()
+	out.add_theme_constant_override("separation", 10)
+	var name := _label(line.who[0] if line.who.size() == 1 else "%d players" % line.who.size(), 14, INK)
+	name.custom_minimum_size.x = 200
+	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	out.add_child(name)
+	var text: String = line.text
+	if line.who.size() > 1:
+		for pair in [["hasn't", "haven't"], ["is asked", "are asked"], ["plays", "play"], ["has ", "have "]]:
+			if text.begins_with(pair[0]):
+				text = pair[1] + text.trim_prefix(pair[0])
+		text += " (%s)" % ", ".join(line.who)
+	out.add_child(_wrapped(text, 14, line.colour))
 	return out
 
 
 # --- Building it ---------------------------------------------------------------------------------
 
 func _build() -> void:
+	_root = Control.new()
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_root)
 	_back = ColorRect.new()
-	_back.color = Color(0, 0, 0, 0.55)
+	_back.color = Color(0, 0, 0, SHADE)
 	_back.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_back.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(_back)
+	_root.add_child(_back)
 	var middle := CenterContainer.new()
 	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -406,7 +562,7 @@ func _build() -> void:
 	_chip.offset_top = 64
 	_chip.focus_mode = Control.FOCUS_NONE      # the game's menu goes from button to button by itself
 	_chip.pressed.connect(func() -> void: _open(true))
-	add_child(_chip)
+	_root.add_child(_chip)
 
 
 func _font(weight: int) -> Font:
