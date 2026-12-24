@@ -12,6 +12,7 @@ Only versions that players could download are listed, newest first. The manager 
 - The report on your last game with mods tells you when new program files turned up next to Defilade, and can move them out.
 - Get told when your mods were changed while you played, and put them back with one click. A bad mod can hide in another one that way.
 - The manager puts back which mod warnings you accepted if something changes that while you play, and tells you.
+- Checking mods for updates no longer fails for all of them when Nexus Mods can't answer for one.
 - Get told when something was set to start by itself with your computer while you played.
 - See which of your mods use something that an update of Defilade removed or changed.
 - Load a mod that is off while Defilade is running, without a restart. At the main menu, or in a lobby before the match starts, open the mod in the manager and press **Load now**. Most mods then count from your next battle.
