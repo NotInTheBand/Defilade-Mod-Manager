@@ -442,10 +442,19 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 	out.add_child(_wrapped(about, 13, SOFT))
 	var have := PackedStringArray()
 	for v in row.versions:
-		have.append(_who_has(v.who, names) + (" version " + v.version if v.version != "" else " it"))
+		var who := _who_has(v.who, names)
+		if not have.is_empty() and who.begins_with("You"):
+			who = "you" + who.substr(3)
+		have.append(who + (" version " + v.version if v.version != "" else " it"))
 	out.add_child(_wrapped("; ".join(have) + ".", 13, FAINT))
 	if row.versions.size() > 1:
-		out.add_child(_wrapped("The files differ between players." + (" It stays off until they are the same." if row.kind in ["", "everyone"] else ""), 13, WARN))
+		var text := "The files differ between players."
+		var numbers: Array = row.versions.map(func(v): return v.version)
+		if numbers.any(func(n): return n != "" and numbers.count(n) > 1):
+			text = "The files differ between players, although the version number is the same. Whoever changed theirs or has an older download can get it again from its page."
+		if row.kind in ["", "everyone"]:
+			text += " It stays off until they are the same."
+		out.add_child(_wrapped(text, 13, WARN))
 	elif not row.here and row.kind in ["", "everyone"] and row.asks in [1, 2]:
 		out.add_child(_wrapped("You don't have it, or it is turned off here." + (" Everyone needs it before it can be on." if row.kind == "everyone" else ""), 13, WARN))
 	elif row.kind in ["", "everyone"] and row.asks in [1, 2] and consent.somebody_without():

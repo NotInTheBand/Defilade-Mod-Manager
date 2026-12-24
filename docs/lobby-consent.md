@@ -73,7 +73,7 @@ go, and a number at the end of the list says how many. Mods whose id can't be sh
 count there, too, and stay off.
 
 Two players can have different versions of the manager, and then see different things in the same files. For `asks` the
-higher number counts at both. What a Mac leaves in folders (`._main.gd`, `.DS_Store`) our notes for people who make a mod, git's examples and
+higher number counts at both. What a Mac leaves in folders (`._main.gd`, `.DS_Store`), our notes for people who make a mod, git's examples and
 how lines end (Windows or not) aren't in `print`.
 
 `code`: 12 letters of a SHA-256 over the round and the mods that the question is about (id, print, kind), sorted. Everybody
@@ -143,7 +143,7 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 ## Trying it
 
 `dev/lobby/run.sh` plays whole matches with DefiladeSE and made-up copies of the game, also one from a lobby. The others need nothing
-from the game. `rules.gd` puts several made-up PCs in one lobby, `setups.gd` tries players whose set-ups differ,
+from the game. `rules.gd` puts several made-up PCs in one lobby, `setups.gd` tries players whose set-ups differ (`setups_window.tscn` what they see, also on other screens),
 `crowd.gd` lets people come and go at random and looks for
 anybody who is left without a question or an answer, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same with somebody who clicks twice, has another
@@ -155,6 +155,7 @@ godot --headless --path dev/consent --script setups.gd
 godot --headless --path dev/consent --script crowd.gd
 PICTURES=<folder> godot --path dev/consent window.tscn
 godot --path dev/consent clumsy.tscn
+godot --path dev/consent setups_window.tscn
 ```
 
 ## Not tried yet
