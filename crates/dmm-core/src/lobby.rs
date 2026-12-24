@@ -11,6 +11,7 @@
 use crate::{
     ctx,
     game::Game,
+    leftovers::Helper,
     mods::{self, read_json, Mod},
     online::{self, Answer, Form, Record},
     suggest, write_json, Result,
@@ -66,16 +67,25 @@ fn manifest() -> Value {
     })
 }
 
+fn is_data(name: &str) -> bool {
+    name == LIST || DATA.contains(&name) || (name.starts_with(STATE) && name.ends_with(".json"))
+}
+
+pub(crate) fn helper() -> Helper {
+    Helper {
+        folder: FOLDER,
+        manifest: manifest(),
+        scripts: PARTS.to_vec(),
+        data: is_data,
+    }
+}
+
 /// True only for exactly what we wrote. Anything else with this name has to stay visible.
 pub(crate) fn is_ours(dir: &Path) -> bool {
     let known = |e: fs::DirEntry| {
         let name = e.file_name().to_string_lossy().into_owned();
         let name = name.strip_suffix(".tmp").unwrap_or(&name);
-        name == "mod.json"
-            || name == LIST
-            || DATA.contains(&name)
-            || (name.starts_with(STATE) && name.ends_with(".json"))
-            || PARTS.iter().any(|(part, _)| *part == name)
+        name == "mod.json" || is_data(name) || PARTS.iter().any(|(part, _)| *part == name)
     };
     dir.file_name().is_some_and(|n| n == FOLDER)
         && fs::read_dir(dir).is_ok_and(|mut d| d.all(|e| e.is_ok_and(known)))
