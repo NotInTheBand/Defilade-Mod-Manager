@@ -165,11 +165,11 @@ addEventListener("DOMContentLoaded", () => {
     const must = needed() > notListed().length;
     // Once this window was closed, no download can be added before Defilade is closed.
     const first = toClose && !view.adding && !toLoad().length;
-    act.classList.toggle("primary", Boolean(gone ? !left && !["missing-next", "missing-found"].some((id) => $(id).matches(".primary:not([hidden])"))
+    act.classList.toggle("primary", Boolean(gone ? !left && !["missing-next", "missing-found", view.running && "missing-on"].some((id) => $(id)?.matches(".primary:not([hidden])"))
       : first || (must && restart && !canGet().length && !otherOn().length && !toLoad().length)));
     if (first) $("missing-next").classList.remove("primary");
     // It switches to the preset as well.
-    if (act.classList.contains("primary")) $("missing-use").classList.remove("primary");
+    if (act.classList.contains("primary")) for (const id of ["missing-use", "missing-on"]) $(id).classList.remove("primary");
     const come = where.own ? "Somebody else leads the lobby from then on, and you come back as a player." : "Your seat may be taken by then.";
     if (gone) {
       const back = where.back.open;
