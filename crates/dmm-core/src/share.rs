@@ -15,6 +15,7 @@ const SHORT_PAGE: &str = "nexusmods.com/defilade/mods/";
 const EXTENDER_PAGE: u32 = 3;
 const OUR_PAGE: u32 = 208;
 const UNKNOWN: &str = "?";
+const UNNAMED: &str = " more that the lobby had no room to name";
 const LONGEST_NAME: usize = 80;
 const LONGEST_ID: usize = 100;
 const LONGEST_TEXT: usize = 200_000;
@@ -121,6 +122,48 @@ pub fn read(text: &str) -> Result<List> {
     if text.len() > LONGEST_TEXT {
         return Err("That is too long to be a mod list".into());
     }
+    // Some programs put in their own kinds of spaces and quotes.
+    let text = text.replace('\u{a0}', " ").replace(['“', '”', '„'], "\"");
+    match read_lines(&text) {
+        Err(why) => read_lines(&in_lines(&text)).map_err(|_| why),
+        list => list,
+    }
+}
+
+/// A list whose line ends got lost, such as in a field for a single line. Its numbers show where
+/// they were.
+fn in_lines(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    if let Some(at) = rest.rfind(TITLE) {
+        rest = &rest[at..];
+    }
+    // A name can have a number in it, too.
+    let ends = |before: &str| {
+        let last = before.rsplit([' ', '\n']).next().unwrap_or_default();
+        before.ends_with(" no link") || read_page(last).is_some()
+    };
+    for n in 1..=MOST_MODS {
+        let mark = format!(" {n}. ");
+        let mut marks = rest.match_indices(&mark).map(|(at, _)| at);
+        let Some(at) = marks.find(|at| n == 1 || ends(&rest[..*at])) else {
+            break;
+        };
+        out += &rest[..at];
+        out.push('\n');
+        rest = &rest[at + 1..];
+    }
+    out += rest;
+    if out.contains(UNNAMED) {
+        if let Some(at) = out.rfind(" And ") {
+            out.replace_range(at..=at, "\n");
+        }
+    }
+    out.replace(" To use it, ", "\nTo use it, ")
+        .replace(" ```", "\n")
+}
+
+fn read_lines(text: &str) -> Result<List> {
     let (mut title, mut items) = (None, Vec::<Item>::new());
     // Lines read, including ones not kept, so that `lost` only counts what is missing.
     let (mut lines, mut unnamed) = (0, 0);
@@ -171,9 +214,7 @@ fn read_title(rest: &str) -> Option<(String, usize)> {
 /// `crates/dmm-core/lobby/catchup.gd` writes this line.
 fn read_unnamed(line: &str) -> Option<usize> {
     let rest = line.strip_prefix("And ")?;
-    let more = rest
-        .trim_end()
-        .strip_suffix(" more that the lobby had no room to name")?;
+    let more = rest.trim_end().strip_suffix(UNNAMED)?;
     more.parse().ok().filter(|n| *n <= 10_000)
 }
 
@@ -242,6 +283,29 @@ mod tests {
         );
         assert_eq!(read.items[0].version, "2");
         assert_eq!(read.unnamed, 0);
+    }
+
+    #[test]
+    fn reads_what_other_programs_make_of_a_list() {
+        let items = [
+            item("rain", "Rain And Fog 2. Edition", "1.0", Some(41)),
+            item("fog", "Fog", "", None),
+        ];
+        let text = write("Friday", &items, Some("1.1.3")).text;
+        let one_line = text.replace('\n', " ");
+        let chat = format!("Ann: hi {one_line} Bo: thanks");
+        let odd = text.replace(' ', "\u{a0}").replace('"', "”");
+        for text in [&one_line, &chat, &odd] {
+            let list = read(text).unwrap();
+            assert_eq!((list.name.as_str(), list.lost), ("Friday", 0), "{text}");
+            let ids: Vec<_> = list.items.iter().map(|i| (&*i.id, i.mod_id)).collect();
+            assert_eq!(ids, [("rain", Some(41)), ("fog", None)], "{text}");
+        }
+        let more = one_line.replace(
+            " To use",
+            " And 3 more that the lobby had no room to name To use",
+        );
+        assert_eq!(read(&more).unwrap().unnamed, 3);
     }
 
     #[test]

@@ -1959,7 +1959,7 @@ $("paste-list").onclick = () => pasteList();
 // Pasting a list anywhere in the window does the same, also into the filter by mistake, and into the
 // window with the mods of an earlier list.
 document.addEventListener("paste", (e) => {
-  const text = e.clipboardData?.getData("text/plain") ?? "";
+  const text = (e.clipboardData?.getData("text/plain") ?? "").replaceAll("\u00a0", " ");
   const field = e.target.closest?.("input, textarea");
   const open = [...document.querySelectorAll("dialog[open]")].map((d) => d.id);
   if (field?.id === "paste-text" || document.body.inert || open.some((id) => !["missing", "paste"].includes(id))) return;
