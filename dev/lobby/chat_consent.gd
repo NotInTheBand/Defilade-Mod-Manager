@@ -1034,3 +1034,25 @@ func test_taking_it_back() -> void:
 		wait(12)
 		check(ours(before).size() == 1 and "Type N to change" in ours(before)[0], "%s: %s" % [t, ours(before)])
 		same(said.size(), 1, t + " alone changes nothing")
+
+
+func test_taking_it_back_elsewhere() -> void:
+	for t in ["doch nicht", "Lieber nicht!", "mejor no", "finalement non", "лучше не надо", "melhor não", "raczej nie", "meglio di no", "mod istemiyorum", "やめておきます", "算了", "안할래요"]:
+		same(chat.read(t).says, "no", t)
+	for t in ["Kann ich das ändern?", "me equivoqué", "annuler", "я передумал", "errei", "anuluj", "ho sbagliato", "iptal", "キャンセル", "取消", "취소"]:
+		fresh()
+		ask()
+		line(BOB, "y")
+		wait(20)
+		var before := lines.size()
+		line(BOB, t)
+		wait(12)
+		check(ours(before).size() == 1 and "N" in ours(before)[0], "%s: %s" % [t, ours(before)])
+		same(said.size(), 1, t + " alone changes nothing")
+	for t in ["später", "más tarde", "plus tard", "позже", "depois", "później", "dopo", "sonra", "あとで", "下次", "나중에"]:
+		fresh()
+		ask()
+		var before := lines.size()
+		line(BOB, t)
+		wait(20)
+		check(ours(before).size() == 1 and said.is_empty(), "%s: %s" % [t, ours(before)])

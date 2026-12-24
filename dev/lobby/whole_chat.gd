@@ -9,7 +9,7 @@ const PARTS := "crates/dmm-core/lobby/"
 const WITH := [1, 2, 3]              # players with the companion
 const CHATTERS := [11, 12, 13]       # and without
 const NAMES := {1: "Owner", 2: "Cat", 3: "Dan", 11: "Bob", 12: "Ann", 13: "Eve"}
-const TALK := ["y", "Y", "yes", "yes", "ok", "n", "no", "nah", "yse", "what mods?", "?", "lets go", "ok lets go", "gg", "да", "mods off", "sure", "why", "+", "yes?", "hey", "map?"]
+const TALK := ["y", "Y", "yes", "yes", "ok", "n", "no", "nah", "yse", "what mods?", "?", "lets go", "ok lets go", "gg", "да", "mods off", "sure", "why", "+", "yes?", "hey", "map?", "later", "undo", "did that count?", "none", "both", "stop the bot", "doch nicht", "not now", "wrong button", "i said yes"]
 const STEP := 0.25
 
 class Line:                          # what lobby_line.gd is for one PC
