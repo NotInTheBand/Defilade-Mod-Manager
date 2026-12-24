@@ -401,7 +401,7 @@ func _show_rows() -> void:
 	elif left.values().any(func(m): return not _copied.any(func(c): return c[0] == m[0] and c[2] == m[2])):
 		_say.text = "The mods in this lobby have changed since you copied the list. Copy it again and paste it into Defilade Mod Management once more. What you have already got stays."
 	else:
-		_say.text = "Copied. Go to Defilade Mod Management and press Ctrl+V (Cmd+V on a Mac). It shows what to download and loads it into this game. You stay in the lobby."
+		_say.text = "Copied. Switch to Defilade Mod Management with %s, then press %s there. It shows what to download and loads it into this game. You stay in the lobby." % (["Cmd+Tab", "Cmd+V"] if OS.get_name() == "macOS" else ["Alt+Tab", "Ctrl+V"])
 
 # The mod on the left may be cut off, but never what is said about it.
 func _row(text: String, state: String, colour: Color) -> HBoxContainer:

@@ -9,7 +9,8 @@ const nothingToGet = () => ({ title: "", list: [], shown: [], opened: new Set(),
   tried: new Set(), // Files that were added already.
   misled: new Set(), // Ids of mods whose page gave another mod.
   closed: new Map(), // Page numbers to why Nexus Mods doesn't offer them any more.
-  waiting: [], unfinished: 0, mark: "" }); // What was found in the downloads folder.
+  waiting: [], unfinished: 0, mark: "", // What was found in the downloads folder.
+  since: 0, asked: false }); // Since when that many downloads run, and whether a hint about it shows.
 let getting = nothingToGet();
 
 // Two copies of a mod can be there. The one that is on counts.
@@ -118,8 +119,11 @@ async function lookForDownloads() {
   try {
     const { mark, files, unfinished } = await invoke("listed_downloads", { wanted, seen: mine.mark });
     const same = unfinished === mine.unfinished && (files === null || JSON.stringify(files) === JSON.stringify(mine.waiting));
+    if (unfinished !== mine.unfinished) mine.since = Date.now();
     Object.assign(mine, { mark, unfinished, waiting: files ?? mine.waiting });
-    if (mine === getting && !same && $("missing").open) keepFocus(drawMissing);
+    const hint = mine === getting && mayAsk() !== mine.asked;
+    mine.asked = mayAsk();
+    if (mine === getting && (!same || hint) && $("missing").open) keepFocus(drawMissing);
   } catch {
     // Nobody asked for this, and files can still be dropped on the window.
   }
@@ -232,9 +236,13 @@ function gameText() {
   ].filter(Boolean);
 }
 
+// Browsers can hold a file back until somebody says that they want to keep it.
+const ASKS_MS = 60000;
+const mayAsk = () => getting.unfinished > 0 && Date.now() - getting.since > ASKS_MS;
 const howToGet = () => [
-  "Download each mod from its page. It shows up here when it is in your Downloads folder, or drop the files on this window.",
+  "Choose the manual download on each mod's page. The file shows up here when it is in your Downloads folder, or drop it on this window.",
   getting.unfinished && `${count(getting.unfinished, "download is", "downloads are")} still running.`,
+  mayAsk() && "If it doesn't get any further, look at the downloads in your browser. It may be asking whether to keep the file.",
 ].filter(Boolean).join(" ");
 
 // Takes out what the list doesn't name.

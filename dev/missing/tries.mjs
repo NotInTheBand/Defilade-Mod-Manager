@@ -37,6 +37,9 @@ const tries = {
     await t.has("#missing-list", "page opened");
     await t.set("unfinished", 1);
     await t.has("#missing-about", "1 download is still running");
+    await t.hasNot("#missing-about", "in your browser");
+    await t.page.evaluate(() => { getting.since -= 60000; });
+    await t.has("#missing-about", "It may be asking whether to keep the file");
     await t.set("unfinished", 0);
     await t.arrive("roads@2.0", "fog@1.3");
     await t.has("#missing-found", "Add 2 downloads");
