@@ -32,6 +32,8 @@ const OUT_OF_SIGHT := 6
 const TOO_SOON := 1.0               # nobody reads that fast, so it was meant for an older question
 const EARLY := 60.0                 # so long an answer waits for the question that it came before
 const CONFIRM_GAP := 5.0
+const FLIPS := 4                     # whoever changes their mind that often hears of it only now and then
+const FLIPS_GAP := 20.0
 const CONFIRMS_GAP := 3.0           # several who answer at once get one line
 const HINT_GAP := 12.0
 const JUST_ASKED := 40.0
@@ -211,7 +213,7 @@ func people(list: Array) -> void:
 			continue
 		_people_at = _now
 		_people[id] = {"name": shown, "came": _now, "past": [], "wants": false, "code": "", "asked_at": 0.0, "saw": [], "battle": false, "said": "", "since": 0, "reminded": false,
-			"confirm": false, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hint_at": 0.0, "hinted_at": -HINT_GAP,
+			"confirm": false, "confirms": 0, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hint_at": 0.0, "hinted_at": -HINT_GAP,
 			"part": false, "help": false, "helps": 0, "helped_at": -HELP_GAP, "early": {}, "half": false, "lang": "", "fewer": 0}
 	for id in _people.keys():
 		if not here.has(id):
@@ -418,7 +420,7 @@ func _asked(p: Dictionary) -> bool:
 func _plan() -> void:
 	if _now - _confirmed_at >= CONFIRMS_GAP:
 		for said in ["no", "yes"]:
-			var ids := _those(func(p: Dictionary) -> bool: return p.confirm and p.said == said and _asked(p) and _now - p.confirmed_at >= CONFIRM_GAP)
+			var ids := _those(func(p: Dictionary) -> bool: return p.confirm and p.said == said and _asked(p) and _now - p.confirmed_at >= (CONFIRM_GAP if p.confirms < FLIPS else FLIPS_GAP))
 			if not ids.is_empty():
 				_confirm(ids, said)
 				return
@@ -471,6 +473,7 @@ func _confirm(ids: Array, said: String) -> void:
 	for id in ids:
 		_people[id].confirm = false
 		_people[id].confirmed_at = _now
+		_people[id].confirms += 1
 	if said == "no":
 		_put("confirm", ids, ": no, noted. These mods stay off, everybody can still play. Type Y to change your mind.")
 		return
@@ -635,7 +638,7 @@ func _arrived() -> void:
 		if o.kind != "asked":
 			continue
 		var early: Dictionary = p.early
-		p.merge({"code": o.code, "asked_at": _now, "saw": o.mods, "battle": o.battle, "said": "", "reminded": false, "confirm": false, "hint": false, "hints": 0, "help": false, "helps": 0,
+		p.merge({"code": o.code, "asked_at": _now, "saw": o.mods, "battle": o.battle, "said": "", "reminded": false, "confirm": false, "confirms": 0, "hint": false, "hints": 0, "help": false, "helps": 0,
 			"half": false, "early": {}, "wants": false}, true)
 		if early.is_empty() or _now - early.at > EARLY:
 			continue

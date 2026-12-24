@@ -966,3 +966,19 @@ func test_other_keyboards() -> void:
 		same(chat.read(t).says, "perhaps", t)
 	for t in ["soglasen", "haan"]:
 		same(chat.read(t).says, "yes", t)
+
+
+func test_flips_all_the_time() -> void:
+	ask()
+	var before := lines.size()
+	for i in 120:
+		line(BOB, "n" if i % 2 == 0 else "yes i agree")
+		wait(1)
+	check(ours(before).size() < 14, "%d lines in two minutes" % ours(before).size())
+	line(BOB, "n")
+	wait(25)
+	check("no, noted" in ours()[-1] and said[-1][1] == "no", "the last word is confirmed: " + ours()[-1])
+	for i in 120:
+		line(BOB, ["what mods?", "maybe", "only snow", "changed my mind", "y?"][i % 5])
+		wait(1)
+	check(ours(before).size() < 40, "%d lines after four minutes" % ours(before).size())
