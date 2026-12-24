@@ -117,9 +117,12 @@ func people() -> Array:
 	return out
 
 
-## "open", "starting", "ready" or "playing".
+## "open", "starting", "ready" or "playing". If the game of whoever ran the match is gone, the lobby
+## can go on saying that it runs. It is over then.
 func phase() -> String:
-	return str(_lb.state) if is_instance_valid(_lb) else "open"
+	if not is_instance_valid(_lb) or str(_lb.state) in ["ready", "playing"] and not _lb.members.has(host()):
+		return "open"
+	return str(_lb.state)
 
 
 func mark_of(id: int, key: String) -> String:

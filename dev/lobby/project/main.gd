@@ -249,7 +249,7 @@ func _window() -> void:
 	await _heard("battle-off")
 	await _heard("pal-off")
 	_check("the lobby is bad when they don't answer", await _until(func(): return _state() == "bad"))
-	_check("and says why", _helper()._why == "Somebody came in who wasn't asked.")
+	_check("and says why", _helper()._why == "Late came in and wasn't asked.")
 	_lobby().take_out(LATE)
 	await _until(func(): return false, 1.0)
 	_check("for the rest of the match", _state() == "bad" and _all(true))
@@ -383,7 +383,7 @@ func _pal() -> void:
 	await _heard("pal-first")
 	net.join("steam", PORT + 1)
 	await _until(func(): return false, 4.0) # Longer than somebody who has to answer gets here.
-	_check("waits until the host is there", _state() == "wait" and _all(true))
+	_check("nothing is on before the match has begun at the host", _state() == "off" and _all(true))
 	_say("pal-waits")
 	await _heard("ready-3")
 	_check("and then has the same mods", await _until(func(): return _state() == "good") and _answers().looks == false)

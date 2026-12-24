@@ -12,6 +12,7 @@ class Line:
 	func lobby() -> int: return steam.lobby if steam.people.has(id) else 0
 	func me() -> int: return id
 	func owner() -> int: return steam.owner
+	func next_host() -> int: return owner()
 	func phase() -> String: return steam.phase
 	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": steam.people[p]})
 	func mark_of(who: int, key: String) -> String: return steam.data.get(who, {}).get(key, "")

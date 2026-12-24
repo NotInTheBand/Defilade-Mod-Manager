@@ -30,6 +30,9 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
 - **Two labels for one mod**: the label isn't one of the files in `print`, so players can have the same files and different
   labels. A `never` then keeps the mod off for everybody, and any other difference counts as `""`. Pop-up, question and `judge`
   in `main.gd` have to agree on this, or a mod would run at one player and not at the other.
+- **A crash isn't leaving.** If somebody's game goes during a match and they come back to that same match, with the same
+  mods and nobody new there, their own answer still counts, yes or no. Their PC keeps it in the folder for temporary files.
+  It never counts for another match, or after leaving an open lobby.
 - During a match nobody is asked. Whoever comes in then has no answer, so nothing is agreed while they are there.
 - Whoever stands at the game's password door isn't in the lobby yet: not counted, not asked, not shown a list.
 - Someone with a changed companion can lie. This helps honest people agree. It is no protection against cheating.
@@ -47,7 +50,7 @@ player mods stay off.
 | `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if there are too many: then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_round` | On the asker: 8 letters, new after every match |
-| `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
+| `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC. Behind the host's `good` can be a list of mods that stay off |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
 
 - **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up
@@ -133,20 +136,30 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
   moment while a newer one takes its place, so whoever reads it then takes the one that ends in `.tmp`. The battle hears the
   truth without that file, when it is older than 60 seconds, and when more players are connected than were in the lobby.
 - Where a mod runs: `host` only where the battle runs, `visual` and the others in every window that has them and in the battle.
-- If somebody comes in, mods go off. If they haven't gone again after 20 seconds, that holds for the rest of the match.
+- If somebody comes in, mods go off at once and the players read who it was. If they haven't gone again after 20 seconds, that holds for
+  the rest of the match.
+- If people leave, the match goes on with the same mods, also for the last one. A mod that only becomes possible because somebody
+  left stays off until the next match. The host names such mods behind its `good`, as in `good["more"]`, for whoever comes back later.
+- Mods hear the decision from the moment the map is built, when nobody is connected yet. Some ask only then.
+- The match is over when the lobby is open again, although the joined players can stay connected for a while. Nothing of it may be left then.
+- `<Steam number>.answer` in the same folder is what this player answered, see "A crash isn't leaving".
 
 ## Trying it
 
 `dev/lobby/run.sh` plays whole matches with DefiladeSE and made-up copies of the game, also one from a lobby. The others need nothing
 from the game. `rules.gd` puts several made-up PCs in one lobby, `crowd.gd` lets people come and go at random and looks for
-anybody who is left without a question or an answer, and `window.tscn` runs the pop-up with a
+anybody who is left without a question or an answer, `matches.gd` plays whole evenings of matches with crashes, rematches and
+people who come late, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures.
 
 ```
 godot --headless --path dev/consent --script rules.gd
 godot --headless --path dev/consent --script crowd.gd
+godot --headless --path dev/consent --script matches.gd [-- part of a test's name]
 PICTURES=<folder> godot --path dev/consent window.tscn
 ```
+
+`matches.gd` also plays 12 evenings at random. `EVENINGS=100` plays more, and `EVENING=<number>` repeats one and tells what happened.
 
 ## Not tried yet
 

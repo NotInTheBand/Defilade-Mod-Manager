@@ -54,5 +54,6 @@ go() {
 bad=0
 # Both matches at once. They share nothing but the folder for temporary files.
 go host friend stranger window battle pal
-[ -z "$(ls "$dir/tmp/dmm-lobby" 2>/dev/null)" ] || { bad=1; echo "FAILED  files were left behind"; }
+# Answers stay for somebody whose game crashed; the next match overwrites them.
+[ -z "$(ls "$dir/tmp/dmm-lobby" 2>/dev/null | grep -v '\.answer$')" ] || { bad=1; echo "FAILED  files were left behind"; }
 exit $bad

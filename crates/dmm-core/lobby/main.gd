@@ -470,8 +470,10 @@ func _in_lobby(now: int) -> void:
 					_first = verdict["on"].duplicate()
 				_was_good = true
 				_room = maxi(_room, _asking.line.people().size())
-				for one in _asking.line.people():
-					_agreed[int(one["id"])] = true
+				# Only those the answers were about.
+				_agreed[_asking.line.me()] = true
+				for other in others:
+					_agreed[other["number"]] = true
 				_judged = _shape()
 				_stay_off(verdict, leads)
 				# Mods for the host run where the battle runs.
@@ -498,6 +500,9 @@ func _in_lobby(now: int) -> void:
 func _verdict(shape: String, others: Array, leads: bool) -> Dictionary:
 	var consent = _asking.consent
 	var new := _newcomers()
+	# `consent.gd` looks four times a second, so what it says can be from before somebody came in.
+	if _asking.line.people().any(func(p): return p["id"] != _asking.line.me() and not others.any(func(o): return o["number"] == p["id"])):
+		return {"said": "wait", "why": "%s came in and wasn't asked." % (", ".join(new) if not new.is_empty() else "Somebody")}
 	if not new.is_empty() and (consent.state() == "none" or consent.mine() == null):
 		return {"said": "wait", "why": "%s came in and wasn't asked." % ", ".join(new)}
 	if shape.ends_with("true"):

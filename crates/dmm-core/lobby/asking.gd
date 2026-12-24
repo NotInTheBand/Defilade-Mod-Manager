@@ -5,6 +5,8 @@ extends Node
 # (consent.gd), the game's lobby (lobby_line.gd), the pop-up (consent_page.gd) and the chat
 # (chat_consent.gd). `main.gd` adds it, gives it this PC's mods and reads the answers.
 
+const MOST_BYTES := 262144
+
 signal changed
 signal get_missing(list: Array)
 
@@ -16,6 +18,7 @@ var _page
 var _chat
 var _aside := false
 var _told := ""
+var _asked_before := false           # whether it was looked up what this player answered before a crash
 
 
 ## Before this is added to the tree.
@@ -26,6 +29,7 @@ func setup(api) -> void:
 	line = api.load_script("lobby_line.gd").new()
 	consent.line = line
 	consent.changed.connect(_on_changed)
+	consent.keep.connect(_keep)
 	consent.asks_in_chat.connect(_on_asks_in_chat)
 	line.heard.connect(func(id: int, text: String) -> void:
 		# Once the match runs, a "no" in chat is about something else.
@@ -64,6 +68,10 @@ func _process(seconds: float) -> void:
 		if _page != null:
 			_page.look(false, seconds)
 		return
+	if not _asked_before and line.me() != 0:
+		_asked_before = true
+		var before := _kept()
+		consent.take_up(before, before.get("game") == str(OS.get_process_id()))
 	var now := Time.get_ticks_msec() / 1000.0
 	consent.tick(now)
 	if _chat != null:
@@ -79,6 +87,33 @@ func _process(seconds: float) -> void:
 
 func _exit_tree() -> void:
 	line.let_go()
+
+
+# This player's own answers, in this PC's folder for temporary files, for when the game crashes in a
+# match. The number is there because two copies of the game can run on one PC.
+func _file() -> String:
+	return OS.get_temp_dir().path_join("dmm-lobby").path_join("%d.answer" % line.me())
+
+
+func _keep(answers: Dictionary) -> void:
+	if line.me() == 0:
+		return
+	if answers.is_empty():
+		DirAccess.remove_absolute(_file())
+		return
+	answers["game"] = str(OS.get_process_id())
+	DirAccess.make_dir_recursive_absolute(_file().get_base_dir())
+	var out := FileAccess.open(_file(), FileAccess.WRITE)
+	if out != null:
+		out.store_string(JSON.stringify(answers))
+
+
+func _kept() -> Dictionary:
+	var file := FileAccess.open(_file(), FileAccess.READ)
+	if file == null or file.get_length() > MOST_BYTES:
+		return {}
+	var json := JSON.new()
+	return json.data if json.parse(file.get_as_text()) == OK and json.data is Dictionary else {}
 
 
 func _on_changed() -> void:

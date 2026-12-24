@@ -27,7 +27,7 @@ class Line:                          # what lobby_line.gd is for one PC
 	func owner() -> int: return steam.owner
 	func host() -> int: return steam.host if steam.host != 0 else steam.owner
 	func next_host() -> int: return steam.owner
-	func phase() -> String: return steam.phase
+	func phase() -> String: return "open" if steam.phase in ["ready", "playing"] and not steam.people.has(host()) else steam.phase
 	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": steam.people[p]})
 	func mark_of(who: int, key: String) -> String: return steam.data.get(who, {}).get(key, "") if steam.people.has(who) else ""
 	func set_mark(key: String, value: String) -> void:
@@ -102,6 +102,7 @@ var Main: GDScript
 var Consent: GDScript
 var steam := {}
 var pcs := {}
+var kept := {}                       # what each PC has in its folder for temporary files
 var splits := false
 var failed := 0
 var done := 0
@@ -186,6 +187,7 @@ func stop() -> void:
 		_end(pcs[id].window)
 		_end(pcs[id].battle)
 	pcs = {}
+	kept = {}
 
 func _end(game: Game) -> void:
 	if game != null:
@@ -206,6 +208,8 @@ func come(id: int, mods) -> void:
 	pc.consent.line.steam = steam
 	pc.consent.line.id = id
 	pc.consent.set_mods(mods)
+	pc.consent.keep.connect(func(answers: Dictionary) -> void: kept[id] = JSON.stringify(answers))
+	pc.consent.take_up(JSON.parse_string(kept.get(id, "{}")), false)
 	pc.window = _game(pc, false)
 	pc.window.lobby.lobby = steam.lobby
 	pcs[id] = pc
@@ -447,6 +451,33 @@ func test_somebody_new() -> void:
 	run(5)
 	ok("also when they leave later", not on("maps", 5) and not on("maps", 3) and not on_in_battle("maps"))
 
+# The one who comes in counts as somebody new from the first moment, at whatever point of the quarter
+# second between two looks at the lobby they come, and also with nobody else there to say so.
+func test_somebody_new_at_any_moment() -> void:
+	var late := []
+	for n in 12:
+		start({5: [mod("maps")], 8: null})
+		run(8)
+		pcs[5].mods = [mod("rules", "host")]
+		pcs[5].consent.set_mods(pcs[5].mods)
+		pcs[5].window.main._mods = {"rules": mod("rules", "host")}
+		run(2)
+		pcs[5].consent.answer(true, pcs[5].consent.question)
+		pcs[5].consent.heard_in_chat(8, "yes", pcs[5].consent.question)
+		run(1)
+		match_of()
+		if not on_in_battle("rules"):
+			late.append("%d: never on" % n)
+		run(n * STEP)
+		come(3, null)
+		for wait in [0.3, 1.0, 3.0, 8.0]:
+			run(wait)
+			if on_in_battle("rules"):
+				late.append("%d: on after %s" % [n, wait])
+	ok("somebody new: off at once, whenever they come", late.is_empty())
+	if not late.is_empty():
+		print(late.slice(0, 6))
+
 func test_a_crash() -> void:
 	start({5: [mod("maps")], 3: [mod("maps")], 8: [mod("maps")]})
 	all_agree()
@@ -467,6 +498,61 @@ func test_a_crash() -> void:
 	run(30)
 	ok("back with other files: off", not on("maps", 5) and not on("maps", 3) and not on_in_battle("maps"))
 
+# What was answered before a crash is that player's word, but only for the match it was given for.
+func test_a_crash_and_the_answer() -> void:
+	start({5: [mod("maps")], 3: [mod("maps")]})
+	all_agree()
+	go(3)
+	come(3, [mod("maps")])
+	run(5)
+	ok("gone and back in the open lobby: asked again", pcs[3].consent.mine() == null and pcs[3].consent.asks_me())
+	pcs[3].consent.answer(true, pcs[3].consent.question)
+	run(1)
+	go(3)
+	run(1)
+	come(3, [mod("maps")])
+	run(0.2)
+	match_of()
+	run(2)
+	ok("also if the host starts at once: no old answer counts", pcs[3].consent.mine() == null and not on("maps", 5))
+	over()
+	run(5)
+	all_agree()
+	pcs[3].consent.answer(false, pcs[3].consent.question)
+	match_of()
+	go(3)
+	run(3)
+	come(3, [mod("maps")])
+	join(3)
+	run(5)
+	ok("a no is still a no after a crash", pcs[3].consent.mine() == false and not on("maps", 5))
+	over()
+	run(5)
+	all_agree()
+	match_of()
+	go(3)
+	run(3)
+	over()
+	run(3)
+	come(3, [mod("maps")])
+	run(5)
+	ok("back after that match: asked for the next one", pcs[3].consent.mine() == null and pcs[3].consent.asks_me())
+	begin()
+	everybody_joins()
+	run(5)
+	ok("and without an answer the mods stay off", not on("maps", 5) and not on("maps", 3))
+	start({5: [mod("maps")], 3: [mod("maps")]})
+	all_agree()
+	match_of()
+	kept[3] = kept[3].replace("true", "7")
+	var bad: String = kept[3]
+	go(3)
+	kept[3] = bad
+	come(3, [mod("maps")])
+	join(3)
+	run(5)
+	ok("a damaged file counts as no answer", pcs[3].consent.mine() == null and not on("maps", 5))
+
 func test_back_after_the_match() -> void:
 	start({5: [mod("maps")], 3: [mod("maps")]})
 	all_agree()
@@ -486,3 +572,169 @@ func test_the_host_crashes() -> void:
 	go(5)
 	run(1)
 	ok("the host is gone: nothing goes on", pcs.values().all(func(pc): return pc.window.main._state == "off"))
+
+# Whole evenings with people who come, go, crash, agree, change their mind and start again whenever they
+# like. It keeps book itself of who agreed to what, and looks after every step.
+var said_yes := {}                   # id -> [{people, mods}] that they agreed to since their last no
+var before_crash := {}
+var in_match := false
+var quiet := 0.0                     # seconds since anything happened
+var began := {}                      # the mods that ran first in this match
+var first_on := INF
+var not_agreed := 0.0                # how long somebody's yes has been missing
+var too_long := false
+var wrong := {}
+var seen := {"on": 0, "calm": 0, "matches": 0}
+
+func test_evenings() -> void:
+	wrong = {}
+	seen = {"on": 0, "calm": 0, "matches": 0}
+	var from := int(OS.get_environment("EVENING")) if OS.has_environment("EVENING") else 0
+	for n in (1 if from > 0 else int(OS.get_environment("EVENINGS")) if OS.has_environment("EVENINGS") else 12):
+		seed(from if from > 0 else n + 1 + (1000 if splits else 0))
+		_evening(from if from > 0 else n + 1 + (1000 if splits else 0))
+	seed(7)
+	ok("evenings at random: %s" % seen, wrong.is_empty() and seen.on > 0 and seen.calm > 0)
+	for what in wrong:
+		print("        ", what, ": ", wrong[what].size(), " times, first ", wrong[what][0])
+
+func _evening(number: int) -> void:
+	var pool := [mod("maps"), mod("rules", "host"), mod("looks", "visual"), mod("odd", ""), mod("maps", "everyone", "b"), mod("no", "never")]
+	var some := func() -> Array:
+		var out := []
+		for m in [pool[4] if randi() % 8 == 0 else pool[0]] + pool.slice(1, 4) + pool.slice(5):
+			if randi() % 4 > 0:
+				out.append(m)
+		return out
+	said_yes = {}
+	before_crash = {}
+	in_match = false
+	start({1: some.call(), 2: some.call(), 3: some.call()})
+	for turn in 60:
+		quiet = 0.0
+		var what := randi() % 12
+		var who: int = steam.people.keys().pick_random()
+		match what:
+			0, 1:
+				for id in range(1, 6):
+					if not steam.people.has(id):
+						come(id, null if id == 5 else some.call() if not before_crash.has(id) or randi() % 3 == 0 else before_crash[id].mods)
+						if before_crash.has(id) and in_match:
+							said_yes[id] = before_crash[id].yes
+						if in_match and randi() % 4 > 0:
+							join(id)
+						break
+			2, 3:
+				if steam.people.size() > 1 and (pcs.size() > 1 or not pcs.has(who)):
+					before_crash[who] = {"yes": said_yes.get(who, []), "mods": pcs[who].mods if pcs.has(who) else null}
+					said_yes.erase(who)
+					var ran: bool = in_match and steam.host == who
+					go(who)
+					if ran:
+						_ended()
+			4:
+				if pcs.has(who) and pcs[who].consent.question != "" and pcs[who].consent.answer(false, pcs[who].consent.question):
+					said_yes.erase(who)
+			5, 6:
+				if in_match:
+					over()
+					_ended()
+			7, 8:
+				if not in_match:
+					before_crash = {} # Leaving an open lobby ends an answer.
+					began = {}
+					first_on = INF
+					not_agreed = 0.0
+					too_long = false
+					in_match = true
+					seen.matches += 1
+					begin(pcs.keys().pick_random() if randi() % 3 == 0 else (steam.owner if pcs.has(steam.owner) else pcs.keys()[0]))
+					everybody_joins()
+			_:
+				run(1.5)
+				_all_who_are_asked()
+		if OS.has_environment("EVENING"):
+			print("%d.%d %s %d  %s %s %s" % [turn, what, "match" if in_match else "lobby", who, steam.phase, steam.people.keys(), pcs.values().map(func(p): return "%d:%s%s %s" % [p.id, p.consent.mine(), " " + p.window.main._state, "+".join(p.mods.map(func(m): return m.id))])])
+		for n in ([4, 20, 60, 600].pick_random() if in_match else [4, 60].pick_random()):
+			tick()
+			quiet += STEP
+			_look_around(number, turn)
+	stop()
+
+func _all_who_are_asked() -> void:
+	for pc in pcs.values():
+		var c = pc.consent
+		if c.asks_me():
+			var asked: Dictionary = c._known[c.question]
+			if c.answer(true, c.question):
+				said_yes.get_or_add(pc.id, []).append(asked)
+		if c.i_am_asker() and steam.phase == "open" and c.question != "":
+			for p in c.chat_people():
+				if c.answer_of(p.id) == null:
+					c.heard_in_chat(p.id, "yes", c.question)
+					said_yes.get_or_add(p.id, []).append(c._known[c.question])
+
+func _ended() -> void:
+	in_match = false
+	said_yes = {}
+	before_crash = {}
+
+func _wrong(what: String, where: Array) -> void:
+	wrong.get_or_add(what, []).append(where)
+
+func _look_around(number: int, turn: int) -> void:
+	if quiet < 0.3:
+		return
+	var at := [number, turn, snappedf(quiet, 0.01), steam.people.keys(), "host %d" % steam.host]
+	var games := []
+	for pc in pcs.values():
+		for game in [pc.window, pc.battle]:
+			if game != null:
+				games.append([pc, game])
+	if not in_match:
+		if quiet > 1.0 and games.any(func(g): return g[1].main._state != "off" or not g[1].main._on.is_empty()):
+			_wrong("something is left after a match", at)
+		return
+	var now := {}
+	for pc in pcs.values():
+		for m in pc.mods:
+			now[Consent._key(m)] = m.id
+	var agreed: bool = steam.people.keys().all(func(id): return said_yes.get(id, []).any(func(a): return a.people.has_all(steam.people.keys()) and a.mods.has_all(now.keys())))
+	not_agreed = 0.0 if agreed else not_agreed + STEP
+	too_long = too_long or not_agreed > 15.0 or pcs.values().any(func(pc): return pc.consent.mine() == false)
+	var on := {}                     # mod -> where it runs
+	for g in games:
+		for m in g[0].mods:
+			if m.asks > 0 and g[1].online() and not g[1].hears(m.id):
+				on.get_or_add(m.id, []).append(g)
+				seen.on += 1
+				if not agreed and (not g[1].child or quiet > 0.8): # It reads the window's word now and then.
+					_wrong("on without everybody's yes", at + [g[0].id, m.id, "battle" if g[1].child else "window", g[1].main._state, g[1].main._why, g[0].consent.state(), g[0].window.main._state, g[0].window.main._agreed.keys(), splits])
+				if m.kind == "never":
+					_wrong("the author's no", at)
+				# One for looks comes on at whoever has it. The others all at once, give or take a moment.
+				if m.kind != "visual":
+					first_on = minf(first_on, Clock.now)
+					if Clock.now - first_on < 1.5:
+						began[m.id] = true
+					elif not began.has(m.id):
+						_wrong("came on in the middle", at + [g[0].id, m.id, g[0].consent.state(), Clock.now - first_on, splits])
+	if quiet < 24.0:
+		return
+	seen.calm += 1
+	if agreed and not too_long and pcs.has(steam.host) and games.all(func(g): return g[1].online()):
+		for m in runner().mods:
+			if began.has(m.id) and not on.has(m.id):
+				_wrong("everybody agrees, and still it is off", at + [m.id, runner().window.main._state, runner().window.main._why, battle_of(runner()).main._state, splits])
+	for id in on:
+		var kinds := {}
+		for pc in pcs.values():
+			for m in pc.mods:
+				if m.id == id:
+					kinds[m.kind] = true
+		if kinds.keys() in [["everyone"], [""]]:
+			for g in games:
+				if g[1].online() and not on[id].any(func(x): return x[1] == g[1]):
+					_wrong("runs at some and not at others", at + [id, g[0].id])
+		if kinds.keys() == ["host"] and on[id].any(func(g): return g[1] != battle_of(runner())):
+			_wrong("a mod for the host runs elsewhere", at + [id])

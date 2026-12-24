@@ -7,6 +7,7 @@ extends RefCounted
 # checked here. Someone with a changed copy of this can lie: it helps honest people agree.
 
 signal changed                       # anything here may be different now
+signal keep(answers: Dictionary)      # what `take_up` wants back if the game goes and comes back. {}: nothing
 signal asks_in_chat(code: String)    # on the asker: another question for people without the companion
 
 const RULES := "1"
@@ -26,6 +27,8 @@ const MOST_KNOWN := 200
 const MOST_ANSWERS := 50
 const FILLING := 5.0                  # after somebody came in, others may be right behind them
 const FILLING_MOST := 15.0
+const MOST_KEPT := 10
+const KEPT_FOR := 3.0                 # it takes a moment until a lobby is known after coming in
 
 var line                             # lobby_line.gd
 var question := ""                   # code of what is asked now, "" if there is nothing to ask
@@ -49,6 +52,7 @@ var _came := 0.0                     # when somebody last came in
 var _calm_since := 0.0
 var _seen := ""                      # what the last `changed` was about
 var _told_chat := ""
+var _kept := {}                      # what this player answered before the game went, see `take_up`
 
 
 # --- What others use ---------------------------------------------------------------------------
@@ -116,8 +120,18 @@ func answer(yes: bool, code: String) -> bool:
 	if question == "" or not _covers(code):
 		return false
 	_remember(_mine, yes, code)
+	_keep()
 	look()
 	return true
+
+
+## This player's answers from before, as `keep` gave them away. If the game crashed in a match and they
+## come back to it, they are still what this player said. In an open lobby they only hold if the game
+## ran on (`same_game`), because an answer ends with leaving.
+func take_up(before: Dictionary, same_game: bool) -> void:
+	if ["lobby", "me", "round"].all(func(k): return before.get(k) is String) and before.get("answers") is Array and before.answers.all(_is_answer):
+		_kept = before.duplicate(true)
+		_kept.same_game = same_game
 
 
 ## Whether an answer decides anything about this mod. One that every PC needs can't be on while
@@ -321,6 +335,7 @@ func look() -> void:
 	_look_at_people()
 	_host = line.next_host()
 	_find_asker()
+	_look_at_kept()
 	if _asker != line.me():
 		_chat = {}                   # whoever asks now hears the answers, also when somebody changes their mind
 	_find_question()
@@ -329,6 +344,9 @@ func look() -> void:
 
 
 func _forget(lobby: int) -> void:
+	if _lobby != 0:
+		_kept = {}
+		keep.emit({})
 	_lobby = lobby
 	question = ""
 	_people = {}
@@ -402,7 +420,42 @@ func _find_asker() -> void:
 			_mine = []
 			_ran = false
 			_calm_since = _now + 3.0
-	_ran = _ran or running
+			keep.emit({})
+	if running and not _ran:
+		_ran = true
+		_keep()
+
+
+func _keep() -> void:
+	var answers := []
+	for a in _mine.slice(-MOST_KEPT):
+		var asked: Dictionary = _known[a.code]
+		if asked.round == _round:
+			var there := {}
+			for id in asked.people:
+				there[str(id)] = asked.people[id]
+			answers.append({"said": a.said, "code": a.code, "people": there, "mods": asked.mods})
+	keep.emit({"lobby": str(_lobby), "me": str(line.me()), "round": _round, "ran": _ran, "answers": answers})
+
+
+func _look_at_kept() -> void:
+	if _kept.is_empty() or _round == "":
+		return
+	var open: bool = line.phase() not in ["ready", "playing"]
+	if _kept.get("lobby") == str(_lobby) and _kept.get("me") == str(line.me()) and _kept.get("round") == _round and _mine.is_empty() and (_kept.same_game or (not open and _kept.get("ran") == true)):
+		for a in _kept.get("answers", []):
+			var there := {}
+			for id in a.people:
+				there[int(id)] = plain(a.people[id], 32)
+			_known[a.code] = {"round": _round, "people": there, "mods": a.mods}
+			for key in a.mods:
+				_names.get_or_add(a.mods[key], a.mods[key])
+			_remember(_mine, a.said, a.code)
+		_kept = {}
+	elif not _mine.is_empty() or (open and _now - _people[line.me()].since > KEPT_FOR):
+		_kept = {}                   # that match is over, or they have answered anew
+		if _mine.is_empty():
+			keep.emit({})
 
 
 func _find_question() -> void:
@@ -555,6 +608,11 @@ func _somebody_has_ours(id: String, print_here: String) -> bool:
 		return false
 	var theirs = _people[line.owner()].mods
 	return theirs != null and theirs.any(func(m): return m.id == id and m.print == print_here)
+
+
+static func _is_answer(a) -> bool:
+	return a is Dictionary and a.get("said") is bool and a.get("code") is String and ["people", "mods"].all(func(k):
+		return a.get(k) is Dictionary and a[k].values().all(func(v): return v is String))
 
 
 static func _key(m: Dictionary) -> String:
