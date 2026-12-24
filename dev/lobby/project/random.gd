@@ -1,11 +1,12 @@
 extends RefCounted
 # Three players who change their mods at random, in the lobby and during matches: on and off under F9,
-# all loaded again, other files, and now and then a manager that brings its list up to date. Whoever is
-# asked agrees. After each round of that, nobody may be left waiting, the lobby has to show what really
-# runs, and a mod that everybody needs runs at all of them or at nobody.
+# all loaded again, other files, and now and then a manager that brings its list up to date. They
+# press what they like in the pop-up, and agree when it gets quiet. After each round of that, nobody may
+# be left waiting, the lobby has to show what really runs, and a mod that everybody needs runs at all of
+# them or at nobody.
 
 const PEOPLE := [21, 22, 23]
-const ROUNDS := 5
+const ROUNDS := 3
 
 var main: Node
 var me := 0
@@ -14,6 +15,7 @@ var put := ""                        # the example that writes the manager's lis
 var log := []
 var bad := 0
 var seen := {}
+var was_open := false
 
 func play() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -28,7 +30,7 @@ func play() -> void:
 	if not await together("in"):
 		return
 	for n in ROUNDS:
-		await change(randf_range(1, 6), true)
+		await change(randf_range(2, 12), true)
 		await calm("%d lobby" % n, n)
 		if me == PEOPLE[0]:
 			main.net.host(port)
@@ -55,9 +57,8 @@ func play() -> void:
 		await main._until(func(): return main._state() == "off", 5.0)
 		await together("%d over" % n)
 	main._lobby().leave()
+	print("\n".join(PackedStringArray(log)))
 	print("matches seen: %s" % [seen.keys()])
-	if bad > 0:
-		print("\n".join(PackedStringArray(log)))
 
 func note(what: String) -> void:
 	log.append("%8d %d %s" % [Time.get_ticks_msec(), me, what])
@@ -66,6 +67,10 @@ func check(what: String, good: bool, about = "") -> void:
 	if not good:
 		bad += 1
 		note("FAILED " + what)
+		# Whoever waits for the others would only make it longer.
+		print("\n".join(PackedStringArray(log)))
+		main._check(what + ": %s" % str(about), false)
+		main.get_tree().quit(1)
 	main._check(what + ("" if good else ": %s" % str(about)), good)
 
 func file(id: String) -> String:
@@ -93,7 +98,7 @@ func change(seconds: float, asked: bool) -> void:
 				FileAccess.open(file(id), FileAccess.WRITE).store_string(text + ("# other\n" if other else ""))
 			5:
 				note("the manager looks")
-				OS.execute(put, [main._mods().get_base_dir(), "refresh"])
+				refresh()
 			6, 7:
 				if there(id):
 					take_out(id)
@@ -108,6 +113,19 @@ func change(seconds: float, asked: bool) -> void:
 		if asked:
 			answer()
 		await main._until(func(): return false, randf_range(0.02, 0.8))
+
+# The manager leaves a helper alone that isn't exactly its own, and ours is changed a little for this.
+func refresh() -> void:
+	var at: String = main._mods().path_join("dmm_lobby")
+	var was: String = FileAccess.get_md5(at.path_join("lobby.json"))
+	for step in ["ours", "tried"]:
+		for file in ["main.gd", "asking.gd"]:
+			DirAccess.copy_absolute(main._mods().get_base_dir().path_join(step).path_join(file), at.path_join(file))
+		if step == "ours":
+			OS.execute(put, [main._mods().get_base_dir(), "refresh"])
+
+	if FileAccess.get_md5(at.path_join("lobby.json")) != was:
+		note("the list is new")
 
 func there(id: String) -> bool:
 	return DirAccess.dir_exists_absolute(main._mods().path_join(id))
@@ -125,12 +143,12 @@ func take_out(id: String) -> void:
 	main.se.mods_changed.emit()
 	DirAccess.make_dir_recursive_absolute(off_at("").trim_suffix("/"))
 	DirAccess.rename_absolute(main._mods().path_join(id), off_at(id))
-	OS.execute(put, [main._mods().get_base_dir(), "refresh"])
+	refresh()
 
 func put_in(id: String) -> void:
 	note("%s loaded" % id)
 	DirAccess.rename_absolute(off_at(id), main._mods().path_join(id))
-	OS.execute(put, [main._mods().get_base_dir(), "refresh"])
+	refresh()
 	var dir: String = main._mods().path_join(id)
 	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("mod.json")))
 	manifest.merge({"id": id, "name": id, "version": "0.1.0", "author": "", "description": "", "priority": 100, "depends": [], "entry": "main.gd"})
@@ -139,10 +157,36 @@ func put_in(id: String) -> void:
 	main.se._load_single_mod(main.se.mods[id])
 	main.se.mods_changed.emit()
 
-func answer() -> void:
-	if main._consent().asks_me():
-		note("agrees")
-		main._consent().answer(true, main._consent().question)
+# With the buttons of the pop-up, as a player does. `calm`: they want to play now, so they agree. Before
+# that they press anything. Whoever wants to agree has to find a way in the window, or it's a dead end.
+func answer(calm := false) -> void:
+	var page = main._helper()._asking._page
+	var chip: bool = page._chip.visible
+	if not page.is_open():
+		was_open = false
+		if chip and main._consent().question != "" and (main._consent().mine() != true if calm else randf() < 0.1):
+			note("opens it by hand: %s" % page._chip.text)
+			page._chip.pressed.emit()
+		return
+	if not was_open:
+		was_open = true
+		note("it opens: %s %s" % [page._chip.text, page._news.text])
+		# A question once more has to say what is new, or it looks as if the answer was lost.
+		var before: Array = main._consent()._mine
+		if not page._by_hand and not before.is_empty() and before[-1].round == main._consent()._round:
+			check("asked again only for a reason", page._news.visible, main._consent().news())
+	var can := [page._yes, page._yes, page._yes, page._no, page._later].filter(func(b): return b.visible and not b.disabled)
+	var button = page._later if can.is_empty() else can.pick_random()
+	if calm:
+		button = page._yes if page._yes.visible else page._later
+	if not button.disabled and (calm or randf() < 0.3):
+		note("presses %s" % button.text)
+		button.pressed.emit()
+
+func window() -> Dictionary:
+	var page = main._helper()._asking._page
+	return {"open": page.is_open(), "yes": [page._yes.visible, page._yes.disabled], "chip": page._chip.text if page._chip.visible else "", "hold": page._hold, "asks": main._consent().asks_me(),
+		"calm": main._consent().is_calm(), "filling": main._consent().still_filling(), "off": page._is_put_off(), "busy": page._is_busy(), "about": page._about.text}
 
 func running() -> Dictionary:
 	var out := {}
@@ -153,13 +197,13 @@ func running() -> Dictionary:
 
 func calm(what: String, _n: int) -> void:
 	note("calm")
-	OS.execute(put, [main._mods().get_base_dir(), "refresh"])
+	refresh()
 	await together(what)
 	var done := func() -> bool:
-		answer()
+		answer(true)
 		return main._consent().state() in ["yes", "none"]
-	check(what + ": nobody is left waiting", await main._until(done, 15.0), [main._consent().state(), main._consent().people()])
-	await main._until(func(): answer(); return false, 1.5)
+	check(what + ": nobody is left waiting", await main._until(done, 15.0), [main._consent().state(), main._consent().people().map(func(p): return [p.id, p.way, p.said]), window()])
+	await main._until(func(): answer(true); return false, 1.5)
 	check(what + ": and it stays so", main._consent().state() in ["yes", "none"], main._consent().people())
 	check(what + ": the lobby shows what runs here", main._consent()._people[me].mods.map(func(m): return m.id) == running().keys(), [main._consent()._people[me].mods, running()])
 	await together(what + " calm")

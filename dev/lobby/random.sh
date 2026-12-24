@@ -28,10 +28,15 @@ one() {
     cp -r "$loader" "$at/$me/mods/DefiladeSE"
     touch "$at/$me/Defilade.exe" "$at/$me/Defilade.pck"
     APPDATA="$at/$me/appdata" "$dir/put" "$at/$me"
+    mkdir "$at/$me/ours" "$at/$me/tried"
+    cp "$at/$me/mods/dmm_lobby/"*.gd "$at/$me/ours"
     sed -i 's/^const PATIENCE_MS := .*/const PATIENCE_MS := 3000/' "$at/$me/mods/dmm_lobby/main.gd"
+    # The pop-up works without a screen as well, and is pressed here.
+    sed -i 's/^\tif DisplayServer.get_name() != "headless":/\tif true:/' "$at/$me/mods/dmm_lobby/asking.gd"
+    cp "$at/$me/mods/dmm_lobby/"*.gd "$at/$me/tried"
   done
   for me in 21 22 23; do
-    HOME="$at/$me/home" APPDATA="$at/$me/appdata" TMPDIR="$at/tmp" timeout 200 "$at/$me/game" --headless -- --who=random --me=$me --seed=$1 --sync="$at/sync" --put="$dir/put" >"$at/$me.log" 2>&1 &
+    HOME="$at/$me/home" APPDATA="$at/$me/appdata" TMPDIR="$at/tmp" timeout 100 "$at/$me/game" --headless -- --who=random --me=$me --seed=$1 --sync="$at/sync" --put="$dir/put" >"$at/$me.log" 2>&1 &
   done
   wait
   for me in 21 22 23; do
