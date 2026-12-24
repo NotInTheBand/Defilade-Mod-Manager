@@ -451,6 +451,16 @@ func test_somebody_new() -> void:
 	run(5)
 	ok("also when they leave later", not on("maps", 5) and not on("maps", 3) and not on_in_battle("maps"))
 
+# Without the companion nothing that every PC needs can be asked, so there is no question any more.
+func test_somebody_new_without_the_manager() -> void:
+	start({5: [mod("maps")], 3: [mod("maps")]})
+	all_agree()
+	match_of()
+	come(9, null)
+	run(10)
+	ok("somebody new without the manager: off", not on("maps", 5) and not on("maps", 3) and not on_in_battle("maps"))
+	ok("and who it was", told(5)[-1].contains("Player 9"))
+
 # The one who comes in counts as somebody new from the first moment, at whatever point of the quarter
 # second between two looks at the lobby they come, and also with nobody else there to say so.
 func test_somebody_new_at_any_moment() -> void:
@@ -575,7 +585,7 @@ func test_the_host_crashes() -> void:
 
 # Whole evenings with people who come, go, crash, agree, change their mind and start again whenever they
 # like. It keeps book itself of who agreed to what, and looks after every step.
-var said_yes := {}                   # id -> [{people, mods}] that they agreed to since their last no
+var said_yes := {}                   # id -> [{key of a mod: id}] that they agreed to since their last no
 var before_crash := {}
 var in_match := false
 var quiet := 0.0                     # seconds since anything happened
@@ -665,14 +675,13 @@ func _all_who_are_asked() -> void:
 	for pc in pcs.values():
 		var c = pc.consent
 		if c.asks_me():
-			var asked: Dictionary = c._known[c.question]
 			if c.answer(true, c.question):
-				said_yes.get_or_add(pc.id, []).append(asked)
+				said_yes.get_or_add(pc.id, []).append(c._mine[-1].asked.merged(c._mine[-1].listed))
 		if c.i_am_asker() and steam.phase == "open" and c.question != "":
 			for p in c.chat_people():
 				if c.answer_of(p.id) == null:
 					c.heard_in_chat(p.id, "yes", c.question)
-					said_yes.get_or_add(p.id, []).append(c._known[c.question])
+					said_yes.get_or_add(p.id, []).append(c._known[c.question].mods.duplicate())
 
 func _ended() -> void:
 	in_match = false
@@ -695,11 +704,10 @@ func _look_around(number: int, turn: int) -> void:
 		if quiet > 1.0 and games.any(func(g): return g[1].main._state != "off" or not g[1].main._on.is_empty()):
 			_wrong("something is left after a match", at)
 		return
-	var now := {}
-	for pc in pcs.values():
-		for m in pc.mods:
-			now[Consent._key(m)] = m.id
-	var agreed: bool = steam.people.keys().all(func(id): return said_yes.get(id, []).any(func(a): return a.people.has_all(steam.people.keys()) and a.mods.has_all(now.keys())))
+	# What is asked is up to consent.gd, but whatever runs has to be in one yes of everybody.
+	var asked: Array = pcs.values()[0].consent._known.get(pcs.values()[0].consent.question, {"mods": {}}).mods.keys()
+	var agreed_to := func(keys: Array) -> bool: return steam.people.keys().all(func(id): return said_yes.get(id, []).any(func(a): return a.has_all(keys)))
+	var agreed: bool = agreed_to.call(asked) and not asked.is_empty()
 	not_agreed = 0.0 if agreed else not_agreed + STEP
 	too_long = too_long or not_agreed > 15.0 or pcs.values().any(func(pc): return pc.consent.mine() == false)
 	var on := {}                     # mod -> where it runs
@@ -708,7 +716,7 @@ func _look_around(number: int, turn: int) -> void:
 			if m.asks > 0 and g[1].online() and not g[1].hears(m.id):
 				on.get_or_add(m.id, []).append(g)
 				seen.on += 1
-				if not agreed and (not g[1].child or quiet > 0.8): # It reads the window's word now and then.
+				if not agreed_to.call(asked + [Consent._key(m)]) and (not g[1].child or quiet > 0.8): # It reads the window's word now and then.
 					_wrong("on without everybody's yes", at + [g[0].id, m.id, "battle" if g[1].child else "window", g[1].main._state, g[1].main._why, g[0].consent.state(), g[0].window.main._state, g[0].window.main._agreed.keys(), splits])
 				if m.kind == "never":
 					_wrong("the author's no", at)

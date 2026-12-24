@@ -503,20 +503,22 @@ func _verdict(shape: String, others: Array, leads: bool) -> Dictionary:
 	# `consent.gd` looks four times a second, so what it says can be from before somebody came in.
 	if _asking.line.people().any(func(p): return p["id"] != _asking.line.me() and not others.any(func(o): return o["number"] == p["id"])):
 		return {"said": "wait", "why": "%s came in and wasn't asked." % (", ".join(new) if not new.is_empty() else "Somebody")}
-	if not new.is_empty() and (consent.state() == "none" or consent.mine() == null):
-		return {"said": "wait", "why": "%s came in and wasn't asked." % ", ".join(new)}
 	if shape.ends_with("true"):
 		return {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
 	var verdict := {}
 	if consent.state() == "none":
 		if not _was_good:
 			return {"said": "off", "why": "There is nothing to ask."}
+		if not new.is_empty():
+			return {"said": "wait", "why": "%s came in and wasn't asked." % ", ".join(new)}
 		# Only people who agreed are left, perhaps just this one.
 		verdict = {"said": "good", "why": "", "on": _first.duplicate(), "off": {}, "at_host": _first.keys().filter(func(id): return kind_for_all(id, _mods[id], others) == "host")}
 	elif consent.mine() == null:
 		return {"said": "wait", "why": "You haven't answered, or the players or mods changed after you did."}
 	else:
 		verdict = judge(consent.mine(), _mods, others)
+	if verdict["said"] == "wait" and not new.is_empty():
+		verdict["why"] = "%s came in and wasn't asked." % ", ".join(new)
 	if verdict["said"] == "good" and others.any(func(o): return o["number"] != _asking.line.host() and _asking.line.mark_of(o["number"], OUTCOME) == "bad"):
 		verdict = {"said": "bad", "why": "They stay off in another player's game."}
 	if not leads and verdict["said"] == "good":

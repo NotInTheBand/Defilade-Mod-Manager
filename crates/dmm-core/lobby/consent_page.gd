@@ -61,7 +61,6 @@ var _hold := 0.0
 var _by_key := false                 # a button was chosen with the keyboard, so Enter presses it
 var _by_hand := false                # opened with the small button
 var _put_off := ""                   # "Decide later" for this question
-var _opened := ""                    # the first question since it opened
 var _shown := ""                     # the question that was on the screen last, or was answered
 var _fonts := {}
 var _is_open := false
@@ -127,7 +126,7 @@ func look(may: bool, seconds: float) -> void:
 		_update_chip()
 	if not is_open() and consent.asks_me() and not _is_put_off() and not consent.still_filling() and not _is_busy():
 		_open(false)
-	elif is_open() and not _by_hand and consent.question == "" and not consent.settling():
+	elif is_open() and not _by_hand and consent.question == "":
 		_shut()                      # nothing to ask any more
 	_catch_up.visible = can_get and not consent.missing().is_empty()
 	if _is_open:
@@ -153,8 +152,7 @@ func _open(by_hand: bool) -> void:
 	_by_key = false
 	_by_hand = by_hand
 	_code = consent.question
-	_shown = consent.last_answered()
-	_opened = _code
+	_shown = ""
 	_tell_news()
 	_hold = HOLD
 	_is_open = true
@@ -190,7 +188,7 @@ func _shut() -> void:
 	_update_chip()
 
 
-# "Decide later" holds while people come and go. Another mod is something else to decide.
+# "Decide later" holds until there is another mod.
 func _is_put_off() -> bool:
 	if _put_off == "":
 		return false
@@ -201,15 +199,9 @@ func _is_put_off() -> bool:
 # Why it is asked again, or what has changed under the player's eyes.
 func _tell_news() -> void:
 	var text := PackedStringArray()
-	if consent.settling():
-		text.append("%s just came in. One moment." % _some(consent.newcomers()))
-	elif consent.question != "":
-		var new: Dictionary = consent.news(_shown) if _shown != "" and (consent.mine() == null or consent.no_was_for_more()) else {}
+	if consent.question != "":
+		var new: Dictionary = consent.news(_shown) if consent.mine() == null or consent.no_was_for_more() else {}
 		if not new.is_empty():
-			if not new.people.is_empty():
-				text.append("%s came in, so everyone is asked again." % _some(new.people))
-				if (new.mods + new.changed + new.gone).is_empty():
-					text.append("The mods are the same.")
 			if not new.mods.is_empty():
 				text.append("New: %s." % _some(new.mods))
 			if not new.changed.is_empty():
@@ -218,12 +210,8 @@ func _tell_news() -> void:
 				text.append("No longer on: %s." % _some(new.gone))
 			if consent.no_was_for_more():
 				text.append("Your no still counts, unless you agree now.")
-		if text.is_empty() and _opened not in ["", consent.question]:
-			text.append("Somebody has left since you opened this.")
-		if _shown == "":
+		if _shown == "" and not consent.has_answered():
 			_shown = consent.question
-		if _opened == "":
-			_opened = consent.question
 	_news.text = " ".join(text)
 	_news.visible = not text.is_empty()
 
@@ -248,7 +236,7 @@ func _press(yes: bool) -> void:
 
 
 func _decide_later() -> void:
-	_put_off = consent.question if consent.question != "" else _shown
+	_put_off = consent.question
 	_shut()
 
 
@@ -354,8 +342,6 @@ func _update_chip() -> void:
 				colour = GOLD
 			else:
 				text = "Mods: waiting for %s" % (waiting[0].name if waiting.size() == 1 else "%d players" % waiting.size()) + start
-		"none" when consent.settling():
-			text = "Mods: somebody just came in"
 	_chip.text = text
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)
@@ -363,7 +349,7 @@ func _update_chip() -> void:
 
 
 func _fill() -> void:
-	var asks: bool = consent.question != "" or consent.settling()
+	var asks: bool = consent.question != ""
 	var said = consent.mine()
 	_title.text = "May these mods be on in this match?" if asks else "Mods in this lobby"
 	var people: Array = consent.people()
@@ -371,7 +357,7 @@ func _fill() -> void:
 	if asks and blocked:
 		_about.text = "This can't be asked at the moment, so they stay off. Everyone can still play. The reason is below."
 	elif asks:
-		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play."
+		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer also holds for whoever joins later, as long as the mods stay the same."
 	elif people.size() == 1:
 		_about.text = "Nobody else is here yet. Whoever joins sees this list, and everyone is asked. If you want other mods, change them before anybody joins: after that, everyone is asked again."
 	else:

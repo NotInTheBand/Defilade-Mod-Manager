@@ -180,7 +180,7 @@ func unreadable() -> void:
 	ok("it says so and offers no answer", "too many mods" in names_shown() and not page._yes.visible and not page._no.visible)
 	await picture("too-many")
 	page._decide_later()
-	link.data[ANA]["dmm"] = "2"
+	link.data[ANA]["dmm"] = "99"
 	theirs = null
 	await wait(1.0)
 	await click(page._chip)
