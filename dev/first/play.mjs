@@ -370,8 +370,9 @@ const ways = {
     await all.screen.press("GET MISSING MODS");
     await until(async () => (await all.manager.text()).includes("Heavy Rain"));
     await wait(4000); // The manager looks every few seconds which lobby this is.
-    all.screen.order("quit", 1);
-    check("the manager notices", await until(async () => !(await all.manager.text()).includes("Stop game") && !/loaded into the running game/.test(await all.manager.text()), 25), await all.manager.text());
+    await all.screen.order("quit", 1);
+    check("the game is gone", await until(async () => (await all.screen.order("look", 1)) === null, 15));
+    check("the manager notices", await until(async () => /Defilade is closed now|Go back to the lobby/.test(await all.manager.text()), 25), await all.manager.text());
     const presses = await follow({ ...all, files: { 77: ["rain"] } });
     check("the buttons that stand out lead back into the lobby", presses !== null && presses <= 9, `${presses} presses`);
     await match(all, ["Rain", "Snow"]);
