@@ -34,6 +34,7 @@ const EARLY := 60.0                 # so long an answer waits for the question t
 const CONFIRM_GAP := 5.0
 const CONFIRMS_GAP := 3.0           # several who answer at once get one line
 const HINT_GAP := 12.0
+const THEIR_QUESTION := 30.0         # so long a "y" may be meant for what another player has asked
 const HINT_AFTER := 1.5             # somebody who writes in two lines gets to finish
 const HINT_LATER := 6.0             # the question has only just come, which mostly is enough
 const MOST_HINTS := 3
@@ -124,6 +125,7 @@ var _given := []                    # as it was given
 var _people := {}                   # Steam number -> what is known about somebody without the manager
 var _rounds := {}                   # Steam number -> when they were asked
 var _talk := {}                     # Steam number -> when they last said something that was no answer
+var _wonder := {}                   # Steam number -> [line, when] of the last question that wasn't about ours
 var _count := 0                     # lines heard so far, to tell what came before what
 var _now := 0.0
 var _out := []                      # our lines that still have to go: {"text", "kind", "ids", "code"}
@@ -210,6 +212,8 @@ func heard(id: int, text: String) -> void:
 	var line := read(text)
 	if line.says != "yes" and line.says != "no":
 		_talk[id] = _count
+		if _narrow(text).contains("?") and not line.says in ["help", "what"]:
+			_wonder[id] = [_count, _now]
 	if not _people.has(id):
 		return
 	var p: Dictionary = _people[id]
@@ -225,6 +229,8 @@ func heard(id: int, text: String) -> void:
 			p.part = true
 			_hint(id)
 			return
+		if line.letter and _others_ask(id):
+			line.sure = false
 		_weigh(id, line, not _others_talked(id))
 	elif _code == "" and p.said == "yes" and line.says == "no" and _asked(p):
 		# The match is about to start, and nobody is asked any more. A no still counts.
@@ -590,6 +596,11 @@ func _others_talked(id: int) -> bool:
 	return false
 
 
+# "Everyone ready?" - "y". The letter alone doesn't say which of the two questions it answers.
+func _others_ask(id: int) -> bool:
+	return _wonder.keys().any(func(other: int) -> bool: return other != id and _wonder[other][0] > _people[id].since and _now - _wonder[other][1] < THEIR_QUESTION)
+
+
 func _take(id: int, said: String) -> void:
 	var p: Dictionary = _people[id]
 	p.hint = false
@@ -631,7 +642,7 @@ static func is_ours(text: String) -> bool:
 	return text.begins_with(TAG + " ")
 
 
-## {"says", "sure": bool, "lang": a key of LANGUAGES or ""}. `says` is "yes" or "no" for a clear answer, "yes?" or "no?"
+## {"says", "sure": bool, "lang": a key of LANGUAGES or "", "letter": sure only because of a "y"}. `says` is "yes" or "no" for a clear answer, "yes?" or "no?"
 ## if it has such a word and isn't one, "perhaps" for what only might be an answer, "help" for a question
 ## about the mods, "what" for a short question that may be about ours, and "" for everything else.
 static func read(text: String) -> Dictionary:
@@ -645,7 +656,7 @@ static func read(text: String) -> Dictionary:
 				all[_short(w)] = true
 			_words[part] = all
 	if text.length() > LONGEST:
-		return {"says": "", "sure": false, "lang": ""}
+		return {"says": "", "sure": false, "lang": "", "letter": false}
 	var plain := clean(_narrow(text).to_lower(), LONGEST)
 	for m in "'’`´":
 		plain = plain.replace(m, "")
@@ -659,7 +670,7 @@ static func read(text: String) -> Dictionary:
 	for m in MARKS:
 		plain = plain.replace(m, " ")
 	var words := Array(plain.split(" ", false)).map(func(w: String) -> String: return w if w in AGAINST else _short(w))
-	var out := {"says": "", "sure": words.any(func(w: String) -> bool: return _words.sure.has(w)), "lang": _language(words, plain)}
+	var out := {"says": "", "sure": words.any(func(w: String) -> bool: return _words.sure.has(w)), "lang": _language(words, plain), "letter": not words.any(func(w: String) -> bool: return w != "y" and _words.sure.has(w))}
 	out.says = _meaning(words, whole, asks)
 	out.sure = out.sure and out.says == "yes"
 	return out

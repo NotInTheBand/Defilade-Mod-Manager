@@ -640,13 +640,14 @@ func test_long_evening() -> void:
 					if id in in_it or id == CAT:
 						var before := said.size()
 						var asked: bool = chat._people.has(id) and chat._code != "" and chat._asked(chat._people[id])
+						var other: bool = asked and chat._others_ask(id)
 						line(id, text)
 						var means: String = chat.read(text).says
 						for s in said.slice(before):
 							check(s[0] == names[id] and s[1] == means, "%s wrote '%s' and it counted as %s" % [names[id], text, s])
 						if asked and means == "no":
 							check(chat._people[id].said == "no", "a no was lost: " + text)
-						if asked and means == "yes" and text in ["y", "Y"] and chat._now - chat._people[id].asked_at > 1.0:
+						if asked and not other and means == "yes" and text in ["y", "Y"] and chat._now - chat._people[id].asked_at > 1.0:
 							check(chat._people[id].said == "yes", "a clear yes was lost: " + text)
 			wait([0.25, 0.5, 2.0][randi() % 3])
 			if chat._code == "" and randi() % 8 == 0:
@@ -762,3 +763,34 @@ func test_has_had_enough_of_us() -> void:
 	check(not ours(before).any(func(l: String) -> bool: return "Bob" in l), "no reminder: %s" % [ours(before)])
 	line(BOB, "y")
 	same(said.map(func(s: Array) -> String: return s[1]), ["yes"], "but can still answer")
+
+
+func test_y_for_another_question() -> void:
+	for t in ["everyone ready?", "ready? y/n", "3v3 ok?", "准备好了吗？"]:
+		fresh()
+		ask([BOB, ANN])
+		line(ANN, t)
+		wait(2)
+		line(BOB, "y")
+		same(said, [], "%s - y" % t)
+		wait(5)
+		check("about the mods?" in ours()[-1], "asked back: " + ours()[-1])
+		line(BOB, "y")
+		same(said.size(), 1, "and then it counts")
+	for t in ["what mods?", "why?"]:
+		fresh()
+		ask([BOB, ANN])
+		line(ANN, t)
+		line(BOB, "y")
+		same(said.size(), 1, "%s - that was about ours" % t)
+	fresh()
+	ask([BOB, ANN])
+	line(ANN, "everyone ready?")
+	line(BOB, "y to the mods")
+	same(said.size(), 1, "clear anyway")
+	fresh()
+	ask([BOB, ANN])
+	line(ANN, "map?")
+	wait(35)
+	line(BOB, "y")
+	same(said.size(), 1, "long ago")
