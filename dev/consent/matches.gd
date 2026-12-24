@@ -130,7 +130,7 @@ func _init() -> void:
 	var here := ProjectSettings.globalize_path("res://").path_join(PARTS)
 	Consent = _script(FileAccess.get_file_as_string(here + "consent.gd"))
 	var text := FileAccess.get_file_as_string(here + "main.gd")
-	for change in [["Time.get_ticks_msec()", "int(clock.ms())"], ["Engine.get_process_frames()", "int(clock.frame())"], ["Time.get_unix_time_from_system()", "float(clock.unix())"],
+	for change in [["Time.get_ticks_msec()", "int(clock.ms())"], ["Engine.get_process_frames()", "int(clock.frame())"], ["Time.get_unix_time_from_system()", "float(_c.unix())"],
 			["func _value(path: String, name_of: String) -> Variant:\n", "func _value(path: String, name_of: String) -> Variant:\n\tif game != null:\n\t\treturn game.value(path, name_of)\n"],
 			["DisplayServer.get_name() != \"headless\"", "game != null and not game.child"], ["OS.get_temp_dir()", "str(clock.folder)"]]:
 		if not change[0] in text:
@@ -711,6 +711,68 @@ func test_a_window_stands_still() -> void:
 		run(2.0)
 		ok("%d stood still, and once they have gone everybody goes on" % who, on("maps", 1) and on("maps", 2) and on("maps", 3) and on_in_battle("rules"))
 		over()
+
+# Out of the lobby, and then alone, in a quick match, with a friend by address, or in a lobby where nobody was asked.
+func test_what_is_played_afterwards() -> void:
+	for ended in [true, false]:
+		start({1: [mod("maps"), mod("looks", "visual")], 2: [mod("maps"), mod("looks", "visual")], 3: [mod("maps")]})
+		all_agree()
+		match_of()
+		var was := on("maps", 2)
+		if ended:
+			over()
+		var pc: PC = pcs[2]
+		_unlink(2)
+		_leave_match(pc)
+		steam.people.erase(2)
+		steam.data.erase(2)
+		pc.window.lobby.lobby = 0
+		var name := "after a match" if ended else "after leaving one"
+		tick()
+		ok(name + ", offline is what a mod hears alone", was and not pc.window.hears("maps") and pc.window.main._state == "off")
+		pc.window.role = 1
+		pc.window.session.clients = {}
+		run(0.3)
+		ok(name + ", a match of one's own by address: online", pc.window.hears("maps") and pc.window.hears("looks"))
+		pc.window.role = 0
+		run(0.3)
+		# A quick match has a lobby in the game that isn't one for us.
+		pc.window.lobby.lobby = 99
+		pc.window.role = 2
+		var always := true
+		for n in 100:
+			tick()
+			always = always and pc.window.hears("maps") and pc.window.hears("looks")
+		ok(name + ", a quick match: online all the time", always)
+		pc.window.role = 0
+		pc.window.lobby.lobby = 0
+		run(0.3)
+		pc.window.split.active = true # A battle alone, in a process of its own.
+		ok(name + ", what was agreed is gone", pc.consent.mine() == null and kept.get(2, "{}") == "{}")
+		pc.window.split.active = false
+		# In again, without a word: the yes ended with leaving.
+		if ended:
+			steam.people[2] = "Player 2"
+			pc.window.lobby.lobby = steam.lobby
+			run(1.0)
+			begin()
+			everybody_joins()
+			ok("back in the lobby without a new answer: nothing is on", not on("maps", 2) and not on("maps", 1))
+			over()
+
+func test_forgotten_files() -> void:
+	var there := folder.path_join("dmm-lobby")
+	DirAccess.make_dir_recursive_absolute(there)
+	for file in ["76561.answer", "mp5.battle", "1.json.tmp", "other.txt"]:
+		FileAccess.open(there.path_join(file), FileAccess.WRITE).store_string("{}")
+	clock_change = Time.get_unix_time_from_system() - 1.7e9 - Clock.now
+	Main.sweep()
+	ok("files of today stay", DirAccess.get_files_at(there).size() >= 4)
+	clock_change += 90000.0
+	Main.sweep()
+	ok("old ones go, but only ours", DirAccess.get_files_at(there) == PackedStringArray(["other.txt"]))
+	DirAccess.remove_absolute(there.path_join("other.txt"))
+	clock_change = 0.0
 
 # Windows sets the clock right by itself, also in the middle of a battle.
 func test_the_clock_is_set() -> void:

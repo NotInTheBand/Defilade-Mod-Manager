@@ -67,6 +67,8 @@ const AT_HOST := "it runs on the host's PC"
 ## How long a pause has to last before anybody is told. Somebody whose game crashed is often back in a blink.
 const PAUSE_MS := 1500
 const STOOD_MS := 1000
+## Seconds after which a file in the shared folder belongs to nobody any more.
+const FORGOTTEN := 86400
 
 var _api
 var _se: Node
@@ -124,6 +126,7 @@ var _last_state := ""
 var _told := ""
 
 func _mod_init(api) -> void:
+	sweep()
 	_api = api
 	_se = api.get_se()
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -814,6 +817,13 @@ func _say(text: String) -> void:
 
 static func folder() -> String:
 	return OS.get_temp_dir().path_join("dmm-lobby")
+
+# What a crash left there, once nobody can come back to it.
+static func sweep() -> void:
+	for file in DirAccess.get_files_at(folder()):
+		var whole := folder().path_join(file)
+		if file.trim_suffix(".tmp").get_extension() in ["json", "battle", "answer"] and Time.get_unix_time_from_system() - FileAccess.get_modified_time(whole) > FORGOTTEN:
+			DirAccess.remove_absolute(whole)
 
 func _own_file() -> String:
 	return folder().path_join("%d.json" % OS.get_process_id())
