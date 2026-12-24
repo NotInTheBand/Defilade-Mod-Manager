@@ -38,6 +38,7 @@ const HINT_LATER := 6.0             # the question has only just come, which mos
 const MOST_HINTS := 3
 const HELP_GAP := 20.0
 const MOST_HELPS := 2
+const MOST_LIST_LINES := 4
 const NEWS_GAP := 15.0
 const NEWS_AFTER := 3.0
 const NAME_LONGEST := 16
@@ -203,9 +204,9 @@ func heard(id: int, text: String) -> void:
 	elif _code == "" and p.said == "yes" and line.says == "no" and _asked(p):
 		# The match is about to start, and nobody is asked any more. A no still counts.
 		_take(id, "no")
-	elif line.says in ["yes", "no"]:
+	elif line.says in ["yes", "no", "help"]:
 		# Somebody who has left and come back was asked, too, and may be waiting for the next question.
-		p.wants = p.wants or _rounds.has(id)
+		p.wants = p.wants or (_rounds.has(id) and line.says != "help")
 		if p.code == "" and not p.half:
 			return
 		# There is no question just now, because somebody is coming in, or it's only half written.
@@ -423,7 +424,13 @@ func _tell_news() -> bool:
 # For somebody who asks what this is.
 func _explain(id: int) -> void:
 	_people[id].helped_at = _now
-	_put("help", [], " These mods need everybody's yes: %s. You don't have to install anything.", [id])
+	var lines := _in_lines(_mods, LONGEST - TAG.length() - 12)
+	if lines.size() == 1:
+		_put("help", [], " These mods need everybody's yes: %s. You don't have to install anything.", [id])
+	else:
+		_put("help", [], " %d mods need everybody's yes. You don't have to install anything." % _mods.size(), [id])
+		for text in lines:
+			_put("help", [], " " + text, [id])
 	if _people[id].lang != "":
 		_in_words("help", [id], "")
 	elif _in_battle:
@@ -470,7 +477,8 @@ func _ask(ids: Array) -> void:
 		_put("asked", [] if all else ids, "%s mods have changed. Do you consent to %%s? Type [Y] or [N]." % (" The" if all else ": the"), ids,
 			new + _mods.filter(func(m: String) -> bool: return not m in new))
 		return
-	_put("ask", [], " This is a modded lobby. Mods: %s.", ids)
+	var fits := ", ".join(PackedStringArray(_mods)).length() <= LONGEST - TAG.length() - 33
+	_put("ask", [], " This is a modded lobby. Mods: %s." if fits else " This is a modded lobby. Mods: %s. Type MODS to see all.", ids)
 	_put("ask", [], " They can change this battle for everyone. Nothing is installed on your PC." if _in_battle
 		else " They are meant to change only what their owners see. Nothing is installed on your PC.", ids)
 	# With names only if somebody else in the chat isn't asked.
@@ -490,6 +498,20 @@ func _put(kind: String, named: Array, rest: String, ids := named, mods := _mods)
 	if with_mods:
 		rest = rest.replace("%s", _list(mods, LONGEST - text.length() - rest.length() + 2, "mods"))
 	_out.append({"kind": kind, "ids": ids, "text": text + rest, "code": _code, "mods": _mods, "battle": _in_battle})
+
+
+# All names in a few lines, as a list that was cut hides what somebody agrees to.
+static func _in_lines(names: Array, room: int) -> Array:
+	var out := []
+	var left := names.duplicate()
+	while not left.is_empty() and out.size() < MOST_LIST_LINES:
+		var text: String = left.pop_front()
+		while not left.is_empty() and text.length() + 2 + left[0].length() <= room:
+			text += ", " + left.pop_front()
+		out.append(text)
+	if not left.is_empty():
+		out[-1] += " +%d more" % left.size()
+	return out
 
 
 # As many as fit, then how many more there are. Always something, however little room there is.
@@ -528,6 +550,8 @@ func _arrived() -> void:
 		# Typed before this line was there. A no is never wrong, a yes is asked back.
 		if early.line.says == "no":
 			_take(id, "no")
+		elif early.line.says == "help":
+			_help(id)
 		elif early.half:
 			_hint(id, HINT_LATER)
 
@@ -646,6 +670,8 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 		other += approves
 	if NEITHER.any(func(n: String) -> bool: return _short(n) == " ".join(rest)):
 		return ""
+	if whole == "mods":
+		return "help"
 	if PERHAPS_LINES.has(whole):
 		return "perhaps"
 	if NONE_HERE.has(whole) or (not yes and words.any(func(w: String) -> bool: return w in HAVING) and (about or "instal" in words or "download" in words)):

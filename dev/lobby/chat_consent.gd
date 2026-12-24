@@ -654,6 +654,16 @@ func test_long_evening() -> void:
 		check(ours().size() < 130, "too much is written: %d lines in %d seconds" % [ours().size(), int(now - 1000)])
 
 
+func test_asks_before_the_last_line() -> void:
+	here([BOB])
+	chat.question("one", MODS)
+	while lines.is_empty():
+		wait(0.25)
+	line(BOB, "what mods?")
+	wait(8)
+	check(ours()[-1].begins_with("[Mods] Bob: [Y]"), "explained: " + ours()[-1])
+
+
 func test_only_one_of_the_mods() -> void:
 	for t in ["only snow", "yes but no tanks", "yes to snow", "not the tanks", "y for snow, n for tanks"]:
 		fresh()
@@ -702,3 +712,16 @@ func test_a_visual_mod_was_agreed_and_now_one_for_the_battle() -> void:
 	chat.question("two", MODS)
 	wait(20)
 	check(ours(before).any(func(l: String) -> bool: return "change this battle" in l), "that is said: %s" % [ours(before)])
+
+
+func test_all_mods_can_be_read() -> void:
+	var many := range(14).map(func(i: int) -> Dictionary: return {"id": "m%d" % i, "name": "A long mod name %d" % i, "version": "1", "kind": "visual", "asks": 1})
+	here([BOB])
+	chat.question("one", many)
+	wait(15)
+	check("Type MODS" in ours()[0], ours()[0])
+	line(BOB, "MODS")
+	wait(12)
+	for m in many:
+		check(ours().slice(3).any(func(l: String) -> bool: return (m.name + ",") in l or l.ends_with(m.name)), "listed: " + m.name)
+	check("[Y]" in ours()[-1], "and then what to type: " + ours()[-1])
