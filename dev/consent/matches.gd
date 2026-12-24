@@ -1010,6 +1010,8 @@ func _look_around(number: int, turn: int) -> void:
 	if agreed and not too_long and not doubt and pcs.has(steam.host) and games.all(func(g): return g[1].online()):
 		for m in runner().mods:
 			var everywhere: bool = pcs.size() == steam.people.size() and pcs.values().all(func(pc): return pc.mods.any(func(o): return Consent._key(o) == Consent._key(m)))
+			if first_on == INF and not on.has(m.id) and m.asks > 0 and m.kind != "never" and (everywhere or m.kind == "host"):
+				_wrong("everybody agrees, and it never came on", at + [m.id, runner().window.main._state, runner().window.main._why, battle_of(runner()).main._state, runner().consent.state(), splits])
 			if began.has(m.id) and not on.has(m.id) and (everywhere or m.kind == "host"):
 				_wrong("everybody agrees, and still it is off", at + [m.id, runner().window.main._state, runner().window.main._why, battle_of(runner()).main._state, splits])
 	for id in on:
