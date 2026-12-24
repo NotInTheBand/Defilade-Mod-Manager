@@ -86,6 +86,7 @@ var _needs := 0.0                    # how high it has to be with the shortest l
 var _sticks := {}                    # [device, axis] -> 1 while it is pushed, 0 in the middle
 var _stick_down := 0.0               # how far it is held down, for the list
 var _pushed := 0.0                   # what is left of a pixel after scrolling with it
+var _taken := {}                     # keys and buttons that went down while it was open
 var _held := 0                       # the key that closed it, until it is let go
 var _since_key := 1000.0
 var _looked := 0
@@ -213,6 +214,7 @@ func _open(by_hand: bool) -> void:
 	_back.show()
 	_chip.hide()
 	_scroll.scroll_vertical = 0
+	_taken.clear()
 	_stick_down = 0.0                # whoever still holds it was in the game's page
 	_fill()
 	# Whoever is in another window would never know that everybody waits for them.
@@ -346,6 +348,12 @@ func _input(event: InputEvent) -> void:
 		return
 	if key == KEY_F11:
 		return                       # the game goes to the whole screen and back
+	# A key that was down before this opened, such as push to talk: the game has to hear that it's let go.
+	var which: Array = [event.get_class(), event.keycode if event is InputEventKey else event.button_index]
+	if event.pressed:
+		_taken[which] = true
+	elif not _taken.erase(which):
+		return
 	get_viewport().set_input_as_handled()
 	if key == KEY_TAB and event.shift_pressed:
 		return                       # opens and closes Steam's overlay, and Agree would be chosen after that

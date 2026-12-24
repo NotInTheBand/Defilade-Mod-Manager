@@ -196,7 +196,16 @@ func no_mouse() -> void:
 		await wait(0.1)
 	ok("it doesn't open while somebody goes through the lobby with keys", not page.is_open())
 	ok("but right after", await until(func(): return page.is_open(), 2.0))
+	lobby.lobby = 0
+	await wait(0.6)
+	press(KEY_V, true)               # push to talk
 	await enter(42)
+	keys_below = 0
+	press(KEY_V, false)
+	ok("the game hears that a key is let go that was down before", keys_below == 1)
+	press(KEY_V, true)
+	press(KEY_V, false)
+	ok("but nothing of the next press", keys_below == 1 and page.is_open())
 	mouse_below = 0
 	for at in [Vector2(20, 20), Vector2(800, 450), page._scroll.get_global_rect().get_center()]:
 		for which in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_XBUTTON1]:
