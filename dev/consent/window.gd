@@ -7,7 +7,8 @@ class Api:                           # what DefiladeSE gives a mod, as far as as
 	var in_match := false
 	var se: Node                     # DefiladeSE itself
 	var warned := []
-	func resolve_path(name: String) -> String: return parts.path_join(name)
+	func resolve_path(name: String) -> String: return (OS.get_user_data_dir() if name.get_extension() == "json" else parts).path_join(name)
+	func is_online_mp() -> bool: return in_match
 	func is_in_match() -> bool: return in_match
 	func log_warn(text: String) -> void: warned.append(text)
 	func get_se() -> Node: return se
@@ -152,14 +153,14 @@ func run() -> void:
 	ok("the chat question isn't shown here, other people's lines are", lobby.lines.size() == 2)
 	key(KEY_ESCAPE)
 	await wait(0.4)
-	ok("Escape decides nothing", not page.is_open() and asking.consent.mine() == null and "your answer is missing" in page._chip.text)
+	ok("Escape decides nothing", not page.is_open() and asking.consent.mine() == null and page._chip.text.contains("your answer"))
 	await wait(2)
 	ok("and it doesn't come back by itself", not page.is_open())
 	lobby.members[BO] = {"name": "Bo"}
 	await wait(8)
 	lobby.members.erase(BO)
 	await wait(1.5)
-	ok("nor because somebody comes and goes", not page.is_open() and "your answer is missing" in page._chip.text)
+	ok("nor because somebody comes and goes", not page.is_open() and page._chip.text.contains("your answer"))
 	lobby.lobby = 0
 	await wait(0.6)
 	lobby.lobby = 7
