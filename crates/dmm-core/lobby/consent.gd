@@ -49,6 +49,7 @@ var _last_look := []
 var _filling_since := 0.0
 var _came := 0.0                     # when somebody last came in
 var _calm_since := 0.0
+var _changing_since := 0.0           # when mods first changed after this player's last answer
 var _seen := ""                      # what the last `changed` was about
 var _told_chat := ""
 
@@ -190,10 +191,11 @@ func is_calm() -> bool:
 	return _now - _calm_since >= CALM
 
 
-## Whether this player had answered already, and more people may be about to come in. Then one
-## question after the last of them is better than one for each.
+## Whether this player had answered already, and more people may be about to come in, or somebody is
+## turning on one mod after the other. Then one question after the last of them is better than one for each.
 func still_filling() -> bool:
-	return not _mine.is_empty() and _now - _came < FILLING and _now - _filling_since < FILLING_MOST
+	return not _mine.is_empty() and (_now - _came < FILLING and _now - _filling_since < FILLING_MOST
+			or _now - _calm_since < FILLING and _now - _changing_since < FILLING_MOST)
 
 
 func has_answered() -> bool:
@@ -456,6 +458,8 @@ func _find_question() -> void:
 			_known.erase(_known.keys()[0])
 		_known[question] = {"round": _round, "mods": ids}
 	if question != was:
+		if _now - _calm_since >= FILLING:
+			_changing_since = _now
 		_calm_since = _now
 
 
@@ -533,8 +537,8 @@ func _read_answer(id: int, text: String) -> Variant:
 # mod that is turned off during a match would turn off everybody's for a moment.
 func _heard(id: int, yes: bool, code: String) -> Variant:
 	var said: Array = _people[id].get_or_add("said", [])
-	if said.is_empty() or said[-1].code != code or said[-1].said != yes:
-		_remember(said, yes, code)
+	if _known.has(code) and (said.is_empty() or said[-1].code != code or said[-1].said != yes):
+		_remember(said, yes, code, {})
 	return yes if _said(said) == yes else null
 
 
