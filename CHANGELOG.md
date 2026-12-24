@@ -30,6 +30,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Save a battle as a snapshot and start Defilade straight into it, to test a mod (developer mode). It can also start a battle of the size you choose and save that.
 - Take and start snapshots from a script or an AI assistant.
 - With The Scenario Box installed: the **Scenarios** tab shows your scenarios and the mods each one needs. It turns those on and starts the game with that scenario chosen.
+- Scenarios you added on The Scenario Box's own page in the game show up in that tab too.
 - In the same tab, see the open lobbies of The Scenario Box as the game saw them last, which mods each one needs, and which scenarios are popular right now.
 - A picture shows while Defilade starts, and tells you if the game didn't open. You can turn it off in Options.
 - The check of a mod's files goes through its scripts step by step, without running them. It finds more tricks, such as changing other mods or sending your files away, and names the website, program or folder.
@@ -53,8 +54,11 @@ Only versions that players could download are listed, newest first. The manager 
 - **Add mods** lists new mods and updates from your Downloads folder, so you can add them without looking for the files.
 - Put back a mod you removed, or go back to the version you had before an update. Look for **Put back a mod** in Options.
 - Save a preset with its own mod settings, so "Hard" and "With friends" can use the same mods with different options. Your other presets keep sharing theirs.
-- Get all mods a preset, a scenario or a lobby still needs from one window. It opens each page in turn, takes the files you drop on it and ticks the mods off.
+- Get all mods a preset, a scenario or a lobby still needs from one window. It opens each page in turn, finds the files in your Downloads folder, adds them with one click and ticks the mods off. If you close it, **Get mods** at the bottom brings it back.
+- That window also tells you when a mod on the list can't be downloaded any more, and when you have another version than the list.
+- Adding a file that your browser hasn't finished says so, instead of calling it broken.
 - Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
+- When the disk is full, the manager says so in plain words. If the computer goes off while a game with mods starts, no odd mod called "dmm_..." stays behind in your list.
 
 ## 0.6.0 (2026-12-22)
 
