@@ -8,6 +8,7 @@
 use crate::{
     ctx,
     game::Game,
+    leftovers::Helper,
     mods::{self, read_json},
     write_json, Result,
 };
@@ -34,6 +35,15 @@ fn manifest() -> serde_json::Value {
         "priority": -2_000_000,
         "entry": "main.gd",
     })
+}
+
+pub(crate) fn helper() -> Helper {
+    Helper {
+        folder: FOLDER,
+        manifest: manifest(),
+        scripts: vec![("main.gd", SCRIPT)],
+        data: |_| false,
+    }
 }
 
 /// True only for exactly what we wrote. Anything else with this name has to stay visible.
