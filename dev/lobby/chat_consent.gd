@@ -667,3 +667,38 @@ func test_only_one_of_the_mods() -> void:
 	line(BOB, "need more tanks")
 	wait(5)
 	same(ours().size(), 3, "tanks alone are just tanks")
+
+
+func test_mods_change() -> void:
+	ask()
+	line(BOB, "y")
+	wait(40)
+	var more := MODS.slice(0, 2) + range(8).map(func(i: int) -> Dictionary: return {"id": "m%d" % i, "name": "Another mod %d" % i, "version": "1", "kind": "visual", "asks": 1})
+	var before := lines.size()
+	chat.question("two", more)
+	wait(20)
+	same(ours(before).size(), 1, "one line for somebody who knows what it's about")
+	check("Another mod 0" in ours()[-1] and "more" in ours()[-1] and not "Tough" in ours()[-1], "the new ones first: " + ours()[-1])
+
+
+func test_host_turns_on_one_after_the_other() -> void:
+	ask()
+	wait(40)
+	var before := lines.size()
+	for i in 5:
+		chat.question("t%d" % i, MODS.slice(0, 2) + range(i + 1).map(func(n: int) -> Dictionary: return {"id": "m%d" % n, "name": "Mod %d" % n, "version": "1", "kind": "visual", "asks": 1}))
+		wait(5)
+	wait(20)
+	same(ours(before).filter(func(l: String) -> bool: return "changed" in l).size(), 1, "one question for all of it: %s" % [ours(before)])
+
+
+func test_a_visual_mod_was_agreed_and_now_one_for_the_battle() -> void:
+	here([BOB])
+	chat.question("one", [MODS[1]])
+	wait(15)
+	line(BOB, "y")
+	wait(40)
+	var before := lines.size()
+	chat.question("two", MODS)
+	wait(20)
+	check(ours(before).any(func(l: String) -> bool: return "change this battle" in l), "that is said: %s" % [ours(before)])

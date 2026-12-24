@@ -17,6 +17,7 @@ const LONGEST := 120                # the game cuts what is longer
 const LINE_GAP := 1.2               # seconds between two of our lines
 const ECHO := 8.0                   # Steam sends our own lines back. Without that, nobody has read them
 const SETTLE := 3.0                 # after the question changed. consent.gd has waited 6 seconds before that for a manager to show
+const SETTLE_AGAIN := 8.0           # for people who were asked before: whoever turned one mod on may turn on another
 const SETTLE_PEOPLE := 2.0
 const SETTLE_MOST := 30.0
 const ROUND_GAP := 30.0
@@ -163,7 +164,7 @@ func people(list: Array) -> void:
 			_people[id].name = shown
 			continue
 		_people_at = _now
-		_people[id] = {"name": shown, "came": _now, "past": [], "wants": false, "code": "", "asked_at": 0.0, "saw": [], "said": "", "since": 0, "reminded": false,
+		_people[id] = {"name": shown, "came": _now, "past": [], "wants": false, "code": "", "asked_at": 0.0, "saw": [], "battle": false, "said": "", "since": 0, "reminded": false,
 			"confirm": false, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hint_at": 0.0, "hinted_at": -HINT_GAP,
 			"part": false, "help": false, "helps": 0, "helped_at": -HELP_GAP, "early": {}, "half": false, "lang": ""}
 	for id in _people.keys():
@@ -371,7 +372,8 @@ func _plan() -> void:
 	else:
 		if _waiting_since < 0.0:
 			_waiting_since = _now
-		var quiet := _now - _question_at >= SETTLE and _now - _people_at >= SETTLE_PEOPLE
+		var again := fresh.all(func(id: int) -> bool: return not _people[id].saw.is_empty())
+		var quiet := _now - _question_at >= (SETTLE_AGAIN if again else SETTLE) and _now - _people_at >= SETTLE_PEOPLE
 		if _now - _last_round >= ROUND_GAP and (quiet or _now - _waiting_since >= SETTLE_MOST):
 			_waiting_since = -1.0
 			_ask(fresh)
@@ -462,6 +464,12 @@ func _ask(ids: Array) -> void:
 		else:
 			_put("asked", ids, ": o" + again)
 		return
+	# They know what this is about, so one line will do, with the mods first that they haven't read about.
+	if ids.all(func(id: int) -> bool: return not _people[id].saw.is_empty() and (_people[id].battle or not _in_battle)):
+		var new := _mods.filter(func(m: String) -> bool: return not ids.all(func(id: int) -> bool: return m in _people[id].saw))
+		_put("asked", [] if all else ids, "%s mods have changed. Do you consent to %%s? Type [Y] or [N]." % (" The" if all else ": the"), ids,
+			new + _mods.filter(func(m: String) -> bool: return not m in new))
+		return
 	_put("ask", [], " This is a modded lobby. Mods: %s.", ids)
 	_put("ask", [], " They can change this battle for everyone. Nothing is installed on your PC." if _in_battle
 		else " They are meant to change only what their owners see. Nothing is installed on your PC.", ids)
@@ -473,15 +481,15 @@ func _ask(ids: Array) -> void:
 
 
 # `named`: whose names stand in front. `ids`: whom it is for, if those are others. "%s" becomes the mods.
-func _put(kind: String, named: Array, rest: String, ids := named) -> void:
+func _put(kind: String, named: Array, rest: String, ids := named, mods := _mods) -> void:
 	var text := TAG
 	var with_mods := rest.contains("%s")
 	if not named.is_empty():
 		var room := LONGEST - TAG.length() - 1 - rest.length()
 		text += " " + _list(named.map(func(id: int) -> String: return _people[id].name), room - 10 if with_mods else room, "players")
 	if with_mods:
-		rest = rest.replace("%s", _list(_mods, LONGEST - text.length() - rest.length() + 2, "mods"))
-	_out.append({"kind": kind, "ids": ids, "text": text + rest, "code": _code, "mods": _mods})
+		rest = rest.replace("%s", _list(mods, LONGEST - text.length() - rest.length() + 2, "mods"))
+	_out.append({"kind": kind, "ids": ids, "text": text + rest, "code": _code, "mods": _mods, "battle": _in_battle})
 
 
 # As many as fit, then how many more there are. Always something, however little room there is.
@@ -513,7 +521,7 @@ func _arrived() -> void:
 		if o.kind != "asked":
 			continue
 		var early: Dictionary = p.early
-		p.merge({"code": o.code, "asked_at": _now, "saw": o.mods, "said": "", "reminded": false, "confirm": false, "hint": false, "hints": 0, "help": false, "helps": 0,
+		p.merge({"code": o.code, "asked_at": _now, "saw": o.mods, "battle": o.battle, "said": "", "reminded": false, "confirm": false, "hint": false, "hints": 0, "help": false, "helps": 0,
 			"half": false, "early": {}, "wants": false}, true)
 		if early.is_empty() or _now - early.at > EARLY:
 			continue
