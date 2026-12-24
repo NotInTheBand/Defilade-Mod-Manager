@@ -7,6 +7,7 @@
 use crate::{
     ctx,
     game::Game,
+    leftovers::Helper,
     mods::{self, read_json, Mod},
     order::Key,
     session,
@@ -35,6 +36,16 @@ const SHOWN: &str = "shown.json";
 const STATE: &str = "state.json";
 /// The order in which mods were loaded late, for a battle in a process of its own.
 const LATE: &str = "late.json";
+/// All of those.
+const DATA: [&str; 7] = [
+    REQUEST,
+    ANSWER,
+    PAGE_REQUEST,
+    PAGE_ANSWER,
+    SHOWN,
+    STATE,
+    LATE,
+];
 /// The helper looks every 0.4 seconds, but not while the game loads a battle.
 const PAGE_PATIENCE: Duration = Duration::from_secs(6);
 /// For a sign that the game has begun with it.
@@ -66,21 +77,21 @@ fn manifest() -> Value {
     })
 }
 
+pub(crate) fn helper() -> Helper {
+    Helper {
+        folder: FOLDER,
+        manifest: manifest(),
+        scripts: vec![("main.gd", SCRIPT), ("taken.gd", TAKEN)],
+        data: |name| DATA.contains(&name),
+    }
+}
+
 /// True only for exactly what we wrote. Anything else with this name has to stay visible.
 pub(crate) fn is_ours(dir: &Path) -> bool {
     let known = |e: fs::DirEntry| {
-        let ours = [
-            REQUEST,
-            ANSWER,
-            PAGE_REQUEST,
-            PAGE_ANSWER,
-            SHOWN,
-            STATE,
-            LATE,
-        ];
         let name = e.file_name().to_string_lossy().into_owned();
         let name = name.strip_suffix(".tmp").unwrap_or(&name);
-        ["mod.json", "main.gd", "taken.gd"].contains(&name) || ours.contains(&name)
+        ["mod.json", "main.gd", "taken.gd"].contains(&name) || DATA.contains(&name)
     };
     dir.file_name().is_some_and(|n| n == FOLDER)
         && fs::read_dir(dir).is_ok_and(|mut d| d.all(|e| e.is_ok_and(known)))

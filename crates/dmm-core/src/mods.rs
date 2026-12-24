@@ -8,7 +8,7 @@ use crate::{
     closing, ctx, developer,
     extender::EXTENDER_FOLDER,
     game::Game,
-    keys, live, names,
+    keys, leftovers, live, names,
     nexus::Source,
     order::{self, Key},
     pages, snapshots,
@@ -269,6 +269,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             || names::is_ours(&path)
             || snapshots::is_ours(&path)
             || is_for_lobbies(&path)
+            || leftovers::is_one(&path)
         {
             continue;
         }
