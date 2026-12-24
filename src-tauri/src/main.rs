@@ -1255,6 +1255,7 @@ fn change_presets(
     let file = config_dir(app)?.join(PRESETS);
     let mods = mods::list(game);
     let mut presets = Presets::read(&file, &mods)?;
+    presets.can_save(&file)?;
     action(&mut presets, &mods)?;
     presets.write(&file, game)
 }
