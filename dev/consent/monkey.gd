@@ -174,6 +174,12 @@ func step() -> void:
 				e.pressed = true
 				Input.parse_input_event(e)
 				Input.flush_buffered_events()
+			for much in [0.0, randf_range(-1, 1), [0.0, 1.0].pick_random()]:
+				var e := InputEventJoypadMotion.new()
+				e.axis = [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y].pick_random()
+				e.axis_value = much
+				Input.parse_input_event(e)
+				Input.flush_buffered_events()
 		26:
 			if page._catch_up.is_visible_in_tree():
 				await tap(page._catch_up)
