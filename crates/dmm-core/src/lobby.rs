@@ -93,8 +93,10 @@ pub fn prepare(game: &Game) -> Result<()> {
     }
     ctx(fs::create_dir_all(&dir), what)?;
     let all = mods::list(game);
-    let known = all.iter().filter(|m| m.enabled);
-    let known: Map<String, Value> = known.filter_map(|m| entry(game, m)).collect();
+    let on = || all.iter().filter(|m| m.enabled);
+    // Of two copies of a mod, the one in the first folder runs. The list stays in load order.
+    let runs = |m: &&Mod| !on().any(|other| other.id == m.id && other.root < m.root);
+    let known: Map<String, Value> = on().filter(runs).filter_map(|m| entry(game, m)).collect();
     write_list(&dir, known)?;
     // Without a mod.json the folder does nothing yet.
     for (name, text) in PARTS {
@@ -322,6 +324,30 @@ mod tests {
         mods::set_enabled(&g, 0, "late", false, true).unwrap();
         add(&g, &m).unwrap();
         assert_eq!(listed(&g)["late"]["name"], "late");
+    }
+
+    /// Such as one from the manager in the game's folder and an older one by hand in the user's.
+    #[test]
+    fn of_two_copies_the_one_that_runs_counts() {
+        let t = tempfile::tempdir().unwrap();
+        let mut g = game(t.path());
+        let other = t.path().join("user/mods");
+        fs::create_dir_all(&other).unwrap();
+        g.mod_roots.push(other);
+        for root in &g.mod_roots {
+            asking(root, "twice", "");
+        }
+        asking(&g.mod_roots[1], "early", "");
+        fs::write(
+            g.mod_roots[1].join("twice/main.gd"),
+            format!("{ASKS}# old\n"),
+        )
+        .unwrap();
+        prepare(&g).unwrap();
+        let runs = online::look(&g.mod_roots[0].join("twice")).print;
+        assert_eq!(listed(&g)["twice"]["print"], runs[..PRINT]);
+        let order: Vec<_> = listed(&g).as_object().unwrap().keys().cloned().collect();
+        assert_eq!(order, ["early", "twice"]);
     }
 
     #[test]

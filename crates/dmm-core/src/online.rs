@@ -182,6 +182,9 @@ pub fn look(dir: &Path) -> Record {
         let name = check::shown(dir, &path);
         // A link can point anywhere.
         let plain = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
+        if plain && is_from_a_mac(&path) {
+            continue;
+        }
         let Some(contents) = plain
             .then(|| check::contents(&path, path == entry).ok())
             .flatten()
@@ -232,6 +235,19 @@ pub fn look(dir: &Path) -> Record {
         uses,
         unread,
     }
+}
+
+/// What a Mac leaves behind in folders, such as `._main.gd` on a USB stick. Known by how it starts and
+/// not only by its name, because a script can be called anything. Godot can't run one that starts so.
+fn is_from_a_mac(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let start: &[u8] = match &*name {
+        ".DS_Store" => b"\0\0\0\x01Bud1",
+        _ if name.starts_with("._") => b"\0\x05\x16\x07",
+        _ => return false,
+    };
+    let mut found = vec![0; start.len()];
+    fs::File::open(path).is_ok_and(|mut f| f.read_exact(&mut found).is_ok()) && found == start
 }
 
 /// The fingerprint of a file of any size.
@@ -1202,6 +1218,32 @@ func _begin():
         }
         write(t.path(), &start);
         assert_eq!(print(), first);
+    }
+
+    /// What computers leave behind in folders isn't a difference between two players.
+    #[test]
+    fn the_print_is_the_same_on_every_system() {
+        let t = tempfile::tempdir().unwrap();
+        write(
+            t.path(),
+            &[("mod.json", r#"{"id":"a"}"#), ("main.gd", "extends Node\n")],
+        );
+        let first = look(t.path());
+        // How a Mac keeps what a USB stick or a Windows drive has no place for.
+        let fork = "\0\x05\x16\x07\0\x02\0\0Mac OS X        \0\x02var x = 1";
+        write(
+            t.path(),
+            &[
+                ("._main.gd", fork),
+                ("._mod.json", fork),
+                (".DS_Store", "\0\0\0\x01Bud1var a = 1"),
+                ("desktop.ini", "[.ShellClassInfo]"),
+            ],
+        );
+        assert_eq!(look(t.path()), first);
+        // A script that only has such a name is one.
+        write(t.path(), &[("._main.gd", "extends Node\n")]);
+        assert_ne!(look(t.path()).print, first.print);
     }
 
     #[test]

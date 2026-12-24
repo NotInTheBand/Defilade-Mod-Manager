@@ -208,20 +208,29 @@ func _fill() -> void:
 	var people: Array = consent.people()
 	var names := {}
 	for p in people:
-		names[p.id] = "You" if p.me else p.name
+		# Kept apart, or a name in Arabic would turn the rest of the sentence around.
+		names[p.id] = "You" if p.me else "\u2068%s\u2069" % p.name
 	var on := []
 	var anyway := []
 	var off := []
+	var alone := []
 	for row in consent.rows():
 		if row.asks == 0:
 			anyway.append(row)
+		elif row.asks == 3 and row.kind != "never":
+			alone.append(row)
 		elif consent.depends(row):
 			on.append(row)
 		else:
 			off.append(row)
 	_section("If everyone agrees", "", on, names)
 	_section("On whatever you answer", "These mods don't check whether a match is online, so your answer doesn't change them.", anyway, names)
+	_section("Decide for themselves", "These mods look at the connection themselves. They hold back in a match as they always do, whatever you answer.", alone, names)
 	_section("Off in this match", "", off, names)
+	for p in people:
+		if p.more > 0:
+			_list.add_child(_wrapped("%s %s %s that the list has no room for. Your answer doesn't change %s." % [names[p.id], "have" if p.me else "has",
+				"1 more mod" if p.more == 1 else "%d more mods" % p.more, "it" if p.more == 1 else "them"], 13, SOFT))
 	_clear(_who)
 	for p in people:
 		_who.add_child(_person(p))
@@ -279,9 +288,9 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 	out.add_child(_wrapped("; ".join(have) + ".", 13, FAINT))
 	if row.versions.size() > 1:
 		out.add_child(_wrapped("The files differ between players." + (" It stays off until they are the same." if row.kind in ["", "everyone"] else ""), 13, WARN))
-	elif not row.here and row.kind in ["", "everyone"] and row.asks > 0:
+	elif not row.here and row.kind in ["", "everyone"] and row.asks in [1, 2]:
 		out.add_child(_wrapped("You don't have it, or it is turned off here." + (" Everyone needs it before it can be on." if row.kind == "everyone" else ""), 13, WARN))
-	elif row.kind in ["", "everyone"] and row.asks > 0 and consent.somebody_without():
+	elif row.kind in ["", "everyone"] and row.asks in [1, 2] and consent.somebody_without():
 		out.add_child(_wrapped("Somebody here plays without the mod manager, so it can't be on.", 13, WARN))
 	return out
 
@@ -413,6 +422,7 @@ func _label(text: String, size: int, colour: Color, weight := 450) -> Label:
 	var made := Label.new()
 	made.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	made.text = text
+	made.text_direction = Control.TEXT_DIRECTION_LTR
 	made.add_theme_font_override("font", _font(weight))
 	made.add_theme_font_size_override("font_size", size)
 	made.add_theme_color_override("font_color", colour)

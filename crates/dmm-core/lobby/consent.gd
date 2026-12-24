@@ -27,7 +27,8 @@ const MOST_KNOWN := 200
 var line                             # lobby_line.gd
 var question := ""                   # code of what is asked now, "" if there is nothing to ask
 
-var _mods := []                      # this PC's, as in `_clean`
+var _mods := []                      # this PC's, those that fit into `_packed`
+var _packed := "[]"                  # what the others get to read
 var _lobby := 0
 var _now := 0.0
 var _next := 0.0
@@ -49,14 +50,20 @@ var _told_chat := ""
 func set_mods(list: Array) -> void:
 	_mods = []
 	var ids := {}
-	for m in list.slice(0, MOST_MODS + 1):
+	for m in list:
 		var kind := str(m.get("kind", ""))
 		var mod := {"id": str(m.id), "name": plain(m.get("name", ""), 60), "version": plain(m.get("version", ""), 24), "print": str(m.get("print", "")).left(12),
-			"kind": kind if kind in KINDS else "", "asks": clampi(int(m.get("asks", 2)), 0, 2), "page": maxi(int(m.get("page", 0)), 0), "hint": _hint(m.get("hint", ""))}
+			"kind": kind if kind in KINDS else "", "asks": clampi(int(m.get("asks", 2)), 0, 3), "page": maxi(int(m.get("page", 0)), 0), "hint": _hint(m.get("hint", ""))}
 		if ids.has(mod.id):
 			continue
 		ids[mod.id] = true
 		_mods.append(mod)
+	# Players see the same list everywhere, so this PC goes by what fits as well.
+	_packed = pack(_mods)
+	var shown := {}
+	for m in unpack(_packed) if _packed != "!" else []:
+		shown[m.id] = true
+	_mods = _mods.filter(func(m): return _packed == "!" or shown.has(m.id))
 	_next = 0.0
 
 
@@ -97,7 +104,7 @@ func others() -> Array:
 				mods = {}
 				for m in theirs:
 					mods[m.id] = m
-			out.append({"number": id, "name": _people[id].name, "agree": answer_of(id), "mods": mods})
+			out.append({"number": id, "name": _people[id].name, "agree": answer_of(id), "mods": mods, "more": _more(id)})
 	return out
 
 
@@ -115,7 +122,12 @@ func answer(yes: bool, code: String) -> bool:
 ## Whether an answer decides anything about this mod. One that every PC needs can't be on while
 ## somebody plays without the companion.
 func depends(m: Dictionary) -> bool:
-	return m.asks > 0 and m.kind != "never" and (m.kind in ["visual", "host"] or not somebody_without())
+	return m.asks in [1, 2] and m.kind != "never" and (m.kind in ["visual", "host"] or not somebody_without())
+
+
+## Whether the others are told that this mod is on here. One that isn't can't be agreed on.
+func shows(id: String) -> bool:
+	return _mods.any(func(m): return m.id == id)
 
 
 func somebody_without() -> bool:
@@ -162,7 +174,10 @@ func rows() -> Array:
 			if m.kind != row.kind:
 				row.kind = "never" if "never" in [m.kind, row.kind] else ""
 			if m.asks != row.asks:
-				row.asks = 2
+				# Another version of the manager can see more in the same files.
+				row.asks = 3 if 3 in [m.asks, row.asks] and row.versions.any(func(v): return v.print == m.print) else 2
+			if row.name == row.id and m.name != "":
+				row.name = m.name        # left out where a list was long
 			if m.hint != row.hint:
 				row.hint = ""
 			row.here = row.here or id == line.me()
@@ -179,7 +194,7 @@ func rows() -> Array:
 func people() -> Array:
 	var out := []
 	for id in _owner_first():
-		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id)})
+		out.append({"id": id, "name": _people[id].name, "me": id == line.me(), "way": _way(id), "said": answer_of(id), "more": _more(id)})
 	return out
 
 
@@ -226,7 +241,7 @@ func look() -> void:
 		_tell()
 		return
 	line.set_mark(HAS, RULES)
-	line.set_mark(MODS, pack(_mods))
+	line.set_mark(MODS, _packed)
 	_look_at_people()
 	_find_asker()
 	if _asker != line.me():
@@ -259,9 +274,13 @@ func _look_at_people() -> void:
 			_people[id] = {"since": _now, "has": false, "raw": null, "mods": null}
 		var one: Dictionary = _people[id]
 		one.name = plain(p.name, 32)
+		# Steam can be late with a name, and anybody can call themselves what we call this player.
+		if one.name == "" or one.name.to_lower() == "you":
+			one.name = "\"%s\"" % one.name if one.name != "" else "A player"
 		if id == line.me():
 			one.has = true
-			one.mods = _mods if pack(_mods) != "!" else null
+			one.mods = _mods if _packed != "!" else null
+			one.raw = _packed
 			continue
 		var mark: String = line.mark_of(id, HAS)
 		one.has = mark == RULES
@@ -408,6 +427,11 @@ func _way(id: int) -> String:
 	return "chat" if _now - one.since >= LATE else "unknown"
 
 
+# How many mods are on there that the list had no room for. None of them waits for an answer.
+func _more(id: int) -> int:
+	return left_out(_people[id].raw) if _people[id].has and _people[id].mods != null else 0
+
+
 # As long as somebody's mods can't be read, nobody can say yes to them.
 func _can_agree() -> bool:
 	return not _people.keys().any(func(id): return _way(id) == "unreadable")
@@ -445,27 +469,65 @@ static func _is_round(text: String) -> bool:
 	return text.length() == 8 and text.is_valid_hex_number()
 
 
-## This PC's mods as the text for others. Names go first if it gets too long, then versions.
+## This PC's mods as the text for others. If it gets too long, names go first and then versions,
+## each time from mods first that no answer changes. Then those mods go as well, the last ones first, and
+## a number at the end says how many. "!" if what the answers are about doesn't fit.
 static func pack(mods: Array) -> String:
-	if mods.size() <= MOST_MODS and not mods.any(func(m): return not _is_good(m)):
-		for less in 3:
-			var text := JSON.stringify(mods.map(func(m): return [m.id, m.name if less < 1 else "", m.version if less < 2 else "", m.print, m.kind, m.asks, m.page, m.hint]))
-			if text.to_utf8_buffer().size() <= MOST_BYTES:
-				return text
-	return "!"
+	var good := mods.filter(can_show)
+	for less in 5:
+		var text := _packed_as(good, less, mods.size() - good.size())
+		if good.size() <= MOST_MODS and text.to_utf8_buffer().size() <= MOST_BYTES:
+			return text
+	var counts := good.filter(func(m): return m.asks in [1, 2] and m.kind != "never").size()
+	# How many of the others fit: by halves, because a list can be very long.
+	var fits := -1
+	var too_many := good.size() - counts + 1
+	while too_many - fits > 1:
+		var middle := (fits + too_many) >> 1
+		if middle < 0 or _packed_with(good, middle, mods.size()) != "!":
+			fits = middle
+		else:
+			too_many = middle
+	return _packed_with(good, fits, mods.size()) if fits >= 0 else "!"
+
+
+static func _packed_with(good: Array, others: int, all: int) -> String:
+	var left := [others]
+	var some := good.filter(func(m):
+		if m.asks in [1, 2] and m.kind != "never":
+			return true
+		left[0] -= 1
+		return left[0] >= 0)
+	var text := _packed_as(some, 4, all - some.size())
+	return text if some.size() <= MOST_MODS and text.to_utf8_buffer().size() <= MOST_BYTES else "!"
+
+
+static func _packed_as(mods: Array, less: int, left_out: int) -> String:
+	var out := mods.map(func(m):
+		var counts: bool = m.asks in [1, 2] and m.kind != "never"
+		return [m.id, m.name if less < (2 if counts else 1) else "", m.version if less < (4 if counts else 3) else "", m.print, m.kind, m.asks, m.page, m.hint])
+	return JSON.stringify(out + [left_out] if left_out > 0 else out)
+
+
+## Whether others can be told about this mod. An id can be anything, and one that would look like
+## another one, or has no end, isn't shown. `main.gd` keeps such a mod off.
+static func can_show(m: Dictionary) -> bool:
+	return _is_good(m)
 
 
 ## A list from another player, or null if anything in it is wrong.
 static func unpack(text: String) -> Variant:
 	var json := JSON.new()
-	if text.length() > 8192 or not text.begins_with("[") or json.parse(text) != OK or not json.data is Array or json.data.size() > MOST_MODS:
+	if text.length() > 8192 or not text.begins_with("[") or json.parse(text) != OK or not json.data is Array or json.data.size() > MOST_MODS + 1:
 		return null
+	if not json.data.is_empty() and json.data.back() is float:
+		json.data.pop_back()         # see `left_out`
 	var out := []
 	var ids := {}
 	for x in json.data:
 		if not x is Array or x.size() != 8 or not range(5).all(func(i): return x[i] is String) or not x[5] is float or not x[6] is float or not x[7] is String:
 			return null
-		var m := {"id": x[0], "name": plain(x[1], 60), "version": plain(x[2], 24), "print": x[3], "kind": x[4], "asks": int(clampf(x[5], 0, 2)), "page": int(clampf(x[6], 0, 1e7)), "hint": _hint(x[7])}
+		var m := {"id": x[0], "name": plain(x[1], 60), "version": plain(x[2], 24), "print": x[3], "kind": x[4], "asks": int(clampf(x[5], 0, 3)), "page": int(clampf(x[6], 0, 1e7)), "hint": _hint(x[7])}
 		if not _is_good(m) or ids.has(m.id):
 			return null
 		ids[m.id] = true
@@ -475,6 +537,12 @@ static func unpack(text: String) -> Variant:
 
 static func _is_good(m: Dictionary) -> bool:
 	return m.id != "" and plain(m.id, 100) == m.id and m.print.length() == 12 and m.print.is_valid_hex_number() and m.kind in KINDS
+
+
+## How many mods a list doesn't name, because it was too long or because of their ids.
+static func left_out(text: String) -> int:
+	var number := text.get_slice(",", text.get_slice_count(",") - 1).trim_prefix("[").trim_suffix("]")
+	return clampi(int(number), 0, 9999) if text.ends_with("]") and number.is_valid_int() else 0
 
 
 ## One line without characters that are invisible or turn text around. It only ever goes into labels.
