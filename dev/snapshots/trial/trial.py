@@ -89,7 +89,7 @@ def main():
             if any(r.get("id") == "missing" for r in requests):
                 say("skipped, there is no snapshot for it"); continue
             (own / "trial.json").write_text(json.dumps({"out": str(place).replace("\\", "/"), **extra}))
-            config.write_text(json.dumps({"single_process_sp": not extra.get("split", False)}))
+            config.write_text(json.dumps({"single_process_sp": not extra.get("split", False), "battle_process": "two" if extra.get("split") else "one"}))
             (helper / "state.json").unlink(missing_ok=True)
             before, begun, n = saves(user), time.time(), 1
             def ask(): (helper / "request.json").write_text(json.dumps({"n": n, "close": n == len(requests), **requests[n - 1]}))

@@ -1,5 +1,5 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, noextender, running, livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
+// Add ?state=se13 (DefiladeSE 1.3.0, all mods say they work in two processes), se13many (none says it), nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, noextender, running, livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // nocopy (Play can't copy the saves),
@@ -185,6 +185,7 @@ const names = [
 report.stopped = state === "stopped";
 report.newest = ["crash", "altered"].includes(state) ? [{ root: 0, entry: "radio", active_folder: true, name: "Quiet Radio Chatter", needs_new: false }]
   : state === "stopped" ? ["tunnel", "winter", "drone"].map((entry) => ({ root: 0, entry, active_folder: true, name: mods.find((m) => m.entry === entry).name, needs_new: entry === "drone" })) : [];
+let solo = ["se13", "se13many"].includes(state) ? { choice: "auto", unsaid: state === "se13" ? [] : mods.map((m) => m.name).slice(0, 7) } : null; // DefiladeSE 1.3.0
 let switches = ["single_process_sp", "show_corner_badge"];
 const link = { root: 0, entry: "drone", active_folder: true, folder: "D:\\Projects\\drone-controls" };
 const developer = { on: ["developer", "devgame"].includes(state), reload: true, find_mistakes: state === "devgame", mods: ["names", "drone"], godot: state === "devgame" ? "C:\\Tools\\Godot_v4.7.1-stable_win64.exe" : null, links: [link] };
@@ -242,9 +243,9 @@ const commands = {
       game: ["nogame", "gonegame"].includes(state) ? null : { dir: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Defilade", build: state === "mac" ? "mac" : "windows" },
       version: "0.6.0-test.3", check_updates: checkUpdates, kept, splash: showSplash, running, live: running && state !== "steam", adding: canAdd(), live_problem: state === "livegone" ? "Defilade was updated, and this can't tell any more whether a match has begun. Restart Defilade to use the mod." : null, developer: developer.on ? developer : null, problem: state === "problem" ? "Could not read presets.json: it is not valid" : null,
       damaged: damaged ? ["presets"] : [],
-      guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches,
+      guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches, solo,
       extender: ["nogame", "gonegame"].includes(state) ? null : none ? "missing" : "installed",
-      extender_version: none ? null : "1.1.3",
+      extender_version: none ? null : solo ? "1.3.0" : "1.1.3",
       mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: needs.filter((n) => !on.has(n)) })),
       presets: damaged || ["nogame", "gonegame", "problem"].includes(state) ? null : {
         list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset, own_settings: Boolean(p.settings) })),
@@ -469,6 +470,7 @@ const commands = {
     const i = made.keys.findIndex((k) => k.mod_id === modId && k.action === action);
     keyFor[modId] = made.keys.splice(i, 1)[0].from;
   }),
+  set_solo_battles: change(({ choice }) => { solo.choice = choice; }),
   set_switch: change((a) => { switches = switches.filter((s) => s !== a.switch).concat(a.on ? a.switch : []); }),
   take_out_files: () => { report.problems = []; },
   put_mods_back: () => { report.problems = report.problems.slice(1); return 0; },

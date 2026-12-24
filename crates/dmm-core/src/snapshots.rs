@@ -117,7 +117,8 @@ fn looks_like_ours(dir: &Path) -> bool {
     };
     dir.file_name().is_some_and(|n| n == HELPER_FOLDER)
         && fs::read_dir(dir).is_ok_and(|mut d| d.all(|e| e.is_ok_and(known)))
-        && read_json(&dir.join("mod.json")).is_ok_and(|m| m == manifest())
+        && read_json(&dir.join("mod.json"))
+            .is_ok_and(|m| crate::leftovers::same_manifest(&m, &manifest()))
 }
 
 /// Takes the helper out of the mods folder. The snapshots stay.

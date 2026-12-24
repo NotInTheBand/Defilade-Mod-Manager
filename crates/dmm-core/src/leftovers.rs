@@ -2,7 +2,7 @@
 //! or a full disk. Such a folder does nothing in the game, but it would show up as a broken mod
 //! that the player never installed.
 
-use crate::{closing, developer, game::Game, live, names, snapshots};
+use crate::{closing, developer, game::Game, live, mods, names, snapshots};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -14,6 +14,20 @@ pub(crate) struct Helper {
     pub scripts: Vec<(&'static str, &'static str)>,
     /// Whether it uses a file with this name for something that changes.
     pub data: fn(&str) -> bool,
+}
+
+/// Whether a helper's `mod.json` is one we wrote. DefiladeSE 1.3.0 wants a line about battles in
+/// two processes, and versions of this app with and without it have to know each other's helpers.
+pub(crate) fn same_manifest(found: &Value, ours: &Value) -> bool {
+    let plain = |json: &Value| {
+        let marked = mods::works_in_both(json);
+        let mut json = json.clone();
+        if let Some(all) = json.as_object_mut().filter(|_| marked) {
+            all.remove(mods::BATTLE_PROCESS);
+        }
+        json
+    };
+    plain(found) == plain(ours)
 }
 
 fn helpers() -> Vec<Helper> {
@@ -43,7 +57,8 @@ impl Helper {
                 return false;
             }
             if name == "mod.json" {
-                return crate::mods::read_json(&file.path()).is_ok_and(|m| m == self.manifest);
+                return crate::mods::read_json(&file.path())
+                    .is_ok_and(|m| same_manifest(&m, &self.manifest));
             }
             if let Some((_, text)) = self.scripts.iter().find(|(script, _)| *script == name) {
                 return fs::read(file.path()).is_ok_and(|b| match loads {
@@ -94,7 +109,26 @@ pub(crate) fn clear(game: &Game) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mods::{self, tests::game};
+    use crate::mods::tests::game;
+
+    /// With or without the line for DefiladeSE 1.3.0, a helper is ours, whichever version wrote it.
+    #[test]
+    fn knows_helpers_with_and_without_the_line_about_two_processes() {
+        for helper in helpers() {
+            let mut other = helper.manifest.clone();
+            let all = other.as_object_mut().unwrap();
+            if all.remove(mods::BATTLE_PROCESS).is_none() {
+                all.insert(mods::BATTLE_PROCESS.into(), "works".into());
+            }
+            assert!(same_manifest(&other, &helper.manifest));
+            assert!(same_manifest(&helper.manifest, &other));
+            other[mods::BATTLE_PROCESS] = "else".into();
+            assert!(!same_manifest(&other, &helper.manifest));
+            other[mods::BATTLE_PROCESS] = "works".into();
+            other["name"] = "Else".into();
+            assert!(!same_manifest(&other, &helper.manifest));
+        }
+    }
 
     /// Every state that a cut while writing or deleting can leave.
     #[test]

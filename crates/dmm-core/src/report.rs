@@ -466,6 +466,8 @@ const BAD_PACK: &str = "Failed to mount resource pack: ";
 struct Logs {
     /// DefiladeSE's scripts, which load the mods.
     runtime: String,
+    /// The same from the process of a solo battle, since DefiladeSE 1.3.0. Only the last battle's.
+    battle: String,
     /// DefiladeSE's library, which starts those scripts.
     native: String,
     /// The game itself. It runs battles in processes of their own, each with a log.
@@ -490,6 +492,7 @@ impl Logs {
         let logs = user_data.and_then(|d| fs::read_dir(d.join("logs")).ok());
         Logs {
             runtime: own("defiladese_runtime.log").unwrap_or_default(),
+            battle: own("defiladese_battle.log").unwrap_or_default(),
             native: own("defiladese_native.log").unwrap_or_default(),
             game: logs
                 .into_iter()
@@ -508,7 +511,10 @@ impl Logs {
         self.loader(&mut found, length);
         let (before, now) = self.runtime.split_at(self.reloaded());
         let lines = before.lines().map(|l| (l, true));
-        for (line, over) in lines.chain(now.lines().map(|l| (l, false))) {
+        let lines = lines.chain(now.lines().map(|l| (l, false)));
+        // The battle may have been before a reload that put things right.
+        let reloaded = self.runtime.contains(RELOAD);
+        for (line, over) in lines.chain(self.battle.lines().map(|l| (l, reloaded))) {
             // [12:34:56] [ERROR] [source] message
             let Some((source, message)) = line
                 .split_once("] [ERROR] [")
@@ -750,6 +756,12 @@ fn write_up(
     for line in log.lines().take(MAX_LINES) {
         let _ = writeln!(out, "{}", shorten(line));
     }
+    if !logs.battle.is_empty() {
+        out.push_str("\nDefiladeSE's log of the last battle's own process:\n");
+        for line in logs.battle.lines().take(MAX_LINES) {
+            let _ = writeln!(out, "{}", shorten(line));
+        }
+    }
     let more = log.lines().count().saturating_sub(MAX_LINES);
     if more > 0 {
         let _ = writeln!(out, "({more} more lines)");
@@ -833,6 +845,37 @@ mod tests {
         assert!(text.contains("gone didn't load, because its mod.json is damaged"));
         assert!(text.contains("C:/Users/…/mods/maps/maps.pck"));
         assert!(!text.contains("Ann") && !text.contains("ann\\"), "{text}");
+    }
+
+    #[test]
+    fn reads_what_went_wrong_in_the_battles_own_process() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        let battle = g.mod_roots[0]
+            .join(EXTENDER_FOLDER)
+            .join("defiladese_battle.log");
+        let wrong = "[21:50:01] [ERROR] [sight] no such soldier\n\
+                     [21:50:01] [ERROR] [drone] Missing or inactive dependency: maps\n";
+        fs::write(&battle, format!("{START}{wrong}")).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        assert_eq!(titles(&g, false), ["sight reported a problem"]);
+        assert_eq!(titles(&g, true), ["drone didn't load, because maps didn't"]);
+        assert!(report(&g).text.contains("no such soldier"));
+
+        // The mods may have been put right after that battle.
+        let g = played(t.path(), &format!("{START}[21:52:00] {RELOAD}\n"));
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        assert!(titles(&g, true).is_empty());
+
+        // From an earlier game.
+        fs::File::options()
+            .write(true)
+            .open(&battle)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        assert!(titles(&g, false).is_empty());
     }
 
     #[test]

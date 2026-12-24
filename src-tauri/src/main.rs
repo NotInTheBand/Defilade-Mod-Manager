@@ -35,7 +35,7 @@ use dmm_core::{
     scan::{self, Candidate, Download, InDownloads, Scan, Wanted},
     scenarios::{self, Scenario, Seen, Wish},
     session::{self, News},
-    settings::{self, Setting, Switch},
+    settings::{self, BattleProcess, Setting, SoloBattles, Switch},
     share::{self, Shared},
     snapshots::{self, Ask, Snapshot},
     updates::{self, Check},
@@ -242,6 +242,8 @@ struct View {
     report: Option<LastGame>,
     /// DefiladeSE's own switches that are on.
     switches: Vec<Switch>,
+    /// Where solo battles run. Nothing before DefiladeSE 1.3.0, which has a switch for it.
+    solo: Option<SoloBattles>,
     presets: Option<presets::View>,
     /// Only while developer mode is on.
     developer: Option<Developer>,
@@ -381,6 +383,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         guarded,
         report: game.as_ref().and_then(|g| report::last(g, &mods)),
         switches: game.as_ref().map(settings::switches).unwrap_or_default(),
+        solo: (game.as_ref()).and_then(|g| settings::solo_battles(g, &mods)),
         problem: (!problems.is_empty()).then(|| problems.join("\n")),
         damaged,
         mods,
@@ -1053,6 +1056,12 @@ fn undo_part(app: AppHandle, busy: State<Busy>, mod_id: String, setting: String)
 #[tauri::command(async)]
 fn undo_key(app: AppHandle, busy: State<Busy>, mod_id: String, action: String) -> Result<()> {
     change(&app, &busy, |game| keys::undo(game, &mod_id, &action))
+}
+
+/// Where solo battles run, since DefiladeSE 1.3.0.
+#[tauri::command(async)]
+fn set_solo_battles(app: AppHandle, busy: State<Busy>, choice: BattleProcess) -> Result<()> {
+    change(&app, &busy, |game| settings::set_solo_battles(game, choice))
 }
 
 /// One of DefiladeSE's own switches.
@@ -1962,6 +1971,7 @@ fn main() {
             undo_part,
             undo_key,
             set_switch,
+            set_solo_battles,
             hide_problems,
             take_out_files,
             put_mods_back,

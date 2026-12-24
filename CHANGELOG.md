@@ -66,6 +66,8 @@ Only versions that players could download are listed, newest first. The manager 
 - Opening the manager twice brings up the window you already have. If you close it while you play with mods, it comes back as you left it, and you can still add mods to the running game.
 - If your saves can't be copied, for example because the disk is full, you can choose to start Defilade without a copy.
 - If Defilade's folder is gone, for example because its drive isn't connected, the manager says where it was instead of starting from zero.
+- With DefiladeSE 1.3.0, choose under Options whether solo battles run in one or two processes, and see which of your mods keep them in one.
+- With DefiladeSE 1.3.0, the report on your last game also covers mistakes that mods made in the battle's own process.
 
 ## 0.6.0 (2026-12-22)
 

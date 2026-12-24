@@ -104,6 +104,15 @@
     <p id="se-text"></p>
     <button id="se-check">Check for updates</button>
     <label class="switch"><input id="se-solo" type="checkbox"><span>Let mods change solo battles<small>Runs them in one process. Online games stay as they are.</small></span></label>
+    <div id="se-battles" hidden>
+      <label for="se-process">Where solo battles run</label>
+      <select id="se-process">
+        <option value="auto">Automatic</option>
+        <option value="one">Always one process</option>
+        <option value="two">Always two processes</option>
+      </select>
+      <p id="se-process-text"></p>
+    </div>
     <label class="switch"><input id="se-badge" type="checkbox"><span>Show the Mods button in the game<small>F9 works either way.</small></span></label>
     <h2>Last game with mods</h2>
     <p id="last-text"></p>

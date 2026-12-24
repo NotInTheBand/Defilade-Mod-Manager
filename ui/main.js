@@ -1774,6 +1774,17 @@ function drawPresets() {
   }));
 }
 
+// What DefiladeSE's choice means with the mods that are on now.
+function soloText({ choice, unsaid }) {
+  if (choice === "one") return "Works with every mod. Big battles can make the picture slow.";
+  if (choice === "two") return "Keeps the picture smoother in big battles, but needs a lot more memory, and some mods may not work in solo battles.";
+  if (view.game.build === "mac") return "On a Mac, that is one process.";
+  if (!unsaid.length) return "All mods that are on say that they work in two, which keeps the picture smoother in big battles but needs a lot more memory.";
+  const more = unsaid.length - 5;
+  const names = unsaid.slice(0, 5).join(", ") + (more > 0 ? ` and ${count(more, "other")}` : "");
+  return `One process for now, because not every mod says that it works in two. Most were made before DefiladeSE asked. These don't say it: ${names}.`;
+}
+
 function drawOptions() {
   const { game, extender, extender_version: version } = view;
   $("manager-text").textContent = `Version ${versionText()}. ${managerState()}`;
@@ -1792,6 +1803,15 @@ function drawOptions() {
     $(id).checked = view.switches?.includes(name);
     $(id).disabled = view.running;
     $(id).parentElement.hidden = !game || extender === "missing";
+  }
+  // DefiladeSE 1.3.0 has a choice in place of the first switch.
+  const { solo } = view;
+  $("se-battles").hidden = !solo;
+  if (solo) {
+    $("se-solo").parentElement.hidden = true;
+    $("se-process").value = solo.choice;
+    $("se-process").disabled = view.running;
+    $("se-process-text").textContent = soloText(solo);
   }
   $("last-text").textContent = !view.report ? "Nothing yet. After a game with mods, this shows what went wrong."
     : view.report.problems.length ? `${count(view.report.problems.length, "problem")} found.` : "No problems found.";
@@ -1943,6 +1963,7 @@ $("removed-open").onclick = openRemoved;
 $("removed-close").onclick = () => $("removed").close();
 $("saves-open").onclick = putBackSaves;
 $("se-check").onclick = checkExtender;
+$("se-process").onchange = () => run(() => invoke("set_solo_battles", { choice: $("se-process").value }));
 for (const [id, name] of Object.entries(SWITCHES))
   $(id).onchange = () => run(() => invoke("set_switch", { switch: name, on: $(id).checked }));
 $("last-open").onclick = openReport;

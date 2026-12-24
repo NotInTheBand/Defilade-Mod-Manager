@@ -38,11 +38,12 @@ const CAMPAIGNS: &str = "campaigns";
 const BATTLES: &str = "saved_games";
 /// What else is in Defilade's user folder: recordings and caches the game makes again, the
 /// messages between its menu and its battles (`solo_split`), and what belongs to mods.
-const SKIP: [&str; 14] = [
+const SKIP: [&str; 15] = [
     snapshots::FOLDER,
     "defiladese_config.json",
     "defiladese_config.json.tmp",
     "defiladese_runtime.log",
+    "defiladese_battle.log",
     "logs",
     "mods",
     "mods_disabled",

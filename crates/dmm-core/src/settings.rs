@@ -5,7 +5,7 @@
 //! read here, never run, so whatever a script works out while running is left out.
 
 use crate::{
-    ctx,
+    ctx, extender,
     game::Game,
     mods::{self, read_json, Mod},
     order::Key,
@@ -221,11 +221,12 @@ fn change_config(game: &Game, action: impl FnOnce(&mut Value) -> Result<()>) -> 
     write_json(path, &config, "Could not save the setting")
 }
 
-/// DefiladeSE's own switches. Its F9 menu has only the second one.
+/// DefiladeSE's own switches. Before 1.3.0, its F9 menu had only the second one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Switch {
-    /// Runs solo battles in the game's own process, where mods can change them.
+    /// Runs solo battles in the game's own process, where mods can change them. From 1.3.0 on,
+    /// `BattleProcess` takes its place.
     SingleProcessSp,
     /// The small Mods button in a corner of the game.
     ShowCornerBadge,
@@ -255,6 +256,59 @@ pub fn switches(game: &Game) -> Vec<Switch> {
 pub fn set_switch(game: &Game, switch: Switch, on: bool) -> Result<()> {
     change_config(game, |config| {
         config[switch.key()] = on.into();
+        Ok(())
+    })
+}
+
+/// Where solo battles run, since DefiladeSE 1.3.0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BattleProcess {
+    /// In two processes, unless a mod that is on doesn't say that it works there.
+    Auto,
+    One,
+    Two,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct SoloBattles {
+    pub choice: BattleProcess,
+    /// Mods that are on and don't say in `mod.json` that they work in two processes, or that the
+    /// player keeps in one. That isn't a fault: most were made before DefiladeSE asked.
+    pub unsaid: Vec<String>,
+}
+
+/// Nothing if DefiladeSE is older or its version can't be read. Then the old switch counts.
+pub fn solo_battles(game: &Game, mods: &[Mod]) -> Option<SoloBattles> {
+    let version = extender::version(game)?;
+    let mut parts = version.split('.').map(|p| p.parse::<u32>().ok());
+    if (parts.next()??, parts.next()??) < (1, 3) {
+        return None;
+    }
+    let config = game.loader_config.as_ref().and_then(|p| read_json(p).ok());
+    let config = config.unwrap_or_default();
+    let choice = match config.get(mods::BATTLE_PROCESS) {
+        Some(saved) => serde_json::from_value(saved.clone()).unwrap_or(BattleProcess::Auto),
+        // DefiladeSE takes over the old switch this way.
+        None if config[Switch::SingleProcessSp.key()] == false => BattleProcess::Two,
+        None => BattleProcess::Auto,
+    };
+    // What the player chose for a mod in the F9 menu counts more than its author's word.
+    let works = |m: &Mod| match config["battle_process_mods"][&m.id].as_str() {
+        Some("works") => true,
+        Some("one") => false,
+        _ => m.both_processes,
+    };
+    let unsaid = mods.iter().filter(|m| m.enabled && !works(m));
+    Some(SoloBattles {
+        choice,
+        unsaid: unsaid.map(|m| m.name.clone()).collect(),
+    })
+}
+
+pub fn set_solo_battles(game: &Game, choice: BattleProcess) -> Result<()> {
+    change_config(game, |config| {
+        config[mods::BATTLE_PROCESS] = json!(choice);
         Ok(())
     })
 }
@@ -1026,5 +1080,54 @@ func register_setting(key, spec): pass
         fs::write(file, "{oops").unwrap();
         assert!(set_switch(&g, Switch::SingleProcessSp, false).is_err());
         assert_eq!(fs::read_to_string(file).unwrap(), "{oops");
+    }
+
+    #[test]
+    fn chooses_where_solo_battles_run() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let core = g.mod_roots[0].join("DefiladeSE/core");
+        fs::create_dir_all(&core).unwrap();
+        let version = |v: &str| {
+            let text = format!("extends Node\nconst SE_VERSION := \"{v}\"\n");
+            fs::write(core.join("DefiladeSE.gd"), text).unwrap();
+            solo_battles(&g, &mods::list(&g))
+        };
+        for (id, line) in [
+            ("new", json!("works")),
+            ("odd", json!(["works"])),
+            ("old", json!(null)),
+        ] {
+            add(&g.mod_roots[0], id, "");
+            let text = json!({ "id": id, "name": id, "battle_process": line });
+            fs::write(g.mod_roots[0].join(id).join("mod.json"), text.to_string()).unwrap();
+        }
+        for older in ["1.1.3", "1.2.2", "?", ""] {
+            assert_eq!(version(older), None, "{older}");
+        }
+        let now = version("1.3.0").unwrap();
+        assert_eq!(now.choice, BattleProcess::Auto);
+        assert_eq!(now.unsaid, ["odd", "old"]);
+        assert!(version("1.10").is_some() && version("2.0.0").is_some());
+
+        set_switch(&g, Switch::ShowCornerBadge, false).unwrap();
+        set_solo_battles(&g, BattleProcess::Two).unwrap();
+        let config = g.loader_config.as_ref().unwrap();
+        let file = read_json(config).unwrap();
+        assert_eq!(file["battle_process"], "two");
+        assert_eq!(file["show_corner_badge"], false);
+        let with = |text: &str| {
+            fs::write(config, text).unwrap();
+            version("1.3.0").unwrap()
+        };
+        let choice = |text: &str| with(text).choice;
+        assert_eq!(choice(r#"{"battle_process": "one"}"#), BattleProcess::One);
+        assert_eq!(choice(r#"{"battle_process": 7}"#), BattleProcess::Auto);
+        assert_eq!(
+            choice(r#"{"single_process_sp": false}"#),
+            BattleProcess::Two
+        );
+        let own = with(r#"{"battle_process_mods": {"old": "works", "new": "one"}}"#);
+        assert_eq!(own.unsaid, ["new", "odd"]);
     }
 }

@@ -44,6 +44,8 @@ pub struct Manifest {
     /// The part of `depends` that DefiladeSE reads.
     pub after: Vec<String>,
     pub priority: i64,
+    /// Its author says that it works while a battle runs in a second process.
+    pub both_processes: bool,
 }
 
 impl Manifest {
@@ -74,8 +76,17 @@ impl Manifest {
             depends,
             after,
             priority: order::priority(&json),
+            both_processes: works_in_both(&json),
         })
     }
+}
+
+/// The line in `mod.json` that DefiladeSE 1.3.0 looks for before it lets solo battles run in a
+/// second process.
+pub(crate) const BATTLE_PROCESS: &str = "battle_process";
+
+pub(crate) fn works_in_both(json: &Value) -> bool {
+    json[BATTLE_PROCESS] == "works"
 }
 
 pub(crate) fn read_json(path: &Path) -> Result<Value> {
@@ -202,6 +213,8 @@ pub struct Mod {
     pub(crate) after: Vec<String>,
     #[serde(skip)]
     pub(crate) priority: i64,
+    #[serde(skip)]
+    pub(crate) both_processes: bool,
     pub problem: Option<String>,
     /// The download it came from, if that is known.
     pub source: Option<Source>,
@@ -293,6 +306,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             missing: manifest.depends,
             after: manifest.after,
             priority: manifest.priority,
+            both_processes: manifest.both_processes,
             problem,
             source,
             page: pages::has(&path),

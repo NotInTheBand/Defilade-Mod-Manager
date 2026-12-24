@@ -88,7 +88,8 @@ pub(crate) fn is_ours(dir: &Path) -> bool {
         && fs::read_dir(dir).is_ok_and(|mut d| d.all(|e| e.is_ok_and(known)))
         && fs::read_to_string(dir.join("main.gd")).is_ok_and(|s| s == SCRIPT)
         && fs::read_to_string(dir.join("taken.gd")).is_ok_and(|s| s == TAKEN)
-        && read_json(&dir.join("mod.json")).is_ok_and(|m| m == manifest())
+        && read_json(&dir.join("mod.json"))
+            .is_ok_and(|m| crate::leftovers::same_manifest(&m, &manifest()))
 }
 
 pub(crate) fn prepare(game: &Game) -> Result<()> {
