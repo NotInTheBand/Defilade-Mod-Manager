@@ -116,6 +116,23 @@ The manager also tells you if a mod is already installed twice.
 
 Removing or updating a mod never deletes the old files. Under **Options**, **Put back a mod** lists them with the date. A removed mod comes back turned off. An older version takes the place of the one you have, which goes to the same list, so you can switch back. The mod stays on or off, and keeps settings it saved in its own folder. It is checked like a new download, and you are asked first if there is a warning.
 
+### Tags: how a mod is limited
+
+Small tags beside a mod's name tell you what to expect from it. Point at one to read what it means, or open the mod to see all of them under **How it runs**. They only inform you, and never stop you from using a mod.
+
+Blue tags are about online matches:
+
+- **Limited online:** the mod checks whether a match is online. Mods do that to switch off all or part of themselves there.
+- **Not for online**, **Host only**, **Needed by everyone** and **Visual** are what the mod's author says about it.
+
+Violet tags are about solo battles, with DefiladeSE 1.3.0 or newer:
+
+- **One process:** while this mod is on, all your solo battles run in one process, and big ones can run less smoothly. DefiladeSE does that for every mod whose author hasn't said that it works with two. You can override it for each mod in the F9 menu, under **Mods & Settings**.
+
+A dashed icon means that nobody has said, or that the manager can't tell. No tag doesn't mean that a mod works online. **Show all** in a mod's details lists every mod with the same tag.
+
+Do you make mods? The guide that developer mode writes into your mod's folder explains the two lines in `mod.json` behind these tags, under "What mod.json tells players".
+
 ### Turn many mods on or off
 
 A new mod is off until you turn it on. Turning on a mod also turns on the mods it needs, if they are installed. An update stays on or off as the old version was. The mods you just added are selected, so **Turn on** at the bottom of the list turns them all on.
@@ -143,6 +160,8 @@ Open the preset menu and choose **Copy for Discord**, then **Copy**, and paste i
 To use a list, copy the whole message, open the preset menu and choose **Paste a list**, or just press Ctrl+V in the manager. You first see which mods you have, which have another version and which you need to download. If that would turn on a mod with a [warning](#what-a-mod-can-do) you haven't accepted, it says so. **Make preset** then turns on the mods you have and turns off the ones that aren't on the list. For the others, open the row and choose **Open mod page**. **Next** takes you to the next mod you still need. **Get them**, at the bottom of the window, shows all of them in one place: open each page in turn, and once a file is in your Downloads folder, **Add** puts it in. You can also drop files on the window. Turn the mods on when they are all there. If you close the window, **Get mods** at the bottom brings it back. It also opens after **Make preset**, and for scenarios and lobbies.
 
 You can also paste a list while Defilade runs, if you started it with **Play**. Nothing is switched then. The list is kept as a preset for later, and the same window shows which of its mods are on, which can be loaded into the running game, and which need a restart. Pasting a newer list of the same lobby replaces the one before. If you have a mod in another version than the list, it says so: to play with others you need the same one. Once you have downloaded that, **Add** puts it in the place of yours, also in the running game if that lets go of it. Nobody has tried this with the real game yet.
+
+The same window opens when you choose another preset while Defilade runs. You can load what is missing and take out what isn't in it. Once exactly its mods are on, it is the preset in use. Its load order, and settings of its own, count once you close the game and switch to it.
 
 A list holds only names, versions and Nexus page numbers. It can't install anything, and its links only ever open Defilade pages on Nexus Mods. Anyone can write a list though, so look at a mod's page before you download it.
 
@@ -189,7 +208,7 @@ This can miss clashes. The manager reads the scripts without running them, so it
 
 **Play with mods** turns mods on for that run only. Starting Defilade from Steam runs it without them.
 
-The manager does this by putting DefiladeSE's file in the game folder when you press Play, and putting the game's own file back when the game closes. It does the same if you open it while the game is already running with mods. A small background process handles this, so you can close the manager while you play. Its window then only hides, so opening it again brings it back as it was, with everything you were doing in it. It ends by itself soon after the game has closed. If it is already open, opening the manager again brings that window to the front. If the computer shuts down during a modded game, open the manager once before starting from Steam, so it can finish putting things back.
+The manager does this by putting DefiladeSE's file in the game folder when you press Play, and putting the game's own file back when the game closes. It does the same if you open it while the game is already running with mods. A small background process handles this, so you can close the manager while you play. Its window then only hides, so opening it again brings it back as it was, with everything you were doing in it. It ends by itself soon after the game has closed. If it is already open, opening the manager again brings that window to the front. If you shut the computer down during a modded game, the game's own file goes back first. If the power goes out, or the computer crashes, open the manager once before starting from Steam, so it can finish putting things back.
 
 It also checks a few files that decide what Defilade starts with, before and after each game with mods. If something else changed one while you played, the manager puts it back and says so in the report. Changes that come from a Steam update stay.
 

@@ -618,6 +618,51 @@ const tries = {
     await t.has("#missing-note", "wrong isn't on the list, so it stays off");
     await t.has("#missing-list", "Better Roads");
   },
+  "another preset in the middle of a lobby": async (t) => {
+    await t.click("#preset");
+    await t.click('#preset-list button.row >> text="Realism"');
+    await t.has("#missing-title", "Use Realism in the running game");
+    await t.has("#missing-about", "1 mod can be loaded into the running game now");
+    await t.page.waitForTimeout(500); // Sooner it could be the second half of a double click.
+    await t.picture("preset-in-game");
+    await t.click("#missing-on");
+    await t.has("#missing-about", "Night Battles needs a restart");
+    await t.click("#missing-out");
+    await t.has("#missing-note", "out of the game");
+    t.is(await t.page.evaluate(() => notListed().length), 0);
+    await t.picture("preset-in-game-done");
+    await t.has("#missing-note", "Realism is the preset in use now");
+    await t.has("#preset-name", "Realism");
+  },
+  "another preset, with changes that aren't saved": async (t) => {
+    await t.page.evaluate(() => invoke("take_out", { key: keyOf(view.mods.find((m) => m.id === "drone")) }).then(refresh));
+    const choose = async (name, answer) => {
+      await t.click("#preset");
+      await t.click(`#preset-list button.row >> text="${name}"`);
+      if (answer) await t.click(`#confirm button >> text="${answer}"`);
+    };
+    await choose("Realism", "Cancel");
+    await t.hidden("#missing");
+    await t.page.keyboard.press("Escape");
+    await choose("Realism", "Save");
+    await t.page.waitForTimeout(500);
+    await t.click("#missing-on");
+    await t.has("#missing-note", "Loaded");
+    await t.page.waitForTimeout(500);
+    await t.click("#missing-out");
+    await t.has("#missing-note", "Realism is the preset in use now");
+    await t.has("#preset-name", "Realism");
+    await t.hidden("#save");
+    await t.click("#missing-close");
+    // Back again: what was saved is still in there.
+    await choose("Everyday");
+    await t.has("#missing-title", "Use Everyday in the running game");
+    await t.page.waitForTimeout(500);
+    t.is(await t.page.evaluate(() => getting.list.map((i) => i.id).includes("drone")), false);
+    await t.click("#missing-close");
+    await choose("Realism");
+    await t.hidden("#missing");
+  },
   "the window notices that Defilade was closed": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT));
     await t.use();

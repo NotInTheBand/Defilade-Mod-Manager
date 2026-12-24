@@ -195,7 +195,7 @@ async function follow({ manager, screen, opened, download, files = {} }, most = 
   const got = new Set();
   let copied = false;
   let idle = 0;
-  for (let looked = 0; looked < 200 && idle < 14; looked++) {
+  for (let looked = 0; looked < 200 && idle < 24; looked++) {
     const seen = await screen.seen();
     const main = /\[(.+)\] \(main\)/.exec(seen)?.[1];
     const inManager = await manager.main();
@@ -241,7 +241,7 @@ async function follow({ manager, screen, opened, download, files = {} }, most = 
 async function enter({ manager, screen }) {
   check("Play", await manager.press("Play"));
   if (!await screen.press("Join Ana's lobby", 60)) throw new Error("The game didn't open");
-  check("the question comes", await screen.shows("May these mods be on in this match?"));
+  check("the question comes", await screen.shows("May these mods be on in this lobby's matches?"));
 }
 
 async function match({ screen, tell }, on, off = []) {
@@ -265,7 +265,9 @@ const ways = {
     check("one press is enough", (await follow(all)) === 1);
     await match(all, ["Snow"]);
     all.tell("end");
-    check("asked again after the match", await all.screen.shows("May these mods be on in this match?"));
+    check("still agreed after the match", await all.screen.shows("Mods: everyone agreed", 10), await all.screen.seen());
+    check("and not asked again", !await all.screen.shows("May these mods be on in this lobby's matches?", 4));
+    await match(all, ["Snow"]);
   }],
 
   "One mod is missing": [{
@@ -296,6 +298,9 @@ const ways = {
   }, async (all) => {
     await enter(all);
     await all.manager.close();
+    // During a game it only hides, and the driver finds no way back to a hidden window. So this one ends for good, as from the task manager.
+    const windows = spawnSync("pgrep", ["-af", "defilade-mod-manager"], { encoding: "utf8" }).stdout.split("\n").filter((l) => l && !l.includes("--guard") && !l.includes("pgrep"));
+    for (const line of windows) try { process.kill(parseInt(line)); } catch {}
     check("the way to the missing mod", await all.screen.press("GET MISSING MODS"));
     check("is told to open the manager", await all.screen.shows("open it if it is closed", 5), await all.screen.seen());
     await all.open();
@@ -335,6 +340,82 @@ const ways = {
     check("can still agree to the others", await all.screen.press("AGREE"), await all.screen.seen());
     await match(all, ["Roads", "Snow"], ["Rain"]);
     check("and in the match why one is off", await all.screen.shows("Heavy Rain stays off", 5), await all.screen.seen());
+  }],
+
+  "Another preset in the lobby": [{
+    host: (pc) => { mod(pc.mods, "roads", { page: 79 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => {
+      mod(pc.mods, "rain", { page: 77 });
+      mod(pc.mods, "snow", { page: 78 });
+      mod(pc.off, "roads", { page: 79 });
+      const preset = (name, ...on) => ({ name, mods: ["rain", "roads", "snow"].map((id) => ({ id, name: NAMES[id], on: on.includes(id) })) });
+      fs.writeFileSync(join(pc.place, "config/presets.json"), JSON.stringify({ current: 0, list: [preset("Everyday", "rain", "snow"), preset("With Ana", "roads", "snow")] }));
+    },
+  }, async (all) => {
+    const choose = async (name) => {
+      await all.manager.run(`document.getElementById("preset").click()`);
+      return all.manager.press(name);
+    };
+    const title = (text) => until(async () => (await all.manager.text()).includes(text), 10);
+    await enter(all);
+    check("the other preset can be chosen", await choose("With Ana"));
+    check("and shows what can be done now", await title("Use With Ana in the running game"), await all.manager.text());
+    await wait(600); // A press right after the window opened may be the second half of a double click.
+    check("loads", await all.manager.press("Load 1 mod") && await title("Loaded Better Roads"), await all.manager.text());
+    await wait(600);
+    check("takes out", await all.manager.press("Take out 1 mod"));
+    check("it is the preset in use then", await title("With Ana is the preset in use now"), await all.manager.text());
+    await all.manager.press("Close");
+    check("nothing is left to save", !(await all.manager.buttons()).includes("Save"));
+    check("the game asks about the new ones", await all.screen.press("AGREE"), await all.screen.seen());
+    await match(all, ["Roads", "Snow"]);
+    const { list } = JSON.parse(fs.readFileSync(join(all.me.place, "config/presets.json")));
+    check("the first preset is as it was", list[0].name === "Everyday" && list[0].mods.filter((m) => m.on).map((m) => m.id).join() === "rain,snow", JSON.stringify(list));
+  }],
+
+  "Another preset during a match, and back again": [{
+    host: (pc) => { mod(pc.mods, "roads", { page: 79 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => {
+      mod(pc.mods, "rain", { page: 77 });
+      mod(pc.mods, "snow", { page: 78 });
+      mod(pc.off, "roads", { page: 79 });
+      const preset = (name, ...on) => ({ name, mods: ["rain", "roads", "snow"].map((id) => ({ id, name: NAMES[id], on: on.includes(id) })) });
+      fs.writeFileSync(join(pc.place, "config/presets.json"), JSON.stringify({ current: 0, list: [preset("Everyday", "rain", "snow"), preset("With Ana", "roads", "snow")] }));
+    },
+  }, async (all) => {
+    const { manager, screen } = all;
+    const choose = async (name) => {
+      await manager.run(`document.getElementById("preset").click()`);
+      return manager.press(name);
+    };
+    const shows = (text) => until(async () => (await manager.text()).includes(text), 10);
+    await enter(all);
+    check("agrees", await screen.press("AGREE"), await screen.seen());
+    await match(all, ["Snow"], ["Roads"]);
+    check("the other preset can be chosen", await choose("With Ana"));
+    check("the window says what to wait for", await shows("not right now"), await manager.text());
+    await wait(600);
+    await manager.picture(`${current}-in-the-match`);
+    check("both can be asked for", await manager.press("Load 1 mod when possible") && await manager.press("Take out 1 mod not on the list when possible"), await manager.text());
+    check("nothing goes into the running match", await wait(3000) || !(await screen.seen()).includes("Roads: running"), await screen.seen());
+    all.tell("end");
+    check("it is the preset in use then", await shows("With Ana is the preset in use now") || await shows("With Ana is the preset in use now"), await manager.text());
+    check("the same files as at the others", !(await manager.text()).includes("other files"), await manager.text());
+    await manager.press("Close");
+    // Changed their mind, before they answered in the game.
+    check("back to the first", await choose("Everyday"), await manager.text());
+    await wait(600);
+    check("loads", await manager.press("Load 1 mod") && await shows("Loaded Heavy Rain"), await manager.text());
+    await wait(600);
+    check("takes out the other", await manager.press("Take out 1 mod"), await manager.text());
+    check("it is in use again", await shows("Everyday is the preset in use now"), await manager.text());
+    await manager.press("Close");
+    await wait(6000);
+    await follow(all, 4);
+    await match(all, ["Snow"], ["Roads"]);
+    const { list } = JSON.parse(fs.readFileSync(join(all.me.place, "config/presets.json")));
+    const on = list.map((p) => p.mods.filter((m) => m.on).map((m) => m.id).sort().join());
+    check("both presets are as they were", on.join(" ") === "rain,snow roads,snow", on.join(" "));
   }],
 
   "The match starts too early": [{
@@ -389,6 +470,31 @@ const ways = {
     await match(all, ["Rain", "Snow"], ["Roads"]);
   }],
 
+  "Restarts into the lobby": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => { mod(pc.mods, "roads", { page: 79 }); mod(pc.mods, "snow", { page: 78 }); },
+  }, async (all) => {
+    const { manager, screen, me } = all;
+    const bar = () => manager.run(`const bar = document.getElementById("lobby-back"); return bar.checkVisibility() ? bar.innerText : ""`);
+    await enter(all);
+    check("the way to the missing mod", await screen.press("GET MISSING MODS"));
+    await until(async () => (await manager.text()).includes("Heavy Rain"));
+    await manager.drop([all.download("rain", 77)]);
+    check("a restart is offered", await manager.press("Restart into the lobby", 15), await manager.text());
+    const back = async () => (await manager.text("#message")).includes("You're back in the lobby.");
+    check("the bar says what happens", await until(async () => (await bar()).includes("Going back to the lobby"), 30), await bar());
+    check("the manager says when it is done", await until(back, 40), await manager.text());
+    check("the question comes again", await screen.shows("May these mods be on in this lobby's matches?"));
+    check("one press is enough then", (await follow(all)) === 1);
+    await match(all, ["Rain", "Snow"], ["Roads"]);
+    all.tell("end");
+    await screen.shows("LOBBY of Ana");
+    screen.order("quit", 1);
+    check("the way back to the own mods", await manager.press("Back to Default", 30), await bar());
+    check("which are on again", await until(() => ["roads", "snow"].every((id) => fs.existsSync(join(me.mods, id))) && !fs.existsSync(join(me.mods, "rain")), 10), fs.readdirSync(me.mods).join());
+    check("nothing is left to do", await until(async () => !(await bar()), 10), await bar());
+  }],
+
   "The manager's window is busy": [{
     host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
     me: (pc) => mod(pc.mods, "snow", { page: 78 }),
@@ -439,7 +545,7 @@ const ways = {
     const presses = await follow({ ...all, files: { 77: ["rain"] } });
     check("gets the mod in the main menu", presses !== null && presses <= 5, `${presses} presses`);
     check("and joins again", await all.screen.press("Join Ana's lobby"));
-    check("is asked", await all.screen.shows("May these mods be on in this match?"));
+    check("is asked", await all.screen.shows("May these mods be on in this lobby's matches?"));
     check("one press is enough then", (await follow(all)) === 1);
     await match(all, ["Rain", "Snow"]);
   }],
@@ -544,7 +650,7 @@ ways["Presses at random"] = [{
   check("they get into the lobby", await screen.shows("LOBBY of Ana", 40), await screen.seen());
   await screen.press("Mods: your answer", 2);
   await wait(3000);
-  await follow({ ...all, files: Object.fromEntries(Object.entries(files).filter(([n]) => !got.has(n))) });
+  await follow({ ...all, files });
   await manager.picture(`${current}-end-manager`);
   await screen.picture(`${current}-end-game`);
   all.tell("start");

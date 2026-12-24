@@ -333,10 +333,9 @@ async function workOffQueue() {
     if (view.live_busy) queue.push(...now.filter((q) => find(q) && !queued(q)));
     draw();
   }
-  if (open) {
-    getting.note = $("message-text").textContent;
-    showMissing();
-  }
+  if (open) getting.note = $("message-text").textContent;
+  await adoptIfAllRuns();
+  if (open) showMissing();
 }
 
 // New versions of mods that were running. The rest of the queue comes with the next look.
@@ -452,7 +451,7 @@ async function trust(mod, kinds = agreed.get(placeOf(mod)) ?? []) {
   checks.asked = "";
   const found = checkOf(mod);
   await invoke("trust_mod", { key: keyOf(mod), accepted: { [mod.id]: kinds } });
-  if (found) found.trusted = true; // The new check takes a moment, and nobody should be asked twice.
+  if (found && kindsOf(mod).every((k) => kinds.includes(k))) found.trusted = true; // The new check takes a moment, and nobody should be asked twice.
 }
 
 async function removeMod(mod) {
@@ -513,6 +512,7 @@ async function accepted(mods, what, yes) {
   if (!risky.length) return risky;
   const can = risky.map((m) => `${m.name}: The check found that ${unasked(checkOf(m)).map((f) => `it ${lowerFirst(canDo(f))}`).join("; ")}.`);
   const question = `${what}? ${risky.length === 1 ? "One mod in it needs" : `${risky.length} mods in it need`} a closer look:\n\n${can.join("\n")}\n\nOnly go on if you trust whoever made ${risky.length === 1 ? "it" : "them"}.`;
+  // What they read now, because a mod can change until it is accepted.
   const kinds = risky.map((m) => [placeOf(m), kindsOf(m)]);
   if (!(await ask(question, yes))) return null;
   for (const [place, named] of kinds) agreed.set(place, named);
@@ -977,7 +977,7 @@ window.__TAURI__.webview.getCurrentWebview().onDragDropEvent(onDrag);
 // ---- Mod list ----
 
 const matches = (text) => text.toLowerCase().includes($("filter").value.trim().toLowerCase());
-const inList = (mod) => matches(`${mod.name} ${authorOf(mod)}`);
+const inList = (mod) => matches(`${mod.name} ${authorOf(mod)}`) || hasTag(mod, $("filter").value);
 // Only what is in view counts, so nothing the filter hides is changed by surprise.
 const listedMods = () => loadable().filter(inList);
 const chosenMods = () => listedMods().filter((m) => chosen.has(placeOf(m)));
@@ -1099,7 +1099,7 @@ function row(mod) {
   tr.append(
     cell("td", "c-on", el("label", "", toggle)),
     order,
-    cell("th", "c-name", el("div", "", name, markButton(mod))),
+    cell("th", "c-name", el("div", "", name, tagButtons(mod))),
     cell("td", "c-version", versionOf(mod) || "Unknown"),
     cell("td", "c-author", authorOf(mod) || "Unknown"),
     cell("td", "c-status", status(mod)),
@@ -1288,7 +1288,7 @@ function drawDetails() {
   picked = keyOf(mod);
   const mods = loadable();
   const place = mods.indexOf(mod);
-  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, view.live_problem, view.live_busy, view.partly.includes(mod.id), whyFailed(mod), queued(mod), view.adding, clashesOf(mod), markOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
+  const now = JSON.stringify([mod, view.developer, onNexus(mod), view.kept, checkOf(mod), nexus.state, otherVersion(mod), place, mods.length, view.running, view.live, view.live_problem, view.live_busy, view.partly.includes(mod.id), whyFailed(mod), queued(mod), view.adding, clashesOf(mod), tagsOf(mod), mod.missing.map((id) => [nameOf(id), view.mods.some((m) => m.id === id)])]);
   if (now === shown) {
     // The values may have changed in the game's F9 menu.
     const box = $("details").querySelector(".settings");
@@ -1339,7 +1339,7 @@ function drawDetails() {
   const unpublished = !mod.source && view.developer?.mods.includes(mod.id);
   if (!mod.problem && !unpublished) body.append(el("section", "", el("h3", "", "Nexus Mods"), nexusRow(mod)));
 
-  body.append(markSection(mod), checkSection(mod));
+  body.append(tagSection(mod), checkSection(mod));
 
   if (place >= 0) {
     const earlier = button("earlier", "", () => move(mod, place - 1), icon("up"), "Earlier");
@@ -2174,11 +2174,12 @@ function drawPresets() {
       li.append(input, button("done", "", done, "Done"));
       return li;
     }
-    const use = button(`use ${preset.name}`, "row", () => switchPreset(preset.name),
+    const use = button(`use ${preset.name}`, "row", () => (view.running ? presetInGame(preset) : switchPreset(preset.name)),
       el("span", "", preset.name), el("span", "", `${count(preset.on, "mod")}${preset.own_settings ? ", own settings" : ""}`));
     if (preset.current) use.setAttribute("aria-current", "true");
     const bin = iconButton(`delete ${preset.name}`, "bin", `Delete ${preset.name}`, () => deletePreset(preset));
-    use.disabled = running;
+    use.disabled = running && !view.live;
+    if (running) use.title = view.live ? "See what of it can be loaded into the running game" : "Close Defilade to switch presets";
     bin.disabled = running || presets.list.length === 1;
     li.append(use, iconButton(`rename ${preset.name}`, "pen", `Rename ${preset.name}`, () => {
       renaming = preset.name;
@@ -2327,7 +2328,7 @@ async function refresh() {
   if (openTab === "scenarios") readScenes();
   if (openTab === "pages") loadPages();
   checkFiles();
-  checkMarks();
+  checkTags();
   if (!view.running) held.clear();
   // Reading every script takes a while, so while the game runs only if other mods are on.
   const on = view.mods.filter((m) => m.enabled).map(placeOf).join("\n");
@@ -2413,12 +2414,16 @@ async function start(first = async () => {}) {
   let notCopied = "";
   const play = (copy) => run(async () => {
     if (copy) await first();
+    // The last game may have closed just now, and its files have to be back first.
+    const waiting = setTimeout(() => say("Getting Defilade ready to start"), 1000);
     try {
       return await invoke("play", { copy });
     } catch (e) {
       if (!String(e).startsWith(NOT_COPIED)) throw e;
       notCopied = String(e);
       return null;
+    } finally {
+      clearTimeout(waiting);
     }
   }, (left) => {
     if (!left) return "";

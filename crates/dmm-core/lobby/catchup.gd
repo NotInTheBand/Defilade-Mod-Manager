@@ -28,6 +28,8 @@ const MOST_MODS := 500
 const LONGEST := 80
 const LONGEST_ID := 100
 const ROWS := 12
+# So long the others' games get to hear that this player is coming back.
+const NOTICE := 0.7
 # A second click or Escape right after closing was still meant for this window.
 const AFTER := 0.4
 # The colours of the pop-up.
@@ -73,7 +75,7 @@ func setup(api, asking) -> void:
 	_api = api
 	_se = api.get_se()
 	_asking = asking
-	layer = 120
+	layer = 120                      # over the pop-up, under DefiladeSE's menu
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	# Keeps clicks from the lobby's page underneath. Godot would still hand on the mouse wheel.
 	_shield = ColorRect.new()
@@ -113,8 +115,9 @@ func _process(_delta: float) -> void:
 	var why := "The match has begun, so Defilade stays open." if here.match else ""
 	_write(LEFT, JSON.stringify({"number": number, "problem": why}))
 	if why == "":
-		# As its own Quit button does.
-		get_tree().quit()
+		_asking.consent.going_to_restart()
+		# As the game's own Quit button does.
+		get_tree().create_timer(NOTICE).timeout.connect(get_tree().quit)
 
 # ---- Coming back after a restart ----
 
@@ -250,7 +253,8 @@ func _is_covered() -> bool:
 func _is_settling() -> bool:
 	return _closed_at >= 0.0 and Time.get_ticks_msec() / 1000.0 - _closed_at < AFTER
 
-# As in the pop-up: no key gets to the game's page, so nobody leaves the lobby with Escape.
+# As in the pop-up: no key gets to the game's page, so nobody leaves the lobby with Escape. While
+# DefiladeSE's menu is open, keys belong to that.
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		_by_key = false
@@ -263,7 +267,7 @@ func _input(event: InputEvent) -> void:
 		key = PAD.get(event.button_index, 0)
 	else:
 		return
-	if key == KEY_F9 or not (_is_covered() or _is_settling()):
+	if key == _asking.menu_key() or _asking.is_covered() or not (_is_covered() or _is_settling()):
 		return
 	get_viewport().set_input_as_handled()
 	if not event.pressed or not _is_covered():
@@ -434,6 +438,9 @@ func _show_rows() -> void:
 		elif mine.has(m[0]):
 			state = "loaded"
 			colour = GOOD
+		elif left.has(m[0]) and _rests(m[0]) != "":
+			state = _rests(m[0])
+			colour = GOLD
 		elif not left.has(m[0]):
 			state = "not needed any more"
 			colour = FAINT
@@ -453,6 +460,10 @@ func _show_rows() -> void:
 	if left.is_empty():
 		_say.text = "You have all of them now. Next comes the question about the mods."
 		_copy.hide()
+	elif left.keys().all(func(id): return not mine.has(id) and _rests(id) != ""):
+		# A download wouldn't change anything, so don't send anybody to the manager.
+		_copy.hide()
+		_say.text = "What is missing is already on this PC. Press %s: the list of mods there turns it on again, or says why it couldn't start." % OS.get_keycode_string(_asking.menu_key())
 	elif _opened:
 		_copy.hide()
 		_say.text = "Switch to Defilade Mod Management (%s+Tab). It has the list open, shows what to download and loads it into this game. You stay in the lobby." % ("Cmd" if OS.get_name() == "macOS" else "Alt")
@@ -482,6 +493,18 @@ func _left() -> Dictionary:
 	for m in clean(_asking.consent.missing()):
 		left[m[0]] = m
 	return left
+
+# Why a mod that is on this PC doesn't run, or "".
+func _rests(id: String) -> String:
+	var se = _api.get_se()
+	var known = se.get("mods") if is_instance_valid(se) else null
+	var record = known.get(id) if known is Dictionary else null
+	match record.get("status") if record is Dictionary else "":
+		"disabled":
+			return "turned off here"
+		"error":
+			return "couldn't start here"
+	return ""
 
 # By id, the version of what is on here.
 func _mine() -> Dictionary:
@@ -580,7 +603,7 @@ func _here() -> Dictionary:
 	var lobby = lobbies.get("lobby") if lobbies != null else 0
 	var there: bool = lobby is int and lobby != 0
 	var begun: bool = _api.is_in_match() or _api.is_online_mp() or (there and lobbies.get("state") != "open")
-	var here := {"lobby": str(lobby) if there else "", "owner": str(lobbies.get("owner_id")) if there else "", "match": begun, "people": 0, "own": false, "with": "", "seat": ""}
+	var here := {"lobby": str(lobby) if there else "", "owner": str(lobbies.get("owner_id")) if there else "", "match": begun, "people": 0, "own": false, "with": "", "seat": "", "away": ""}
 	if there:
 		if lobbies.get("members") is Dictionary:
 			here.people = lobbies.members.size()
@@ -590,6 +613,9 @@ func _here() -> Dictionary:
 			here.with = str(lobbies.members.keys().filter(func(id): return id != link.get("my_id"))[0])
 		if lobbies.has_method("my_seat"):
 			here.seat = str(lobbies.my_seat())
+		var away: Array = _asking.consent.away()
+		if not away.is_empty():
+			here.away = str(away[0].name)
 	return here
 
 func _plain(text: String, longest: int) -> String:

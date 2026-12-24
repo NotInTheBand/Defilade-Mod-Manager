@@ -20,10 +20,10 @@ const WIDE := 680.0
 const MOST_LIST := 360.0
 const HOLD := 0.7                    # seconds in which a press doesn't count, after it opened or changed
 const MOST_ROWS := 250
+const MOST_ORDERS := 3
 const OFTEN := 3                     # after so many times it waits before it opens by itself again,
 const REST := 20.0                   # first so long and then twice as long each time,
 const LONGEST_REST := 300.0          # up to this. The small button is there meanwhile
-const MOST_ORDERS := 3
 const AFTER := 0.4                   # seconds in which clicks and keys still stay here after it closed
 const WRITING := 4.0                 # seconds since the last key, after which nobody is writing any more
 const FEW := 6                       # so many players get a line each
@@ -37,7 +37,13 @@ const KIND := {
 	"host": ["Host only", "Runs on the PC that hosts the match."],
 	"everyone": ["Needed by everyone", "Works only if every player has the same version."],
 	"never": ["Not for online", "Its author keeps it out of online matches."],
+	"reload": ["Off for now", "A player's game has to load it again first, with Reload Mods in the F9 menu."],
 	"": ["Not tested online", "Nobody has said whether it works online."],
+}
+## Parts of mods that need more words. They are ours and not the host's, so that everybody reads the same.
+const ABOUT := {
+	"scenario_box/gods_eye": "While the battle runs, the host can see the whole map, add, move, heal and remove units on every side, give them orders, and call in fire. "
+		+ "You need nothing for it. Messages and goals from the host only show if you have The Scenario Box.",
 }
 
 var consent                          # consent.gd
@@ -55,6 +61,7 @@ var _list: VBoxContainer
 var _scroll: ScrollContainer
 var _who: VBoxContainer
 var _news: Label
+var _where: Label                    # what is in the way on the PC that runs the match
 var _catch_up: Button
 var _yes: Button
 var _no: Button
@@ -82,6 +89,9 @@ var starting := false:               # the game counts down
 var _since_choice := 99.0            # seconds since a key that chooses something in the game's lobby
 var _way_back := ""                  # what opens it again for somebody who closed it without a mouse
 var _needs := 0.0                    # how high it has to be with the shortest list
+var _sticks := {}                    # [device, axis] -> 1 while it is pushed, 0 in the middle
+var _stick_down := 0.0               # how far it is held down, for the list
+var _pushed := 0.0                   # what is left of a pixel after scrolling with it
 var _held := 0                       # the key that closed it, until it is let go
 var _since_key := 1000.0
 var _looked := 0
@@ -165,6 +175,9 @@ func look(may: bool) -> void:
 	_catch_up.visible = can_get and not consent.missing().is_empty()
 	if _is_open:
 		_fit()
+		_pushed += _stick_down * 700.0 * seconds
+		_scroll.scroll_vertical += int(_pushed)
+		_pushed -= int(_pushed)
 	# First things first: whoever lacks something sees that before they agree.
 	if _catch_up.visible != _first_catch_up:
 		_first_catch_up = _catch_up.visible
@@ -211,6 +224,7 @@ func _open(by_hand: bool) -> void:
 	_back.show()
 	_chip.hide()
 	_scroll.scroll_vertical = 0
+	_stick_down = 0.0                # whoever still holds it was in the game's page
 	_fill()
 	# Whoever is in another window would never know that everybody waits for them.
 	if not by_hand and not get_window().has_focus():
@@ -240,12 +254,17 @@ func _shut() -> void:
 	_update_chip()
 
 
-# "Decide later" holds until there is another mod.
+# "Decide later" holds until there is another mod, or a match has begun.
 func _is_put_off() -> bool:
 	if _put_off == "":
 		return false
 	var new: Dictionary = consent.news(_put_off)
 	return not new.is_empty() and new.mods.is_empty() and new.changed.is_empty()
+
+
+## A match has begun, or the player has left the lobby. "Decide later" meant until then.
+func later_is_over() -> void:
+	_put_off = ""
 
 
 # Why it is asked again, or what has changed under the player's eyes.
@@ -310,6 +329,16 @@ func _input(event: InputEvent) -> void:
 		_since_key = 0.0
 	elif event is InputEventJoypadButton:
 		key = PAD.get(event.button_index, 0)
+	elif event is InputEventJoypadMotion:
+		_on_stick(event)
+		return
+	elif event is InputEventGesture or event is InputEventScreenTouch or event is InputEventScreenDrag:
+		# Godot makes clicks of its own out of a touch, and those reach our buttons.
+		if _is_open and not is_covered.call():
+			if event is InputEventPanGesture:
+				_scroll.scroll_vertical += int(event.delta.y * 20.0)
+			get_viewport().set_input_as_handled()
+		return
 	else:
 		return
 	if key == menu_key or is_covered.call():
@@ -335,7 +364,7 @@ func _input(event: InputEvent) -> void:
 	if not event.pressed or (event is InputEventKey and (event.alt_pressed or event.ctrl_pressed or event.meta_pressed)):
 		return                       # Alt and Tab only leaves the window
 	_way_back = "Tab" if event is InputEventKey else "Y"
-	var all: Array = [_catch_up, _later, _no, _yes].filter(func(b): return b.visible and not b.disabled)
+	var all := _choices()
 	var at := all.find(get_viewport().gui_get_focus_owner()) if _by_key else -1
 	match key:
 		KEY_ESCAPE:
@@ -343,9 +372,7 @@ func _input(event: InputEvent) -> void:
 				_held = key
 				_decide_later()
 		KEY_TAB, KEY_RIGHT, KEY_LEFT:
-			if not all.is_empty():
-				all[posmod(at + (-1 if key == KEY_LEFT else 1), all.size()) if at >= 0 else 0].grab_focus()
-				_by_key = true
+			_choose(-1 if key == KEY_LEFT else 1)
 		KEY_DOWN:
 			_scroll.scroll_vertical += 60
 		KEY_UP:
@@ -364,6 +391,49 @@ func _input(event: InputEvent) -> void:
 				all[at].pressed.emit()
 
 
+# A gamepad's stick: to the sides through the buttons, up and down through the list. The throttle of
+# a flight stick or a pedal can report a full push all the time. So a push only counts from the middle.
+func _on_stick(event: InputEventJoypadMotion) -> void:
+	if is_covered.call():
+		return
+	if _is_open:
+		get_viewport().set_input_as_handled()
+	if not event.axis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y, JOY_AXIS_RIGHT_Y]:
+		return
+	var which := [event.device, event.axis]
+	var much := absf(event.axis_value)
+	if much < 0.3:
+		_sticks[which] = 0
+		if event.axis != JOY_AXIS_LEFT_X:
+			_stick_down = 0.0
+		return
+	if not _sticks.has(which):
+		return
+	if event.axis != JOY_AXIS_LEFT_X:
+		_stick_down = event.axis_value
+	if much > 0.5 and _sticks[which] == 0:
+		_sticks[which] = 1
+		if not _is_open:
+			_since_choice = 0.0 if event.axis != JOY_AXIS_RIGHT_Y else _since_choice
+		elif event.axis == JOY_AXIS_LEFT_X:
+			_way_back = "Y"
+			_choose(1 if event.axis_value > 0.0 else -1)
+
+
+# The next button for somebody without a mouse.
+func _choose(step: int) -> void:
+	var all := _choices()
+	if all.is_empty():
+		return
+	var at := all.find(get_viewport().gui_get_focus_owner()) if _by_key else -1
+	all[posmod(at + step, all.size()) if at >= 0 else 0].grab_focus()
+	_by_key = true
+
+
+func _choices() -> Array:
+	return [_catch_up, _later, _no, _yes].filter(func(b): return b.visible and not b.disabled)
+
+
 # The game's lobby can be used with keys alone, and the small button isn't among its buttons.
 func _is_way_back(event: InputEvent) -> bool:
 	if event is InputEventJoypadButton:
@@ -376,9 +446,9 @@ func _is_way_back(event: InputEvent) -> bool:
 # --- What it shows -------------------------------------------------------------------------------
 
 # The small button may not grow over the game's page.
-func _short(name: String) -> String:
+func _short(name: String, wide := 130.0) -> String:
 	var out := name
-	while _font(620).get_string_size(out, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > 130.0 and out.length() > 1:
+	while _font(620).get_string_size(out, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > wide and out.length() > 1:
 		out = out.trim_suffix("…").left(-1).strip_edges() + "…"
 	return out
 
@@ -391,26 +461,39 @@ static func _some(names: Array) -> String:
 	return "%s and %s" % [", ".join(names.slice(0, -1)), names[-1]]
 
 
+# Or a name in Arabic would turn the rest of the sentence around.
+static func _apart(name: String) -> String:
+	return "\u2068%s\u2069" % name
+
+
 func _update_chip() -> void:
 	var rows: Array = consent.rows()
 	var people: Array = consent.people()
-	if is_open() or not _may or rows.is_empty() or people.size() < 2:
+	var away: Array = consent.away()
+	if is_open() or not _may or (away.is_empty() and rows.is_empty()):
 		_chip.hide()
 		return
 	var text := "Mods in this lobby: %d" % rows.size()
 	var colour := SOFT
+	if people.size() == 1:
+		text = "Your mods: %d. Whoever joins is asked" % rows.size() if rows.any(consent.depends) else "Your mods: %d" % rows.size()
+	if consent.kept_off():
+		text = "Mods stay off: see why"
+		if consent.i_lead():         # They can do something about it.
+			colour = WARN
 	match consent.state():
 		"yes":
 			text = "Mods: everyone agreed"
 			colour = GOOD
 			# A yes doesn't bring a mod to those who lack it, and nobody else would tell them.
 			var lacking: int = consent.missing().size()
-			var late := rows.filter(consent.lacks).size()
+			var late := rows.filter(consent.is_stuck).size()
 			if lacking > 0:
 				text += ", %d missing here" % lacking
 				colour = GOLD
 			elif late > 0:
 				text += ", %d not on yet" % late
+				colour = WARN
 		"no":
 			text = "Mods stay off in this match"
 		"wait":
@@ -421,7 +504,13 @@ func _update_chip() -> void:
 				text = "Mods: your answer is missing" if waiting.size() > 1 else "Mods: everyone waits for your answer"
 				colour = GOLD
 			else:
-				text = "Mods: waiting for %s" % (_short(waiting[0].name) if waiting.size() == 1 else "%d players" % waiting.size())
+				text = "Mods: waiting for %s" % (_apart(_short(waiting[0].name, 70.0 if consent.i_lead() else 130.0)) if waiting.size() == 1 else "%d players" % waiting.size())
+			if consent.i_lead() and not _blocked(people):
+				text = text.replace("Mods:", "No mods at START yet:")
+	# Unless something is wanted from this player.
+	if not away.is_empty() and colour != GOLD:
+		text = "%s to change mods" % (_short(away[0].name) + " is restarting" if away.size() == 1 else "%d players are restarting" % away.size())
+		colour = SOFT
 	_chip.text = text + (" (%s)" % _way_back if _way_back != "" else "")
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)
@@ -431,29 +520,38 @@ func _update_chip() -> void:
 func _fill() -> void:
 	var asks: bool = consent.question != ""
 	var said = consent.mine()
-	_title.text = "May these mods be on in this match?" if asks else "Mods in this lobby"
+	_title.text = "May these mods be on in this lobby's matches?" if asks else "Mods in this lobby"
 	var people: Array = consent.people()
 	var blocked := _blocked(people)
 	if asks and blocked:
 		_title.text = "These mods stay off for now"
 		_about.text = "Nobody can be asked about them at the moment. Everyone can still play. The reason is below."
+	elif said != false and consent.state() == "no" and consent.i_lead():
+		_about.text = "Somebody would rather play without them, so they stay off. You can start as usual. If it is only about one of them, turn that one off with %s: then they are asked about the rest." % OS.get_keycode_string(menu_key)
 	elif asks:
-		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer also holds for whoever joins later, as long as the mods stay the same."
+		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer holds for every match in this lobby, also when others join, as long as the mods stay the same."
+	elif people.size() == 1:
+		_about.text = "Nobody else is here yet. Whoever joins sees this list, and everyone is asked. If you want other mods, change them before anybody joins: after that, everyone is asked again."
+	elif consent.kept_off():
+		_about.text = "They stay off as the lobby is set now, so nobody is asked. Everyone can play as usual."
 	else:
 		_about.text = "There is nothing to decide right now."
+	_where.text = _in_the_way()
+	_where.visible = _where.text != ""
 	var names := {}
 	for p in people:
-		# Kept apart, or a name in Arabic would turn the rest of the sentence around.
-		names[p.id] = "You" if p.me else "\u2068%s\u2069" % p.name
+		names[p.id] = "You" if p.me else _apart(p.name)
 	var rows: Array = consent.rows()
 	var more := people.filter(func(p): return p.more > 0)
-	var shows := JSON.stringify([rows, names, more.map(func(p): return [p.id, p.more]), consent.somebody_without(), blocked, consent.other_order()])
+	var shows := JSON.stringify([rows, names, more.map(func(p): return [p.id, p.more]), consent.somebody_without(), blocked, consent.other_order(), consent.kept_off(), consent.runs_on(), consent.can_choose_host(), consent.i_lead()])
 	if shows != _listed:
 		_listed = shows
 		_fill_list(rows, names, blocked, more)
 	_clear(_who)
 	for line in _lines(people):
 		_who.add_child(_person(line))
+	for p in consent.away():
+		_who.add_child(_person({"who": [p.name], "text": "is restarting Defilade to change mods, and means to come back", "colour": FAINT}))
 	# Only what would change something.
 	_yes.visible = asks and said != true and not blocked
 	_no.visible = asks and said != false and not blocked
@@ -475,7 +573,7 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool, more: Array) -> v
 	for row in rows:
 		if row.asks == 0:
 			anyway.append(row)
-		elif row.asks == 3 and row.kind != "never":
+		elif row.asks == 3 and not row.kind in ["never", "reload"]:
 			alone.append(row)
 		elif consent.lacks(row):
 			late.append(row)
@@ -483,8 +581,9 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool, more: Array) -> v
 			on.append(row)
 		else:
 			off.append(row)
-	_section("These mods" if blocked else "If everyone agrees", "", on, names)
-	_section("Off until everyone has them", "" if blocked else "Your answer counts for these too, but they can only be on once everyone has them.", late, names)
+	var nobody_asked: bool = blocked or consent.kept_off()
+	_section("These mods" if blocked else "Stay off for now" if nobody_asked else "If everyone agrees", "", on, names)
+	_section("Off until everyone has them", "" if nobody_asked else "Your answer counts for these too, but they can only be on once everyone has them.", late, names)
 	var order: Array = consent.other_order()
 	for one in order.slice(0, MOST_ORDERS):
 		_list.add_child(_wrapped(_other_order(one, rows, names), 13, WARN))
@@ -498,6 +597,20 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool, more: Array) -> v
 	for p in more:
 		_list.add_child(_wrapped("%s %s %s that the list has no room for. Your answer doesn't change %s." % [names[p.id], "have" if p.me else "has",
 			"1 more mod" if p.more == 1 else "%d more mods" % p.more, "it" if p.more == 1 else "them"], 13, SOFT))
+
+
+# The match may run on another PC than that of the player who opened the lobby. Without the
+# companion there, nothing comes on, and nobody would know why.
+func _in_the_way() -> String:
+	if not consent.kept_off():
+		return ""
+	return "The match is set to run on %s's PC, and they play without the mod manager. %s" % [_apart(consent.runs_on().name), _runs_on_advice()]
+
+
+func _runs_on_advice() -> String:
+	if not consent.can_choose_host():
+		return "In this kind of lobby it always runs on the PC of the player who opened it."
+	return "%s can choose the PC of another player who has a seat, with \"Runs on\" in the lobby." % ("You" if consent.i_lead() else _apart(consent.leader()))
 
 
 # What isn't the list keeps its size, and the list gets the rest. In every frame, because labels
@@ -542,10 +655,10 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(name)
-	var tag := _label(KIND[row.kind][0], 13, WARN if row.kind in ["", "never"] else GOLD, 600)
+	var tag := _label(KIND[row.kind][0], 13, WARN if row.kind in ["", "never", "reload"] else GOLD, 600)
 	top.add_child(tag)
 	out.add_child(top)
-	var about: String = KIND[row.kind][1]
+	var about: String = ABOUT.get(row.id, KIND[row.kind][1])
 	if row.kind == "" and row.hint != "":
 		about += " Our guess from its files: %s." % KIND[row.hint][0].to_lower()
 	if row.asks == 2:
@@ -558,6 +671,9 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 			who = "you" + who.substr(3)
 		have.append(who + (" version " + v.version if v.version != "" else " it"))
 	out.add_child(_wrapped("; ".join(have) + ".", 13, FAINT))
+	if row.kind == "host" and consent.is_stuck(row):
+		var on: Dictionary = consent.runs_on()
+		out.add_child(_wrapped("The match is set to run on %s, which doesn't have it, so it won't run. %s" % ["your PC" if on.me else _apart(on.name) + "'s PC", _runs_on_advice()], 13, WARN))
 	if row.versions.size() > 1:
 		var text := "The files differ between players."
 		var numbers: Array = row.versions.map(func(v): return v.version)
@@ -580,8 +696,8 @@ func _other_order(one: Dictionary, rows: Array, names: Dictionary) -> String:
 
 func _who_lacks(ids: Array, names: Dictionary) -> String:
 	if consent.line.me() in ids:
-		return "You don't have it, or it is turned off here."
-	return "%s %s have it, or it is turned off there." % [_some(ids.map(func(id): return names[id])), "doesn't" if ids.size() == 1 else "don't"]
+		return "You don't have it, or it isn't running here."
+	return "%s %s have it, or it isn't running there." % [_some(ids.map(func(id): return names[id])), "doesn't" if ids.size() == 1 else "don't"]
 
 
 func _who_has(ids: Array, names: Dictionary) -> String:
@@ -671,6 +787,7 @@ func _build() -> void:
 	_back.color = Color(0, 0, 0, SHADE)
 	_back.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_back.mouse_filter = Control.MOUSE_FILTER_STOP
+	_back.mouse_force_pass_scroll_events = false      # or the wheel would turn something in the game
 	_root.add_child(_back)
 	var middle := CenterContainer.new()
 	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -692,6 +809,8 @@ func _build() -> void:
 	all.add_child(_about)
 	_news = _wrapped("", 14, GOLD)
 	all.add_child(_news)
+	_where = _wrapped("", 14, WARN)
+	all.add_child(_where)
 	all.add_child(_rule())
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

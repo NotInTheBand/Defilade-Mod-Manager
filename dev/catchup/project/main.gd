@@ -6,6 +6,7 @@ class Api:
 	var dir: String
 	var in_match := false
 	var tree: SceneTree
+	var mods := {}                   # as DefiladeSE keeps them
 	func get_se(): return self
 	func resolve_path(name_of_file: String) -> String: return dir.path_join(name_of_file)
 	func is_in_match() -> bool: return in_match
@@ -20,16 +21,22 @@ class Consent:
 	func rows() -> Array: return here.map(func(m): return {"id": m.id, "versions": [{"version": m.version, "who": [1]}]})
 	var lacking := []
 	var people := []
+	var told := 0
 	func missing() -> Array: return lacking
 	func my_mods() -> Array: return here
 	func others() -> Array: return people
+	func away() -> Array: return []
+	func going_to_restart() -> void: told = Time.get_ticks_msec()
 
 class Asking extends Node:
 	signal changed
 	signal get_missing(list)
 	var consent := Consent.new()
 	var is_aside := false
+	var menu_open := false           # DefiladeSE's
 	func aside(on: bool) -> void: is_aside = on
+	func is_covered() -> bool: return menu_open
+	func menu_key() -> int: return KEY_F9
 
 const HOST := [
 	{"id": "drone_controls_plus", "name": "Drone *Controls*", "version": "2.0.3", "page": 41.0},
@@ -44,13 +51,14 @@ const HOST := [
 var failed := 0
 var args := OS.get_cmdline_user_args()
 var api := Api.new()
+var asking: Asking
 
 func _ready() -> void:
 	api.dir = args[0]
 	var Lobby = load("res://scripts/core/net_lobby.gd")
 	Lobby.i = Lobby.new()
 	add_child(Lobby.i)
-	var asking := Asking.new()
+	asking = Asking.new()
 	add_child(asking)
 	_put("leave.json", {"number": 4})
 	var script := GDScript.new()
@@ -66,7 +74,7 @@ func _ready() -> void:
 	Lobby.i.members = {76561198000000001: {}, 76561198000000002: {}}
 	Lobby.i.seats.a2 = 76561198000000002
 	await _wait()
-	_check("the lobby is told with every digit", _got("here.json") == {"lobby": "109775241234567890", "owner": "76561198000000001", "match": false, "people": 2.0, "own": false, "with": "76561198000000001", "seat": "a2", "other_files": []})
+	_check("the lobby is told with every digit", _got("here.json") == {"lobby": "109775241234567890", "owner": "76561198000000001", "match": false, "people": 2.0, "own": false, "with": "76561198000000001", "seat": "a2", "other_files": [], "away": ""})
 	Lobby.i.owner_id = 76561198000000002
 	await _wait()
 	_check("whoever leads the lobby comes back through somebody else", _got("here.json").own and _got("here.json").with == "76561198000000001")
@@ -131,6 +139,14 @@ func _ready() -> void:
 	_check("the list says how many aren't on it", "\nAnd 12 more that the lobby had no room to name\nTo use it" in DisplayServer.clipboard_get())
 	asking.consent.people[1].erase("more")
 	asking.consent.lacking = [HOST[2], more]
+	asking.consent.here = [HOST[0]]
+	api.mods = {"plain": {"status": "disabled"}, "late": {"status": "error"}}
+	asking.changed.emit()
+	_check("a mod that is here but doesn't run needs F9, no download", _states(window) == ["turned off here", "couldn't start here", "loaded"] and "Press F9" in window._say.text and not window._copy.visible)
+	await _picture("resting")
+	api.mods.erase("late")
+	asking.changed.emit()
+	_check("with one to download as well, the list is still the way", _states(window) == ["turned off here", "", "loaded"] and not "Press F9" in window._say.text)
 	asking.consent.here = [HOST[0], HOST[2]]
 	asking.consent.lacking = []
 	asking.changed.emit()
@@ -145,6 +161,11 @@ func _ready() -> void:
 	page.grab_focus()
 	await _click(Vector2(20, 20))
 	_check("a click beside it doesn't press the lobby's page", pressed[0] == 0)
+	asking.menu_open = true
+	_press(KEY_ESCAPE)
+	_check("keys belong to DefiladeSE's menu while that is open", window.is_open() and _leaked)
+	asking.menu_open = false
+	_leaked = false
 	page.grab_focus()
 	for down in [true, false]:
 		var event := InputEventJoypadButton.new()
@@ -312,6 +333,8 @@ func _click(at: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
 func _exit_tree() -> void:
 	if _got("left.json") == {"number": 6.0, "problem": ""}:
 		print("ok      the game closes when the manager asks")
+		var since: int = Time.get_ticks_msec() - asking.consent.told
+		print("%s  the others have a moment to hear that this player comes back" % ("ok    " if asking.consent.told > 0 and since >= 600 else "FAILED"))
 
 func _button(from: Node, text: String) -> Button:
 	for b in from.find_children("*", "Button", true, false):

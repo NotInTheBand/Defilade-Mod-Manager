@@ -7,6 +7,7 @@ static var i
 var lobby := 0
 var link: Node
 var owner_id := 0
+var host_id := 0 # Whose PC runs the match, 0 for the owner's.
 var members := {}
 var state := "open"
 var lines := []

@@ -249,11 +249,7 @@ fn names(request: &Value) -> Vec<String> {
 ///
 /// Returns the errors that were logged meanwhile: a mod can run without one of its parts.
 pub fn load(game: &Game, key: &Key) -> Result<Vec<String>> {
-    #[cfg_attr(not(feature = "lobby-mods"), allow(unused_variables))]
-    let m = load_within(game, key, PATIENCE, &closed(game))?;
-    // So that everybody in the lobby is told and asked again. The mod runs either way.
-    #[cfg(feature = "lobby-mods")]
-    let _ = crate::lobby::add(game, &m);
+    load_within(game, key, PATIENCE, &closed(game))?;
     let answer = folder(game).and_then(|d| read_json(&d.join(ANSWER)).ok());
     let errors = answer.unwrap_or_default()["errors"].take();
     let errors = errors.as_array().into_iter().flatten();
@@ -283,9 +279,7 @@ pub fn unload(game: &Game, key: &Key) -> Result<Vec<String>> {
     let left = ask(&dir, "unload", &m, PATIENCE, &closed(game))?;
     // If something stayed behind, whoever joins the lobby later still has to agree to the mod.
     #[cfg(feature = "lobby-mods")]
-    if left.is_empty() {
-        let _ = crate::lobby::remove(game, &m.id);
-    }
+    let _ = crate::lobby::remove(game, &m.id, !left.is_empty());
     // If a file can't be moved, it stays switched off in the settings, so it is off either way.
     if !stays(game, &m) && mods::move_to(game, &m, false).is_ok() {
         release(&dir, &m);
@@ -332,6 +326,8 @@ fn load_within(
     if let Some(why) = state(game).busy {
         return Err(format!("{} wasn't loaded. {why}", m.name));
     }
+    #[cfg(feature = "lobby-mods")]
+    let seen = crate::lobby::look(game, key);
     // A battle in a process of its own reads the mods from `mods`, so it has to be there.
     let moved = !m.active_folder;
     if moved {
@@ -351,7 +347,17 @@ fn load_within(
         active_folder: true,
         ..m.clone()
     };
+    // So that everybody in the lobby is told and asked again. Before the mod runs, because some write
+    // scripts of their own then. It runs either way.
+    #[cfg(feature = "lobby-mods")]
+    let _ = crate::lobby::add(game, seen.clone());
     let asked = ask(&dir, "load", &now, patience, closed);
+    // Again, because only now it counts in clashes.
+    #[cfg(feature = "lobby-mods")]
+    let _ = match asked {
+        Ok(_) => crate::lobby::add(game, seen),
+        Err(_) => crate::lobby::remove(game, &now.id, false),
+    };
     if asked.is_err() && moved && (closed() || !stays(game, &now)) {
         // A file the game holds on to can keep it from moving. Then it is on from the next start.
         if let Err(e) = mods::move_to(game, &now, false) {

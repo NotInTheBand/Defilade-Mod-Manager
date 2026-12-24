@@ -578,6 +578,20 @@ impl Presets {
         Ok(KeptList { name, made: true })
     }
 
+    /// Takes another preset as the current one if exactly its mods are on, such as after loading
+    /// them into the running game. Otherwise the next Save would put them into the one before.
+    /// Not if one of the two has settings of its own, which can't be switched during a game.
+    pub fn adopt(&mut self, name: &str, mods: &[Mod]) -> Result<bool> {
+        let to = self.find(name)?;
+        let on = |id: &str| self.list[to].mods.iter().any(|e| e.on && e.id == id);
+        let same = snapshot(mods).iter().all(|e| e.on == on(&e.id));
+        let settings = [to, self.current].map(|i| self.list[i].settings.is_some());
+        if same && settings == [false, false] {
+            self.current = to;
+        }
+        Ok(self.current == to)
+    }
+
     /// Gives mods the current preset was waiting for their place, now that they are installed.
     /// `before` is what was there until then. Leaves an order that was changed by hand alone.
     pub fn place_new(&self, before: &[Mod], game: &Game) -> Result<()> {
@@ -645,7 +659,6 @@ impl Presets {
     }
 
     /// What a preset turns on, in load order. Nothing if there is no such preset.
-    #[cfg(feature = "lobby-mods")]
     pub fn items(&self, name: &str) -> Option<Vec<Item>> {
         let on = self.list[self.find(name).ok()?]
             .mods
@@ -663,18 +676,38 @@ impl Presets {
     /// Switches to another preset for a while. Changes that weren't saved become a preset of
     /// their own first, unless they only led towards the other one, such as mods from its list
     /// that were loaded into the game. Returns the preset to come back to, or nothing if this
-    /// one was in use already.
+    /// one was in use already. Then changes the player made to it since stay, and of `lacked`,
+    /// what wasn't installed the last time, whatever has arrived is turned on.
     #[cfg(feature = "lobby-mods")]
-    pub fn step_aside(&mut self, name: &str, game: &Game) -> Result<Option<String>> {
+    pub fn step_aside(
+        &mut self,
+        name: &str,
+        lacked: &[String],
+        game: &Game,
+    ) -> Result<Option<String>> {
         let to = self.find(name)?;
         let mods = mods::list(game);
         let current = &self.list[self.current];
         let on = |list: &[Entry], id: &str| list.iter().any(|e| e.on && e.id == id);
+        let same = to == self.current;
+        let new: Vec<&Mod> = mods
+            .iter()
+            .filter(|m| same && !m.enabled && m.problem.is_none() && lacked.contains(&m.id))
+            .collect();
         let own = snapshot(&mods).into_iter().any(|e| {
-            let there = on(&self.list[to].mods, &e.id);
-            e.on != on(&current.mods, &e.id) && e.on != there
+            let there = !same && e.on == on(&self.list[to].mods, &e.id);
+            let arrived = new.iter().any(|m| m.id == e.id);
+            e.on != on(&current.mods, &e.id) && !there && !arrived
         });
-        let changed = own || moved(&current.mods, &mods) || self.settings_changed(&mods, game);
+        // Whatever has just arrived is still out of its place.
+        let moved = new.is_empty() && moved(&current.mods, &mods);
+        let changed = own || moved || self.settings_changed(&mods, game);
+        if same && changed {
+            for m in new {
+                mods::set_enabled(game, m.root, &m.entry, m.active_folder, true)?;
+            }
+            return Ok(None);
+        }
         if to != self.current && changed {
             let short: String = current.name.chars().take(LONGEST_NAME - 16).collect();
             let mut names = (1..).map(|n| match n {
@@ -754,14 +787,28 @@ impl Preset {
                 ));
             }
         }
-        for m in off {
-            mods::set_enabled(game, m.root, &m.entry, m.active_folder, false)?;
-        }
-        for m in self.on_after(&all).into_iter().filter(|m| !m.enabled) {
-            mods::set_enabled(game, m.root, &m.entry, m.active_folder, true)?;
-        }
+        let on = self.on_after(&all).into_iter().filter(|m| !m.enabled);
+        let mut done = Vec::new();
+        let mut all = off.copied().chain(on);
+        let changed = all.try_for_each(|m| {
+            mods::set_enabled(game, m.root, &m.entry, m.active_folder, !m.enabled)?;
+            done.push(m);
+            Ok(())
+        });
         let ids: Vec<&str> = self.mods.iter().map(|e| e.id.as_str()).collect();
-        order::set_ids(game, &ids)
+        let changed = changed.and_then(|()| order::set_ids(game, &ids));
+        changed.map_err(|e: String| {
+            // Something else can hold on to a mod's folder. Half of a preset under the name of
+            // another would be saved over that one.
+            let back = done
+                .iter()
+                .rev()
+                .try_for_each(|m| mods::set_enabled(game, m.root, &m.entry, !m.enabled, m.enabled));
+            match back {
+                Ok(()) => format!("{}. Your mods are as they were.", e.trim_end_matches('.')),
+                Err(_) => e,
+            }
+        })
     }
 }
 
@@ -809,21 +856,67 @@ mod tests {
         // Loaded for the lobby, and taken out for it.
         set("b", true);
         set("a", false);
-        assert_eq!(p.step_aside("Ann", &g).unwrap().as_deref(), Some("Default"));
+        assert_eq!(
+            p.step_aside("Ann", &[], &g).unwrap().as_deref(),
+            Some("Default")
+        );
         assert_eq!(p.list.len(), 2);
         // A second try.
-        assert_eq!(p.step_aside("Ann", &g).unwrap(), None);
+        assert_eq!(p.step_aside("Ann", &[], &g).unwrap(), None);
         p.switch("Default", &g).unwrap();
         assert_eq!(state(&g), "a+ b- c-");
         // The player's own change.
         set("c", true);
-        let was = p.step_aside("Ann", &g).unwrap().unwrap();
+        let was = p.step_aside("Ann", &[], &g).unwrap().unwrap();
         assert_eq!(was, "Default (unsaved)");
         assert_eq!(state(&g), "b+ a- c-");
         p.switch(&was, &g).unwrap();
         assert_eq!(state(&g), "a+ b- c+");
         assert_eq!(p.items("Ann").unwrap()[0].id, "b");
         assert!(p.items("nobody").is_none());
+    }
+
+    #[cfg(feature = "lobby-mods")]
+    #[test]
+    fn what_the_player_changed_for_the_lobby_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "a", "");
+        add(&g.mod_roots[0], "b", "");
+        let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
+        let item = |id: &str| Item {
+            id: id.into(),
+            name: id.into(),
+            version: String::new(),
+            mod_id: None,
+        };
+        let list = List {
+            name: "Ann".into(),
+            items: vec![item("c"), item("a"), item("b")],
+            lost: 0,
+            unnamed: 0,
+        };
+        p.keep_list("Ann", list, None).unwrap();
+        let lacked = ["c".to_string()];
+        p.step_aside("Ann", &[], &g).unwrap();
+        assert_eq!(state(&g), "a+ b+");
+        // Got it since. New mods start turned off.
+        add(&g.mod_roots[0], "c", "");
+        let set = |id: &str, on: bool| {
+            let all = mods::list(&g);
+            let m = all.iter().find(|m| m.id == id).unwrap();
+            mods::set_enabled(&g, m.root, &m.entry, m.active_folder, on).unwrap();
+        };
+        set("c", false);
+        assert_eq!(p.step_aside("Ann", &lacked, &g).unwrap(), None);
+        assert_eq!(state(&g), "c+ a+ b+");
+        // "Turn off a", the host says.
+        set("a", false);
+        set("c", false);
+        assert_eq!(p.step_aside("Ann", &lacked, &g).unwrap(), None);
+        assert!(mods::list(&g).iter().all(|m| m.enabled == (m.id != "a")));
+        assert_eq!(p.step_aside("Ann", &[], &g).unwrap(), None);
+        assert!(mods::list(&g).iter().all(|m| m.enabled == (m.id != "a")));
     }
 
     #[test]
@@ -859,6 +952,32 @@ mod tests {
         mods::set_enabled(&g, 0, "a", false, true).unwrap();
         p.save(&g).unwrap();
         assert_eq!(said(&p, "a"), (None, None));
+    }
+
+    #[test]
+    fn takes_the_preset_whose_mods_are_on() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        let off = || {
+            let m = mods::list(&g).remove(0);
+            mods::set_enabled(&g, m.root, &m.entry, m.active_folder, false).unwrap();
+        };
+        let mut p = Presets::read(&t.path().join("p.json"), &mods::list(&g)).unwrap();
+        p.add("Other", false, &g).unwrap();
+        off();
+        p.save(&g).unwrap();
+        p.switch("Default", &g).unwrap();
+        assert!(!p.adopt("Other", &mods::list(&g)).unwrap());
+        off();
+        assert!(p.adopt("Other", &mods::list(&g)).unwrap());
+        assert!(!p.view(&mods::list(&g)).edited);
+        p.switch("Default", &g).unwrap();
+        assert!(mods::list(&g).iter().all(|m| m.enabled));
+        p.add("Own", true, &g).unwrap();
+        assert!(!p.adopt("Default", &mods::list(&g)).unwrap());
     }
 
     #[test]
@@ -1191,6 +1310,64 @@ mod tests {
         }
     }
 
+    /// A match with another player's list, and afterwards everything is as the player had it.
+    #[test]
+    fn a_visit_to_another_players_list_leaves_nothing_behind() {
+        let mut seed = 7_u32;
+        let mut dice = |sides: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) % sides
+        };
+        for _ in 0..40 {
+            let t = tempfile::tempdir().unwrap();
+            let g = game(t.path());
+            let ids = ["a", "b", "c", "d", "e"];
+            for id in ids {
+                add(&g.mod_roots[dice(2) as usize], id, "");
+                if dice(2) == 0 {
+                    let m = mods::list(&g).into_iter().find(|m| m.id == id).unwrap();
+                    let json = format!(r#"{{"id":"{id}","priority":{}}}"#, dice(9) * 25);
+                    fs::write(mods::path_of(&g, &m).join("mod.json"), json).unwrap();
+                }
+            }
+            let mut keys: Vec<Key> = mods::list(&g).iter().map(Key::of).collect();
+            for i in 0..keys.len() {
+                keys.swap(i, dice(5) as usize);
+            }
+            order::set(&g, &keys).unwrap();
+            for m in mods::list(&g) {
+                if dice(3) == 0 {
+                    mods::set_enabled(&g, m.root, &m.entry, true, false).unwrap();
+                }
+            }
+            let config = g.loader_config.clone().unwrap();
+            fs::create_dir_all(config.parent().unwrap()).unwrap();
+            fs::write(
+                &config,
+                r#"{"disabled_mods":[],"mod_settings":{"a":{"size":2}}}"#,
+            )
+            .unwrap();
+            let all = || (state(&g), fs::read_to_string(&config).unwrap());
+            let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
+            let before = all();
+
+            let mut text = String::from("Defilade mod list \"Host\": mods\n");
+            for n in 1..=dice(6) {
+                let id = ["a", "b", "c", "d", "e", "x"][dice(6) as usize];
+                if !text.contains(&format!("| {id} |")) {
+                    text += &format!("{n}. M | 1 | {id} | #7\n");
+                }
+            }
+            if let Ok(list) = share::read(&text) {
+                p.keep_list("Host", list, None).unwrap();
+                p.switch("Host", &g).unwrap();
+                p.switch("Default", &g).unwrap();
+            }
+            assert_eq!(all(), before, "{text}");
+            assert!(!p.view(&mods::list(&g)).edited);
+        }
+    }
+
     #[test]
     fn a_newer_list_of_the_same_lobby_replaces_the_one_before() {
         let t = tempfile::tempdir().unwrap();
@@ -1319,6 +1496,34 @@ mod tests {
             let kept = fs::read_to_string(t.path().join(name)).unwrap();
             assert!(kept.ends_with(text), "{name}");
         }
+    }
+
+    #[test]
+    fn half_a_switch_is_undone() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b", "c"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        let mut p = Presets::read(&t.path().join("presets.json"), &mods::list(&g)).unwrap();
+        p.add("Two", false, &g).unwrap();
+        mods::set_enabled(&g, 0, "a", true, false).unwrap();
+        p.save(&g).unwrap();
+        p.switch("Default", &g).unwrap();
+        mods::set_enabled(&g, 0, "b", true, false).unwrap();
+        mods::set_enabled(&g, 0, "c", true, false).unwrap();
+        // Two turns off a and turns on b and c, but something is where c has to go.
+        let before = state(&g);
+        fs::create_dir_all(g.mod_roots[0].join("c/x")).unwrap();
+        let problem = p.switch("Two", &g).unwrap_err();
+        assert!(
+            problem.ends_with("Your mods are as they were."),
+            "{problem}"
+        );
+        fs::remove_dir_all(g.mod_roots[0].join("c")).unwrap();
+        assert_eq!(state(&g), before);
+        p.switch("Two", &g).unwrap();
+        assert_eq!(state(&g), "a- b+ c+");
     }
 
     #[test]

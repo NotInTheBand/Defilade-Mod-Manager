@@ -5,6 +5,7 @@
 // of a preset kept for later, if the list was pasted while the game ran, and `made` says whether
 // that paste made it. `unnamed` is how many mods should be on the list but aren't.
 const nothingToGet = () => ({ title: "", list: [], shown: [], opened: new Set(), note: "", preset: "", made: false, unnamed: 0,
+  clean: false, // Whether the preset in use had no unsaved changes when this one was opened.
   otherFiles: new Set(), // Ids of mods whose version is right and files aren't, if the game says so.
   tried: new Map(), // Paths of files that were added already, and when.
   misled: new Set(), // Ids of mods whose page gave another mod.
@@ -42,7 +43,7 @@ function addNeeded() {
 function getMissing(title, list, preset = "", made = false, unnamed = 0) {
   closeMenus();
   const before = getting;
-  getting = { ...nothingToGet(), title, list, preset, made, unnamed };
+  getting = { ...nothingToGet(), title, list, preset, made, unnamed, clean: !view.presets?.edited };
   // The next list of the same lobby.
   if (preset && before.preset) for (const what of ["opened", "closed"]) getting[what] = before[what];
   // What needs doing comes first. It keeps its place afterwards, so nothing moves under the mouse.
@@ -95,6 +96,32 @@ function listRenamed(from, to) {
   // A name of their own means that they want to keep it, so the next list doesn't replace it.
   if (to) Object.assign(getting, { preset: to, title: `Get the mods for ${to}`, made: false });
   else getting = nothingToGet();
+}
+
+// Another preset while the game runs, such as in a lobby. Its settings and its order wait until the game is closed.
+async function presetInGame({ name, own_settings, current }) {
+  const was = view.presets.list.find((p) => p.current).name;
+  if (current && !view.presets.edited) return closeMenus();
+  let clean = !view.presets.edited;
+  let save = false;
+  if (!clean && !current) {
+    const answer = await ask(`Your changes to ${was} aren't saved. Save them before you go on with ${name}?`, "Save", "Don't save");
+    if (!answer) return;
+    clean = true;
+    save = answer !== "other";
+  }
+  closeMenus();
+  let mods;
+  try {
+    if (save) await invoke("preset_save");
+    mods = await invoke("preset_mods", { name });
+  } catch (e) {
+    return say(String(e), true);
+  }
+  getMissing(`Use ${name} in the running game`, mods.map((m) => ({ id: m.id, name: m.name, version: m.version, page: m.mod_id })), name);
+  getting.clean = clean;
+  if (own_settings) getting.note = `${name} keeps settings of its own. They only come with it once Defilade is closed and you switch to it.`;
+  drawMissing();
 }
 
 const forRunning = () => Boolean(getting.preset) && view.running;
@@ -293,7 +320,8 @@ function gameText() {
       : ready && !loadsOther() && `${count(ready, "mod")} can be loaded into the running game now.`,
     soon.length && `${someOf(soon.map((q) => q.name))} ${soon.length === 1 ? "waits" : "wait"} for that. Keep the manager open.`,
     later.length && `${few(later)} can only be replaced once Defilade is closed. The new ${later.length === 1 ? "version goes" : "versions go"} in by ${later.length === 1 ? "itself" : "themselves"} then, if you keep the manager open.`,
-    !left && !ready && !restart.length && !other.length && !there.length && !later.length && !soon.length && "All of them are on in the running game. Go back to Defilade.",
+    !getting.list.length ? "No mods are on in this preset."
+      : !left && !ready && !restart.length && !other.length && !there.length && !later.length && !soon.length && "All of them are on in the running game. Go back to Defilade.",
     atEnd && getting.unnamed && `The list isn't complete: ${count(getting.unnamed, "more mod is", "more mods are")} on for the others. Ask whoever leads the lobby for their own list: Preset, Copy for Discord.`,
     restart.length && `${areFew(restart, "needs", "need")} a restart: close Defilade, then come back to this window.`,
     atEnd && mixed.length && `${areFew(mixed, "changes", "change")} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
@@ -317,6 +345,19 @@ const howToGet = () => [
   mayAsk() && "If it doesn't get any further, look at the downloads in your browser. It may be asking whether to keep the file.",
 ].filter(Boolean).join(" ");
 
+// Once exactly its mods run, that preset is the one in use. Otherwise Save would write them into the
+// one before. Unsaved changes of that one stay where they are.
+async function adoptIfAllRuns() {
+  if (!getting.clean || !forRunning() || isInUse() || notListed().length || getting.list.some((i) => !copyOf(i)?.enabled)) return;
+  try {
+    if (!(await invoke("preset_adopt", { name: getting.preset }))) return;
+    await refresh();
+    getting.note = `${getting.note} ${getting.preset} is the preset in use now.`.trim();
+  } catch {
+    // Everything runs, and it can still be switched once the game is closed.
+  }
+}
+
 // Ids of mods that went into or out of the game for a list, while the preset was as it was saved.
 // The preset counts as changed since, but the player never meant to change it.
 // With whether they were turned on. The player can still say no, so only what happened counts.
@@ -334,6 +375,7 @@ async function takeOutOthers() {
   else {
     const mods = await sureToTakeOut(notListed());
     if (mods.length) await inWindow(() => takeOutEach(mods));
+    await adoptIfAllRuns();
   }
   showMissing();
 }
@@ -492,6 +534,7 @@ async function loadListed() {
   }
   const mods = withNeeds(toLoad()).filter((m) => !m.enabled);
   if (await sureAbout(mods, "Load")) await inWindow(() => loadEach(mods));
+  await adoptIfAllRuns();
   showMissing();
 }
 

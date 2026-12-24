@@ -24,7 +24,7 @@ use dmm_core::{
     mods::{self, Mod},
     names::{self, Affected, Hits, Reference, Show},
     nexus::{self, Source, Trouble},
-    notes,
+    notes, online,
     order::{self, Key},
     pack::{self, Packed},
     pages,
@@ -38,6 +38,7 @@ use dmm_core::{
     settings::{self, Setting, Switch},
     share::{self, Shared},
     snapshots::{self, Ask, Snapshot},
+    tags,
     updates::{self, Check},
     Result,
 };
@@ -60,6 +61,10 @@ const GUARD: &str = "--guard";
 /// Tells the guard that what `Slow` found comes through its standard input. Not as a file, which
 /// a mod could change.
 const FROM_INPUT: &str = "-";
+/// What the Windows uninstaller runs first (`uninstall.nsh`). It ends with 0 if the game is as
+/// Steam installed it, with `STILL_OPEN` if it is running with mods.
+const PUT_BACK: &str = "--put-back";
+const STILL_OPEN: i32 = 2;
 /// How old that may get, in seconds, before the window looks again.
 const SLOW_AGE: u64 = 600;
 const MAX_INPUT: u64 = 4 * 1024 * 1024;
@@ -325,10 +330,12 @@ fn change_settings(app: &AppHandle, action: impl FnOnce(&mut Settings)) -> Resul
 }
 
 fn find_game(app: &AppHandle) -> Option<Game> {
-    read_settings(app)
-        .game_dir
-        .and_then(|dir| Game::at(&dir))
-        .or_else(Game::detect)
+    find_game_with(&read_settings(app))
+}
+
+fn find_game_with(settings: &Settings) -> Option<Game> {
+    let chosen = settings.game_dir.as_ref();
+    chosen.and_then(|dir| Game::at(dir)).or_else(Game::detect)
 }
 
 fn game(app: &AppHandle) -> Result<Game> {
@@ -359,6 +366,11 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
         // Only extra information, so a failure isn't worth a message.
         let _ = names::collect(g, &dir.join(NAMES));
         look_early(&app);
+    }
+    #[cfg(feature = "lobby-mods")]
+    if let Some(g) = game.as_ref().filter(|_| running && guarded) {
+        // Only a more exact list, so a failure isn't worth a message.
+        let _ = dmm_core::lobby::refresh(g);
     }
     let helper = running && guarded && game.as_ref().is_some_and(live::is_there);
     let live_now = game.as_ref().filter(|_| helper).map(live::state);
@@ -525,6 +537,21 @@ fn update_manager(app: AppHandle, busy: State<Busy>) -> Result<()> {
     download.hand_over(std::process::id())?;
     app.exit(0);
     Ok(())
+}
+
+#[cfg(feature = "github")]
+fn updating() -> bool {
+    upgrade::Place::find().is_some_and(|place| upgrade::under_way(&place))
+}
+
+/// Somebody opened the manager while it is being replaced. The new version comes up by itself, and
+/// an old one beside it would be in the way. If it takes too long, any window is better than none.
+#[cfg(feature = "github")]
+fn wait_for_update() {
+    let begun = std::time::Instant::now();
+    while updating() && begun.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(250));
+    }
 }
 
 /// Whether this start follows an update, and how that went. Answers once.
@@ -909,6 +936,18 @@ struct Checked {
     key: Key,
     findings: Vec<Finding>,
     trusted: bool,
+}
+
+/// How each mod is limited, online and in solo battles.
+#[tauri::command(async)]
+fn mod_tags(app: AppHandle) -> Result<Vec<tags::Tagged>> {
+    let game = game(&app)?;
+    let found = online::all(&game);
+    #[cfg_attr(not(feature = "lobby-mods"), allow(unused_mut))]
+    let mut tagged = tags::all(&game, &found);
+    #[cfg(feature = "lobby-mods")]
+    lobby::add_agreed(&game, &found, &mut tagged);
+    Ok(tagged)
 }
 
 /// Looks through every installed mod, also ones that were put there by hand.
@@ -1439,6 +1478,29 @@ fn preset_add_list(
     })
 }
 
+/// What a preset turns on, for loading it into the running game.
+#[tauri::command(async)]
+fn preset_mods(app: AppHandle, busy: State<Busy>, name: String) -> Result<Vec<share::Item>> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let file = config_dir(&app)?.join(PRESETS);
+    let presets = Presets::read(&file, &mods::list(&game(&app)?))?;
+    presets
+        .items(&name)
+        .ok_or_else(|| "That preset is gone".into())
+}
+
+/// Takes a preset as the current one once exactly its mods run. Changes no mods.
+#[tauri::command(async)]
+fn preset_adopt(app: AppHandle, busy: State<Busy>, name: String) -> Result<bool> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut done = false;
+    change_presets(&app, &game(&app)?, |p, mods| {
+        done = p.adopt(&name, mods)?;
+        Ok(())
+    })?;
+    Ok(done)
+}
+
 /// Keeps a list as a preset without switching to it, so also while the game runs. Returns its name.
 #[tauri::command(async)]
 fn preset_keep_list(
@@ -1588,6 +1650,7 @@ fn start_with(
     if ask.is_some() && extender::status(game) != Status::Installed {
         return Err("Snapshots need DefiladeSE".into());
     }
+    session::let_close(game);
     if !session::active(game) {
         let config = Config::read(&config_dir.join(DEVELOPER));
         developer::prepare(game, &config)?;
@@ -1603,6 +1666,13 @@ fn start_with(
         return Err("Defilade is already running or starting".into());
     }
     scenarios::say_hello(game, env!("CARGO_PKG_VERSION"));
+    #[cfg(feature = "lobby-mods")]
+    let (again, link) = {
+        // Play while the way back to a lobby is already asked for asks for the same again.
+        let again = session::waiting(game);
+        let asked = || lobby::back::asked(config_dir).filter(|_| again);
+        (again, link.or_else(asked))
+    };
     session::play(
         game,
         copy,
@@ -1610,7 +1680,7 @@ fn start_with(
         || {
             // As late as this, so that only this one game finds it. A failed start takes it out.
             #[cfg(feature = "lobby-mods")]
-            if read_settings_in(config_dir).multiplayer_mods {
+            if !again && read_settings_in(config_dir).multiplayer_mods {
                 dmm_core::lobby::prepare(game)?;
             }
             open_link(link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}")))
@@ -1890,6 +1960,17 @@ fn main() {
         let args: Vec<_> = args.map(|a| a.to_string_lossy().into_owned()).collect();
         std::process::exit(command::run(&args));
     }
+    if first.as_ref().is_some_and(|a| a == PUT_BACK) {
+        let settings = config_dir_without_app().map(|dir| read_settings_in(&dir));
+        std::process::exit(match settings.ok().and_then(|s| find_game_with(&s)) {
+            None => 0,
+            Some(game) => match session::put_back_for_good(&game) {
+                Ok(true) => 0,
+                Ok(false) => STILL_OPEN,
+                Err(_) => 1,
+            },
+        });
+    }
     if first.is_some_and(|a| a == GUARD) {
         let done = args.next().map(|dir| {
             let accepted = args.next().map(PathBuf::from);
@@ -1913,7 +1994,18 @@ fn main() {
         };
         Arrived(Mutex::new(outcome))
     };
-    let only = match config_dir_without_app().map(|dir| once::start(&dir)) {
+    let start = config_dir_without_app().map(|dir| once::start(&dir));
+    #[cfg(feature = "github")]
+    let start = match start {
+        Ok(once::Start::Only(only)) if std::env::args_os().len() == 1 && updating() => {
+            // Not while waiting, or the new version would find that place taken.
+            drop(only);
+            wait_for_update();
+            config_dir_without_app().map(|dir| once::start(&dir))
+        }
+        start => start,
+    };
+    let only = match start {
         Ok(once::Start::Only(only)) => Some(only),
         // An update has to see its new version open, or it takes that for broken.
         Ok(once::Start::Another) if std::env::args_os().len() == 1 => return,
@@ -1992,7 +2084,8 @@ fn main() {
             #[cfg(feature = "lobby-mods")]
             lobby::back::lobby_forget,
             #[cfg(feature = "lobby-mods")]
-            lobby::mod_marks,
+            lobby::back::lobby_use,
+            mod_tags,
             changelog,
             open_mod_page,
             find_on_nexus,
@@ -2063,6 +2156,8 @@ fn main() {
             restore_saves,
             preset_add_list,
             preset_keep_list,
+            preset_mods,
+            preset_adopt,
             preset_forget,
             start_over,
             share_list,
