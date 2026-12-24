@@ -350,8 +350,8 @@ func look() -> void:
 	line.set_mark(HAS, RULES)
 	line.set_mark(MODS, _packed)
 	_look_at_people()
-	_notice_changes()
 	_host = line.next_host()
+	_notice_changes()
 	_find_asker()
 	_look_at_kept()
 	if _asker != line.me():
@@ -622,7 +622,7 @@ func _write() -> void:
 
 
 func _tell() -> void:
-	var now := JSON.stringify([_lobby, question, _asker, _host, line.phase() if _lobby != 0 else "", _last_look, people()] if _lobby != 0 else [])
+	var now := JSON.stringify([_lobby, question, _asker, _host, line.owner(), line.phase() if _lobby != 0 else "", _last_look, people()] if _lobby != 0 else [])
 	if now != _seen:
 		_seen = now
 		changed.emit()

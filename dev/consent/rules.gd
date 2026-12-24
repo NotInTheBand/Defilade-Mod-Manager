@@ -533,6 +533,11 @@ func at_random() -> void:
 						if pcs[id].asks_me():
 							pcs[id].answer(true, pcs[id].question)
 							agreed.get_or_add(id, []).append(pcs[id].all_mods().map(Consent._key))
+						if pcs[id].i_am_asker() and steam.phase == "open":
+							for p in pcs[id].chat_people():
+								if pcs[id].question != "" and pcs[id].answer_of(p.id) == null:
+									pcs[id].heard_in_chat(p.id, "yes", pcs[id].question)
+									agreed.get_or_add(p.id, []).append(pcs[id].all_mods().map(Consent._key))
 			run(1)
 			for id in pcs:
 				if pcs[id].state() == "yes":

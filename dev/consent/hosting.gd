@@ -182,13 +182,15 @@ func _answer() -> void:
 	for id in pcs:
 		var consent = pcs[id].consent
 		if consent.asks_me() and randi() % 8 > 0:
-			consent.answer(true, consent.question)
-			agreed.get_or_add(id, []).append_array(consent.all_mods().map(Consent._key))
-		if consent.i_am_asker() and consent.question != "":
+			if consent.answer(true, consent.question):
+				# What the pop-up showed at that moment.
+				var last: Dictionary = consent._mine[-1]
+				agreed.get_or_add(id, []).append_array(last.asked.keys() + last.listed.keys())
+		if consent.i_am_asker():
 			for p in consent.chat_people():
-				if consent.answer_of(p.id) == null:
+				if consent.question != "" and consent.answer_of(p.id) == null:
+					agreed.get_or_add(p.id, []).append_array(consent._known[consent.question].mods.keys())
 					consent.heard_in_chat(p.id, "yes", consent.question)
-					agreed.get_or_add(p.id, []).append_array(consent.all_mods().map(Consent._key))
 
 func _match() -> void:
 	_run(2)                          # What changed in this moment, nobody knows yet.

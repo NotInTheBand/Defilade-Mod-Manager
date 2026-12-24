@@ -238,7 +238,7 @@ func run() -> void:
 	lobby.members = {ME: {"name": "NotInTheBand"}, WORF: {"name": "Worf"}}
 	link.data.erase(WORF)
 	await wait(1)
-	ok("somebody just came in: START is too early", page._chip.text == "Mods: Worf just came in. START now leaves them off")
+	ok("somebody just came in: START is too early", page._chip.text == "Mods: your answer is missing. START now leaves them off")
 	lobby.members = {ME: {"name": "NotInTheBand"}, ANA: {"name": "Ana"}}
 	await wait(5)
 	ok("Ana is asked and so is the host", page.is_open() and not page._yes.disabled)
@@ -251,6 +251,16 @@ func run() -> void:
 	HOSTING.who = 0
 	await wait(1)
 	ok("and all of it on the host's own PC", page._chip.text == "Mods: everyone agreed")
+	theirs.answer(false, theirs.question)
+	await wait(1)
+	await click(page._chip)
+	await wait(0.3)
+	ok("somebody would rather not: the host hears what can be done", "with F9" in page._about.text and not page._yes.visible)
+	await picture("15-host-after-a-no")
+	key(KEY_ESCAPE)
+	asking.set_mods([mod("tanks", "More Tanks", "1.4", "host", 1)])
+	await wait(5)
+	ok("with a mod turned off, Ana is asked about the rest", theirs.asks_me() and theirs.mine() == false)
 	ok("marks are there", link.data[ME].dmm == "2")
 	asking.free()
 	ok("and taken away when the mod is unloaded", link.data[ME].values().all(func(t): return t == ""))
@@ -327,3 +337,4 @@ func _scenery() -> void:
 	chat = LineEdit.new()
 	chat.placeholder_text = "say something to the others"
 	column.add_child(chat)
+

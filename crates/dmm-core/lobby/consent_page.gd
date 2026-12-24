@@ -317,10 +317,6 @@ func _update_chip() -> void:
 	var start := ". START now leaves them off" if consent.i_lead() else ""
 	if people.size() == 1:
 		text = "Your mods: %d. Whoever joins is asked" % rows.size() if rows.any(consent.depends) else "Your mods: %d" % rows.size()
-	elif consent.question == "" and rows.any(consent.depends):
-		var new_here := people.filter(func(p): return p.way == "unknown")
-		if not new_here.is_empty():
-			text = "Mods: %s just came in" % new_here[0].name + start
 	match consent.state():
 		"yes":
 			text = "Mods: everyone agreed"
@@ -356,6 +352,8 @@ func _fill() -> void:
 	var blocked := _blocked(people)
 	if asks and blocked:
 		_about.text = "This can't be asked at the moment, so they stay off. Everyone can still play. The reason is below."
+	elif said != false and consent.state() == "no" and consent.i_lead():
+		_about.text = "Somebody would rather play without them, so they stay off. You can start as usual. If it is only about one of them, turn that one off with %s: then they are asked about the rest." % OS.get_keycode_string(menu_key)
 	elif asks:
 		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer also holds for whoever joins later, as long as the mods stay the same."
 	elif people.size() == 1:
