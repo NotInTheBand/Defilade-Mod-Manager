@@ -89,7 +89,7 @@ const find = ({ key }) => {
   return m;
 };
 if (state === "lobbyafter") preset = presets[2];
-let running = ["running", "frozen", "battle", "starting", "failedmod", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck"].includes(state);
+let running = ["running", "frozen", "battle", "starting", "failedmod", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater", "lobbyalone", "lobbyhost", "lobbyfull", "lobbyslow", "lobbystuck", "lobbyrisky"].includes(state);
 // In a lobby of a running game. In "lobbylater" the window was closed since Play.
 let inLobby = running && state.startsWith("lobby");
 let wayBack = { lobbyleft: { step: "left", preset: "Realism" }, lobbylacks: { step: "left", preset: "With friends" }, lobbyagain: { step: "again", preset: "Gone list" }, lobbyafter: { step: "after", preset: "With friends" } }[state] ?? null;
@@ -229,7 +229,7 @@ const sends = { ...finding("sends", "Can send things from your computer to the i
 const locked = finding("packed", "Contains files this check can't look inside", true, "drone.pck");
 const lookalike = { ...finding("imitates", "Has a name that is easy to mistake for another one", true, "mod.json"), details: ['"GIass UI" looks like "Glass UI", with a capital i'] };
 const deletes = finding("deletes", "Can delete or rename files. Many mods do this with their own saves", false, "save.gd, line 88");
-const findings = { names: [deletes], ...(state === "risky" && { drone: [online, locked], night: [online, sends] }) };
+const findings = { names: [deletes], ...(state.endsWith("risky") && { drone: [online, locked], night: [online, sends] }) };
 const trusted = new Set();
 let damaged = state === "damaged";
 const commands = {
@@ -311,7 +311,7 @@ const commands = {
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: changeBeside(({ paths }) => {
-    const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "lookalike" ? [lookalike] : id === "smoke" || (id === "input_helper" && state === "risky") ? [online, deletes] : [], changes: null, trusted: false });
+    const found = (file, id, name, version, is = "new", installed = null, repeated = false, pick = true) => ({ path: `C:\\Downloads\\Mods\\${file}`, file, id, name, version, state: is, installed, repeated, pick, findings: id === "lookalike" ? [lookalike] : id === "smoke" || (id === "input_helper" && state.endsWith("risky")) ? [online, deletes] : [], changes: null, trusted: false });
     // `<id>@<version>.zip`, for tries that need a certain one.
     const exact = paths.map((path) => [path, ...(path.match(/([^\\]+)@(.+)\.zip$/) ?? [])]).filter((m) => m[1]);
     if (exact.length) return { failed: [], other: [], mods: exact.map(([path, , id, version]) => {
@@ -333,7 +333,7 @@ const commands = {
         found("Drone Controls Plus.7z", "drone", "Drone Controls Plus", "2.0.3", "same", "2.0.3", false, false),
         found("Input Helper.zip", "input_helper", "Input Helper", "1.0.0"),
         { ...found("sight.zip", "sight", "Longer Sight Ranges", "1.0", "newer", "0.9.1"), findings: [locked, { ...online, details: ["api.example.com", "stats.example.net"] }], changes: { changed: 3, added: 1, gone: 0, new_kinds: ["packed"], new_details: [["internet", "stats.example.net"]], pages: null } },
-        ...(state === "risky" ? [found("GIass UI.zip", "lookalike", "GIass UI", "1.0")] : []),
+        ...(state.endsWith("risky") ? [found("GIass UI.zip", "lookalike", "GIass UI", "1.0")] : []),
         found("radio.rar", "radio", "Quiet Radio Chatter", "1.0.0", "older", "1.1.0", false, false),
         found("Squad Names 5 7 2026-12-19T08-10Z aa82Hs.zip", "names", "Squad Names", "1.0.4", "adds_page", "1.0.4"),
         { ...found("winter.zip", "winter", "Winter Camouflage", "1.2.0", "different", "1.2.0"), changes: { changed: 0, added: 0, gone: 2, new_kinds: [], new_details: [], pages: [6, 131] } },

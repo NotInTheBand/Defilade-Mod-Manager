@@ -31,7 +31,7 @@ await Promise.all(
       s = (s * 1103515245 + 12345) & 0x7fffffff;
       return (s >> 8) % n;
     };
-    const states = ["lobby", "lobbylater", "running", "lobbyalone", "lobbystuck", "lobbyfull", ""];
+    const states = ["lobby", "lobbylater", "running", "lobbyalone", "lobbystuck", "lobbyfull", "", "risky", "twice", "lobbyrisky"];
     const p = await b.newPage({ viewport: { width: 1000, height: 680 } });
     p.setDefaultTimeout(1500);
     const errs = [];
@@ -40,6 +40,8 @@ await Promise.all(
     p.on("dialog", (d) => d.dismiss());
     await p.goto(`http://127.0.0.1:5178/?state=${states[seed % states.length]}`);
     await p.waitForFunction(() => view?.mods?.length && !document.body.inert);
+    // Mods with warnings that nobody accepted may only run if they did from the start.
+    await p.evaluate(async () => { await fileCheck; window.first = new Set(view.mods.filter((m) => m.enabled).map(placeOf)); });
     const list = () => {
       const ms = M.filter(() => r(2));
       if (!ms.length) ms.push(M[1]);
@@ -51,7 +53,7 @@ await Promise.all(
       );
     };
     for (let i = 0; i < 60; i++) {
-      const a = r(24);
+      const a = r(26);
       try {
         if ((a < 4 && i % 4 == 0) || i == 0) {
           log.push("paste");
@@ -65,6 +67,7 @@ await Promise.all(
           const f = M.filter(() => r(3) == 0).map((m) => ({
             id: m[0],
             version: r(4) ? m[2] : "9.9",
+            saved: Date.now() / 1000,
             path: `C:\\Users\\Sam\\Downloads\\${m[0]}@${r(4) ? m[2] || "1" : "9.9"}.zip`,
           }));
           log.push("arrive " + f.map((x) => x.path.split("\\").pop()));
@@ -102,6 +105,15 @@ await Promise.all(
           log.push("asked in the game");
           await p.evaluate(([n, text]) => { window.wished = [n, text, false]; }, [i + 1, list()]);
           await p.waitForTimeout(r(2) ? 1200 : 100);
+        } else if (a == 24) {
+          log.push("switch");
+          await p.evaluate((n) => {
+            const free = !document.querySelector("dialog[open]") && !document.body.inert && !view.running;
+            if (free) void switchPreset(view.presets.list[n % view.presets.list.length].name);
+          }, r(9));
+        } else if (a == 25) {
+          log.push("restart of the check");
+          await p.evaluate(() => { checks.asked = ""; checks.mods = new Map(); });
         } else if (a == 11) {
           const what = ["load_now", "take_out", "install_mods", "listed_downloads", "preset_keep_list"][r(8)];
           log.push(`failing ${what}`);
@@ -137,6 +149,7 @@ await Promise.all(
           const d = document.getElementById("missing");
           return {
             inert: document.body.inert,
+            unasked: view.mods.filter((m) => m.enabled && !first.has(placeOf(m)) && unasked(checkOf(m)).length).map((m) => m.name),
             open: d.open,
             many: [...document.querySelectorAll("dialog[open]")].map((x) => x.id),
             t: d.open ? d.innerText : "",
@@ -156,7 +169,8 @@ await Promise.all(
         if (v.prim.length > 1) F("primaries " + v.prim);
         if (v.open && !v.btn) F("no button");
         if (v.over) F("overflow");
-        if (v.many.length > 1 && v.many.join() != "paste,missing") F("dialogs " + v.many);
+        if (v.unasked.length) F("on without a question: " + v.unasked);
+        if (v.many.length > 1 && !["paste,missing", "paste,confirm", "missing,confirm", "paste,missing,confirm"].includes(v.many.join())) F("dialogs " + v.many);
         if (errs.length) {
           F("ERR " + errs.join(";"));
           errs.length = 0;
