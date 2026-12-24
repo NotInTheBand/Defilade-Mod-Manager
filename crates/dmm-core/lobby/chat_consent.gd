@@ -528,11 +528,12 @@ func _confirm(ids: Array, said: String) -> void:
 	if said == "no":
 		_put("confirm", ids, ": no, noted. These mods stay off, everybody can still play. Type Y to change your mind.")
 		return
-	var so: String = {"yes": " All agreed, so they can be on.", "no": " Somebody said no, so they stay off.",
+	var so: String = {"yes": " All agreed, so they can be on.", "no": " Somebody said no: they stay off.",
 		"wait": " Others still have to answer."}.get(_state, "")
 	if _state == "yes":
 		_news = "yes"
-	_put("confirm", ids, ": yes, noted, for every match in this lobby.%s Type N to change your mind." % so)
+	# Longer, and a name would be cut to fit.
+	_put("confirm", ids, ": yes, noted, for every match here.%s Type N to change your mind." % so)
 
 
 # People without the manager don't see what the others answered, so they hear how it ended.

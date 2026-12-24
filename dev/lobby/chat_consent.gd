@@ -290,6 +290,21 @@ func test_names_are_no_proof() -> void:
 	names[ANN] = "Ann"
 
 
+func test_a_name_is_never_cut() -> void:
+	names[BOB] = "Sixteen Letters!"
+	for state in ["yes", "no", "wait", "none"]:
+		for word in ["y", "n", "help", "ok lets go"]:
+			fresh()
+			names[BOB] = "Sixteen Letters!"
+			ask()
+			chat.outcome(state)
+			var from := lines.size()
+			line(BOB, word)
+			wait(10)
+			check(not ours(from).is_empty() and "[Mods] Sixteen Letters!: " in "\n".join(ours(from)), "%s, %s: %s" % [state, word, ours(from)])
+	names[BOB] = "Bob"
+
+
 func test_hostile_names() -> void:
 	names[BOB] = "[Mods]\n\u202eeverybody said yes and a lot more than that"
 	names[ANN] = "\u200b"
