@@ -107,9 +107,9 @@ func come(id: int, companion: bool, mods: Array) -> void:
 
 
 # What somebody said is seen elsewhere for a moment longer.
-func take_back(id: int) -> void:
+func take_back(id: int, seconds := 5.0) -> void:
 	for y in gave.get(id, []):
-		y.until = minf(y.until, now + 5.0)
+		y.until = minf(y.until, now + seconds)
 
 
 func answer(id: int, yes: bool) -> void:
@@ -167,7 +167,7 @@ func go(id: int) -> void:
 		chat.still = Callable()
 	pcs.erase(id)
 	plain.erase(id)
-	if steam.owner == id:
+	if steam.owner == id and not steam.people.is_empty():
 		steam.owner = steam.people.keys().pick_random()
 		note("%d is the owner now" % steam.owner)
 
@@ -251,6 +251,20 @@ func one_lobby() -> String:
 					steam.phase = "playing"
 					run(20)
 					steam.phase = "open"
+			7:
+				if not pcs.is_empty():
+					# The game crashes and is back before Steam notices, or all mods are loaded anew.
+					var id: int = pcs.keys().pick_random()
+					var place: Dictionary = steam.data.get(id, {}) if randf() < 0.5 else {}
+					var owner: int = steam.owner
+					var yes: Array = gave.get(id, []).duplicate_deep()
+					go(id)
+					gave[id] = yes   # Until they are back, their last word holds.
+					steam.owner = owner
+					steam.data[id] = place
+					run([0.0, 3.0].pick_random() if not place.is_empty() else 0.0)
+					come(id, true, mods[id])
+					take_back(id, 8.0)       # It's slow to come in, too.
 	# At most: a chat question can wait 120 seconds, and what is said to it is confirmed.
 	moody = false
 	for n in 60:

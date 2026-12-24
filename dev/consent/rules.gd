@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 89
+const ALL := 92
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -45,6 +45,7 @@ func _init() -> void:
 	coming_back_with_chat()
 	many_come_in()
 	another_lobby()
+	owner_starts_anew()
 	at_random()
 	a_mod_goes_and_comes_back()
 	# A mistake in here ends a test early without a word.
@@ -475,6 +476,26 @@ func another_lobby() -> void:
 	steam.data = {}
 	run(8)
 	ok("and in the next lobby that there is none", told.size() == 2 and told[1] == "")
+
+# The owner's game crashes and is back before Steam has noticed, or DefiladeSE loads all mods anew.
+func owner_starts_anew() -> void:
+	start([5, 3, 8], {5: [mod("tanks")], 3: [], 8: []})
+	run(2)
+	for id in [5, 3, 8]:
+		says(id, true)
+	pcs.erase(5)
+	run(3)
+	come(5, [mod("tanks")])
+	run(3)
+	ok("back after a crash: only the owner is asked", all_say("wait") and pcs[5].asks_me() and not pcs[3].asks_me() and not pcs[8].asks_me())
+	says(5, true)
+	ok("and all have agreed again", all_say("yes"))
+	pcs.erase(5)
+	steam.data.erase(5)
+	come(5, [mod("tanks")])
+	pcs[5].tick(now)                 # before the next asker has written down the round
+	run(4)
+	ok("the same after all mods were loaded anew", all_say("wait") and pcs[5].asks_me() and not pcs[3].asks_me() and not pcs[8].asks_me())
 
 # People come, go, change mods and answer. "yes" may only ever be there if everybody who is in said
 # yes to at least these mods, together in one question, since the last match and

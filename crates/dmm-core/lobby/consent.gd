@@ -26,6 +26,7 @@ const MOST_KNOWN := 200
 const MOST_ANSWERS := 50
 const FILLING := 5.0                  # after somebody came in, others may be right behind them
 const FILLING_MOST := 15.0
+const FOR_ROUND := 2.0                # so long whoever comes in as the asker waits for the round of the one before
 
 var line                             # lobby_line.gd
 var question := ""                   # code of what is asked now, "" if there is nothing to ask
@@ -34,6 +35,7 @@ var _mods := []                      # this PC's
 var _packed := "[]"                  # the same as the text for others
 var _lobby := 0
 var _now := 0.0
+var _in_since := 0.0                 # when this PC came into the lobby
 var _next := 0.0
 var _people := {}                    # id -> {name, since, has, raw, mods: Array or null}
 var _asker := 0
@@ -328,6 +330,7 @@ func _forget(lobby: int) -> void:
 	_mine = []
 	_chat = {}
 	_names = {}
+	_in_since = _now
 	_calm_since = _now
 	_unknown_since = -1.0
 	_filling_since = _now
@@ -394,16 +397,20 @@ func _find_asker() -> void:
 	if _asker == line.me():
 		if _round == "":
 			# Somebody else may have been the asker before we came in.
+			# Our own mark is still there if the game crashed and Steam hasn't noticed.
 			for id in with:
-				if id != line.me() and _is_round(line.mark_of(id, ROUND)):
+				if _is_round(line.mark_of(id, ROUND)):
 					_round = line.mark_of(id, ROUND)
 					break
-		if _round == "" or (_ran and not running):
+		if (_round == "" and (with.size() == 1 or _now - _in_since >= FOR_ROUND)) or (_ran and not running):
 			_round = "%08x" % randi()
 			_ran = false
-		line.set_mark(ROUND, _round)
+		if _round != "":
+			line.set_mark(ROUND, _round)
 	elif _asker != 0:
 		var theirs: String = line.mark_of(_asker, ROUND)
+		# Whoever starts anew as the asker finds the round at the others.
+		line.set_mark(ROUND, "" if _is_round(theirs) else _round)
 		if _is_round(theirs) and theirs != _round:
 			_round = theirs
 			_ran = false

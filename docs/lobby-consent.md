@@ -50,7 +50,7 @@ player mods stay off.
 | `dmm` | `2`: the version of these rules. Whoever has it gets the pop-up |
 | `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if there are too many: then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
-| `dmm_round` | On the asker: 8 letters, new after every match |
+| `dmm_round` | On the asker: 8 letters, new after every match. The others keep it there only while the asker has none, so that an asker whose game or mods start anew finds it again |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n`, what people without the companion said in chat |
 
