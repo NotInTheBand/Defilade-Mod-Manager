@@ -12,6 +12,7 @@ class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary
 	var id := 0
 	func lobby() -> int: return steam.lobby if steam.people.has(id) else 0
+	func number() -> int: return lobby()
 	func me() -> int: return id
 	func owner() -> int: return steam.owner
 	func host() -> int: return steam.host if steam.host != 0 else steam.owner
@@ -56,7 +57,7 @@ var Main: GDScript
 var steam := {}
 var pcs := {}                        # id -> {consent, main, playing}
 var now := 0.0
-var agreed := {}                     # id -> the mods of every yes in this lobby
+var agreed := {}                     # id -> the mods of every yes since the last no
 var bad := {}                        # what went wrong -> [how often, where first]
 var good_matches := 0
 var place := ""
@@ -112,6 +113,7 @@ func _set_mods(id: int, mods: Array) -> void:
 	for m in mods:
 		by_id[m.id] = m
 	pcs[id].main._mods = by_id
+	pcs[id].main._asked = by_id
 
 func _go(id: int) -> void:
 	steam.people.erase(id)
@@ -258,7 +260,7 @@ func _match() -> void:
 				_wrong("whoever ran the match has left, and mods stay on")
 	for id in pcs:
 		pcs[id].playing = false
-	steam.phase = "open"
+	steam.phase = "open"             # A yes holds for the next match, too.
 	_run(1)
 
 func _look(leads: int, all_said: bool) -> void:

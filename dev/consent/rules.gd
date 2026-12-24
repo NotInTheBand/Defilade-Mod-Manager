@@ -2,13 +2,14 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 118
+const ALL := 140
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
 	var id := 0
 	var writes := 0
-	func lobby() -> int: return steam.lobby if steam.people.has(id) else 0
+	func lobby() -> int: return 0 if steam.get("lost") == id else number()
+	func number() -> int: return steam.lobby if steam.people.has(id) else 0
 	func me() -> int: return id
 	func owner() -> int: return steam.owner
 	func next_host() -> int: return steam.get("seen_by_owner", steam.get("host", steam.owner)) if id == steam.owner else steam.get("host", steam.owner)
@@ -50,10 +51,13 @@ func _init() -> void:
 	many_come_in()
 	another_lobby()
 	owner_starts_anew()
+	no_connection()
 	no_at_the_wrong_moment()
 	mods_reloaded()
 	at_random()
+	a_mode_of_a_mod()
 	a_mod_goes_and_comes_back()
+	somebody_restarts()
 	# A mistake in here ends a test early without a word.
 	if done != ALL:
 		failed += 1
@@ -256,6 +260,9 @@ func strangers() -> void:
 	run(2)
 	ok("nobody is asked about mods that can't be shown", not pcs[5].asks_me() and pcs[5].state() != "yes")
 	ok("no hidden letters", Consent.plain("a\u202eb\nc\u200bd\u0301\u0301\u0301\u0301", 60) == "ab cd\u0301\u0301")
+	ok("nor a name that looks like nothing", Consent.plain("\u2800\u3000\uffa0\u2003", 60) == "" and Consent.plain("a\u3000b", 60) == "a b")
+	ok("no piles of other signs either", Consent.plain("ab" + "\u20dd".repeat(30) + "\u0e47".repeat(30), 60).length() == 4)
+	ok("Thai, Arabic and Hebrew stay as they are", ["\u0e17\u0e35\u0e48\u0e19\u0e31\u0e48\u0e19", "\u0645\u064f\u062d\u064e\u0645\u0651\u064e\u062f", "\u05e9\u05c1\u05b8\u05dc\u05d5\u05b9\u05dd"].all(func(t): return Consent.plain(t, 60) == t))
 	ok("a number that's too large", Consent.unpack("[%s]" % good.replace("1,0,", "1e300,1e300,"))[0].page == 10000000)
 
 # The label isn't part of the files, so two players can have the same files and different labels.
@@ -616,6 +623,26 @@ func mods_reloaded() -> void:
 	run(2)
 	ok("they get the pop-up again, and nobody else does", pcs[3].asks_me() and pcs[5].mine() == true)
 
+# Steam loses its connection for a moment. The game stays in the lobby, but nobody is in its list.
+func no_connection() -> void:
+	start([5, 3, 8], {5: [mod("tanks")], 3: []})
+	run(8)
+	says(5, true)
+	says(3, true)
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	steam.lost = 5
+	run(10)
+	ok("no connection: nothing is agreed, and nobody is asked", pcs[5].state() == "none" and not pcs[5].asks_me())
+	steam.lost = 0
+	run(1)
+	ok("back again: all answers still count", all_say("yes"))
+	steam.lost = 5
+	run(40)
+	steam.lost = 0
+	run(8)
+	ok("but not after a long time", pcs[5].state() == "wait" and pcs[5].asks_me())
+
 # People come, go, change mods and answer. "yes" may only ever be there if everybody who is in said
 # yes to at least these mods, together in one question, since they last said no.
 func at_random() -> void:
@@ -679,6 +706,52 @@ func at_random() -> void:
 	ok("and all of them see the same", apart.is_empty())
 	if not apart.is_empty():
 		print(apart.size(), " ", apart[0])
+
+# Gods Eye View in The Scenario Box: a question of its own, whatever else is asked in the same lobby.
+func a_mode_of_a_mod() -> void:
+	var box := mod("scenario_box", "host", 0)
+	var eye := mod("scenario_box/gods_eye")
+	var rain := mod("rain")
+	start([5, 3, 8], {5: [box, rain], 3: []})
+	run(8)
+	says(5, true)
+	says(3, true)
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	ok("everybody agreed to a mod", all_say("yes"))
+	var older: String = pcs[5].question
+	pcs[5].set_mods([box, rain, eye])
+	run(8)
+	ok("that is no yes to the mode, although the Box was in the list", all_say("wait") and pcs[3].asks_me() and pcs[5].question != older)
+	pcs[5].heard_in_chat(8, "yes", older)
+	run(1)
+	ok("a late yes from chat to the older question isn't one either", pcs[5].people().all(func(p): return p.said != true))
+	says(5, true)
+	says(3, false)
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	ok("one no", all_say("no"))
+	pcs[5].set_mods([box, rain])
+	run(3)
+	says(3, true)
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	ok("the host does without the mode, and the mod can still be on", all_say("yes"))
+	pcs[5].set_mods([box, rain, eye])
+	run(8)
+	ok("wanted again: whoever said no hasn't said yes to it since", not all_say("yes") and pcs[3].mine() != true)
+	start([5, 3], {5: [box, eye], 3: []})
+	run(8)
+	says(5, true)
+	says(3, true)
+	ok("everybody agreed to the mode", all_say("yes"))
+	pcs[5].set_mods([box, eye, rain])
+	run(3)
+	ok("that is no yes to a mod", all_say("wait") and pcs[3].asks_me())
+	pcs[5].set_mods([mod("scenario_box", "host", 0, "b"), mod("scenario_box/gods_eye", "host", 1, "b")])
+	run(3)
+	ok("nor to the mode of another version", all_say("wait"))
+
 
 func a_mod_goes_and_comes_back() -> void:
 	start([5, 3, 8], {5: [mod("tanks"), mod("rain")], 3: []})
@@ -744,3 +817,40 @@ func a_mod_goes_and_comes_back() -> void:
 		pcs[5].set_mods([mod("tanks"), mod("n%d" % n)])
 		run(2)
 	ok("but not later and later", not pcs[3].still_filling())
+
+
+
+func somebody_restarts() -> void:
+	start([5, 3, 9], {5: [mod("tanks")], 3: [], 9: []})
+	run(2)
+	for p in [5, 3, 9]:
+		says(p, true)
+	go(9)
+	run(1)
+	ok("somebody who just leaves isn't expected back", pcs[5].away().is_empty())
+	pcs[3].going_to_restart()
+	run(0.7)
+	go(3)
+	run(1)
+	ok("the others hear that somebody is restarting", pcs[5].away() == [{"id": 3, "name": "Player 3"}] and pcs[5].others().is_empty())
+	come(3, null)
+	run(12)
+	ok("whose mods may still be loading, so they aren't asked in chat", pcs[5].people().all(func(p): return p.way != "chat"))
+	steam.people.erase(3)
+	run(0.2)
+	come(3, [])
+	run(3)
+	ok("until they are back. Then only they are asked", pcs[5].away().is_empty() and pcs[5].mine() == true and pcs[3].asks_me() and not pcs[5].asks_me())
+	says(3, true)
+	ok("and everybody agrees again", all_say("yes"))
+	pcs[3].going_to_restart()
+	run(0.7)
+	go(3)
+	run(290)
+	var still: int = pcs[5].away().size()
+	run(20)
+	ok("nobody is expected for ever", still == 1 and pcs[5].away().is_empty())
+	pcs[5].going_to_restart()
+	steam.lobby = 78
+	run(1)
+	ok("another lobby knows nothing of it", pcs[5].away().is_empty())

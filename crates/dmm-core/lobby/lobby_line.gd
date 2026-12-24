@@ -25,8 +25,8 @@ var _lb: Node
 var _link: Node
 var _door: Script
 var _quick: Script
-var _hosting: Script
 var _defend: Script
+var _hosting: Script
 var _hiding := false
 var _written := {}                   # key -> [lobby, text, when]
 
@@ -44,14 +44,14 @@ func find() -> bool:
 		return false                 # not there yet, or no Steam
 	_door = load(DOOR) if ResourceLoader.exists(DOOR) else null
 	_quick = load(QUICK) if ResourceLoader.exists(QUICK) else null
-	# Only for telling people beforehand, so nothing stops without it.
-	_hosting = load(HOSTING) if ResourceLoader.exists(HOSTING) else null
-	if _hosting != null and not ["chosen", "offered"].all(func(f): return _hosting.get_script_method_list().any(func(m): return m.name == f)):
-		_hosting = null
 	# Only to know whether the page shows the chat. Without it, it's taken to be there.
 	_defend = load(DEFEND) if lb.has_method("front_game") and ResourceLoader.exists(DEFEND) else null
 	if _defend != null and not _defend.get_script_method_list().any(func(m): return m.name == "of_lobby" and m.args.size() == 1):
 		_defend = null
+	# Only for telling people beforehand, so nothing stops without it.
+	_hosting = load(HOSTING) if ResourceLoader.exists(HOSTING) else null
+	if _hosting != null and not ["chosen", "offered"].all(func(f): return _hosting.get_script_method_list().any(func(m): return m.name == f)):
+		_hosting = null
 	for name in NEEDS:
 		if not name in lb:
 			problem = "net_lobby.gd: " + name
@@ -79,7 +79,7 @@ func let_go() -> void:
 	if is_instance_valid(_link) and _link.lobby_message.is_connected(_on_message):
 		_link.lobby_message.disconnect(_on_message)
 	if is_instance_valid(_lb) and int(_lb.lobby) != 0:
-		for key in ["dmm", "dmm_mods", "dmm_said", "dmm_chat", "dmm_host"]:
+		for key in ["dmm", "dmm_mods", "dmm_said", "dmm_chat", "dmm_back", "dmm_use", "dmm_host"]:
 			set_mark(key, "")
 	_lb = null
 	_link = null
@@ -92,6 +92,12 @@ func lobby() -> int:
 		_written = {}                # Steam forgets it when somebody leaves
 		return 0
 	return int(_lb.lobby)
+
+
+## The same as far as the game itself goes. When Steam loses its connection, the list of players can be
+## empty for a moment although nobody has left.
+func number() -> int:
+	return int(_lb.lobby) if is_instance_valid(_lb) else 0
 
 
 func me() -> int:

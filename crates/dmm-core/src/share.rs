@@ -16,6 +16,7 @@ const SHORT_PAGE: &str = "nexusmods.com/defilade/mods/";
 const EXTENDER_PAGE: u32 = 3;
 const OUR_PAGE: u32 = 208;
 const UNKNOWN: &str = "?";
+const UNNAMED: &str = " more that the lobby had no room to name";
 const LONGEST_NAME: usize = 80;
 const LONGEST_ID: usize = 100;
 const LONGEST_TEXT: usize = 200_000;
@@ -31,13 +32,15 @@ pub struct Item {
     pub mod_id: Option<u32>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct List {
     pub name: String,
     /// In load order.
     pub items: Vec<Item>,
     /// Mods the list says it has, but that weren't in the text.
     pub lost: usize,
+    /// Mods that a lobby had no room to name, as the list itself says.
+    pub unnamed: usize,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -120,20 +123,67 @@ pub fn read(text: &str) -> Result<List> {
     if text.len() > LONGEST_TEXT {
         return Err("That is too long to be a mod list".into());
     }
+    // Some programs put in their own kinds of spaces and quotes.
+    let text = text.replace('\u{a0}', " ").replace(['“', '”', '„'], "\"");
+    match read_lines(&text) {
+        Err(why) => read_lines(&in_lines(&text)).map_err(|_| why),
+        list => list,
+    }
+}
+
+/// A list whose line ends got lost, such as in a field for a single line. Its numbers show where
+/// they were.
+fn in_lines(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    if let Some(at) = rest.rfind(TITLE) {
+        rest = &rest[at..];
+    }
+    // A name can have a number in it, too.
+    let ends = |before: &str| {
+        let last = before.rsplit([' ', '\n']).next().unwrap_or_default();
+        before.ends_with(" no link") || read_page(last).is_some()
+    };
+    for n in 1..=MOST_MODS {
+        let mark = format!(" {n}. ");
+        let mut marks = rest.match_indices(&mark).map(|(at, _)| at);
+        let Some(at) = marks.find(|at| n == 1 || ends(&rest[..*at])) else {
+            break;
+        };
+        out += &rest[..at];
+        out.push('\n');
+        rest = &rest[at + 1..];
+    }
+    out += rest;
+    if out.contains(UNNAMED) {
+        if let Some(at) = out.rfind(" And ") {
+            out.replace_range(at..=at, "\n");
+        }
+    }
+    out.replace(" To use it, ", "\nTo use it, ")
+        .replace(" ```", "\n")
+}
+
+fn read_lines(text: &str) -> Result<List> {
     let (mut title, mut items) = (None, Vec::<Item>::new());
     // Lines read, including ones not kept, so that `lost` only counts what is missing.
-    let mut lines = 0;
+    let (mut lines, mut unnamed) = (0, 0);
     for line in text.lines() {
         // Quoted messages start with ">".
         let line = line.trim_start_matches(|c: char| c == '>' || c == '`' || c.is_whitespace());
         if let Some(rest) = line.strip_prefix(TITLE) {
-            title = title.or_else(|| read_title(rest));
+            // Somebody who copies a whole chat means the last list in it.
+            title = read_title(rest);
+            items.clear();
+            (lines, unnamed) = (0, 0);
         } else if let Some(item) = read_item(line) {
             lines += 1;
             let known = items.iter().any(|i| i.id == item.id);
             if !known && !item.id.eq_ignore_ascii_case(EXTENDER_FOLDER) {
                 items.push(item);
             }
+        } else if let Some(more) = read_unnamed(line) {
+            unnamed = more;
         }
     }
     if items.is_empty() {
@@ -151,6 +201,7 @@ pub fn read(text: &str) -> Result<List> {
         },
         items,
         lost: count.saturating_sub(lines),
+        unnamed,
     })
 }
 
@@ -159,6 +210,13 @@ fn read_title(rest: &str) -> Option<(String, usize)> {
     let (name, rest) = rest.split_once('"')?;
     let count = rest.trim_start_matches([':', ' ']).split(' ').next()?;
     Some((clean(name, LONGEST_NAME), count.parse().unwrap_or(0)))
+}
+
+/// `crates/dmm-core/lobby/catchup.gd` writes this line.
+fn read_unnamed(line: &str) -> Option<usize> {
+    let rest = line.strip_prefix("And ")?;
+    let more = rest.trim_end().strip_suffix(UNNAMED)?;
+    more.parse().ok().filter(|n| *n <= 10_000)
 }
 
 fn read_item(line: &str) -> Option<Item> {
@@ -208,6 +266,58 @@ pub(crate) fn same_version(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_list_of_a_chat_counts() {
+        let list = |name: &str, version: &str| {
+            format!("```\nDefilade mod list \"{name}\": 2 mods, in load order\n1. Rain | {version} | rain | no link\n2. Fog | 1 | fog{version} | no link\n```\n")
+        };
+        let chat = format!(
+            "Ann: here\n{}Bo: no, this\n{}thanks",
+            list("Old", "1"),
+            list("New", "2")
+        );
+        let read = read(&chat).unwrap();
+        assert_eq!(
+            (read.name.as_str(), read.items.len(), read.lost),
+            ("New", 2, 0)
+        );
+        assert_eq!(read.items[0].version, "2");
+        assert_eq!(read.unnamed, 0);
+    }
+
+    #[test]
+    fn reads_what_other_programs_make_of_a_list() {
+        let items = [
+            item("rain", "Rain And Fog 2. Edition", "1.0", Some(41)),
+            item("fog", "Fog", "", None),
+        ];
+        let text = write("Friday", &items, Some("1.1.3")).text;
+        let one_line = text.replace('\n', " ");
+        let chat = format!("Ann: hi {one_line} Bo: thanks");
+        let odd = text.replace(' ', "\u{a0}").replace('"', "”");
+        for text in [&one_line, &chat, &odd] {
+            let list = read(text).unwrap();
+            assert_eq!((list.name.as_str(), list.lost), ("Friday", 0), "{text}");
+            let ids: Vec<_> = list.items.iter().map(|i| (&*i.id, i.mod_id)).collect();
+            assert_eq!(ids, [("rain", Some(41)), ("fog", None)], "{text}");
+        }
+        let more = one_line.replace(
+            " To use",
+            " And 3 more that the lobby had no room to name To use",
+        );
+        assert_eq!(read(&more).unwrap().unnamed, 3);
+    }
+
+    #[test]
+    fn a_list_says_what_the_lobby_had_no_room_for() {
+        let list =
+            "1. Rain | 1 | rain | no link\r\n> And 12 more that the lobby had no room to name\r\n";
+        assert_eq!(read(list).unwrap().unnamed, 12);
+        // The next list in the same chat has all of them.
+        let next = format!("{list}Defilade mod list \"B\": 1 mod\n1. Fog | 1 | fog | no link");
+        assert_eq!(read(&next).unwrap().unnamed, 0);
+    }
 
     fn item(id: &str, name: &str, version: &str, mod_id: Option<u32>) -> Item {
         Item {

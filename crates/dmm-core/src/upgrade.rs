@@ -154,6 +154,12 @@ fn lock(work: &Path) -> Option<fs::File> {
     file.try_lock().ok().map(|()| file)
 }
 
+/// Whether the helper, or a window that is downloading, is at work on this copy.
+pub fn under_way(place: &Place) -> bool {
+    fs::File::open(place.file(LOCK))
+        .is_ok_and(|file| matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock)))
+}
+
 /// Removes what an update left behind, unless one is under way.
 pub fn clean(place: &Place) {
     let work = place.work();
@@ -669,11 +675,13 @@ mod tests {
             target: t.path().join("app"),
         };
         clean(&place);
+        assert!(!under_way(&place));
         let lock = begin(&place).unwrap();
         assert!(begin(&place).is_err());
         clean(&place);
-        assert!(place.work().exists());
+        assert!(under_way(&place));
         drop(lock);
+        assert!(!under_way(&place));
         clean(&place);
         assert!(!place.work().exists());
     }

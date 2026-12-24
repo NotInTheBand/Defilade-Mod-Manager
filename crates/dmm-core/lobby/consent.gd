@@ -16,21 +16,28 @@ const MODS := "dmm_mods"
 const SAID := "dmm_said"
 const CHAT := "dmm_chat"
 const HOST := "dmm_host"
+const BACK := "dmm_back"              # "1" from whoever restarts the game and means to come back
+const ACCENTS := [[0x300, 0x36f], [0x483, 0x489], [0x591, 0x5bd], [0x610, 0x61a], [0x64b, 0x65f], [0xe34, 0xe3a], [0xe47, 0xe4e],
+		[0x1ab0, 0x1aff], [0x1dc0, 0x1dff], [0x20d0, 0x20ff], [0xfe20, 0xfe2f]]
 const KINDS := ["visual", "host", "everyone", "never", "reload", ""]
 
 const LATE := 6.0                    # seconds after which somebody without the mark has no companion
+const LATE_AGAIN := 20.0             # the same for whoever restarts, whose mods may still be loading
 const CALM := 1.0                    # so long nothing may change before anybody is asked
 const EVERY := 0.25
 const MOST_BYTES := 3500             # Steam takes 8,192 for one player, and others need some of it
 const MOST_MODS := 200
 const MOST_KNOWN := 200
 const MOST_ANSWERS := 50
+const NO_DOUBT := 60.0               # so long a no that the asker hasn't passed on yet counts on this PC
 const JUST_NOW := 10.0               # a no this fresh may not have reached the asker before they left
+const LOST := 30.0                    # so long the answers are kept while Steam has lost the lobby
 const FILLING := 5.0                  # after somebody came in, others may be right behind them
 const FILLING_MOST := 15.0
 const MOST_KEPT := 10
 const KEPT_FOR := 3.0                 # it takes a moment until a lobby is known after coming in
 const ONE_BY_ONE := 4.0               # the same after somebody turned on a mod: they may turn on another
+const AWAY := 300.0                   # so long the others are told that somebody is restarting
 
 var line                             # lobby_line.gd
 var off_here := {}                   # id -> print of the mods that are only switched off under F9 on this PC
@@ -42,6 +49,8 @@ var _lobby := 0
 var _now := 0.0
 var _next := 0.0
 var _people := {}                    # id -> {name, since, has, raw, mods: Array or null}
+var _away := {}                      # id -> {name, until} of those who left with BACK
+var _leaving := false
 var _asker := 0
 var _host := 0                       # on whose PC the next match runs, as the lobby is set now
 var _running := false
@@ -54,6 +63,7 @@ var _worked_out := {}                # what `rows` and the like found, until peo
 var _last_look := []
 var _filling_since := 0.0
 var _came := 0.0                     # when somebody last came in
+var _lost_since := -1.0              # since when Steam has lost the lobby, -1 while it hasn't
 var _calm_since := 0.0
 var _changing_since := 0.0           # when mods first changed after this player's last answer
 var _unknown_since := -1.0           # since when somebody or other has been unknown, -1 for nobody
@@ -63,6 +73,7 @@ var _from_chat := {}                 # id -> {said: bool, code}: what the asker 
 var _kept := {}                      # what this player answered before the game went, see `take_up`
 var _handed := ""                    # what another asker wrote last about the answers from chat
 var _asked_there := {}               # id -> the question they were asked in chat
+var _doubt := {}                     # id -> [when, what the asker had passed on then], see `overheard_no`
 var _nos := {}                       # id -> when somebody in chat said no while another player was the asker
 
 
@@ -94,8 +105,8 @@ func set_mods(list: Array) -> void:
 ## Every frame. `now`: seconds that only go up.
 func tick(now: float) -> void:
 	_now = now
-	if now < _next or line == null:
-		return
+	if line == null or (now < _next and line.lobby() == _lobby):
+		return                       # an invitation can lead right into another lobby
 	_next = now + EVERY
 	look()
 
@@ -115,6 +126,11 @@ func state() -> String:
 
 func mine() -> Variant:
 	return answer_of(line.me()) if _lobby != 0 else null
+
+
+## The mods that are on here, as they were given.
+func my_mods() -> Array:
+	return _mods.duplicate()
 
 
 ## Everybody else, for the decision. `agree` is null as long as they said nothing that counts.
@@ -357,6 +373,11 @@ func people() -> Array:
 	return out
 
 
+## Whether that mod is on this PC with the same files as somebody's in the lobby, only switched off.
+func is_off_here(row: Dictionary) -> bool:
+	return not row.here and off_here.has(row.id) and row.versions.any(func(v): return v.print == off_here[row.id])
+
+
 ## On whose PC the next match runs, as the lobby is set now: {id, name, me, can}. `can` is false if
 ## that player has no companion: then nobody's mods come on, whatever everybody said. Null if unknown.
 func runs_on() -> Variant:
@@ -387,12 +408,25 @@ func i_lead() -> bool:
 ## Who does.
 func leader() -> String:
 	return _people[line.owner()].name if _people.has(line.owner()) else ""
-## Whether that mod is on this PC with the same files as somebody's in the lobby, only switched off.
-func is_off_here(row: Dictionary) -> bool:
-	return not row.here and off_here.has(row.id) and row.versions.any(func(v): return v.print == off_here[row.id])
+
+
+## [{id, name}] of those who are restarting the game to come back with other mods.
+func away() -> Array:
+	return _away.keys().map(func(id): return {"id": id, "name": _away[id].name})
+
+
+## This player's game is about to close for that. The others need a moment to hear of it.
+func going_to_restart() -> void:
+	_leaving = true
+	look()
 
 
 # --- For the chat -------------------------------------------------------------------------------
+
+## Also while Steam has lost it for a moment.
+func is_in_lobby() -> bool:
+	return _lobby != 0
+
 
 func i_am_asker() -> bool:
 	return _lobby != 0 and _asker == line.me()
@@ -445,6 +479,12 @@ func was_asked(id: int) -> String:
 ## On everybody but the asker: a clear no in chat, in case the asker leaves before passing it on.
 func overheard_no(id: int) -> void:
 	_nos[id] = _now
+	_doubt[id] = [_now, line.mark_of(_asker, CHAT) if _asker != 0 else ""]
+
+
+# Whether somebody said no after the asker had last passed anything on. Their game may stand still.
+func _doubts(id: int, passed_on: String) -> bool:
+	return _doubt.has(id) and _doubt[id][1] == passed_on and _now - _doubt[id][0] < NO_DOUBT
 
 
 # The asker has left or isn't it any more. What they passed on until then was said about the same
@@ -452,13 +492,14 @@ func overheard_no(id: int) -> void:
 func _take_over() -> void:
 	var code := _handed.get_slice(";", 0)
 	var list := _handed.get_slice(";", 1).split(",") if _handed.length() <= 2000 and ";" in _handed else PackedStringArray()
+	var handed := _handed
 	_handed = ""
 	if not _known.has(code):
 		return
 	for id in _people:
 		if _way(id) != "chat":
 			continue
-		if "%d=n" % id in list or _now - _nos.get(id, -JUST_NOW) < JUST_NOW:
+		if "%d=n" % id in list or _now - _nos.get(id, -JUST_NOW) < JUST_NOW or _doubts(id, handed):
 			_remember(_chat.get_or_add(id, []), false, code, {})
 		elif "%d=y" % id in list:
 			_remember(_chat.get_or_add(id, []), true, code, {})
@@ -470,6 +511,13 @@ func _take_over() -> void:
 
 func look() -> void:
 	var lobby: int = line.lobby()
+	if lobby == 0 and _lobby != 0 and line.number() == _lobby:
+		_lost_since = _now if _lost_since < 0.0 else _lost_since
+		if _now - _lost_since < LOST:
+			question = ""            # nothing is agreed meanwhile
+			_tell()
+			return
+	_lost_since = -1.0
 	if lobby != _lobby:
 		_forget(lobby)
 	if lobby == 0:
@@ -477,6 +525,7 @@ func look() -> void:
 		return
 	line.set_mark(HAS, RULES)
 	line.set_mark(MODS, _packed)
+	line.set_mark(BACK, "1" if _leaving else "")
 	_look_at_people()
 	# In a match it is settled, whatever would be chosen for the next one.
 	_host = _next_host() if line.phase() == "open" else line.host()
@@ -502,6 +551,7 @@ func _forget(lobby: int) -> void:
 	_lobby = lobby
 	question = ""
 	_people = {}
+	_away = {}
 	_worked_out = {}
 	_last_look = []
 	_asker = 0
@@ -514,6 +564,7 @@ func _forget(lobby: int) -> void:
 	_handed = ""
 	_asked_there = {}
 	_nos = {}
+	_doubt = {}
 	_calm_since = _now
 	_unknown_since = -1.0
 	_filling_since = _now
@@ -544,6 +595,7 @@ func _look_at_people() -> void:
 		if mark == "" and one.has:
 			one.since = _now         # their mods are being reloaded, so it's too early to ask them in chat
 		one.has = mark == RULES
+		one.back = line.mark_of(id, BACK) == "1"
 		one.other = mark != "" and mark != RULES
 		var raw: String = line.mark_of(id, MODS) if one.has else ""
 		if raw != one.raw:
@@ -551,10 +603,18 @@ func _look_at_people() -> void:
 			one.mods = unpack(raw)
 	for id in _people.keys():
 		if not there.has(id):
+			if _people[id].get("back", false):
+				_away[id] = {"name": _people[id].name, "until": _now + AWAY}
 			_people.erase(id)
 			_chat.erase(id)
 			_from_chat.erase(id)
 			_nos.erase(id)
+			_doubt.erase(id)
+	for id in _away.keys():
+		if there.has(id):
+			_people[id].had = true   # the companion, before they restarted
+		if there.has(id) or _now > _away[id].until:
+			_away.erase(id)
 	for id in _people:
 		_people[id].way = _find_way(id)
 	if not _people.keys().any(func(id): return _way(id) == "unknown"):
@@ -566,7 +626,7 @@ func _look_at_people() -> void:
 # With 20 people and their mods, working all of it out takes some milliseconds. That would be felt
 # in a match if it was done in every look.
 func _notice_changes() -> void:
-	var now := [line.owner(), _host, _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw])]
+	var now := [line.owner(), _host, _away.keys(), _people.keys().map(func(id): return [id, _people[id].name, _people[id].way, _people[id].raw])]
 	if now != _last_look:
 		_last_look = now
 		_worked_out = {}
@@ -717,6 +777,9 @@ func answer_of(id: int) -> Variant:
 				return _said(_chat.get(id, []))
 			var theirs: Dictionary = _from_chat.get(id, {})
 			if not theirs.is_empty():
+				# The asker's game may stand still while it loads. What others have heard counts until then.
+				if theirs.said and _doubts(id, line.mark_of(_asker, CHAT)):
+					return false
 				return _heard(id, theirs.said, theirs.code)
 			_people[id].erase("said")
 	return null
@@ -822,7 +885,7 @@ func _find_way(id: int) -> String:
 		return "unreadable" if id == line.me() or one.raw != "" else "unknown"
 	if one.get("other", false):
 		return "unreadable"
-	return "chat" if _now - one.since >= LATE or _from_chat.has(id) else "unknown"
+	return "chat" if _now - one.since >= (LATE_AGAIN if one.get("had", false) else LATE) or _from_chat.has(id) else "unknown"
 
 
 # Not before it is known who has the companion and which mods they bring. But when one after the other
@@ -956,7 +1019,11 @@ static func plain(text: Variant, most: int) -> String:
 	var out := ""
 	for c in str(text).left(most * 4):
 		var u := c.unicode_at(0)
-		if u < 32 or (u >= 0x7f and u <= 0xa0) or u == 0xad or u == 0x61c or u == 0x3164 or (u >= 0x200b and u <= 0x200f) or (u >= 0x2028 and u <= 0x202e) \
+		if (u >= 0x2000 and u <= 0x200a) or u == 0x3000:
+			out += " "               # wide and narrow spaces, or a name could look like nothing
+		elif u in [0x115f, 0x1160, 0x17b4, 0x17b5, 0x180e, 0x2800, 0xffa0]:
+			continue                 # letters that nobody can see
+		elif u < 32 or (u >= 0x7f and u <= 0xa0) or u == 0xad or u == 0x61c or u == 0x3164 or (u >= 0x200b and u <= 0x200f) or (u >= 0x2028 and u <= 0x202e) \
 				or (u >= 0x2060 and u <= 0x206f) or u == 0xfeff or (u >= 0xe0000 and u <= 0xe0fff):
 			out += " " if u in [9, 10, 13, 0xa0] else ""
 		elif _is_accent(u) and out.length() > 2 and _is_accent(out.unicode_at(out.length() - 1)) and _is_accent(out.unicode_at(out.length() - 2)):
@@ -972,4 +1039,4 @@ static func _hint(text: Variant) -> String:
 
 
 static func _is_accent(u: int) -> bool:
-	return u >= 0x300 and u <= 0x36f
+	return u >= 0x300 and ACCENTS.any(func(a): return u >= a[0] and u <= a[1])

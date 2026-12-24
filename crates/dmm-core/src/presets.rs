@@ -14,7 +14,8 @@ use crate::{
     game::Game,
     is_damaged,
     mods::{self, Mod},
-    nexus, order,
+    nexus,
+    order::{self, Key},
     settings::{self, Kind, Saved},
     share::{self, Item, List, Shared},
     write_json, Result,
@@ -82,6 +83,8 @@ pub struct Summary {
     pub on: usize,
     pub current: bool,
     pub own_settings: bool,
+    /// The installed mods that are on after switching to it.
+    pub mods: Vec<Key>,
 }
 
 /// What the window shows.
@@ -121,6 +124,12 @@ pub struct Preview {
     pub mods: Vec<PreviewMod>,
     /// Mods missing from the text itself.
     pub lost: usize,
+    /// And those that the lobby it is from had no room to name.
+    pub unnamed: usize,
+    /// The preset that was made of the same list before.
+    pub same: Option<String>,
+    /// Otherwise the one that was made of an earlier list with this name.
+    pub earlier: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -308,6 +317,7 @@ impl Presets {
             on: p.mods.iter().filter(|e| e.on).count(),
             current: i == self.current,
             own_settings: p.settings.is_some(),
+            mods: p.on_after(mods).into_iter().map(Key::of).collect(),
         };
         let saved = &self.list[self.current].mods;
         let now = snapshot(mods);
@@ -485,6 +495,14 @@ impl Presets {
             n => format!("{} ({n})", short.trim()),
         });
         let name = names.into_iter().find(|n| self.usable(n, None).is_ok());
+        let this = Preset::of(String::new(), list.clone());
+        let same = self.same_list(&this).map(|p| p.name.clone());
+        let is_earlier = |p: &&Preset| {
+            let named = p.name.to_lowercase() == short.trim().to_lowercase();
+            named && p.settings.is_none() && p.mods.iter().all(|e| e.wants.is_some())
+        };
+        let earlier = self.list.iter().find(is_earlier);
+        let earlier = earlier.filter(|_| same.is_none()).map(|p| p.name.clone());
         let show = |i: Item| {
             let m = installed(mods, &i.id);
             PreviewMod {
@@ -502,13 +520,35 @@ impl Presets {
             name: name.unwrap_or_default(),
             mods: list.items.into_iter().map(show).collect(),
             lost: list.lost,
+            unnamed: list.unnamed,
+            same,
+            earlier,
         }
     }
 
-    /// Makes a preset of a shared list and switches to it.
-    pub fn add_list(&mut self, name: &str, list: List, game: &Game) -> Result<()> {
-        let preset = Preset::of(self.usable(name, None)?, list);
+    /// With the same mods in the same versions as this one, which comes from a list.
+    fn same_list(&self, preset: &Preset) -> Option<&Preset> {
+        let ids = |p: &Preset| -> Vec<_> {
+            let on = p.mods.iter().filter(|e| e.on);
+            on.map(|e| (e.id.clone(), e.wants.clone())).collect()
+        };
+        self.list.iter().find(|p| ids(p) == ids(preset))
+    }
+
+    /// Makes a preset of a shared list and switches to it. `instead` is one whose place it takes.
+    pub fn add_list(
+        &mut self,
+        name: &str,
+        list: List,
+        instead: Option<&str>,
+        game: &Game,
+    ) -> Result<()> {
+        let old = instead.and_then(|old| self.find(old).ok());
+        let preset = Preset::of(self.usable(name, old)?, list);
         self.go_to(&preset, game)?;
+        if let Some(i) = old {
+            self.list.remove(i);
+        }
         self.list.push(preset);
         self.current = self.list.len() - 1;
         Ok(())
@@ -519,12 +559,8 @@ impl Presets {
     /// is a preset kept earlier in the same game, which this list replaces: a lobby's host can
     /// change their mods several times.
     pub fn keep_list(&mut self, name: &str, list: List, instead: Option<&str>) -> Result<KeptList> {
-        let ids = |p: &Preset| -> Vec<_> {
-            let on = p.mods.iter().filter(|e| e.on);
-            on.map(|e| (e.id.clone(), e.wants.clone())).collect()
-        };
         let mut preset = Preset::of(String::new(), list);
-        if let Some(same) = self.list.iter().find(|p| ids(p) == ids(&preset)) {
+        if let Some(same) = self.same_list(&preset) {
             return Ok(KeptList {
                 name: same.name.clone(),
                 made: false,
@@ -640,18 +676,38 @@ impl Presets {
     /// Switches to another preset for a while. Changes that weren't saved become a preset of
     /// their own first, unless they only led towards the other one, such as mods from its list
     /// that were loaded into the game. Returns the preset to come back to, or nothing if this
-    /// one was in use already.
+    /// one was in use already. Then changes the player made to it since stay, and of `lacked`,
+    /// what wasn't installed the last time, whatever has arrived is turned on.
     #[cfg(feature = "lobby-mods")]
-    pub fn step_aside(&mut self, name: &str, game: &Game) -> Result<Option<String>> {
+    pub fn step_aside(
+        &mut self,
+        name: &str,
+        lacked: &[String],
+        game: &Game,
+    ) -> Result<Option<String>> {
         let to = self.find(name)?;
         let mods = mods::list(game);
         let current = &self.list[self.current];
         let on = |list: &[Entry], id: &str| list.iter().any(|e| e.on && e.id == id);
+        let same = to == self.current;
+        let new: Vec<&Mod> = mods
+            .iter()
+            .filter(|m| same && !m.enabled && m.problem.is_none() && lacked.contains(&m.id))
+            .collect();
         let own = snapshot(&mods).into_iter().any(|e| {
-            let there = on(&self.list[to].mods, &e.id);
-            e.on != on(&current.mods, &e.id) && e.on != there
+            let there = !same && e.on == on(&self.list[to].mods, &e.id);
+            let arrived = new.iter().any(|m| m.id == e.id);
+            e.on != on(&current.mods, &e.id) && !there && !arrived
         });
-        let changed = own || moved(&current.mods, &mods) || self.settings_changed(&mods, game);
+        // Whatever has just arrived is still out of its place.
+        let moved = new.is_empty() && moved(&current.mods, &mods);
+        let changed = own || moved || self.settings_changed(&mods, game);
+        if same && changed {
+            for m in new {
+                mods::set_enabled(game, m.root, &m.entry, m.active_folder, true)?;
+            }
+            return Ok(None);
+        }
         if to != self.current && changed {
             let short: String = current.name.chars().take(LONGEST_NAME - 16).collect();
             let mut names = (1..).map(|n| match n {
@@ -700,12 +756,28 @@ impl Preset {
         }
     }
 
-    fn apply(&self, game: &Game) -> Result<()> {
-        let wants = |m: &Mod| self.mods.iter().any(|e| e.on && e.id == m.id);
-        let mods = mods::list(game);
+    fn wants(&self, m: &Mod) -> bool {
+        self.mods.iter().any(|e| e.on && e.id == m.id)
+    }
+
+    /// The copies that stay on or get turned on. With two of a mod, one of them being on is
+    /// enough.
+    fn on_after<'a>(&self, mods: &'a [Mod]) -> Vec<&'a Mod> {
         let mods: Vec<&Mod> = mods.iter().filter(|m| m.problem.is_none()).collect();
+        let stays = |i: usize, m: &Mod| {
+            let twin = |(j, o): (usize, &&Mod)| o.id == m.id && (o.enabled || j < i);
+            m.enabled || !mods.iter().enumerate().any(twin)
+        };
+        let on = mods.iter().enumerate();
+        let on = on.filter(|(i, m)| self.wants(m) && stays(*i, m));
+        on.map(|(_, m)| *m).collect()
+    }
+
+    fn apply(&self, game: &Game) -> Result<()> {
+        let all = mods::list(game);
+        let mods: Vec<&Mod> = all.iter().filter(|m| m.problem.is_none()).collect();
         // Before anything moves, so that this can't stop halfway.
-        let off = mods.iter().filter(|m| m.enabled && !wants(m));
+        let off = mods.iter().filter(|m| m.enabled && !self.wants(m));
         for m in off.clone() {
             let same = |o: &&&Mod| o.root == m.root && o.entry == m.entry && !o.active_folder;
             if mods.iter().any(|o| same(&o)) {
@@ -715,22 +787,28 @@ impl Preset {
                 ));
             }
         }
-        for m in off {
-            mods::set_enabled(game, m.root, &m.entry, m.active_folder, false)?;
-        }
-        for (i, m) in mods
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| !m.enabled && wants(m))
-        {
-            // With two copies of a mod, one of them being on is enough.
-            let twin = |(j, o): (usize, &&Mod)| o.id == m.id && (o.enabled || j < i);
-            if !mods.iter().enumerate().any(twin) {
-                mods::set_enabled(game, m.root, &m.entry, m.active_folder, true)?;
-            }
-        }
+        let on = self.on_after(&all).into_iter().filter(|m| !m.enabled);
+        let mut done = Vec::new();
+        let mut all = off.copied().chain(on);
+        let changed = all.try_for_each(|m| {
+            mods::set_enabled(game, m.root, &m.entry, m.active_folder, !m.enabled)?;
+            done.push(m);
+            Ok(())
+        });
         let ids: Vec<&str> = self.mods.iter().map(|e| e.id.as_str()).collect();
-        order::set_ids(game, &ids)
+        let changed = changed.and_then(|()| order::set_ids(game, &ids));
+        changed.map_err(|e: String| {
+            // Something else can hold on to a mod's folder. Half of a preset under the name of
+            // another would be saved over that one.
+            let back = done
+                .iter()
+                .rev()
+                .try_for_each(|m| mods::set_enabled(game, m.root, &m.entry, !m.enabled, m.enabled));
+            match back {
+                Ok(()) => format!("{}. Your mods are as they were.", e.trim_end_matches('.')),
+                Err(_) => e,
+            }
+        })
     }
 }
 
@@ -772,26 +850,108 @@ mod tests {
             name: "Ann".into(),
             items: vec![item("b")],
             lost: 0,
+            unnamed: 0,
         };
         p.keep_list("Ann", list, None).unwrap();
         // Loaded for the lobby, and taken out for it.
         set("b", true);
         set("a", false);
-        assert_eq!(p.step_aside("Ann", &g).unwrap().as_deref(), Some("Default"));
+        assert_eq!(
+            p.step_aside("Ann", &[], &g).unwrap().as_deref(),
+            Some("Default")
+        );
         assert_eq!(p.list.len(), 2);
         // A second try.
-        assert_eq!(p.step_aside("Ann", &g).unwrap(), None);
+        assert_eq!(p.step_aside("Ann", &[], &g).unwrap(), None);
         p.switch("Default", &g).unwrap();
         assert_eq!(state(&g), "a+ b- c-");
         // The player's own change.
         set("c", true);
-        let was = p.step_aside("Ann", &g).unwrap().unwrap();
+        let was = p.step_aside("Ann", &[], &g).unwrap().unwrap();
         assert_eq!(was, "Default (unsaved)");
         assert_eq!(state(&g), "b+ a- c-");
         p.switch(&was, &g).unwrap();
         assert_eq!(state(&g), "a+ b- c+");
         assert_eq!(p.items("Ann").unwrap()[0].id, "b");
         assert!(p.items("nobody").is_none());
+    }
+
+    #[cfg(feature = "lobby-mods")]
+    #[test]
+    fn what_the_player_changed_for_the_lobby_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "a", "");
+        add(&g.mod_roots[0], "b", "");
+        let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
+        let item = |id: &str| Item {
+            id: id.into(),
+            name: id.into(),
+            version: String::new(),
+            mod_id: None,
+        };
+        let list = List {
+            name: "Ann".into(),
+            items: vec![item("c"), item("a"), item("b")],
+            lost: 0,
+            unnamed: 0,
+        };
+        p.keep_list("Ann", list, None).unwrap();
+        let lacked = ["c".to_string()];
+        p.step_aside("Ann", &[], &g).unwrap();
+        assert_eq!(state(&g), "a+ b+");
+        // Got it since. New mods start turned off.
+        add(&g.mod_roots[0], "c", "");
+        let set = |id: &str, on: bool| {
+            let all = mods::list(&g);
+            let m = all.iter().find(|m| m.id == id).unwrap();
+            mods::set_enabled(&g, m.root, &m.entry, m.active_folder, on).unwrap();
+        };
+        set("c", false);
+        assert_eq!(p.step_aside("Ann", &lacked, &g).unwrap(), None);
+        assert_eq!(state(&g), "c+ a+ b+");
+        // "Turn off a", the host says.
+        set("a", false);
+        set("c", false);
+        assert_eq!(p.step_aside("Ann", &lacked, &g).unwrap(), None);
+        assert!(mods::list(&g).iter().all(|m| m.enabled == (m.id != "a")));
+        assert_eq!(p.step_aside("Ann", &[], &g).unwrap(), None);
+        assert!(mods::list(&g).iter().all(|m| m.enabled == (m.id != "a")));
+    }
+
+    #[test]
+    fn the_next_list_of_a_friend_can_take_the_place_of_the_last() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        let now = mods::list(&g);
+        let mut p = Presets::read(&t.path().join("none"), &now).unwrap();
+        let list = |id: &str| {
+            let text = format!("Defilade mod list \"Lobby of Ann\": 1 mod\n1. X | 1 | {id} | #7");
+            share::read(&text).unwrap()
+        };
+        p.add_list("Lobby of Ann", list("a"), None, &g).unwrap();
+        assert_eq!(state(&g), "a+ b-");
+        let said = |p: &Presets, id: &str| {
+            let shown = p.preview(list(id), &now);
+            (shown.same, shown.earlier)
+        };
+        let ann = || Some("Lobby of Ann".to_string());
+        assert_eq!(said(&p, "a"), (ann(), None));
+        assert_eq!(said(&p, "b"), (None, ann()));
+        let instead = ann();
+        p.add_list("Lobby of Ann", list("b"), instead.as_deref(), &g)
+            .unwrap();
+        assert_eq!(
+            (state(&g).as_str(), p.current, p.list.len()),
+            ("b+ a-", 1, 2)
+        );
+        // What somebody has changed since isn't only a list any more.
+        mods::set_enabled(&g, 0, "a", false, true).unwrap();
+        p.save(&g).unwrap();
+        assert_eq!(said(&p, "a"), (None, None));
     }
 
     #[test]
@@ -1017,7 +1177,12 @@ mod tests {
             [(false, None), (true, None), (false, None), (true, a)]
         );
 
-        assert!(p.add_list("Default", list(), &g).is_err());
+        assert!(p.add_list("Default", list(), None, &g).is_err());
+        assert_eq!(
+            (shown.same, shown.earlier),
+            (None, None),
+            "that one isn't from a list"
+        );
         assert_eq!(state(&g), "a+ b+ extra+");
         // For later, while the game runs: nothing is switched, and it is there only once.
         let before = p.current;
@@ -1032,7 +1197,7 @@ mod tests {
             (before, "Later")
         );
         assert!(p.keep_list("Default", list(), None).is_err());
-        p.add_list("Friend", list(), &g).unwrap();
+        p.add_list("Friend", list(), None, &g).unwrap();
         assert_eq!(state(&g), "b+ a+ extra-");
         let view = p.view(&mods::list(&g));
         assert!(!view.edited);
@@ -1067,6 +1232,82 @@ mod tests {
         }
         let view = p.view(&mods::list(&g));
         assert!(!view.edited && view.gone.is_empty());
+    }
+
+    /// Lists of friends come and go, and mods are switched in between, in any order.
+    #[test]
+    fn no_order_of_lists_changes_a_preset_of_the_player() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b", "c", "d"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        let file = t.path().join("presets.json");
+        let ids = |p: &Preset| -> Vec<(String, bool)> {
+            p.mods.iter().map(|m| (m.id.clone(), m.on)).collect()
+        };
+        let mut seed = 5u32;
+        let mut pick = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize % n
+        };
+        let mut p = Presets::read(&file, &mods::list(&g)).unwrap();
+        let mut mine = ids(&p.list[0]);
+        let mut kept = None;
+        for step in 0..400 {
+            let on: Vec<&str> = ["a", "b", "c", "d", "x"]
+                .into_iter()
+                .filter(|_| pick(2) == 0)
+                .collect();
+            let lines: Vec<String> = (on.iter().enumerate())
+                .map(|(i, id)| format!("{}. {id} | 1 | {id} | #7", i + 1))
+                .collect();
+            let list = share::read(&lines.join("\n"));
+            let any = p.list[pick(p.list.len())].name.clone();
+            let now = mods::list(&g);
+            match pick(7) {
+                0 | 1 if list.is_ok() => {
+                    let list = list.unwrap();
+                    let name = p.preview(list.clone(), &now).name;
+                    kept = p
+                        .keep_list(&name, list, kept.as_deref())
+                        .ok()
+                        .map(|k| k.name);
+                }
+                2 if list.is_ok() => {
+                    let shown = p.preview(list.clone().unwrap(), &now);
+                    let instead = shown.earlier.filter(|_| pick(2) == 0);
+                    let _ = p.add_list(&shown.name, list.unwrap(), instead.as_deref(), &g);
+                }
+                3 => p.switch(&any, &g).unwrap(),
+                4 if any != "Default" => p.delete(&any, &g).unwrap(),
+                5 => {
+                    let m = &now[pick(now.len())];
+                    mods::set_enabled(&g, m.root, &m.entry, m.active_folder, !m.enabled).unwrap();
+                }
+                6 if any != "Default" => {
+                    let _ = p.rename(&any, &format!("Mine {}", pick(5)));
+                }
+                _ => {
+                    p.save(&g).unwrap();
+                    if p.list[p.current].name == "Default" {
+                        mine = ids(&p.list[p.current]);
+                    }
+                }
+            }
+            p.write(&file, &g).unwrap();
+            p = Presets::read(&file, &mods::list(&g)).unwrap();
+            let own = p.list.iter().find(|p| p.name == "Default").unwrap();
+            assert_eq!(ids(own), mine, "step {step}");
+            let mut names: Vec<_> = p.list.iter().map(|p| p.name.to_lowercase()).collect();
+            names.sort();
+            names.dedup();
+            assert_eq!(names.len(), p.list.len(), "step {step}");
+            assert!(p.current < p.list.len());
+            assert_eq!(mods::list(&g).len(), 4, "step {step}");
+        }
     }
 
     /// A match with another player's list, and afterwards everything is as the player had it.
@@ -1160,7 +1401,8 @@ mod tests {
         add(t.path(), "x", "");
         let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
         let text = "1. X | 1 | ../../x | #1\n2. Y | 1 | C:\\Windows | #1\n3. A | 1 | a | #1";
-        p.add_list("Bad", share::read(text).unwrap(), &g).unwrap();
+        p.add_list("Bad", share::read(text).unwrap(), None, &g)
+            .unwrap();
         assert!(outside.join("mod.json").is_file());
         assert_eq!(state(&g), "a+");
         assert_eq!(gone(&p, &g).len(), 2);
@@ -1192,8 +1434,17 @@ mod tests {
         for root in [0, 1] {
             mods::set_enabled(&g, root, "a", true, false).unwrap();
         }
+        // The window asks about exactly the copy that gets turned on.
+        let on = |p: &Presets| {
+            let mods = p.view(&mods::list(&g)).list.remove(0).mods;
+            mods.iter()
+                .map(|k| (k.root, k.active_folder))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(on(&p), [(0, false)]);
         p.switch("Default", &g).unwrap();
         assert_eq!(state(&g), "a+ a-");
+        assert_eq!(on(&p), [(0, true)]);
         assert!(!p.view(&mods::list(&g)).edited);
     }
 
@@ -1245,6 +1496,34 @@ mod tests {
             let kept = fs::read_to_string(t.path().join(name)).unwrap();
             assert!(kept.ends_with(text), "{name}");
         }
+    }
+
+    #[test]
+    fn half_a_switch_is_undone() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b", "c"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        let mut p = Presets::read(&t.path().join("presets.json"), &mods::list(&g)).unwrap();
+        p.add("Two", false, &g).unwrap();
+        mods::set_enabled(&g, 0, "a", true, false).unwrap();
+        p.save(&g).unwrap();
+        p.switch("Default", &g).unwrap();
+        mods::set_enabled(&g, 0, "b", true, false).unwrap();
+        mods::set_enabled(&g, 0, "c", true, false).unwrap();
+        // Two turns off a and turns on b and c, but something is where c has to go.
+        let before = state(&g);
+        fs::create_dir_all(g.mod_roots[0].join("c/x")).unwrap();
+        let problem = p.switch("Two", &g).unwrap_err();
+        assert!(
+            problem.ends_with("Your mods are as they were."),
+            "{problem}"
+        );
+        fs::remove_dir_all(g.mod_roots[0].join("c")).unwrap();
+        assert_eq!(state(&g), before);
+        p.switch("Two", &g).unwrap();
+        assert_eq!(state(&g), "a- b+ c+");
     }
 
     #[test]

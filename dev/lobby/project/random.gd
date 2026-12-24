@@ -7,6 +7,8 @@ extends RefCounted
 
 const PEOPLE := [21, 22, 23]
 const ROUNDS := 3
+const OTHER := "# other\n"
+const BROKEN := "func (\n"            # as after a slip in an editor: it does not load
 
 var main: Node
 var me := 0
@@ -51,6 +53,7 @@ func play() -> void:
 		tell("%d match" % n, {"state": main._state(), "on": main._helper()._on.keys()})
 		await together("%d in" % n)
 		same("%d match begins" % n, n, "match")
+		check("%d match: what everybody had agreed to runs, whatever somebody changed just before" % n, main._state() in ["good", "off"], main._helper()._why)
 		seen["%s with %d on" % [main._state(), main._helper()._on.size()]] = true
 		await change(randf_range(0, 3), false)
 		await main._until(func(): return false, 4.0)
@@ -89,7 +92,7 @@ func change(seconds: float, asked: bool) -> void:
 	var end := Time.get_ticks_msec() + seconds * 1000
 	while Time.get_ticks_msec() < end:
 		var id: String = ids.pick_random()
-		match randi() % 12:
+		match randi() % 13:
 			0, 1, 2:
 				if not main.se.mods.has(id):
 					continue
@@ -100,10 +103,10 @@ func change(seconds: float, asked: bool) -> void:
 				note("loads all again")
 				main.se.reload_all_mods()
 			4:
-				var text := FileAccess.get_file_as_string(file(id)).trim_suffix("# other\n")
-				var other := randf() < 0.3
-				note("%s has %s files" % [id, "other" if other else "the usual"])
-				FileAccess.open(file(id), FileAccess.WRITE).store_string(text + ("# other\n" if other else ""))
+				var text := FileAccess.get_file_as_string(file(id)).trim_suffix(OTHER).trim_suffix(BROKEN)
+				var end_of: String = ["", "", "", "", OTHER, OTHER, BROKEN].pick_random()
+				note("%s has %s files" % [id, {"": "the usual", OTHER: "other", BROKEN: "broken"}[end_of]])
+				FileAccess.open(file(id), FileAccess.WRITE).store_string(text + end_of)
 			5:
 				note("the manager looks")
 				refresh()
@@ -130,6 +133,14 @@ func change(seconds: float, asked: bool) -> void:
 					for n in randi_range(3, 15):
 						main.se.set_mod_enabled(id, main.se.mods[id].status != "loaded")
 						await main._until(func(): return false, randf_range(0.0, 0.2))
+			12:
+				if asked and me == PEOPLE[0]:
+					note("starts, and stops at once")
+					main.net.host(port)
+					main._lobby().phase("ready")
+					await main._until(func(): return false, randf_range(0.0, 2.0))
+					main.net.stop()
+					main._lobby().phase("open")
 			11:
 				if there(id):
 					note("%s: the folder is moved away by hand" % id)
@@ -232,8 +243,24 @@ func running() -> Dictionary:
 			out[id] = true
 	return out
 
-func calm(what: String, _n: int) -> void:
+# So that they have the same again, or in the end hardly anything would be left to run.
+func everything_back() -> void:
+	note("puts everything back")
+	for id in ids:
+		var text := FileAccess.get_file_as_string(file(id)).trim_suffix(OTHER).trim_suffix(BROKEN)
+		FileAccess.open(file(id), FileAccess.WRITE).store_string(text)
+		if not there(id) and main.se.mods.has(id):
+			DirAccess.rename_absolute(off_at(id), main._mods().path_join(id))
+		elif not there(id):
+			put_in(id)
+		if main.se.mods[id].status != "loaded":
+			main.se.set_mod_enabled(id, true)
+	main.se.reload_all_mods()
+
+func calm(what: String, n: int) -> void:
 	note("calm")
+	if n % 2 == 1:
+		everything_back()
 	refresh()
 	await together(what)
 	var done := func() -> bool:

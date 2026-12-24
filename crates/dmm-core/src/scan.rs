@@ -16,11 +16,12 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
-use std::collections::{hash_map::DefaultHasher, HashSet};
+use std::collections::{hash_map::DefaultHasher, HashMap, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const ARCHIVES: [&str; 3] = ["zip", "7z", "rar"];
 /// What browsers call a file until it is complete.
@@ -39,6 +40,11 @@ const MAX_LISTED: usize = 60;
 const MAX_ARCHIVES: usize = 300;
 /// An unfinished file that is older was given up.
 const STILL_COMING: Duration = Duration::from_secs(60 * 60);
+/// A folder that is newer may still be filling up.
+const UNPACKING: Duration = Duration::from_secs(4);
+/// How long one look into them may take. The rest waits for the next one, because nothing else can
+/// be done in the window meanwhile.
+const LOOK: Duration = Duration::from_secs(2);
 /// What one of them may take on the disk while it is looked at.
 const MAX_UNPACKED: u64 = 1024 * 1024 * 1024;
 
@@ -159,7 +165,8 @@ pub fn downloads(game: &Game, dir: &Path) -> Vec<Download> {
             // A browser can give a file the date it has on the server.
             let saved = about.modified().ok().max(about.created().ok())?;
             let old = now.duration_since(saved).is_ok_and(|d| d > RECENT);
-            (about.is_file() && about.len() <= MAX_DOWNLOAD && !old).then(|| (saved, e.path()))
+            let here = about.is_file() && !only_online(&about);
+            (here && about.len() <= MAX_DOWNLOAD && !old).then(|| (saved, e.path()))
         })
         .collect();
     files.sort_by(|a, b| b.cmp(a));
@@ -201,6 +208,9 @@ pub struct Wanted {
     pub id: String,
     /// Empty if any will do.
     pub version: String,
+    /// The installed copy has the right version, but not the right files.
+    #[serde(default)]
+    pub other_files: bool,
 }
 
 /// What is in the downloads folder of the mods somebody is looking for.
@@ -212,6 +222,15 @@ pub struct InDownloads {
     pub files: Option<Vec<DownloadedMod>>,
     /// Downloads that aren't complete yet, of whatever kind.
     pub unfinished: usize,
+    /// The newest archive, if there is no mod in it or it can't be read.
+    pub no_mod: Option<NoMod>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NoMod {
+    pub name: String,
+    /// In seconds since 1970.
+    pub saved: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -219,68 +238,176 @@ pub struct DownloadedMod {
     pub id: String,
     pub version: String,
     pub path: PathBuf,
+    /// In seconds since 1970.
+    pub saved: f64,
+}
+
+/// Ids and versions of the mods in each archive that was looked into, by its date, size and path.
+/// Some take a second to open, and there can be many.
+type Known = HashMap<(SystemTime, u64, PathBuf), Vec<(String, String)>>;
+static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+
+/// Files that OneDrive, iCloud and the like keep on the internet until somebody opens them. Looking
+/// into one would download it, with the window waiting for that.
+fn only_online(about: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        // Offline, recall on open, recall on data access.
+        const AWAY: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
+        std::os::windows::fs::MetadataExt::file_attributes(about) & AWAY != 0
+    }
+    #[cfg(target_os = "macos")]
+    {
+        const DATALESS: u32 = 0x4000_0000;
+        std::os::macos::fs::MetadataExt::st_flags(about) & DATALESS != 0
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = about;
+        false
+    }
+}
+
+fn seconds(time: SystemTime) -> f64 {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
 }
 
 /// Looks in the downloads folder for mods that are wanted and not installed, or installed in
 /// another version. The version that is wanted counts before a newer one. This is asked every few
-/// seconds, so it only looks into files after something has changed.
-pub fn arrived(game: &Game, dir: &Path, wanted: &[Wanted], seen: &str) -> InDownloads {
+/// seconds, so it only looks into files after something has changed. `dirs` are where downloads end
+/// up, because some people have them saved elsewhere.
+pub fn arrived(game: &Game, dirs: &[PathBuf], wanted: &[Wanted], seen: &str) -> InDownloads {
+    arrived_within(game, dirs, wanted, seen, LOOK)
+}
+
+fn arrived_within(
+    game: &Game,
+    dirs: &[PathBuf],
+    wanted: &[Wanted],
+    seen: &str,
+    time: Duration,
+) -> InDownloads {
+    let begun = Instant::now();
     let now = SystemTime::now();
-    let (mut unfinished, mut files) = (0, Vec::new());
-    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let Some(about) = e.metadata().ok().filter(|m| m.is_file()) else {
+    let (mut unfinished, mut files, mut folders) = (0, Vec::new(), Vec::new());
+    let inside = |dir| fs::read_dir(dir).into_iter().flatten().flatten();
+    for e in dirs.iter().flat_map(inside) {
+        let Some(about) = e.metadata().ok().filter(|m| !m.is_symlink()) else {
             continue;
         };
         let Some(saved) = about.modified().ok().max(about.created().ok()) else {
             continue;
         };
         let path = e.path();
-        if is_unfinished(&path) {
+        if about.is_dir() {
+            // Some browsers unpack downloads by themselves, and so do many people.
+            if now.duration_since(saved).is_ok_and(|d| d > UNPACKING) {
+                folders.push((saved, path));
+            }
+        } else if is_unfinished(&path) {
             let old = now.duration_since(saved).is_ok_and(|d| d > STILL_COMING);
             unfinished += usize::from(!old);
-        } else if is_archive(&path) && about.len() > 0 && about.len() <= MAX_DOWNLOAD {
+        } else if !only_online(&about)
+            && is_archive(&path)
+            && about.len() > 0
+            && about.len() <= MAX_DOWNLOAD
+        {
             files.push((saved, about.len(), path));
         }
     }
     files.sort_by(|a, b| b.cmp(a));
     files.truncate(MAX_ARCHIVES);
+    folders.sort_by(|a, b| b.cmp(a));
+    folders.truncate(MAX_ARCHIVES);
     let installed = mods::list(game);
     let have = |id: &str| installed.iter().find(|m| m.id == id && m.problem.is_none());
     let mut print = DefaultHasher::new();
-    files.hash(&mut print);
+    (&files, &folders).hash(&mut print);
     for w in wanted {
-        (&w.id, &w.version, have(&w.id).map(|m| &m.version)).hash(&mut print);
+        (&w.id, &w.version, w.other_files).hash(&mut print);
+        have(&w.id).map(|m| &m.version).hash(&mut print);
     }
-    let mark = format!("{:016x}", print.finish());
+    let mut mark = format!("{:016x}", print.finish());
     if mark == seen {
         return InDownloads {
             mark,
             files: None,
             unfinished,
+            no_mod: None,
         };
     }
     let same = |a: &str, b: &str| b.is_empty() || same_version(a, b);
-    let missing = |w: &&Wanted| have(&w.id).is_none_or(|m| !same(&m.version, &w.version));
+    let missing =
+        |w: &&Wanted| w.other_files || have(&w.id).is_none_or(|m| !same(&m.version, &w.version));
     let missing: Vec<&Wanted> = wanted.iter().filter(missing).collect();
     let mut found: Vec<DownloadedMod> = Vec::new();
+    let newest = files.first().cloned();
+    let mut no_mod = None;
     if !missing.is_empty() {
         let is_mod = |name: &str| name.eq_ignore_ascii_case("mod.json");
-        files.retain(|(_, _, path)| has_file(path, &is_mod));
-        files.truncate(MAX_LISTED);
-        for (_, _, path) in &files {
-            for (id, version) in install::names_in(game, path).unwrap_or_default() {
+        let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        let known = known.get_or_insert_default();
+        let mut names = Vec::new();
+        let mut opened = false;
+        for file in files {
+            if names.len() == MAX_LISTED {
+                break;
+            }
+            if !known.contains_key(&file) {
+                if opened && begun.elapsed() > time {
+                    // So that the next look goes on from here.
+                    mark = String::new();
+                    break;
+                }
+                if fs::File::open(&file.2).is_err() {
+                    // Such as while a virus scanner holds it. It gets another try.
+                    mark = String::new();
+                    continue;
+                }
+                opened = true;
+                let inside = if has_file(&file.2, &is_mod) {
+                    install::names_in(game, &file.2).unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                known.insert(file.clone(), inside);
+            }
+            if !known[&file].is_empty() {
+                names.push((Some(file.1), file.0, file.2.clone(), known[&file].clone()));
+            }
+        }
+        no_mod = newest
+            .filter(|file| known.get(file).is_some_and(Vec::is_empty))
+            .map(|(saved, _, path)| NoMod {
+                name: crate::text::one_line(&name_of(&path), 80),
+                saved: seconds(saved) as u64,
+            });
+        for (saved, path) in folders {
+            let inside = names_in_folder(&path);
+            names.push((None, saved, path, inside));
+        }
+        for (size, saved, path, inside) in names {
+            for (id, version) in inside {
                 let Some(w) = missing.iter().find(|w| w.id == id) else {
                     continue;
                 };
                 let right = same(&version, &w.version);
-                // Another version is only worth something if there is none at all.
-                if !right && have(&id).is_some() {
+                // Another version is only worth something if there is none at all. A third one is
+                // told, so that nobody wonders why the download doesn't help.
+                if !right && have(&id).is_some_and(|m| same(&version, &m.version)) {
+                    continue;
+                }
+                // The very file that the installed copy came from.
+                let from = have(&id).and_then(|m| m.source.as_ref());
+                if w.other_files && size.is_some() && from.map(|s| s.size) == size {
                     continue;
                 }
                 let file = DownloadedMod {
                     id,
                     version,
                     path: path.clone(),
+                    saved: seconds(saved),
                 };
                 match found.iter_mut().find(|f| f.id == file.id) {
                     Some(f) if right && !same(&f.version, &w.version) => *f = file,
@@ -294,7 +421,28 @@ pub fn arrived(game: &Game, dir: &Path, wanted: &[Wanted], seen: &str) -> InDown
         mark,
         files: Some(found),
         unfinished,
+        no_mod,
     }
+}
+
+/// The same as `names_in` for a folder that somebody unpacked. It can be anything, such as a whole
+/// project, so this only looks where a mod's archive has its `mod.json`.
+fn names_in_folder(dir: &Path) -> Vec<(String, String)> {
+    const MOST: usize = 50;
+    let inside = |dir: &Path| -> Vec<PathBuf> {
+        let all = fs::read_dir(dir).into_iter().flatten().flatten().take(MOST);
+        let folders = all.filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
+        folders.map(|e| e.path()).collect()
+    };
+    let mut dirs = vec![dir.to_path_buf()];
+    dirs.extend(inside(dir));
+    dirs.extend(inside(&dir.join("mods")));
+    // A link could lead to another computer.
+    dirs.retain(|d| fs::symlink_metadata(d.join("mod.json")).is_ok_and(|m| m.is_file()));
+    let read = dirs.iter().filter_map(|d| mods::Manifest::read(d).ok());
+    read.filter(|m| !m.id.is_empty())
+        .map(|m| (m.id, m.version))
+        .collect()
 }
 
 fn has_ending(path: &Path, endings: &[&str]) -> bool {
@@ -793,9 +941,16 @@ mod tests {
         fs::write(d.join("c.zip"), "").unwrap();
         fs::write(d.join("c.zip.part"), "x").unwrap();
         fs::write(d.join("broken.zip"), "x").unwrap();
+        let newest = |name: &str, seconds| {
+            let file = fs::File::options().append(true).open(d.join(name)).unwrap();
+            let later = SystemTime::now() + Duration::from_secs(seconds);
+            file.set_modified(later).unwrap();
+        };
+        newest("broken.zip", 60);
         let want = |id: &str, version: &str| Wanted {
             id: id.into(),
             version: version.into(),
+            other_files: false,
         };
         let list = [
             want("a", "1.0"),
@@ -804,7 +959,8 @@ mod tests {
             want("have", "1"),
             want("other", "1"),
         ];
-        let first = arrived(&g, &d, &list, "");
+        let dirs = [d.clone()];
+        let first = arrived(&g, &dirs, &list, "");
         let mut files: Vec<(String, String)> = first
             .files
             .unwrap()
@@ -818,17 +974,79 @@ mod tests {
             [pair("a", "v1.0"), pair("b", "3"), pair("other", "1")]
         );
         assert_eq!(first.unfinished, 1);
+        assert_eq!(first.no_mod.unwrap().name, "broken.zip");
 
         // Nothing is opened again until something changes.
-        let again = arrived(&g, &d, &list, &first.mark);
+        let again = arrived(&g, &dirs, &list, &first.mark);
         assert_eq!((again.files, again.unfinished), (None, 1));
         zip(&d.join("c.zip"), "c", "1");
         fs::remove_file(d.join("c.zip.part")).unwrap();
-        let done = arrived(&g, &d, &list, &first.mark);
+        let done = arrived(&g, &dirs, &list, &first.mark);
         assert_eq!((done.files.unwrap().len(), done.unfinished), (4, 0));
-        let done = arrived(&g, &d, &list, &first.mark).mark;
+        let done = arrived(&g, &dirs, &list, &first.mark).mark;
         add(&g, &d.join("b.zip"), None).unwrap();
-        assert_ne!(arrived(&g, &d, &list, &done).mark, done, "after adding one");
+        assert_ne!(
+            arrived(&g, &dirs, &list, &done).mark,
+            done,
+            "after adding one"
+        );
+
+        // A browser can save them somewhere else.
+        let other = t.path().join("elsewhere");
+        fs::create_dir(&other).unwrap();
+        zip(&other.join("far.zip"), "far", "1");
+        let both = [d.clone(), other];
+        let far = arrived(&g, &both, &[want("far", "1")], "");
+        assert_eq!(far.files.unwrap()[0].id, "far");
+
+        // Neither the installed version nor the one on the list.
+        zip(&d.join("third.zip"), "have", "3");
+        newest("third.zip", 120);
+        let third = arrived(&g, &dirs, &[want("have", "2")], "");
+        assert_eq!(third.files.unwrap()[0].version, "3");
+        assert_eq!(third.no_mod, None, "the newest one has a mod");
+        fs::remove_file(d.join("third.zip")).unwrap();
+
+        // The right version with the wrong files: any other copy may be the right one.
+        let paths = |list: &[Wanted]| -> Vec<String> {
+            let files = arrived(&g, &dirs, list, "").files.unwrap();
+            files.iter().map(|f| name_of(&f.path)).collect()
+        };
+        // A folder full of big ones is gone through in several looks, which all get further.
+        let more = |seen: &str| arrived_within(&g, &dirs, &list, seen, Duration::ZERO);
+        for i in 0..3 {
+            zip(&d.join(format!("late{i}.zip")), "late", &i.to_string());
+        }
+        let mut looks = 0;
+        let mut now = more("");
+        while now.mark.is_empty() {
+            looks += 1;
+            assert!(looks < 10, "it has to come to an end");
+            now = more(&now.mark);
+        }
+        assert!(looks > 1);
+        assert_eq!(now.mark, arrived(&g, &dirs, &list, "").mark);
+
+        let mut have = want("have", "1");
+        have.other_files = true;
+        assert_eq!(paths(&[have.clone()]), ["have.zip"]);
+
+        // Unpacked by the browser or the player, with or without a folder of its own.
+        for (dir, id) in [
+            ("x", "x"),
+            ("y (1)/y", "y"),
+            ("z/mods/z", "z"),
+            ("no/a/b", "n"),
+        ] {
+            fs::create_dir_all(d.join(dir)).unwrap();
+            fs::write(d.join(dir).join("mod.json"), json(id, "1")).unwrap();
+        }
+        let list = ["x", "y", "z", "n"].map(|id| want(id, "1"));
+        assert!(paths(&list).is_empty(), "they may still be filling up");
+        std::thread::sleep(UNPACKING + Duration::from_millis(200));
+        assert_eq!(paths(&list).len(), 3);
+        let all = scan(&g, &[d.join("y (1)")]).unwrap();
+        assert_eq!(all.mods[0].id, "y", "adding it finds the same mod");
     }
 
     #[test]

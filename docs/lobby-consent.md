@@ -29,12 +29,20 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   mods" asks nobody again, as long as the files are the same.
 - Every answer is kept with the question it was given to, for all matches in this lobby (the user's choice, December 2026). So when a mod is turned off and on
   again, or whoever has it leaves and comes back, the others aren't asked: they have agreed to exactly that.
+- When Steam loses its connection while the game stays in the lobby, nothing is agreed on that PC meanwhile. If it is
+  back within 30 seconds, all answers count again.
 - An answer ends with leaving, so whoever comes back is asked. A no takes back every yes before it. So
   does a clear no in chat while there is no question, as when whoever has the mods has just left.
 - A no holds, too, when a mod it may have been about is gone. But they are shown the question once more.
 - If several come in one after the other and bring mods, whoever had answered before is asked once after the last of
   them, at most 15 seconds later. The same when they come one after the other and it isn't known
-  yet who has the companion: nobody waits longer than 15 seconds for that. "Decide later" holds until there is another mod or a match has begun.
+  yet who has the companion: nobody waits longer than 15 seconds for that. "Decide later" holds until there is another mod, the missing ones are there, or a match has begun.
+  After opening three times in a row it leaves the player alone for 20 seconds, then 40, up to 5 minutes. The small
+  button says meanwhile that an answer is missing.
+- Whoever closed the pop-up with keys or a gamepad can open it again with Tab or Y. The small button says so. After a click
+  with the mouse, both belong to the game again.
+- While the game counts down (`starting`, at most 10 seconds of it), the pop-up doesn't open by itself, but whoever is still
+  reading can answer, and everybody can change their mind. The match goes by the answers it finds once it runs.
 - **Two labels for one mod**: the label isn't one of the files in `print`, so players can have the same files and different
   labels. A `never` then keeps the mod off for everybody, and any other difference counts as `""`. Pop-up, question and `judge`
   in `main.gd` have to agree on this, or a mod would run at one player and not at the other.
@@ -61,21 +69,24 @@ player mods stay off.
 | Key | Value |
 | --- | --- |
 | `dmm` | `2`: the version of these rules. Whoever has it gets the pop-up |
-| `dmm_mods` | The mods that are on there, see below. At most 3,500 bytes. `!` if those that an answer changes don't fit (about 50): then nobody can agree |
+| `dmm_mods` | The mods that run there, see below. Not one that was switched off under F9 or couldn't start. At most 3,500 bytes. `!` if those that an answer changes don't fit (about 50): then nobody can agree |
 | `dmm_said` | `y.<code>` or `n.<code>`, or empty. `code` is the question that was answered |
 | `dmm_host` | On the lobby's owner: the number of the player whose PC the next match runs on. Only the owner's game knows for sure |
 | `dmm_match` | During a match: `good`, `bad`, `wait` or `off`, what `main.gd` decided on that PC. Behind the host's `good` can be a list of mods that stay off |
 | `dmm_chat` | On the asker: `<code>;<id>=y,<id>=n,<id>=a`, what people without the companion said in chat. `a`: asked, no answer yet |
+| `dmm_back` | `1` from the moment the manager closes the game to bring in other mods. Whoever leaves with it is shown as "restarting" for 5 minutes. It changes nothing about who is asked or what counts |
+| `dmm_use` | On the PC that runs the match: the part of a mod in use now, `scenario_box/gods_eye`, or empty |
 
-- **Without the companion**: somebody who has had no `dmm` for 6 seconds. They get the question in chat. If it turns up
+- **Without the companion**: somebody who has had no `dmm` for 6 seconds, or 20 after they restarted. They get the question in chat. If it turns up
   later, they get the pop-up and their chat answer no longer counts.
 - **The asker** is one player: the lobby's owner if they have the companion, else the lowest Steam number among those who
   have it. Only the asker writes in chat and reads answers there. If the asker leaves, the next one goes on.
   Whoever stops being the asker forgets the answers from chat, because they no longer hear when somebody changes their mind.
   The next one takes over what the last one had passed on (`dmm_chat`) about the same question, so nobody has to say it twice, and
   whoever was asked but hasn't answered is only reminded. A no that was written just then counts, whether or not it was passed on.
-- From Start until the match runs, nothing is written in chat, but a no there still counts. Later it doesn't, because it is
-  about something else then.
+- From Start until the match runs, nothing is written in chat, but a no there still counts. Later a "no" alone doesn't, because it is
+  about something else then. "No mods" or "I don't want mods" counts from the end of that match.
+  A "no" from the last 4 seconds counts too, because others may have seen the match end earlier.
 - Nobody writes a line in chat if everybody has the companion.
 - A clear yes in chat is one of the words in `chat_consent.gd`, in about 25 languages, with nothing else in the line but words
   like "please". Everything that only might be one ("sounds good", "yse", "ok lets go") is asked back, at most three times.
@@ -83,6 +94,7 @@ player mods stay off.
   speaks them has read these texts yet.
 - An answer typed while there is no question for a moment, because somebody is coming in or the question is only half
   written, isn't lost: a no counts for the next question, a yes only if the same question comes back, or it is asked back.
+- Whoever asks in chat whether their answer counted, or how to change it, gets the confirmation once more.
 - People in chat hear when everybody has agreed, and when that no longer holds.
 - For a front that is defended, the game's lobby page has no chat. Then nothing is written, and the pop-up says why somebody
   can't be asked. If that can't be told, the chat is taken to be there.
@@ -125,6 +137,8 @@ question covers what is there now: no other mods. For one's own answer, everythi
 | `consent_page.gd` | The pop-up and the small button that opens it again |
 | `asking.gd` | A node that puts these and the chat together. `main.gd` adds it |
 | `chat_consent.gd` | Question, answers and confirmation in chat. Plain data in and out |
+| `parts.gd` | One mode of a mod that is asked about only while the host wants it. See "One part of a mod" |
+| `part_sign.gd` | The line that says the host is using it |
 | `main.gd` | Whether the lobby is good or bad for mods, and what mods hear. See "In the match" |
 
 ### For `main.gd`
@@ -181,6 +195,7 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
   `<folder for temporary files>/dmm-lobby/<nonce>.battle`, named after the match, again every second. On Windows a file is gone for a
   moment while a newer one takes its place, so whoever reads it then takes the one that ends in `.tmp`. The battle hears the
   truth without that file, when no new one has come for 60 seconds (by its own time, because a PC's clock can be set in the middle of a battle), and when more players are connected than were in the lobby.
+  If the window can't write it for about 5 seconds, such as on a full disk, mods go off for everybody.
 - The file names each mod with its fingerprint. The battle's process loads the mods from the disk again, and one whose files have
   changed since the window loaded it hears the truth there.
 - Where a mod runs: `host` only where the battle runs, `visual` and the others in every window that has them and in the battle.
@@ -192,6 +207,25 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 - The match is over when the lobby is open again, although the joined players can stay connected for a while. Nothing of it may be left then.
 - `<Steam number>.answer` in the same folder is what this player answered, see "A crash isn't leaving". What is older than a day there is
   deleted when the game starts.
+
+## One part of a mod
+
+A mod can hold back just one mode online, such as Gods Eye View in The Scenario Box. Then nobody is asked about the mod, only
+about that mode, and only while the player whose PC runs the match wants it.
+
+- The mod names it in `mod.json`: `"lobby_parts": {"gods_eye": {"name": "Gods Eye View", "kind": "host"}}`, at most 4. The
+  mod itself then has `asks` 0. In the question the part is an entry of its own, `scenario_box/gods_eye`, with the mod's `print`.
+- The mod says what its player wants with DefiladeSE's event `lobby_part` `{mod, part, on}`. The wish counts for one lobby and
+  can't change during a match. It only turns into a question on the PC that runs the match.
+- We answer with `lobby_part_is` `{mod, part, state, why, yes, all}` after each wish and whenever something changes. `state`: `none` (no
+  lobby, or the match runs elsewhere), `wait`, `yes`, `no`, and in a match `on` or `off`. A mod that gets no answer is without
+  the companion, so the mode has to stay off online.
+- While the player uses it, the mod sends `lobby_part_use` `{mod, part, on}`. The others then see a line at the top of the battle
+  (`part_sign.gd`, again in our words). Players without the companion see nothing of that.
+- After everybody's yes, `is_online_mp()` answers "not online" to the whole mod, because the question carries no more than the mod's
+  name. So a mod with parts has to ask `get_se().is_online_mp()`, which is always true to fact, about everything else.
+- What a mode does is told by us, in `ABOUT` in `consent_page.gd` and `chat_consent.gd`, and never by the mod: a mod could make
+  itself sound harmless. A part we don't know shows only its name.
 
 ## Trying it
 

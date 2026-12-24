@@ -477,7 +477,7 @@ pub(crate) fn install(game: &Game, loader: &Path, from: &Path, zip_size: u64) ->
     // own, and is no reason to refuse the install.
     let _ = disarm(game, true);
     let folder = game.mod_roots[0].join(EXTENDER_FOLDER);
-    copy_over(from, &folder)?;
+    swap_in(from, &folder)?;
     let parked = folder.join(PARKED);
     let (live, _) = places(game);
     // Only when the original is missing, so the loader could not be taken out.
@@ -495,6 +495,66 @@ pub(crate) fn install(game: &Game, loader: &Path, from: &Path, zip_size: u64) ->
         fs::write(folder.join(RECORD), json),
         "Could not record the DefiladeSE version",
     )
+}
+
+/// Every file under `dir`, as the way there from it.
+fn files_in(dir: &Path, at: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    for e in fs::read_dir(dir.join(at))? {
+        let e = e?;
+        let path = at.join(e.file_name());
+        match e.path().is_dir() {
+            true => files_in(dir, &path, out)?,
+            false => out.push(path),
+        }
+    }
+    Ok(())
+}
+
+/// Moves the unpacked files over those in `to` and leaves everything else there alone. Either
+/// all of them are new afterwards or none, because half an update of DefiladeSE loads no mods.
+fn swap_in(from: &Path, to: &Path) -> Result<()> {
+    let mut files = Vec::new();
+    ctx(
+        files_in(from, Path::new(""), &mut files),
+        "Could not read the unpacked files",
+    )?;
+    let new = |f: &PathBuf| files::unfinished(&to.join(f));
+    let old = |f: &PathBuf| new(f).with_extension("dmm-old");
+    // What takes room or time comes first, beside the files in use.
+    let ready = files.iter().try_for_each(|f| {
+        let what = format!("Could not write {}", to.join(f).display());
+        let made = new(f).parent().map_or(Ok(()), fs::create_dir_all);
+        let there = made.and_then(|()| {
+            fs::rename(from.join(f), new(f)).or_else(|_| fs::copy(from.join(f), new(f)).map(drop))
+        });
+        ctx(there, what)
+    });
+    let mut done = Vec::new();
+    let swapped = ready.and_then(|()| {
+        files.iter().try_for_each(|f| {
+            let target = to.join(f);
+            let _ = fs::remove_file(old(f));
+            if target.exists() {
+                replaced(fs::rename(&target, old(f)), &target)?;
+            }
+            done.push(f);
+            replaced(fs::rename(new(f), &target), &target)
+        })
+    });
+    if swapped.is_err() {
+        for f in done {
+            let target = to.join(f);
+            let _ = fs::remove_file(&target);
+            let _ = fs::rename(old(f), &target);
+        }
+    }
+    for f in &files {
+        let _ = fs::remove_file(new(f));
+        if to.join(f).exists() {
+            let _ = fs::remove_file(old(f));
+        }
+    }
+    swapped
 }
 
 pub(crate) fn copy_over(from: &Path, to: &Path) -> Result<()> {
@@ -522,6 +582,43 @@ mod tests {
     use crate::mods::tests::{game, mac_game};
 
     const LOADER: &str = "DefiladeSE -> libsentry_orig";
+
+    #[test]
+    fn half_an_update_is_undone() {
+        let t = tempfile::tempdir().unwrap();
+        let (from, to) = (t.path().join("from"), t.path().join("to"));
+        let fill = |dir: &Path, names: &[&str], text: &str| {
+            for n in names {
+                let file = dir.join(n);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, text).unwrap();
+            }
+        };
+        let names = ["core/a.gd", "core/b.gd", "ui/c.gd", "d.txt"];
+        fill(&to, &names[..3], "old");
+        fill(&to, &["core/mine.json"], "kept");
+        let read = |n: &str| fs::read_to_string(to.join(n)).ok();
+        // Each file in turn can't be moved away.
+        for n in &names[..3] {
+            fill(&from, &names, "new");
+            let block = to.join(format!("{n}.dmm-old"));
+            fs::create_dir_all(block.join("x")).unwrap();
+            assert!(swap_in(&from, &to).is_err());
+            fs::remove_dir_all(block).unwrap();
+            for n in &names[..3] {
+                assert_eq!(read(n).as_deref(), Some("old"), "{n}");
+            }
+            assert_eq!(read("d.txt"), None);
+        }
+        fill(&from, &names, "new");
+        swap_in(&from, &to).unwrap();
+        for n in names {
+            assert_eq!(read(n).as_deref(), Some("new"), "{n}");
+        }
+        assert_eq!(read("core/mine.json").as_deref(), Some("kept"));
+        let left = fs::read_dir(to.join("core")).unwrap().count();
+        assert_eq!(left, 3, "nothing of ours stays");
+    }
 
     /// Both kinds of game, with the loader in place.
     fn while_playing(dir: &Path) -> [Game; 2] {

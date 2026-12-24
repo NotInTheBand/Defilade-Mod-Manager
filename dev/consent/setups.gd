@@ -8,6 +8,7 @@ class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary
 	var id := 0
 	func lobby() -> int: return 77 if steam.people.has(id) else 0
+	func number() -> int: return lobby()
 	func me() -> int: return id
 	func owner() -> int: return 5
 	func host() -> int: return owner()
@@ -80,6 +81,7 @@ func on(id: int, mods: Array = pcs[id]._mods) -> Array:
 	var main = Main.new()
 	for m in mods:
 		main._mods[m.id] = m
+		main._asked[m.id] = m
 	var out: Array = main._judge_shown(pcs[id], pcs[id].others()).get("on", {}).keys()
 	main.free()
 	out.sort()
@@ -201,6 +203,13 @@ func at_random() -> void:
 		for p in pcs:
 			on_at[p] = on(p, with[p])
 			ran += on_at[p].size()
+		# What the pop-up lists under "If everyone agrees" is on then, and nothing else that asks. Where the
+		# versions differ in whether they ask, it only says that it can't be told.
+		for p in pcs:
+			for row in pcs[p].rows():
+				if row.here and row.versions.all(func(v): return v.asks == row.versions[0].asks) \
+						and (pcs[p].depends(row) and not pcs[p].lacks(row)) != (row.id in on_at[p]):
+					bad["the pop-up says something else than what happens"] = [game, row]
 		for p in pcs:
 			for id in on_at[p]:
 				for q in pcs:

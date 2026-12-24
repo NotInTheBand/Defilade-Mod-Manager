@@ -21,6 +21,7 @@ var where := ""
 var typed: LineEdit
 var last_order := ""
 var chat_at := 0
+var ran := "?"
 
 func _ready() -> void:
 	game = load("res://game.gd").new()
@@ -98,6 +99,11 @@ func _process(_delta: float) -> void:
 		_obey()
 	if where != "menu":
 		_draw_page()
+	if is_host and where == "match":
+		var runs := " ".join(MODS.filter(_runs))
+		if runs != ran:
+			ran = runs
+			FileAccess.open(folder.path_join("host-runs.txt"), FileAccess.WRITE).store_string(runs)
 
 # ---- The host, who agrees to everything ----
 
@@ -148,6 +154,8 @@ func _obey() -> void:
 	elif rest.begins_with("picture "):
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(rest.trim_prefix("picture "))
+	elif rest.begins_with("say "):
+		lobbies.say(rest.trim_prefix("say "))
 	elif rest == "quit":
 		get_tree().quit()
 	elif rest.begins_with("key "):

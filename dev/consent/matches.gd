@@ -32,6 +32,7 @@ class Line:                          # what lobby_line.gd is for one PC
 				return past[n][1]
 		return steam                 # Whoever comes in gets everything at once.
 	func lobby() -> int: return steam.lobby if steam.people.has(id) or steam.get("blip") == id else 0
+	func number() -> int: return lobby()
 	func me() -> int: return id
 	func owner() -> int: return _then().owner
 	func host() -> int: return _then().host if _then().host != 0 else owner()
@@ -260,6 +261,7 @@ func _helper(pc: PC, game: Game, asks := true) -> Node:
 	for m in pc.mods:
 		main._mods[m.id] = m
 	main._listed = main._mods
+	main._asked = main._mods
 	if not game.child and asks:
 		main._catchup = Node.new()
 		main.add_child(main._catchup)

@@ -19,7 +19,8 @@ class Line:                          # each PC hears of everything a little late
 			if steam.past[n].at <= steam.now - lag:
 				return steam.past[n]
 		return steam.past[0]
-	func lobby() -> int: return steam.lobby if steam.now - lag >= since and _then().people.has(id) else 0
+	func lobby() -> int: return 0 if id in steam.lost else number()
+	func number() -> int: return steam.lobby if steam.now - lag >= since and _then().people.has(id) else 0
 	func me() -> int: return id
 	func owner() -> int: return _then().owner
 	func next_host() -> int: return owner()
@@ -114,7 +115,7 @@ func come(id: int, companion: bool, mods: Array) -> void:
 				chat.knows(p.id, "yes" if p.said else "no", code)
 			elif p.way == "chat" and consent.was_asked(p.id) != "":
 				chat.knows(p.id, "", consent.was_asked(p.id)))
-	pcs[id] = {"consent": consent, "chat": chat}
+	pcs[id] = {"consent": consent, "chat": chat, "late": {}}
 
 
 # What somebody said is seen elsewhere for a moment longer.
@@ -203,8 +204,10 @@ func run(seconds: float) -> void:
 			for id in pcs:
 				if pcs[id].consent.i_am_asker() and pcs[id].consent.line.phase() in ["open", "starting"]:
 					pcs[id].chat.heard(l[0], l[1])
-				elif pcs[id].consent.line.phase() in ["open", "starting"] and pcs[id].chat.read(l[1]).says == "no":
+				elif pcs[id].chat.read(l[1]).says == "no":
 					pcs[id].consent.overheard_no(l[0])
+				elif pcs[id].chat.read(l[1]).says == "no":
+					pcs[id].late[l[0]] = now   # As in asking.gd: here the match isn't over yet.
 			if "[Y]" in l[1]:
 				for id in plain:
 					if not "[Mods] Player" in l[1] or steam.people[id] + ":" in l[1] or steam.people[id] + "," in l[1]:
@@ -218,6 +221,15 @@ func run(seconds: float) -> void:
 			var c = pcs[id].consent
 			c.tick(now)
 			pcs[id].chat.people(c.chat_people() if c.i_am_asker() else [])
+			if c.line.phase() == "open":
+				for who in pcs[id].late:
+					if now - pcs[id].late[who] > 4:
+						continue
+					if c.i_am_asker():
+						pcs[id].chat.heard(who, "n")
+					else:
+						c.overheard_no(who)
+				pcs[id].late = {}
 			if c.i_am_asker():
 				pcs[id].chat.outcome(c.state())
 				pcs[id].chat.tick(now)
@@ -239,7 +251,7 @@ func one_lobby() -> String:
 	gave = {}
 	moody = true
 	wrong = ""
-	steam = {"lobby": 77, "owner": 50, "phase": "open", "people": {}, "data": {}, "now": now, "past": [{"at": 0.0, "people": {}, "owner": 50, "phase": "open"}]}
+	steam = {"lobby": 77, "owner": 50, "phase": "open", "lost": [], "people": {}, "data": {}, "now": now, "past": [{"at": 0.0, "people": {}, "owner": 50, "phase": "open"}]}
 	var has := {50: true}
 	var mods := {50: [mod(0), mod(1)]}
 	for id in range(41, 60):
@@ -249,7 +261,7 @@ func one_lobby() -> String:
 	for turn in 40:
 		run([0.5, 2, 5, 12, 40].pick_random())
 		var out: Array = has.keys().filter(func(id): return not steam.people.has(id))
-		match randi() % 9:
+		match randi() % 10:
 			0, 1, 2:
 				if steam.people.size() < 6:
 					var id: int = out.pick_random()
@@ -300,6 +312,14 @@ func one_lobby() -> String:
 					if not late:
 						run([0.0, 0.25, 0.5].pick_random())
 						go(owner)
+			9:
+				# Steam loses its connection on one PC for a moment.
+				if not pcs.is_empty():
+					var id: int = pcs.keys().pick_random()
+					note("%d has no connection" % id)
+					steam.lost = [id]
+					run([0.5, 5, 20].pick_random())
+					steam.lost = []
 	# At most: a chat question can wait 120 seconds, and what is said to it is confirmed.
 	moody = false
 	for n in 60:

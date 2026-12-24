@@ -40,6 +40,9 @@ const START_LIMIT := 900
 ## How old the window's word may get for the battle's process. A window that loads stands still.
 const OLD_WORD := 60
 const WORD_MS := 1000
+## How often the window tries to pass its word on, such as on a full disk, before mods stay off for
+## everybody. In the battle's process they would go off, and on the other PCs they would run.
+const WORD_TRIES := 5
 ## Beside every player in the lobby during a match: what was decided there. The host's word leads,
 ## and a "bad" of anybody counts for all, or a mod would run at some players and not at others.
 const OUTCOME := "dmm_match"
@@ -65,7 +68,7 @@ const NO_HOST := "The match runs on the PC of a player who doesn't have \"Allow 
 const NO_WAY := "Players can only be asked in a normal lobby, or between two copies of Defilade on one PC."
 const FOR_HOST := "Waiting for the host."
 const RELOAD := "a player has to choose Reload Mods in the F9 menu first"
-const MISSING_HERE := "you don't have it, or it is off here"
+const MISSING_HERE := "you don't have it, or it isn't running here"
 # Two reasons that aren't "it stays off": the battle runs them, there or on another player's PC.
 const ELSEWHERE := "it runs in the battle's own process"
 const AT_HOST := "it runs on the host's PC"
@@ -86,6 +89,10 @@ var _mods := {}
 var _listed := {}
 # id -> {run, scripts, about, word, is_old, is_past}: what was found out about each mod when it was loaded.
 var _looked := {}
+# The same, with the parts of mods that are asked about now. See parts.gd.
+var _asked := {}
+var _parts
+var _part_sign: CanvasLayer
 var _agree := false
 var _scripts := {}
 # id -> print of what came in during this match and waits for the next one.
@@ -102,11 +109,14 @@ var _catchup: Node
 var _word := {}
 var _word_file := ""
 var _next_word := 0
+var _lost_words := 0
 
 var _state := "off"
 var _why := ""
 # id -> true, for the mods that hear "not online" now.
 var _on := {}
+# The mods that hear it: a part answers for the mod it is in.
+var _hear := {}
 # id -> why not.
 var _left_out := {}
 # The names of those that only others have.
@@ -158,8 +168,9 @@ func _mod_init(api) -> void:
 		_take_over(false)
 		return
 	_se.set_meta(KEEP, true)
+	# With the manager's list, which has a mod before the game loads it. Or it looks like other files for a moment.
 	if _se.has_signal("mods_changed"):
-		_se.connect("mods_changed", _look_at_mods)
+		_se.connect("mods_changed", _look_at_list)
 	_agree = config.get("agree") == true
 	_listed = config["mods"]
 	_list_time = FileAccess.get_modified_time(_api.resolve_path(CONFIG))
@@ -178,6 +189,12 @@ func _mod_init(api) -> void:
 		_catchup = _api.load_script("catchup.gd").new()
 		_catchup.setup(_api, _asking)
 		add_child(_catchup)
+	if _asking != null:
+		_parts = _api.load_script("parts.gd").new()
+		_parts.setup(_api, _asking.line, _asking.consent)
+		_part_sign = _api.load_script("part_sign.gd").new()
+		add_child(_part_sign)
+		_tell_mods()
 	_write_state()
 
 func _exit_tree() -> void:
@@ -187,9 +204,10 @@ func _exit_tree() -> void:
 # deletes us only once the next helper is there, which has to find everything as it was.
 func _mod_unload() -> void:
 	set_process(false)
-	if _se.has_signal("mods_changed") and _se.is_connected("mods_changed", _look_at_mods):
-		_se.disconnect("mods_changed", _look_at_mods)
-	if _asking != null:
+	if _se.has_signal("mods_changed") and _se.is_connected("mods_changed", _look_at_list):
+		_se.disconnect("mods_changed", _look_at_list)
+	# While the game closes, we are out of the tree already, and what is below us goes with us.
+	if _asking != null and is_inside_tree():
 		var off = _se.config.get("disabled_mods") if _se.get("config") is Dictionary else null
 		if off is Array and KEEP in off:
 			# At once, or it would clear what the next one writes beside this player.
@@ -210,7 +228,7 @@ func _hand_on() -> void:
 	_asking.waits = true
 	remove_child(_catchup)
 	remove_child(_asking)
-	_se.set_meta(HANDED, {"asking": _asking, "catchup": _catchup, "match": _match, "refused": _refused, "why": _why, "told": _told, "waiting_since": _waiting_since, "was_good": _was_good, "word_file": _word_file, "mods": _mods, "held": _held,
+	_se.set_meta(HANDED, {"asking": _asking, "catchup": _catchup, "match": _match, "refused": _refused, "why": _why, "told": _told, "waiting_since": _waiting_since, "was_good": _was_good, "word_file": _word_file, "mods": _mods, "asked": _asked, "held": _held,
 		"agreed": _agreed, "agreed_in": _agreed_in, "was_open": _was_open, "room": _room, "around": _around, "first": _first, "paused": _paused, "here": _here, "old_bad": _old_bad, "began": _began})
 	_word_file = ""
 	# If nobody comes, they go too, and the others in the lobby see it.
@@ -237,6 +255,7 @@ func _take_over(wanted: bool) -> bool:
 	_was_good = handed["was_good"]
 	_word_file = handed["word_file"]
 	_mods = handed["mods"]
+	_asked = handed["asked"]
 	_held = handed["held"]
 	_agreed = handed["agreed"]
 	_agreed_in = handed["agreed_in"]
@@ -256,6 +275,7 @@ func _take_over(wanted: bool) -> bool:
 
 func _give_back() -> void:
 	_on = {}
+	_hear = {}
 	_good_now = false
 	if _swapped != null and _se.get("_api_script") == _swapped:
 		_se.set("_api_script", _plain)
@@ -301,7 +321,7 @@ func allows(id: String) -> bool:
 			_look(Time.get_ticks_msec())
 			_checked_frame = Engine.get_process_frames()
 		_good_now = _judged != "" and _shape() == _judged
-	return _good_now and _on.has(id)
+	return _good_now and _hear.has(id)
 
 
 # ---- The match, as the game sees it. Nothing here changes anything. ----
@@ -466,6 +486,7 @@ func _look(now: int) -> void:
 			_as_host(now)
 		"guest":
 			_as_guest(now)
+	_look_at_parts()
 
 # The manager writes what it knows about the mods, also while the game runs.
 func _look_at_list() -> void:
@@ -644,8 +665,18 @@ func _tell_off(running: Dictionary) -> void:
 	_asking.consent.off_here = off
 
 func _tell_mods() -> void:
+	_asked = _parts.with(_mods, _asked) if _parts != null else _mods
 	if _asking != null:
-		_asking.set_mods(_mods.keys().map(func(id): return _mods[id].merged({"id": id, "asks": asks_for_all(id, _mods[id], [])}, true)))
+		_asking.set_mods(_asked.keys().map(func(id): return _asked[id].merged({"id": id, "asks": asks_for_all(id, _asked[id], [])}, true)))
+
+# The player can want a part of a mod or not at any time, and another PC can become the host.
+func _look_at_parts() -> void:
+	if _parts == null:
+		return
+	if _parts.with(_mods, _asked).keys() != _asked.keys():
+		_tell_mods()
+	_parts.tell(_mods, _asked, _asking.consent, _state, _on, _left_out, _why)
+	_part_sign.show_use(_parts.in_use(_state == "good", _on))
 
 func _forget() -> void:
 	_drop_card()
@@ -847,12 +878,12 @@ func _frozen_at_host() -> Array:
 # Nobody can have agreed to what they weren't shown.
 func _judge_shown(consent, others: Array) -> Dictionary:
 	var shown := {}
-	for id in _mods:
+	for id in _asked:
 		if consent.shows(id):
-			shown[id] = _mods[id]
+			shown[id] = _asked[id]
 	var verdict := judge(consent.mine(), shown, others)
-	for id in _mods if verdict["said"] == "good" else {}:
-		if not shown.has(id) and asks_for_all(id, _mods[id], []) in [1, 2] and not _mods[id].get("kind") in ["never", "reload"]:
+	for id in _asked if verdict["said"] == "good" else {}:
+		if not shown.has(id) and asks_for_all(id, _asked[id], []) in [1, 2] and not _asked[id].get("kind") in ["never", "reload"]:
 			verdict["off"][id] = "its id can't be shown to the others"
 	return verdict
 
@@ -904,7 +935,15 @@ func _hand_over(now: int) -> void:
 	_next_word = now + WORD_MS
 	word["at"] = Time.get_unix_time_from_system()
 	DirAccess.make_dir_recursive_absolute(folder())
-	_put(file, JSON.stringify(word))
+	if _put(file, JSON.stringify(word)):
+		_lost_words = 0
+		return
+	_lost_words += 1
+	if _lost_words >= WORD_TRIES and _state == "good":
+		_refused = true
+		_settle("bad", "The game can't write to this PC's disk. It may be full.")
+		# The last word there still says good.
+		_drop_word()
 
 func _drop_word() -> void:
 	if _word_file != "":
@@ -1056,6 +1095,9 @@ func _settle(state: String, why: String, on := {}, off := {}) -> void:
 	_state = state
 	_why = why
 	_on = on
+	_hear = {}
+	for id in on:
+		_hear[str(id).get_slice("/", 0)] = true
 	_left_out = off
 	_checked_frame = -1
 	if state != "good":
@@ -1110,7 +1152,7 @@ func _names(ids: Dictionary) -> String:
 	return ", ".join(ids.keys().map(_name_of))
 
 func _name_of(id: String) -> String:
-	return str(_mods.get(id, {}).get("name", _lacking.get(id, id)))
+	return str(_asked.get(id, _mods.get(id, {})).get("name", _lacking.get(id, id)))
 
 func _say(text: String) -> void:
 	_api.log_info(text)
@@ -1201,14 +1243,16 @@ func _read(file: String) -> Dictionary:
 		return {}
 	return json.data
 
-# Put in place whole, because others can look at any moment.
-func _put(file: String, text: String) -> void:
+# Put in place whole, because others can look at any moment. What was there stays if that fails.
+func _put(file: String, text: String) -> bool:
 	var out := FileAccess.open(file + ".tmp", FileAccess.WRITE)
 	if out == null:
-		return
+		return false
 	out.store_string(text)
+	out.flush()
+	var whole := out.get_error() == OK
 	out.close()
-	DirAccess.rename_absolute(file + ".tmp", file)
+	return whole and DirAccess.rename_absolute(file + ".tmp", file) == OK
 
 # For whoever tries this: what was decided and why, one file for each copy of the game.
 func _write_state() -> void:
