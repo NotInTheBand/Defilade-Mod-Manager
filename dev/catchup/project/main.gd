@@ -69,7 +69,7 @@ func _ready() -> void:
 	Lobby.i.members = {76561198000000001: {}, 76561198000000002: {}}
 	Lobby.i.seats.a2 = 76561198000000002
 	await _wait()
-	_check("the lobby is told with every digit", _got("here.json") == {"lobby": "109775241234567890", "owner": "76561198000000001", "match": false, "people": 2.0, "own": false, "with": "76561198000000001", "seat": "a2", "other_files": []})
+	_check("the lobby is told with every digit", _got("here.json") == {"lobby": "109775241234567890", "owner": "76561198000000001", "match": false, "people": 2.0, "own": false, "with": "76561198000000001", "seat": "a2", "other_files": [], "away": ""})
 	Lobby.i.owner_id = 76561198000000002
 	await _wait()
 	_check("whoever leads the lobby comes back through somebody else", _got("here.json").own and _got("here.json").with == "76561198000000001")

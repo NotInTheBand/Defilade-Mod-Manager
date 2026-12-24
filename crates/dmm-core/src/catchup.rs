@@ -256,8 +256,12 @@ impl Back {
                 self.at = now;
                 return Some(Step::Arrived);
             }
-            // They have found another one.
-            Some(false) => return None,
+            // They have found another one. Their own preset is still worth a word afterwards.
+            Some(false) if self.was.is_empty() => return None,
+            Some(false) => {
+                self.gone();
+                return Some(Step::Arrived);
+            }
             None if self.arrived => {
                 self.still = false;
                 return Some(Step::Arrived);
@@ -587,7 +591,14 @@ mod tests {
         // A friend's invitation led to the same lobby, or to another.
         let there = seen(true, false, Some(NUMBER));
         assert_eq!(new().look(&there, 1010), Some(Step::Arrived));
-        assert_eq!(new().look(&seen(true, true, Some(NUMBER + 1)), 1010), None);
+        let other = seen(true, true, Some(NUMBER + 1));
+        assert_eq!(new().look(&other, 1010), None);
+        let mut b = new();
+        b.was = "Mine".into();
+        assert_eq!(b.look(&other, 1010), Some(Step::Arrived));
+        assert_eq!(b.look(&other, 1015), Some(Step::Arrived));
+        assert_eq!(b.look(&seen(false, false, None), 1020), Some(Step::After));
+        assert!(!b.open());
         // Without the helper, nobody says anything.
         let mut b = new();
         b.sent = 1100;
