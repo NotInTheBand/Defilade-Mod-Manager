@@ -824,6 +824,24 @@ func test_a_window_misses_the_lobby_between_two_matches() -> void:
 		over()
 
 # Steam loses somebody for a moment. The others see them leave and come back, the game goes on.
+func test_somebody_leaves_and_the_host_is_late() -> void:
+	start({1: [mod("maps"), mod("odd")], 2: [mod("maps"), mod("odd")], 4: [mod("maps")]})
+	all_agree()
+	match_of()
+	go(4)
+	run(5)
+	ok("what one player lacked stays off when they leave", on("maps", 2) and not on("odd", 1) and not on("odd", 2))
+	come(3, [mod("maps"), mod("odd")])
+	run(1)
+	join(3)
+	run(2)
+	pcs[3].consent.answer(true, pcs[3].consent.question)
+	run(3)
+	come(4, [mod("maps")])
+	run(3)
+	ok("the host names it, also while it isn't possible", "odd" in steam.data[1].dmm_match)
+	over()
+
 func test_steam_loses_somebody_for_a_moment() -> void:
 	for who in [3, 2, 1]:
 		for seconds in [1.0, 6.0, 15.0]:

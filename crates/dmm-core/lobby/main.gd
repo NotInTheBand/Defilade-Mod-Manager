@@ -822,14 +822,15 @@ func _newcomers() -> Array:
 
 # Somebody who leaves can make a mod possible that wasn't until then. In the middle of a battle it
 # stays off, and it has to do so for everybody, also for somebody who comes back and knows only
-# what is so now. So the host names those beside its "good".
+# what is so now. So the host names those beside its "good", also while they aren't possible yet:
+# when somebody leaves, the others may notice before they hear from the host again.
 func _stay_off(verdict: Dictionary, leads: bool) -> void:
 	var off := {}
 	for id in verdict["on"]:
 		if not _first.has(id):
 			off[id] = true
 	if leads:
-		_frozen = off.keys()
+		_frozen = _mods.keys().filter(func(id): return not _first.has(id) and asks(_mods[id]))
 	else:
 		for id in _frozen_at_host():
 			off[id] = true

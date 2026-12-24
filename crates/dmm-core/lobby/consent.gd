@@ -606,7 +606,7 @@ func _look_at_kept() -> void:
 				_names.get_or_add(id, id)
 		_kept = {}
 		_keep()
-	elif not _mine.is_empty() or (not _running and _now - _people[line.me()].since > KEPT_FOR):
+	elif not _mine.is_empty() or (not _running and _people.has(line.me()) and _now - _people[line.me()].since > KEPT_FOR):
 		_kept = {}                   # that match is over, or they have answered anew
 		_keep()
 
