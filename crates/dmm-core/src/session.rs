@@ -14,6 +14,7 @@ use crate::{
     extender::{self, Before, Status},
     files,
     game::{Build, Game},
+    keys,
     later::{Later, Slow},
     leaving::Leaving,
     leftovers, live, mods, names, newest, report,
@@ -392,6 +393,7 @@ pub fn play(
     // Mods also run without it.
     let _ = closing::prepare(game);
     let _ = live::prepare(game);
+    let _ = keys::renew(game);
     let started = extender::arm(game)
         .and_then(|()| spawn_guard())
         .and_then(|()| launch());
