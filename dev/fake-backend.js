@@ -502,7 +502,7 @@ const commands = {
     return { text, too_long: state === "many", no_link: on.filter((m) => !m.source).map((m) => m.name), left_out: [] };
   },
   read_list: ({ text }) => ({
-    name: freeName(text.match(/mod list "(.*?)"/)?.[1] ?? "Shared list"), lost: 0, mods: listItems(text).map((i) => {
+    name: freeName(text.match(/mod list "(.*?)"/)?.[1] ?? "Shared list"), lost: 0, unnamed: Number(text.match(/^And (\d+) more/m)?.[1] ?? 0), mods: listItems(text).map((i) => {
       const m = mods.find((x) => x.id === i.id);
       return { ...i, name: m?.name ?? i.name, installed: Boolean(m), have: m && m.version !== i.version ? m.version : null };
     }),

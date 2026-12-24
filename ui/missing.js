@@ -3,8 +3,8 @@
 
 // `list` holds { id, name, version, page }, as it was when the window opened. `preset` is the name
 // of a preset kept for later, if the list was pasted while the game ran, and `made` says whether
-// that paste made it.
-const nothingToGet = () => ({ title: "", list: [], shown: [], opened: new Set(), note: "", preset: "", made: false,
+// that paste made it. `unnamed` is how many mods should be on the list but aren't.
+const nothingToGet = () => ({ title: "", list: [], shown: [], opened: new Set(), note: "", preset: "", made: false, unnamed: 0,
   partly: new Set(), remains: new Set(),
   otherFiles: new Set(), // Ids of mods whose version is right and files aren't, if the game says so.
   stuck: new Set(), // Ids of mods that the game didn't let go.
@@ -22,10 +22,10 @@ const toGet = () => getting.list.filter((i) => !copyOf(i));
 const canGet = () => toGet().filter((i) => !getting.closed.has(i.page));
 const toTurnOn = () => canTurnOn(getting.list.map(copyOf).filter(Boolean));
 
-function getMissing(title, list, preset = "", made = false) {
+function getMissing(title, list, preset = "", made = false, unnamed = 0) {
   closeMenus();
   const before = getting;
-  getting = { ...nothingToGet(), title, list, preset, made };
+  getting = { ...nothingToGet(), title, list, preset, made, unnamed };
   // The next list of the same lobby: what is known about the running game still holds.
   if (preset && before.preset) for (const what of ["opened", "partly", "remains", "closed"]) getting[what] = before[what];
   // What needs doing comes first. It keeps its place afterwards, so nothing moves under the mouse.
@@ -60,9 +60,9 @@ function getNeeds(title, needs) {
 
 // A list pasted while the game runs, such as the one of a lobby's host. The preset waits until the
 // game is closed, and what is on the list can be loaded into the game.
-function getForGame({ name, made }, mods) {
+function getForGame({ name, made }, mods, unnamed = 0) {
   getMissing(`Get the mods for ${name}`,
-    mods.map((m) => ({ id: m.id, name: m.name, version: m.version, page: m.mod_id })), name, made);
+    mods.map((m) => ({ id: m.id, name: m.name, version: m.version, page: m.mod_id })), name, made, unnamed);
 }
 
 const forRunning = () => Boolean(getting.preset) && view.running;
@@ -85,7 +85,8 @@ const loadsOther = () => toLoad().some((m) => getting.list.some((i) => i.id === 
 // Runs only partly, which a running game can't change. Or nothing can be loaded into it.
 const toRestart = () => getting.list.filter((i) => copyOf(i)
   && (copyOf(i).enabled ? getting.partly.has(i.id) : view.live_problem));
-const notListed = () => view.mods.filter((m) => m.enabled && !getting.list.some((i) => i.id === m.id));
+// Nobody can say that of a list with something missing.
+const notListed = () => (getting.unnamed ? [] : view.mods).filter((m) => m.enabled && !getting.list.some((i) => i.id === m.id));
 
 function showMissing() {
   drawMissing();
@@ -220,6 +221,7 @@ function gameText() {
     closing.length && `${areFew(closing, "runs", "run")} already, so close Defilade before you add the right ${closing.length === 1 ? "one" : "ones"}.`,
     ready && !loadsOther() && `${count(ready, "mod")} can be loaded into the running game now.`,
     !left && !ready && !restart.length && !other.length && !there.length && "All of them are on in the running game. Go back to Defilade.",
+    getting.unnamed && `The list isn't complete: ${count(getting.unnamed, "more mod is", "more mods are")} on for the others. Ask whoever leads the lobby for their own list: Preset, Copy for Discord.`,
     restart.length && `${areFew(restart, "needs", "need")} a restart: close Defilade, then come back to this window.`,
     mixed.length && `${areFew(mixed, "changes", "change")} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
     getting.remains.size && `${named([...getting.remains])} left something behind in the game. Restart before the match.`,
@@ -283,6 +285,7 @@ function listText() {
     other && "Some are here in another version than on the list. To play with others you need the same one. Nexus Mods often keeps earlier ones under Old files on the mod's Files page.",
     !left && !other && (getting.preset ? (isInUse() ? "All of them are here. Press Play when you're ready." : "All of them are here.")
       : toTurnOn().length ? "All of them are here. New mods start off, so turn them on when you're ready." : "All of them are here and on."),
+    getting.unnamed && `The list isn't complete: ${count(getting.unnamed, "more mod is", "more mods are")} on for the others.`,
     getting.preset && !isInUse() && `Defilade is closed now, so you can switch to ${getting.preset}. That turns off every mod that isn't on the list.`,
   ].filter(Boolean);
 }

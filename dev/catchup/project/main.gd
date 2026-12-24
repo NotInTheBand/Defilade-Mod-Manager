@@ -103,6 +103,16 @@ func _ready() -> void:
 	await _picture("others")
 	await _wait()
 	_check("the manager hears of other files", _got("here.json").other_files == ["late"])
+	# A lobby with very many mods: versions are left out, and some mods aren't named at all.
+	asking.consent.people[1].more = 12
+	asking.consent.lacking = [HOST[2], {"id": "late", "name": "late", "version": "", "page": 0}]
+	asking.changed.emit()
+	await _wait()
+	_check("without a version, a mod that differs still counts", _got("here.json").other_files == ["late"] and "yours has other files" in _states(window))
+	window._copy.pressed.emit()
+	_check("the list says how many aren't on it", "\nAnd 12 more that the lobby had no room to name\nTo use it" in DisplayServer.clipboard_get())
+	asking.consent.people[1].erase("more")
+	asking.consent.lacking = [HOST[2], more]
 	asking.consent.here = [HOST[0], HOST[2]]
 	asking.consent.lacking = []
 	asking.changed.emit()

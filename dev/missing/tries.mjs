@@ -53,6 +53,20 @@ const tries = {
     await t.paste(listOf("Lobby of Ann", ROADS, SMOKE).split("\n").slice(2, 4).join("\n"));
     await t.has("#paste-summary", "need to download");
   },
+  "a list that isn't complete takes nothing out": async (t) => {
+    const all = listOf("Lobby of Ann", NIGHT.with(2, "0.4.0"));
+    await t.paste(all.replace(/```$/, "And 12 more that the lobby had no room to name\n```"));
+    await t.has("#paste-notes", "12 more mods on, which the lobby had no room to name");
+    await t.use();
+    await t.click("#missing-on");
+    await t.has("#missing-about", "12 more mods are on for the others");
+    await t.picture("incomplete");
+    await t.hidden("#missing-out");
+    // The host's own list.
+    await t.paste(all);
+    await t.use();
+    await t.has("#missing-out", "not on the list");
+  },
   "a page that gives another mod isn't the end": async (t) => {
     await t.paste(listOf("Lobby of Ann", ROADS));
     await t.use();

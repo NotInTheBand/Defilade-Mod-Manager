@@ -348,7 +348,7 @@ func _label(text: String, size: int, colour := INK) -> Label:
 
 func _on_copy() -> void:
 	var host := _host()
-	var said := copy(host[0], host[1])
+	var said := copy(host[0], host[1], host[2])
 	_copied = host[0] if said == "" else []
 	_show_rows()
 	if said != "":
@@ -380,7 +380,7 @@ func _show_rows() -> void:
 		var state := ""
 		var colour := INK
 		if left.has(m[0]) and mine.has(m[0]):
-			state = "you have %s" % mine[m[0]] if not _same(mine[m[0]], m[2]) else "yours has other files"
+			state = "yours has other files" if m[2] == "" or _same(mine[m[0]], m[2]) else "you have %s" % mine[m[0]]
 			colour = GOLD
 		elif mine.has(m[0]):
 			state = "loaded"
@@ -437,15 +437,16 @@ func _same(a: String, b: String) -> bool:
 	return a.to_lower().lstrip("v") == b.to_lower().lstrip("v")
 
 # Ids of mods that are here in the same version but with other files, which the manager can't see
-# in a list.
+# in a list. The version of a mod is left out where the lobby has no room for it.
 func _other_files() -> Array:
 	var mine := _mine()
 	var left := _left()
-	return left.keys().filter(func(id): return mine.has(id) and _same(mine[id], left[id][2]))
+	return left.keys().filter(func(id): return mine.has(id) and (left[id][2] == "" or _same(mine[id], left[id][2])))
 
 # The whole list of the lobby's owner, so that the preset is the same as theirs, and a title. If the
 # owner doesn't have the companion mod, or is us, the mods that are on here. What only others have
-# and is missing comes on top, or the manager would say that all is there.
+# and is missing comes on top, or the manager would say that all is there. Last, how many more mods
+# the owner has on that the lobby has no room to name.
 func _host() -> Array:
 	var from := _owners()
 	var list: Array = from[0].duplicate()
@@ -455,14 +456,14 @@ func _host() -> Array:
 			list.append(m)
 		else:
 			list[at] = m
-	return [list.slice(0, MOST_MODS), from[1]]
+	return [list.slice(0, MOST_MODS), from[1], from[2]]
 
 func _owners() -> Array:
 	var owner_id: String = _here().owner
 	for other in _asking.consent.others():
 		if str(other.get("number")) == owner_id and not clean(other.get("mods")).is_empty():
-			return [clean(other.mods), "Lobby of %s" % str(other.get("name", ""))]
-	return [clean(_asking.consent.my_mods()), "Mods for this lobby"]
+			return [clean(other.mods), "Lobby of %s" % str(other.get("name", "")), int(other.get("more", 0))]
+	return [clean(_asking.consent.my_mods()), "Mods for this lobby", 0]
 
 # [[id, name, version, page], ...] of what the consent part knows about others' mods, cut to what a
 # list can hold. The page is 0 if unknown.
@@ -486,21 +487,23 @@ func clean(from) -> Array:
 	return list
 
 # "" once it is in the clipboard, or why it isn't.
-func copy(good: Array, title: String) -> String:
+func copy(good: Array, title: String, more := 0) -> String:
 	if good.is_empty():
 		return "There are no mods to copy."
-	var text := list_text(good, title)
+	var text := list_text(good, title, more)
 	DisplayServer.clipboard_set(text)
 	# Windows gives line ends back in its own way.
 	if DisplayServer.clipboard_get().replace("\r\n", "\n") != text:
 		return "The list couldn't be copied. Try again."
 	return ""
 
-func list_text(good: Array, title: String) -> String:
+func list_text(good: Array, title: String, more := 0) -> String:
 	var out := "```\nDefilade mod list \"%s\": %s, in load order\n" % [_plain(title, LONGEST), "1 mod" if good.size() == 1 else "%d mods" % good.size()]
 	for i in good.size():
 		var m: Array = good[i]
 		out += "%d. %s | %s | %s | %s\n" % [i + 1, m[1], m[2] if m[2] != "" else "?", m[0], SHORT_PAGE + str(m[3]) if m[3] > 0 else "no link"]
+	if more > 0:
+		out += "And %d more that the lobby had no room to name\n" % more
 	return out + "To use it, copy all of this and choose Preset, Paste a list in Defilade Mod Management (%s208)\n```" % SHORT_PAGE
 
 func _lobbies():

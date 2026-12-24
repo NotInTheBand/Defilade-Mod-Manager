@@ -37,6 +37,8 @@ pub struct List {
     pub items: Vec<Item>,
     /// Mods the list says it has, but that weren't in the text.
     pub lost: usize,
+    /// Mods that a lobby had no room to name, as the list itself says.
+    pub unnamed: usize,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -121,7 +123,7 @@ pub fn read(text: &str) -> Result<List> {
     }
     let (mut title, mut items) = (None, Vec::<Item>::new());
     // Lines read, including ones not kept, so that `lost` only counts what is missing.
-    let mut lines = 0;
+    let (mut lines, mut unnamed) = (0, 0);
     for line in text.lines() {
         // Quoted messages start with ">".
         let line = line.trim_start_matches(|c: char| c == '>' || c == '`' || c.is_whitespace());
@@ -129,13 +131,15 @@ pub fn read(text: &str) -> Result<List> {
             // Somebody who copies a whole chat means the last list in it.
             title = read_title(rest);
             items.clear();
-            lines = 0;
+            (lines, unnamed) = (0, 0);
         } else if let Some(item) = read_item(line) {
             lines += 1;
             let known = items.iter().any(|i| i.id == item.id);
             if !known && !item.id.eq_ignore_ascii_case(EXTENDER_FOLDER) {
                 items.push(item);
             }
+        } else if let Some(more) = read_unnamed(line) {
+            unnamed = more;
         }
     }
     if items.is_empty() {
@@ -153,6 +157,7 @@ pub fn read(text: &str) -> Result<List> {
         },
         items,
         lost: count.saturating_sub(lines),
+        unnamed,
     })
 }
 
@@ -161,6 +166,15 @@ fn read_title(rest: &str) -> Option<(String, usize)> {
     let (name, rest) = rest.split_once('"')?;
     let count = rest.trim_start_matches([':', ' ']).split(' ').next()?;
     Some((clean(name, LONGEST_NAME), count.parse().unwrap_or(0)))
+}
+
+/// `crates/dmm-core/lobby/catchup.gd` writes this line.
+fn read_unnamed(line: &str) -> Option<usize> {
+    let rest = line.strip_prefix("And ")?;
+    let more = rest
+        .trim_end()
+        .strip_suffix(" more that the lobby had no room to name")?;
+    more.parse().ok().filter(|n| *n <= 10_000)
 }
 
 fn read_item(line: &str) -> Option<Item> {
@@ -227,6 +241,17 @@ mod tests {
             ("New", 2, 0)
         );
         assert_eq!(read.items[0].version, "2");
+        assert_eq!(read.unnamed, 0);
+    }
+
+    #[test]
+    fn a_list_says_what_the_lobby_had_no_room_for() {
+        let list =
+            "1. Rain | 1 | rain | no link\r\n> And 12 more that the lobby had no room to name\r\n";
+        assert_eq!(read(list).unwrap().unnamed, 12);
+        // The next list in the same chat has all of them.
+        let next = format!("{list}Defilade mod list \"B\": 1 mod\n1. Fog | 1 | fog | no link");
+        assert_eq!(read(&next).unwrap().unnamed, 0);
     }
 
     fn item(id: &str, name: &str, version: &str, mod_id: Option<u32>) -> Item {

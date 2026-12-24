@@ -1607,6 +1607,7 @@ async function readList({ sameList = false } = {}) {
   const current = view.presets.list.find((p) => p.current);
   const notes = [];
   if (list.lost) notes.push(note(`${count(list.lost, "mod")} from this list ${list.lost === 1 ? "is" : "are"} missing in the text. Try copying the whole message again.`));
+  if (list.unnamed) notes.push(note(`Whoever leads the lobby has ${count(list.unnamed, "more mod")} on, which the lobby had no room to name. Ask them for their own list: Preset, Copy for Discord.`));
   // The next list of the same lobby takes the place of the one before.
   const again = replaces() && list.name.startsWith(getting.preset);
   if (!sameList) $("paste-name").value = again ? getting.preset : list.name;
@@ -1708,7 +1709,7 @@ $("paste-form").onsubmit = async (e) => {
   $("paste").close();
   if (later) {
     await run(async () => {});
-    return getForGame(kept, list.mods);
+    return getForGame(kept, list.mods, list.lost + list.unnamed);
   }
   picked = null;
   await run(async () => {}, () => `Made the preset ${name}`);
