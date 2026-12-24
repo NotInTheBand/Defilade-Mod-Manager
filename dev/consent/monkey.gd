@@ -198,9 +198,10 @@ func _process(_seconds: float) -> void:
 		shut_at = now()
 	was_open = page.is_open()
 	var c = asking.consent
-	# A change counts from the next look at the lobby, and a mod that somebody lacks can't be on.
-	var on: Array = files(c.rows().filter(func(row): return c.depends(row) and not c.lacks(row)))
-	if c.mine() == true and not agreed.any(func(then): return on.all(func(f): return f in then)):
+	# A change counts from the next look at the lobby. What somebody lacks can't be on, so nobody is asked again
+	# because a newcomer brings it.
+	var can_be_on: Array = c.rows().filter(func(r): return c.depends(r) and not c.lacks(r))
+	if c.mine() == true and not agreed.any(func(then): return files(can_be_on).all(func(f): return f in then)):
 		wrong_since = now() if wrong_since == 0.0 else wrong_since
 		if now() - wrong_since > 0.4:
 			bad("a yes that nobody gave")
