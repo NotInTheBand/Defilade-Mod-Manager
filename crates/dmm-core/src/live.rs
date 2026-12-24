@@ -368,6 +368,18 @@ fn needed<'a>(m: &'a Mod, all: &'a [Mod]) -> Vec<&'a str> {
     m.missing.iter().map(name).collect()
 }
 
+/// Mods can write to the file, so it can hold anything.
+fn asked_last(request: &Path) -> Value {
+    let last = read_json(request).ok().filter(Value::is_object);
+    last.unwrap_or_else(|| json!({}))
+}
+
+fn number_after(last: &Value) -> u64 {
+    let number = last["number"].as_u64();
+    // JSON has no larger whole numbers in Godot.
+    number.filter(|n| *n < 1 << 53).unwrap_or(0) + 1
+}
+
 /// Mods to give back that the game hasn't heard of yet, because it looks only now and then.
 fn unheard(dir: &Path, last: &Value) -> Vec<String> {
     let heard = read_json(&dir.join(ANSWER)).unwrap_or_default();
@@ -381,10 +393,10 @@ fn unheard(dir: &Path, last: &Value) -> Vec<String> {
 /// Tells the game that a mod is where it was. Nobody waits for that.
 fn release(dir: &Path, m: &Mod) {
     let request = dir.join(REQUEST);
-    let mut asked = read_json(&request).unwrap_or_default();
+    let mut asked = asked_last(&request);
     let mut ids = unheard(dir, &asked);
     ids.push(m.id.clone());
-    asked["number"] = json!(asked["number"].as_u64().unwrap_or(0) + 1);
+    asked["number"] = json!(number_after(&asked));
     asked["do"] = json!("");
     asked["release"] = json!(ids);
     let _ = send(&request, &asked);
@@ -402,8 +414,8 @@ fn ask(
         _ => "loaded",
     };
     let (request, answer) = (dir.join(REQUEST), dir.join(ANSWER));
-    let last = read_json(&request).unwrap_or_default();
-    let number = last["number"].as_u64().unwrap_or(0) + 1;
+    let last = asked_last(&request);
+    let number = number_after(&last);
     let mut loaded = names(&last);
     let mut asked = json!({"number": number, "do": what_for, "id": m.id, "folder": m.entry,
         "loaded": loaded, "release": unheard(dir, &last)});
@@ -507,8 +519,8 @@ fn tell(game: &Game, mut asked: Value) -> Result<()> {
     let dir =
         dir.ok_or("The game that is running can't hear the manager. Start it with Play here.")?;
     let request = dir.join(PAGE_REQUEST);
-    let last = read_json(&request).unwrap_or_default();
-    let number = last["number"].as_u64().unwrap_or(0) + 1;
+    let last = asked_last(&request);
+    let number = number_after(&last);
     asked["number"] = json!(number);
     send(&request, &asked)?;
     let said = wait(&dir.join(PAGE_ANSWER), number, PAGE_PATIENCE, &closed(game)).ok();
@@ -799,6 +811,32 @@ mod tests {
         assert!(is_there(&g));
         clean(&g);
         assert!(!folder(&g).unwrap().exists() && loaded(&g).is_empty());
+    }
+
+    #[test]
+    fn copes_with_whatever_a_mod_wrote_there() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        prepare(&g).unwrap();
+        let dir = folder(&g).unwrap();
+        add(&g.mod_roots[0], "maps", "");
+        let maps = mods::list(&g).into_iter().find(|m| m.id == "maps").unwrap();
+        for odd in [
+            "[1]",
+            "3",
+            "null",
+            "{\"number\": 18446744073709551615}",
+            "{\"number\": [], \"release\": 5}",
+        ] {
+            for file in [REQUEST, ANSWER, STATE, LATE] {
+                fs::write(dir.join(file), odd).unwrap();
+            }
+            state(&g);
+            release(&dir, &maps);
+            let asked = read_json(&dir.join(REQUEST)).unwrap();
+            assert_eq!(asked["release"], json!(["maps"]), "{odd}");
+            assert_eq!(asked["number"], 1, "{odd}");
+        }
     }
 
     #[test]
