@@ -852,3 +852,24 @@ func test_the_mod_they_did_not_want_is_gone() -> void:
 	before = lines.size()
 	wait(200)
 	check(not ours(before).any(func(l: String) -> bool: return "fewer" in l), "said once: %s" % [ours(before)])
+
+
+func test_careful_people() -> void:
+	var real := {
+		"no": ["turn them off", "leave them off", "keep them off", "disable the mods", "remove the mods", "turn them all off", "vanilla only", "i prefer vanilla", "no consent", "play normal"],
+		"yes?": ["turn them on", "enable mods", "leave them on"],
+		"no?": ["can you turn them off", "dont turn them on", "do not turn them off"],
+		"what": ["will i get banned?", "can i get banned", "is it cheating", "is this vac safe", "will my game crash", "does it cost anything", "which ones", "what does it do", "how does this work", "consent to what"],
+		"help": ["mod list", "show mods", "are the mods safe", "do the mods cheat"],
+		"perhaps": ["idk", "maybe later", "lets try it", "depends"],
+		"": ["turn off the lights", "what map is on", "i think bob is a cheater", "cheater", "my game will not crash again i hope so"],
+	}
+	for says in real:
+		for t in real[says]:
+			same(chat.read(t).says, says, t)
+	for t in ["what does tough tanks do", "is More Snow heavy?", "will i get banned?"]:
+		fresh()
+		ask()
+		line(BOB, t)
+		wait(8)
+		check(ours()[-1].begins_with("[Mods] Bob: [Y]"), "%s: %s" % [t, ours()[-1]])

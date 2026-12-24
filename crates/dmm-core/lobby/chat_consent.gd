@@ -92,7 +92,16 @@ const ABOUT := "mod,mods,modded,modding,моды,мод,модов,mody,模组,�
 const ASKING := ["is", "do", "am", "are", "can", "may", "should", "would", "does"]
 # Around a no, these only say it again: "changed my mind, no", "oops meant n", "we dont want mods".
 const STILL_NO := "meant,mean,changed,mind,oops,ops,nvm,nevermind,said,already"
-const NO_LINES := ["no way", "no way man", "no way bro"]
+const NO_LINES := ["no way", "no way man", "no way bro", "no consent", "vanilla only", "only vanilla", "i prefer vanilla", "id prefer vanilla", "prefer vanilla", "lets play vanilla", "play vanilla", "normal game", "normal game pls", "normal game please", "lets play normal", "play normal"]
+# What to do with them, said about all of the mods: "turn them off", "disable the mods".
+const TURN_OFF := ["disable", "remove", "uninstal"]
+const TURN_ON := ["enable", "activate"]
+const THEM := ["them", "these", "those", "al"]
+const HANDLING := ["turn", "leave", "kep", "put", "switch", "the", "please", "pls", "plz", "just", "can", "you", "we", "all", "al", "mod", "mods", "lets"]
+# Asked by people who are careful about strangers' mods. Only if nobody else is talking.
+const WORRIES := ["ban", "baned", "vac", "cheat", "cheats", "cheating", "hack", "hacks", "hacking", "malware", "advantage", "crash", "lag", "cost", "fre", "legit", "dangerous"]
+const WORRIED := ["is", "are", "wil", "can", "do", "does", "could", "would", "get"]
+const WHAT_LINES := ["what does it do", "what do they do", "what does this do", "what do these do", "which ones", "which one", "what ones", "list", "show me", "how does this work", "how does it work", "tell me more", "more info", "consent to what", "agree to what", "yes to what", "to what"]
 # Whoever is tired of us. Then nobody reminds them, and nothing counts as an answer.
 const ENOUGH := ["stop", "stop it", "stop spamming", "stop spam", "stop asking", "shut up", "shut up bot", "stfu", "leave me alone", "fk off", "fuck off", "piss off", "go away", "bot stop", "enough"]
 const NEITHER := ["not sure", "no sure", "no idea"]
@@ -100,7 +109,7 @@ const NEITHER := ["not sure", "no sure", "no idea"]
 const PERHAPS := "maybe,yes1,good,cool,alright,aight,bet,gladly,deal,roger,np,idc,idm,whatever,yse,ys,yed,yers,yesh,yeas,yex,yws,yrs,ues,tes,eys,mo,bo,ni,nk,on," \
 	+ "👌,🆗,klar,gerne,claro,dale,bueno,certo,beleza,blz,dobra,dobrze,jasne,spoko,хорошо,ладно,конечно,давай,olur,nu,行,没问题,没关系,可以啊,可以吧,行吧,了解,はいはい,大丈夫,いいよ,いいです,좋아,좋아요"
 const PERHAPS_LINES := ["+", "++", "+1", "-", "1", "0", "go ahead", "go for it", "go on", "why not", "sounds good", "of course", "im down", "im in", "fair enough", "i do", "do it", "it works", "works for me",
-	"dont care", "i dont care", "dont mind", "i dont mind", "up to you", "no problem", "no prob", "no worries", "no objections", "va bene", "de acuerdo", "of course not", "y not", "i guess", "i guess so", "if you want", "bien sûr", "je veux bien", "pourquoi pas"]
+	"idk", "idk man", "i dont know", "dunno", "depends", "it depends", "lets try", "lets try it", "try it", "ill try", "ill try it", "maybe later", "next time", "not this time", "dont care", "i dont care", "dont mind", "i dont mind", "up to you", "no problem", "no prob", "no worries", "no objections", "va bene", "de acuerdo", "of course not", "y not", "i guess", "i guess so", "if you want", "bien sûr", "je veux bien", "pourquoi pas"]
 const SMILES := [":d", ":p", ":o", ":3", ";d", "=d", "xd", "<3", "^^"]
 const PART := ["only", "but", "except", "just", "without", "to", "for"]
 const WHAT := "where,what,whats,wat,wut,which,why,how,who,whos,explain,info,huh,help,virus,scam,bot,safe,welche,warum,wer,que,qué,quoi,quels,pourquoi,cuales,cuáles,quais,co,jakie,что,какие,зачем,почему,кто"
@@ -230,6 +239,8 @@ func heard(id: int, text: String) -> void:
 	if not _people.has(id):
 		return
 	var p: Dictionary = _people[id]
+	if line.says in ["", "what"] and _asks_about_one(text):
+		line.says = "help"
 	if ENOUGH.has(clean(text, LONGEST).to_lower().rstrip(".!")) and p.said == "" and p.code != "":
 		p.reminded = true
 		p.hint = false
@@ -285,6 +296,12 @@ func _weigh(id: int, line: Dictionary, alone: bool) -> void:
 		"what":
 			if p.said == "" and alone:
 				_help(id)
+
+
+# "What does tough tanks do", "is more snow heavy?"
+func _asks_about_one(text: String) -> bool:
+	var plain := clean(_narrow(text).to_lower(), LONGEST)
+	return (plain.contains("?") or plain.begins_with("what") or plain.begins_with("how")) and _mods.any(func(m: String) -> bool: return m.length() > 3 and plain.contains(m.to_lower()))
 
 
 # Whether a line that is no clear answer is about one of the mods alone: "only snow", "yes but no tanks".
@@ -763,6 +780,19 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 		return "no?"
 	if NO_LINES.has(whole) and not asks:
 		return "no"
+	if WHAT_LINES.has(whole):
+		return "what"
+	if words.size() <= 7 and WORRIED.any(func(w: String) -> bool: return w in words) and words.any(func(w: String) -> bool: return w in WORRIES):
+		return "help" if about else "what"
+	if words.size() <= 3 and about and not yes and not no and ("list" in words or "show" in words):
+		return "help"
+	if not yes and not no and (about or words.any(func(w: String) -> bool: return w in THEM)):
+		var off := words.any(func(w: String) -> bool: return w == "off" or w in TURN_OFF)
+		var on := words.any(func(w: String) -> bool: return w == "on" or w in TURN_ON)
+		if off != on and words.all(func(w: String) -> bool: return w in ["on", "off"] or w in TURN_ON or w in TURN_OFF or w in THEM or w in HANDLING or w == "do" or _words.not.has(w)):
+			if words.any(func(w: String) -> bool: return _words.not.has(w)):
+				return "no?"
+			return "yes?" if on else ("no?" if asks or words[0] in ["can", "you"] else "no")
 	if PERHAPS_LINES.has(whole):
 		return "perhaps"
 	if NONE_HERE.has(whole) or (not yes and words.any(func(w: String) -> bool: return w in HAVING) and (about or "instal" in words or "download" in words)):
