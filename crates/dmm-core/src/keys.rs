@@ -118,6 +118,19 @@ pub fn undo(game: &Game, mod_id: &str, action: &str) -> Result<()> {
     write(game, &moves)
 }
 
+/// This helper stays in place between games, unlike the others. So one that an older version of the
+/// app wrote gets what `manifest` says now.
+pub(crate) fn renew(game: &Game) -> Result<()> {
+    let Some(dir) = folder(game).filter(|d| is_ours(d)) else {
+        return Ok(());
+    };
+    let file = dir.join("mod.json");
+    if read_json(&file).is_ok_and(|m| m == manifest()) {
+        return Ok(());
+    }
+    write_json(&file, &manifest(), "Could not renew the keys")
+}
+
 fn write(game: &Game, moves: &[Move]) -> Result<()> {
     let what = "Could not change the keys";
     let dir = folder(game).ok_or("No mod folder found")?;
@@ -143,6 +156,31 @@ fn write(game: &Game, moves: &[Move]) -> Result<()> {
 mod tests {
     use super::*;
     use crate::mods::tests::game;
+
+    #[test]
+    fn a_helper_from_an_older_version_is_renewed() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        renew(&g).unwrap();
+        assert!(!folder(&g).unwrap().exists());
+        set(&g, to("F7")).unwrap();
+        let file = folder(&g).unwrap().join("mod.json");
+        // With the line about two processes or without it, whichever isn't what we write now.
+        let mut other = manifest();
+        let all = other.as_object_mut().unwrap();
+        if all.remove(mods::BATTLE_PROCESS).is_none() {
+            all.insert(mods::BATTLE_PROCESS.into(), "works".into());
+        }
+        write_json(&file, &other, "").unwrap();
+        renew(&g).unwrap();
+        assert_eq!(read_json(&file).unwrap(), manifest());
+        assert_eq!(moves(&g).len(), 1);
+
+        // Somebody else's stays as it is.
+        fs::write(&file, r#"{"id":"dmm_keys","entry":"other.gd"}"#).unwrap();
+        renew(&g).unwrap();
+        assert!(fs::read_to_string(&file).unwrap().contains("other.gd"));
+    }
 
     fn to(key: &str) -> Move {
         let s = String::from;

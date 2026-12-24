@@ -203,6 +203,7 @@ fn manifest() -> Value {
         // Before mods that put their own scripts in the place of the game's.
         "priority": -999_999,
         "entry": "main.gd",
+        (mods::BATTLE_PROCESS): "works",
     })
 }
 

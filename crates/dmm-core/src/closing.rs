@@ -34,6 +34,7 @@ fn manifest() -> serde_json::Value {
         // The first mod is deleted last, when nothing of the others runs any more.
         "priority": -2_000_000,
         "entry": "main.gd",
+        (mods::BATTLE_PROCESS): "works",
     })
 }
 
