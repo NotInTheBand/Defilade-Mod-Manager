@@ -97,10 +97,11 @@ addEventListener("DOMContentLoaded", () => {
     // Only while the lobby's preset is still in use.
     const own = b.was && view.presets?.list.find((p) => p.current)?.name === b.preset && [`Back to ${plain(b.was)}`, putBack];
     const updated = b.updated ? " Steam has updated Defilade since, so the others need the new version too." : "";
-    const mods = b.mods ? ` Defilade then starts with the mods of ${list}${missing.length ? `, without ${named(missing.map((m) => m.name))}` : ""}.`
-      : " The preset for it is gone, so Defilade then starts with the mods that are on now.";
+    const without = missing.length ? `, without ${named(missing.map((m) => m.name))}` : "";
+    const starts = b.open ? "Going back starts Defilade" : "Defilade starts";
+    const mods = b.mods ? ` ${starts} with the mods of ${list}${without}.` : ` The preset for it is gone. ${starts} with the mods that are on now.`;
     const how = b.open ? `${b.own ? " Somebody else leads the lobby now, and you come back as a player." : ""}${mods}`
-      : ` Nobody else was in it, so it has closed. Open a new one afterwards.${mods}`;
+      : ` Nobody else was in it, so it has closed, and you can open a new one.${mods}`;
     switch (b.step) {
       case "closing": return ["Defilade is still closing. If it doesn't, press Stop game. The way back to the lobby is kept."];
       case "left": return [`You left the lobby to change mods.${how}${updated}`, ...(get ? [get] : []), again, never];
