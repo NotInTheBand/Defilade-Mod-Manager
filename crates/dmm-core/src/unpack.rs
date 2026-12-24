@@ -15,7 +15,7 @@ pub(crate) const MAX_FILES: usize = 50_000;
 /// has trouble with longer ones anyway.
 const MAX_DEPTH: usize = 32;
 const MAX_NAME: usize = 1000;
-const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+pub(crate) const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// 7z and RAR files choose how much memory unpacking takes.
 const MAX_MEMORY: u64 = 1024 * 1024 * 1024;
 
@@ -27,15 +27,16 @@ const PASSWORD: &str =
 
 /// Goes by the file's first bytes, because downloads are sometimes misnamed.
 pub(crate) fn unpack(archive: &Path, to: &Path) -> Result<()> {
-    unpack_some(archive, to, &|_| true)
+    unpack_some(archive, to, &|_| true, MAX_BYTES)
 }
 
-/// Makes every folder, but only writes the files that `want` picks. For a look inside.
-pub(crate) fn unpack_some(archive: &Path, to: &Path, want: Want) -> Result<()> {
+/// Makes every folder, but only writes the files that `want` picks, up to `max` bytes. For a
+/// look inside.
+pub(crate) fn unpack_some(archive: &Path, to: &Path, want: Want, max: u64) -> Result<()> {
     match format(archive)? {
-        Format::SevenZ => unpack_7z(archive, to, want),
-        Format::Rar => unpack_rar(archive, to, want),
-        Format::Zip => unpack_zip(archive, to, want),
+        Format::SevenZ => unpack_7z(archive, to, want, max),
+        Format::Rar => unpack_rar(archive, to, want, max),
+        Format::Zip => unpack_zip(archive, to, want, max),
     }
 }
 
@@ -232,7 +233,7 @@ fn write(out: &Path, from: &mut dyn Read, left: &mut u64) -> Result<()> {
     Ok(())
 }
 
-fn unpack_zip(archive: &Path, to: &Path, want: Want) -> Result<()> {
+fn unpack_zip(archive: &Path, to: &Path, want: Want, max: u64) -> Result<()> {
     let bad = |e: zip::result::ZipError| {
         format!("This isn't a complete .zip, .7z or .rar file. Try downloading it again. ({e})")
     };
@@ -245,7 +246,7 @@ fn unpack_zip(archive: &Path, to: &Path, want: Want) -> Result<()> {
     for name in zip.file_names() {
         names.add(&safe_path(&name.map_err(bad)?)?)?;
     }
-    let mut left = MAX_BYTES;
+    let mut left = max;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(bad)?;
         let path = safe_path(&entry.name().map_err(bad)?)?;
@@ -263,7 +264,7 @@ fn unpack_zip(archive: &Path, to: &Path, want: Want) -> Result<()> {
     Ok(())
 }
 
-fn unpack_7z(archive: &Path, to: &Path, want: Want) -> Result<()> {
+fn unpack_7z(archive: &Path, to: &Path, want: Want, max: u64) -> Result<()> {
     use sevenz_rust2::{ArchiveReader, Error, Password};
     let bad = |e: Error| match e {
         Error::PasswordRequired | Error::MaybeBadPassword(_) => PASSWORD.into(),
@@ -300,7 +301,7 @@ fn unpack_7z(archive: &Path, to: &Path, want: Want) -> Result<()> {
         }
     }
 
-    let mut left = MAX_BYTES;
+    let mut left = max;
     // The library has its own error type, so keep ours on the side.
     let mut failed = None;
     let result = reader.for_each_entries(|entry, data| {
@@ -330,7 +331,7 @@ fn unpack_7z(archive: &Path, to: &Path, want: Want) -> Result<()> {
     }
 }
 
-fn unpack_rar(archive: &Path, to: &Path, want: Want) -> Result<()> {
+fn unpack_rar(archive: &Path, to: &Path, want: Want, max: u64) -> Result<()> {
     use rars::{ArchiveReader, ErrorKind, ExtractionDecision};
     let bad = |e: rars::Error| match e.kind() {
         ErrorKind::PasswordRequired | ErrorKind::BadPassword => PASSWORD.into(),
@@ -339,7 +340,7 @@ fn unpack_rar(archive: &Path, to: &Path, want: Want) -> Result<()> {
         ErrorKind::ResourceLimit => "The archive is too large, or needs too much memory".into(),
         _ => format!("Could not read the .rar file. Try downloading it again. ({e})"),
     };
-    let options = rar_options();
+    let options = rar_options().with_max_total_output_bytes(max);
     let rar = ArchiveReader::read_path_with_options(archive, options).map_err(bad)?;
     if rar.is_volume() {
         return Err("This .rar is one part of a set, which is not supported. Unpack the set yourself, then zip the mod's folder.".into());
