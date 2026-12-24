@@ -907,3 +907,12 @@ func test_back_to_english() -> void:
 	line(BOB, "what mods?")
 	wait(10)
 	check(ours()[-1].begins_with("[Mods] Bob: [Y] they"), ours()[-1])
+
+
+func test_many_mods_in_another_language() -> void:
+	here([BOB])
+	chat.question("one", range(9).map(func(i: int) -> Dictionary: return {"id": "m%d" % i, "name": "Extremely long name of mod %d" % i, "version": "1", "kind": "host", "asks": 1}))
+	wait(15)
+	line(BOB, "ist das ein Virus?")
+	wait(15)
+	check("Dürfen" in ours()[-1] and "(+" in ours()[-1] and not "more" in ours()[-1], ours()[-1])

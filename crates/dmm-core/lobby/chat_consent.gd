@@ -100,8 +100,8 @@ const TURN_ON := ["enable", "activate"]
 const THEM := ["them", "these", "those", "al"]
 const HANDLING := ["turn", "leave", "kep", "put", "switch", "the", "please", "pls", "plz", "just", "can", "you", "we", "all", "al", "mod", "mods", "lets"]
 # Asked by people who are careful about strangers' mods. Only if nobody else is talking.
-const WORRIES := ["ban", "baned", "vac", "cheat", "cheats", "cheating", "hack", "hacks", "hacking", "malware", "advantage", "crash", "lag", "cost", "fre", "legit", "dangerous"]
-const WORRIED := ["is", "are", "wil", "can", "do", "does", "could", "would", "get"]
+const WORRIES := ["virus", "vírus", "wirus", "вирус", "gefährlich", "banned", "peligroso", "seguro", "seguros", "читы", "бан", "ban", "baned", "vac", "cheat", "cheats", "cheating", "hack", "hacks", "hacking", "malware", "advantage", "crash", "lag", "cost", "fre", "legit", "dangerous"]
+const WORRIED := ["ist", "sind", "es", "est", "é", "jest", "это", "is", "are", "wil", "can", "do", "does", "could", "would", "get"]
 const WHAT_LINES := ["what does it do", "what do they do", "what does this do", "what do these do", "which ones", "which one", "what ones", "list", "show me", "how does this work", "how does it work", "tell me more", "more info", "consent to what", "agree to what", "yes to what", "to what"]
 # Whoever is tired of us. Then nobody reminds them, and nothing counts as an answer.
 const ENOUGH := ["stop", "stop it", "stop spamming", "stop spam", "stop asking", "shut up", "shut up bot", "stfu", "leave me alone", "fk off", "fuck off", "piss off", "go away", "bot stop", "enough"]
@@ -533,7 +533,7 @@ func _in_words(kind: String, ids: Array, english: String) -> void:
 		_put(kind, others, english)
 	for id in ids:
 		if _people[id].lang != "":
-			_put(kind, [id], ": " + LANGUAGES[_people[id].lang][1])
+			_put(kind, [id], ": " + LANGUAGES[_people[id].lang][1], [id], _mods, false)
 
 
 func _may_ask(id: int) -> bool:
@@ -576,14 +576,14 @@ func _ask(ids: Array) -> void:
 
 
 # `named`: whose names stand in front. `ids`: whom it is for, if those are others. "%s" becomes the mods.
-func _put(kind: String, named: Array, rest: String, ids := named, mods := _mods) -> void:
+func _put(kind: String, named: Array, rest: String, ids := named, mods := _mods, in_english := true) -> void:
 	var text := TAG
 	var with_mods := rest.contains("%s")
 	if not named.is_empty():
 		var room := LONGEST - TAG.length() - 1 - rest.length()
 		text += " " + _list(named.map(func(id: int) -> String: return _people[id].name), room - 10 if with_mods else room, "players")
 	if with_mods:
-		rest = rest.replace("%s", _list(mods, LONGEST - text.length() - rest.length() + 2, "mods"))
+		rest = rest.replace("%s", _list(mods, LONGEST - text.length() - rest.length() + 2, "mods" if in_english else ""))
 	_out.append({"kind": kind, "ids": ids, "text": text + rest, "code": _code, "mods": _mods, "battle": _in_battle})
 
 
@@ -601,14 +601,15 @@ static func _in_lines(names: Array, room: int) -> Array:
 	return out
 
 
-# As many as fit, then how many more there are. Always something, however little room there is.
+# As many as fit, then how many more there are. `many`: what they are, in English, or "" for a line in another language.
+# Always something, however little room there is.
 static func _list(names: Array, room: int, many: String) -> String:
 	for n in range(names.size(), 0, -1):
 		var left := names.size() - n
-		var text := ", ".join(PackedStringArray(names.slice(0, n))) + (" and %d more" % left if left > 0 else "")
+		var text := ", ".join(PackedStringArray(names.slice(0, n))) + ((" and %d more" if many != "" else " (+%d)") % left if left > 0 else "")
 		if text.length() <= room:
 			return text
-	return ("%d %s" % [names.size(), many] if names.size() > 1 else str(names[0])).left(room)
+	return (("%d %s" % [names.size(), many]).strip_edges() if names.size() > 1 else str(names[0])).left(room)
 
 
 # --- Answers ----------------------------------------------------------------------------------------
