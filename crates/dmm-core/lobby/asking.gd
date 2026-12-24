@@ -69,9 +69,12 @@ func _process(seconds: float) -> void:
 	if _chat != null:
 		# Whoever isn't the asker misses answers, so nothing older may be left if that changes.
 		_chat.people(consent.chat_people() if consent.i_am_asker() else [])
+		_chat.hidden = not line.shows_chat()
 		if consent.i_am_asker():
+			_chat.outcome(consent.state())
 			_chat.tick(now)
 	if _page != null:
+		_page.show_chat(line.shows_chat())
 		_page.can_get = not get_missing.get_connections().is_empty()
 		_page.look(not _aside and line.lobby() != 0 and line.phase() == "open" and not _api.is_in_match(), seconds)
 		line.hide_lines(consent.asker())

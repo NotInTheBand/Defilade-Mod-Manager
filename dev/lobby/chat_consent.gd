@@ -16,6 +16,7 @@ var now := 0.0
 var lines := []                      # everything in the chat: [who, text]
 var said := []                       # answers that came out
 var lost := false                    # Steam swallows our lines
+var slow := 0.0                      # seconds until Steam brings a line back
 var covered := []                    # older questions whose answers still count
 var names := {OWNER: "Owner", BOB: "Bob", ANN: "Ann", CAT: "Cat"}
 var bad := 0
@@ -46,6 +47,8 @@ func fresh() -> void:
 	lines = []
 	said = []
 	lost = false
+	slow = 0.0
+	_back = []
 	covered = []
 	chat.tick(now)
 	chat.still = func(code: String) -> bool: return code == chat._code or code in covered
@@ -55,7 +58,7 @@ func fresh() -> void:
 		check(text.length() <= 120, "too long: " + text)
 		check(text.begins_with("[Mods] "), "no tag: " + text)
 		if not lost:
-			_back.append(text))
+			_back.append([now + slow, text]))
 
 var _back := []
 
@@ -64,10 +67,10 @@ func wait(seconds: float) -> void:
 	while now < until:
 		now += 0.25
 		chat.tick(now)
-		var all := _back
-		_back = []
-		for text in all:
-			line(OWNER, text)
+		var due := _back.filter(func(b: Array) -> bool: return b[0] <= now)
+		_back = _back.filter(func(b: Array) -> bool: return b[0] > now)
+		for b in due:
+			line(OWNER, b[1])
 
 
 func line(id: int, text: String) -> void:
@@ -109,11 +112,26 @@ func test_words() -> void:
 	for t in ["n", "N", "[n]", "no", "NOOOO", "nope", "nah", "no thanks", "no mods", "no no", "not ok", "i dont agree", "I don't consent", "I do not agree", "👎", "nein", "non", "нет",
 			"nie", "não", "いいえ", "不", "아니요", "no, thank you"]:
 		same(chat.read(t).says, "no", t)
-	for t in ["", "   ", "hi", "hello all", "what is this?", "mods?", "not sure", "no problem", "no worries", "?", "...", "yesterday", "now", "nothing", "none of my friends say yes to that ever",
-			"I would say yes if I knew what these mods are doing", "x".repeat(200), "yes ".repeat(60), "please", "the mods", "123", "\u202e\u202d"]:
+	for t in ["", "   ", "hi", "hello all", "not sure", "...", "yesterday", "now", "nothing", "none of my friends say yes to that ever",
+			"x".repeat(200), "yes ".repeat(60), "please", "the mods", "123", "\u202e\u202d"]:
 		same(chat.read(t).says, "", t)
 	for t in ["yes?", "ok?", "y or n?", "yes no", "Y/N", "[Y] [N]", "no?", "yes but no tanks", "ok lets go", "no tanks please", "yeah no", "ok then not", "dont mind, ok", "ok but why"]:
 		check(chat.read(t).says in ["yes?", "no?"], "%s: %s" % [t, chat.read(t).says])
+	for t in ["mods?", "what mods?", "which mods", "I would say yes if I knew what these mods are doing", "what happens if i say no", "welche mods?", "что за моды?", "what do the mods do"]:
+		same(chat.read(t).says, "help", t)
+	for t in ["what is this?", "what", "huh?", "?", "who are you", "что?", "why", "was ist das", "was ist das?", "c'est quoi", "что это?"]:
+		same(chat.read(t).says, "what", t)
+	for t in ["no problem", "no worries", "sounds good", "go ahead", "of course", "+", "yse", "tes", "t", "н", "ㅛ", "good", "I don't mind", "rather not", "not really", "please dont", "大丈夫", "у"]:
+		same(chat.read(t).says, "perhaps", t)
+	for t in ["Yes I would like to consent to the mods", "id like to agree", "ｙ", "ＹＥＳ", "I do consent", "我同意", "동의합니다", "ㅇㅇ", "согласен", "d'accord", "yes to all of the mods", "mods ok", "yes i want mods"]:
+		same(chat.read(t).says, "yes", t)
+	for t in ["i dont want mods", "mods off", "turn off the mods please", "without mods", "vanilla please", "sorry no", "actually no", "ｎ", "ㄴㄴ", "nein danke", "не согласен", "nie zgadzam się", "no, i dont want these mods",
+			"I would not like to consent", "nop", "нет, спасибо", "keine mods", "wait no", "kein mod bitte"]:
+		same(chat.read(t).says, "no", t)
+	for t in ["mods on", "turn the mods on", "yeah you can use the mods in this game", "i agree with bob that we need tanks", "dont turn off the mods", "oh no", "can i agree", "mods sound good", "yes but turn off snow"]:
+		check(chat.read(t).says in ["yes?", "no?", ""], "%s: %s" % [t, chat.read(t)])
+	for t in ["i was afk", "who is host", "gg", "what map", "good luck have fun", "lets go", "need more tanks", "im off", "3", "ready", "do you know if they have tanks"]:
+		same(chat.read(t).says, "", t)
 	for w in chat.YES.split(","):
 		same(chat.read(w).says, "yes", w)
 	for w in chat.NO.split(","):
@@ -366,7 +384,7 @@ func test_match() -> void:
 	same(said.size(), 1, "and nothing is read")
 	chat.question("two", MODS)
 	wait(15)
-	check("Once more" in lines[-1][1], "asked again afterwards")
+	check(ours().any(func(l: String) -> bool: return l.begins_with("[Mods] Once more")), "asked again afterwards")
 
 
 func test_line_is_lost() -> void:
@@ -390,3 +408,233 @@ func test_nothing_to_ask() -> void:
 	chat.question("one", MODS)
 	wait(100)
 	same(lines, [], "nobody without the manager")
+
+
+# Somebody comes in, so for a few seconds there is no question. Then they go again and it is the same one.
+func test_answer_while_the_question_is_away() -> void:
+	ask()
+	chat.question("", [])
+	line(BOB, "yes")
+	same(said, [], "not while nothing is asked")
+	wait(3)
+	chat.question("one", MODS)
+	wait(1)
+	same(said, [["Bob", "yes", "one"]], "counts, it was meant for this question")
+
+
+func test_no_before_the_next_question() -> void:
+	ask()
+	line(BOB, "yes")
+	wait(40)
+	chat.question("two", MODS)
+	line(BOB, "no")
+	wait(15)
+	same(said[-1], ["Bob", "no", "two"], "a no is never lost")
+	check("no, noted" in lines[-1][1], "and is confirmed: " + lines[-1][1])
+
+
+func test_typed_before_the_last_line() -> void:
+	here([BOB])
+	chat.question("one", MODS)
+	while lines.is_empty():
+		wait(0.25)
+	line(BOB, "y")
+	wait(6)
+	same(said, [], "half a question isn't one")
+	check(ours()[-1].begins_with("[Mods] Bob: is that about the mods?"), "but they hear that it didn't count: " + ours()[-1])
+	line(BOB, "y")
+	same(said.size(), 1, "then it does")
+
+
+func test_too_fast_hears_why() -> void:
+	ask([])
+	here([BOB])
+	while ours().size() < 3:
+		wait(0.25)
+	line(BOB, "y")
+	wait(5)
+	check("just [Y] or [N]" in ours()[-1], ours()[-1])
+
+
+func test_twice_unclear() -> void:
+	ask()
+	line(BOB, "ok lets go")
+	wait(5)
+	line(BOB, "yes lets do that")
+	wait(20)
+	same(ours().size(), 5, "asked back twice, not at once")
+
+
+func test_writes_in_two_lines() -> void:
+	ask()
+	line(BOB, "yes lets go")
+	wait(0.5)
+	line(BOB, "y")
+	wait(10)
+	check("yes, noted" in ours()[-1] and ours().size() == 4, "no question back to somebody who already said it clearly")
+
+
+func test_asks_what_it_is() -> void:
+	ask()
+	line(BOB, "what mods?")
+	wait(5)
+	same(ours().size(), 5, "explained")
+	check("Tough Tanks" in ours()[3] and ours()[4].begins_with("[Mods] Bob: [Y]"), "%s" % [ours().slice(3)])
+	for i in 20:
+		line(BOB, "what mods?")
+		wait(3)
+	check(ours().size() <= 8, "not forever: %d" % ours().size())
+	line(BOB, "Y")
+	same(said.size(), 1, "answer")
+
+
+func test_other_talk_brings_nothing() -> void:
+	ask([BOB, ANN])
+	for t in ["hey all", "i was afk", "who is host", "need more tanks", "which map?", "what map?", "gg", "3", "ready", "lets go", "my mic is off"]:
+		line(BOB, t)
+		wait(1)
+	same(ours().size(), 3, "quiet: %s" % [ours().slice(3)])
+
+
+func test_question_out_of_sight() -> void:
+	ask()
+	for i in 8:
+		line(CAT, "the plan, part %d" % i)
+		wait(1)
+	wait(15)
+	check(ours().size() == 4 and "Tough Tanks" in ours()[3], "said again once it has gone from the page: " + ours()[-1])
+
+
+func test_other_languages() -> void:
+	for t in [["что это за моды?", "Вы"], ["да поехали", "Вы"], ["ja klar los gehts", "Dürfen"], ["ja aber was ist das", "Dürfen"], ["oui mais pourquoi", "Acceptes"], ["これは何", "この"], ["什么模组", "同意"], ["네 근데", "이 모드"], ["sí pero", "Aceptas"],
+			["não sei, sim?", "Aceita"], ["tak ale czemu", "Zgadzasz"], ["evet ama", "Bu mod"], ["sì ma quali", "Accetti"], ["так але і", "Ви"]]:
+		fresh()
+		ask()
+		line(BOB, t[0])
+		wait(6)
+		check(t[1] in ours()[-1] and "Tough Tanks" in ours()[-1] and "[Y]" in ours()[-1] and "[N]" in ours()[-1], "%s: %s" % [t[0], ours()[-1]])
+
+
+func test_slow_connection() -> void:
+	slow = 11.0
+	here([BOB])
+	chat.question("one", MODS)
+	wait(60)
+	same(ours().size(), 3, "each line once, however late")
+	line(BOB, "y")
+	same(said.size(), 1, "counts")
+
+
+func test_confirmation_is_lost() -> void:
+	ask()
+	lost = true
+	line(BOB, "y")
+	wait(4)
+	lost = false
+	wait(30)
+	same(ours().size(), 4, "said once more")
+	lost = true
+	line(BOB, "n")
+	wait(300)
+	lost = false
+	wait(100)
+	same(ours().size(), 4, "but not forever")
+
+
+func test_many_answer_one_by_one() -> void:
+	var crowd := range(100, 107)
+	for id in crowd:
+		names[id] = "P%d" % id
+	ask(crowd)
+	for id in crowd:
+		line(id, "yes")
+		wait(1)
+	wait(10)
+	check(ours().size() <= 6, "confirmed together: %d lines" % ours().size())
+
+
+func test_how_it_ended() -> void:
+	ask([BOB, ANN])
+	chat.outcome("wait")
+	line(BOB, "y")
+	wait(5)
+	check("Others still have to answer" in ours()[-1], ours()[-1])
+	line(ANN, "y")
+	wait(5)
+	chat.outcome("yes")
+	wait(20)
+	check("Everybody agreed" in ours()[-1], ours()[-1])
+	var so_far := ours().size()
+	wait(100)
+	same(ours().size(), so_far, "once")
+	chat.outcome("no")
+	wait(20)
+	check("stay off" in ours()[-1] and ours().size() == so_far + 1, "somebody with the manager took it back: " + ours()[-1])
+	chat.outcome("yes")
+	wait(20)
+	line(BOB, "n")
+	chat.outcome("no")
+	so_far = ours().size()
+	wait(40)
+	same(ours().size(), so_far + 1, "their own no is only confirmed")
+
+
+func test_all_agreed_at_once() -> void:
+	ask()
+	line(BOB, "y")
+	chat.outcome("yes")
+	wait(60)
+	same(ours().size(), 4, "one line says both")
+	check("Everybody agreed" in ours()[-1], ours()[-1])
+
+
+func test_page_without_a_chat() -> void:
+	chat.hidden = true
+	ask()
+	wait(100)
+	same(ours().size(), 0, "nothing for nobody")
+	chat.hidden = false
+	wait(10)
+	same(ours().size(), 3, "asked once it can be read")
+
+
+# A long evening with impatient people. Whatever happens, a yes has to be one and a no never gets lost.
+func test_long_evening() -> void:
+	seed(7)
+	var talk := ["y", "Y", "yes", "ok", "n", "no", "nah", "yse", "what mods?", "?", "lets go", "ok lets go", "gg", "да", "ок го", "mods off", "sure", "why", "[Y] or [N]", "+", "yes?", "no?", "hey"]
+	var last := {}
+	for round in 60:
+		fresh()
+		slow = [0.0, 0.0, 0.5, 9.0][randi() % 4]
+		var code := 0
+		var in_it := [BOB]
+		last.clear()
+		here(in_it)
+		chat.question("q0", MODS)
+		for i in 400:
+			match randi() % 40:
+				0:
+					in_it = [[BOB], [ANN], [BOB, ANN], []][randi() % 4]
+					code += 1
+					chat.question("", [])
+					here(in_it)
+				1:
+					chat.question("q%d" % code, MODS)
+				2, 3, 4, 5, 6, 7:
+					var id: int = [BOB, ANN, CAT][randi() % 3]
+					var text: String = talk[randi() % talk.size()]
+					if id in in_it or id == CAT:
+						var before := said.size()
+						var asked: bool = chat._people.has(id) and chat._code != "" and chat._asked(chat._people[id])
+						line(id, text)
+						var means: String = chat.read(text).says
+						for s in said.slice(before):
+							check(s[0] == names[id] and s[1] == means, "%s wrote '%s' and it counted as %s" % [names[id], text, s])
+						if asked and means == "no":
+							check(chat._people[id].said == "no", "a no was lost: " + text)
+						if asked and means == "yes" and text in ["y", "Y"] and chat._now - chat._people[id].asked_at > 1.0:
+							check(chat._people[id].said == "yes", "a clear yes was lost: " + text)
+			wait([0.25, 0.5, 2.0][randi() % 3])
+			if chat._code == "" and randi() % 8 == 0:
+				chat.question("q%d" % code, MODS)
+		check(ours().size() < 130, "too much is written: %d lines in %d seconds" % [ours().size(), int(now - 1000)])

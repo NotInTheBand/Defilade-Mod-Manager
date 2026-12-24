@@ -53,6 +53,15 @@ player mods stay off.
 - From Start until the match runs, nothing is written in chat, but a no there still counts. Later it doesn't, because it is
   about something else then.
 - Nobody writes a line in chat if everybody has the companion.
+- A clear yes in chat is one of the words in `chat_consent.gd`, in about 25 languages, with nothing else in the line but words
+  like "please". Everything that only might be one ("sounds good", "yse", "ok lets go") is asked back, at most three times.
+  "What mods?" gets an explanation. Whoever writes in one of 12 languages gets the question back in that language. Nobody who
+  speaks them has read these texts yet.
+- An answer typed while there is no question for a moment, because somebody is coming in or the question is only half
+  written, isn't lost: a no counts for the next question, a yes only if the same question comes back, or it is asked back.
+- People in chat hear when everybody has agreed, and when that no longer holds.
+- For a front that is defended, the game's lobby page has no chat. Then nothing is written, and the pop-up says why somebody
+  can't be asked. If that can't be told, the chat is taken to be there.
 - Lines that the companion writes in chat begin with `[Mods] `. For people with the companion they are taken out of the
   chat box on their own PC, but only if they come from the asker.
 
@@ -98,6 +107,8 @@ question covers what is there now: same round, no other people, no other mods.
     question(code, mods)              # a new question, or "" when there is none or a match starts. mods: [{id, name, kind, asks}], each once
     heard(id, text)                   # every chat line of anybody, also our own when Steam sends them back
     tick(now)                         # seconds
+    outcome(state)                    # consent.state(), before each tick
+    hidden = bool                     # whether the lobby's page shows no chat just now
     still = func(code) -> bool        # set by asking.gd: whether an answer to that older question would still count
 
     signal say(text)                  # one line of at most 120 letters, already with `[Mods] ` in front
@@ -133,6 +144,8 @@ from the game. `rules.gd` puts several made-up PCs in one lobby, and `window.tsc
 made-up lobby, mouse and keys, and saves pictures.
 
 ```
+godot --headless --script dev/lobby/chat_consent.gd
+PICTURES=<folder> godot --path dev/consent --script "$PWD/dev/lobby/chat_pictures.gd"
 godot --headless --path dev/consent --script rules.gd
 PICTURES=<folder> godot --path dev/consent window.tscn
 ```

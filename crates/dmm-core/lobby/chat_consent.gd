@@ -23,10 +23,19 @@ const ROUND_GAP := 30.0
 const MOST_ROUNDS := 5              # questions to one player within ROUNDS_IN seconds, however often they come back
 const ROUNDS_IN := 600.0
 const REMIND := 60.0
+const REMIND_SOONEST := 20.0        # the lobby's page shows the last 8 lines. Once ours have gone, it's said earlier
+const OUT_OF_SIGHT := 6
 const TOO_SOON := 1.0               # nobody reads that fast, so it was meant for an older question
+const EARLY := 60.0                 # so long an answer waits for the question that it came before
 const CONFIRM_GAP := 5.0
-const HINT_GAP := 20.0
+const CONFIRMS_GAP := 3.0           # several who answer at once get one line
+const HINT_GAP := 12.0
+const HINT_AFTER := 1.5             # somebody who writes in two lines gets to finish
 const MOST_HINTS := 3
+const HELP_GAP := 20.0
+const MOST_HELPS := 2
+const NEWS_GAP := 15.0
+const NEWS_AFTER := 3.0
 const NAME_LONGEST := 16
 const MOD_LONGEST := 24
 
@@ -34,19 +43,55 @@ const MOD_LONGEST := 24
 ## somebody has only left. `consent.gd` knows that.
 var still := func(code: String) -> bool: return code == _code
 
-# Repeated letters are taken out of both sides before comparing, so "yesss" is "yes".
-const YES := "y,yes,yeah,yea,yep,yup,yess,yas,ye,yah,ya,aye,ok,okay,okey,k,sure,fine,agree,agreed,accept,accepted,consent,allow,absolutely,definitely,affirmative,👍,✅," \
-	+ "ja,jo,oui,ouais,si,sí,sim,sì,tak,da,да,так,ano,áno,evet,igen,kyllä,joo,是,是的,好,好的,可以,同意,はい,うん,네,예,응"
-const NO := "n,no,nope,nah,na,nay,never,disagree,decline,declined,refuse,refused,deny,reject,negative,👎,❌," \
-	+ "nein,nö,non,não,nao,nie,nee,нет,не,ні,ne,hayır,hayir,nem,ei,nej,nei,不,不是,不要,不行,不同意,いいえ,いや,아니,아니요,아니오"
-const NOT := "not,dont,cant,wont,cannot"
-const FILLER := "please,pls,plz,thanks,thank,you,thx,ty,man,bro,mate,dude,sir,guys,to,the,mod,mods,modded,with,me,by,i,im,am,do,it,its,is,thats,that,for,of"
+# Repeated letters are taken out of both sides before comparing, so "yesss" is "yes". Only words that surely
+# say yes belong here: what also means "good" or "whatever" goes into PERHAPS.
+const YES := "y,yes,yeah,yea,yep,yup,yess,yas,ye,yeh,yah,ya,aye,ok,okay,okey,k,sure,fine,agree,agreed,accept,accepted,consent,allow,absolutely,definitely,affirmative,👍,✅," \
+	+ "ja,jo,jap,jep,jup,einverstanden,oui,ouais,daccord,jaccepte,accepte,si,sí,vale,acepto,sim,aceito,concordo,sì,accetto,daccordo,tak,zgoda,zgadzam,da,да,ага,ок,окей,согласен,согласна,так,згоден,згодна," \
+	+ "ano,áno,souhlasím,evet,tamam,igen,kyllä,joo,akkoord,okej,iya,setuju,ναι,نعم,موافق,כן,हाँ," \
+	+ "是,是的,好,好的,可以,可以的,同意,我同意,はい,うん,同意します,네,넵,예,응,ㅇ,ㅇㅋ,동의,동의합니다,동의해요"
+const NO := "n,no,nope,nop,noe,nah,na,nay,never,disagree,decline,declined,refuse,refused,deny,reject,negative,vanilla,without,👎,❌," \
+	+ "nein,nö,kein,keine,ohne,non,sans,não,nao,sem,sin,senza,nie,bez,nee,geen,нет,неа,не,против,без,ні,ne,hayır,hayir,nem,ei,nej,nei,tidak,gak,όχι,οχι,لا,לא,नहीं," \
+	+ "不,不是,不要,不行,不可以,不用,不同意,我不同意,拒绝,我拒绝,いいえ,いや,だめ,ダメ,嫌,嫌だ,同意しません,아니,아니요,아니오,ㄴ,싫어,싫어요,안돼,안돼요"
+const NOT := "not,dont,cant,wont,cannot,doesnt,wouldnt,didnt,nicht,pas"
+const NO_AS_NOT := ["не", "ні", "nie", "não", "nao", "non", "ne"]
+const FILLER := "please,pls,plz,thanks,thank,you,thx,ty,man,bro,mate,dude,sir,guys,to,the,mod,mods,modded,with,me,by,i,im,am,do,it,its,is,thats,that,for,of" \
+	+ ",would,id,like,love,want,really,rather,these,those,this,them,all,any,use,have,give,my,can,may,are,very,much,się,sie,danke,bitte,merci,gracias,obrigado,grazie,dzięki,спасибо"
+# Beside a no they change nothing. Beside a yes they could.
+const SOFT := "sorry,actually,wait,well,then,now,still,hm,um,uh,turn,play,playing,today"
 # These say that the question is meant, whatever else is being talked about.
-const SURE := "y,agree,agreed,accept,accepted,consent,mod,mods,modded,同意"
+const SURE := "y,agree,agreed,accept,accepted,consent,mod,mods,modded,同意,我同意,同意します,동의,동의합니다"
+const ABOUT := "mod,mods,modded,modding,моды,мод,модов,mody,模组,モッド,모드"
 # In front of a yes they make it a question, also without a question mark: "is it ok", "do i agree".
-const ASKING := ["is", "do", "am"]
-const NEITHER := ["not sure", "no sure", "no fine", "no problem", "no worries"]
+const ASKING := ["is", "do", "am", "are", "can", "may", "should", "would", "does"]
+const NEITHER := ["not sure", "no sure", "no fine", "no idea"]
+# Mostly a yes, a slip of the finger, or a key of another keyboard. Never an answer, but worth asking back.
+const PERHAPS := "good,cool,alright,aight,bet,gladly,deal,roger,np,idc,idm,whatever,yse,ys,yed,yers,yesh,yeas,yex,yws,yrs,ues,tes,eys,mo,bo,ni,nk,on," \
+	+ "👌,🆗,klar,gerne,claro,dale,bueno,certo,beleza,blz,dobra,dobrze,jasne,spoko,хорошо,ладно,конечно,давай,olur,nu,行,没问题,没关系,了解,大丈夫,いいよ,いいです,좋아,좋아요"
+const PERHAPS_LINES := ["+", "++", "+1", "-", "1", "0", "go ahead", "go for it", "go on", "why not", "sounds good", "of course", "im down", "im in", "fair enough", "i do", "do it", "it works", "works for me",
+	"dont care", "i dont care", "dont mind", "i dont mind", "up to you", "no problem", "no prob", "no worries", "no objections", "va bene", "de acuerdo", "of course not"]
+const WHAT := "what,whats,wat,wut,which,why,how,who,whos,explain,info,huh,help,welche,warum,wer,que,qué,quoi,quels,pourquoi,cuales,cuáles,quais,co,jakie,что,какие,зачем,почему,кто"
+const IT := ["это", "за", "ist", "das", "cest", "est", "esto", "eso", "isso", "questo", "bu"]
+# These languages leave no spaces between words.
+const WHAT_INSIDE := ["什么", "什麼", "何", "なに", "뭐", "무슨"]
+const ABOUT_INSIDE := ["模组", "モッド", "모드", "mod"]
+const ANSWERING := ["if", "say", "type", "press", "mean", "means"]
 const MARKS := ".,!()[]{}<>*\"“”„«»:;-_/\\~|+=…！。、，「」【】"
+
+# The question in the language somebody writes in, for whoever hasn't answered the English one clearly.
+const LANGUAGES := {
+	"de": ["ist,das,aber,und,wir,auch,nein,klar,einverstanden,welche,nicht,ich,bitte,danke,kein,keine,warum,ohne", "Dürfen diese Mods an sein: %s? Tippe [Y] für ja, [N] für nein."],
+	"fr": ["est,mais,avec,vous,oui,ouais,quoi,pourquoi,quels,daccord,jaccepte,merci,cest,bonjour,salut,sans", "Acceptes-tu ces mods : %s ? Tape [Y] pour oui, [N] pour non."],
+	"es": ["pero,esto,eso,los,sí,qué,vale,gracias,acepto,hola,cuales,cuáles,claro", "¿Aceptas estos mods: %s? Escribe [Y] para sí, [N] para no."],
+	"pt": ["mas,isso,sim,não,nao,obrigado,quais,aceito,concordo,você,vc,beleza", "Aceita estes mods: %s? Digite [Y] para sim, [N] para não."],
+	"it": ["questo,perché,sì,quali,grazie,ciao,accetto,daccordo,senza", "Accetti queste mod: %s? Scrivi [Y] per sì, [N] per no."],
+	"pl": ["ale,jest,nie,dlaczego,zgoda,zgadzam,jakie,czemu,dzięki,cześć,jasne,spoko", "Zgadzasz się na te mody: %s? Wpisz [Y] – tak, [N] – nie."],
+	"tr": ["ama,bu,evet,hayır,hayir,tamam,olur", "Bu modlar açık olsun mu: %s? Evet için [Y], hayır için [N] yaz."],
+	"ru": ["", "Вы согласны на эти моды: %s? Напишите [Y] — да, [N] — нет."],
+	"uk": ["", "Ви згодні на ці моди: %s? Напишіть [Y] — так, [N] — ні."],
+	"zh": ["", "同意使用这些模组吗：%s？输入 [Y] 同意，[N] 不同意。"],
+	"ja": ["", "このMODに同意しますか：%s？ [Y] はい、[N] いいえ を入力してください。"],
+	"ko": ["", "이 모드에 동의하시나요: %s? 동의하면 [Y], 아니면 [N]을 입력하세요."],
+}
 
 var _code := ""                     # the question there is now, "" for none
 var _mods := []                     # names of the mods that a yes from these players could turn on
@@ -58,6 +103,14 @@ var _count := 0                     # lines heard so far, to tell what came befo
 var _now := 0.0
 var _out := []                      # our lines that still have to go: {"text", "kind", "ids", "code"}
 var _sent := {}                     # the one that Steam hasn't sent back yet
+var _late := {}                     # the last one we gave up on. A slow connection may still bring it
+var _lost := 0                      # how many went missing in a row
+var hidden := false                 # the lobby's page has no chat just now, so nobody could read or answer
+var _state := ""                    # what consent.gd says about everybody, also those with the manager
+var _state_at := 0.0
+var _news := ""                     # the outcome that people here were told
+var _news_at := -NEWS_GAP
+var _confirmed_at := -CONFIRMS_GAP
 var _next := 0.0
 var _last_round := -ROUND_GAP
 var _question_at := 0.0
@@ -78,6 +131,7 @@ func question(code: String, mods: Array) -> void:
 	_out = _out.filter(func(o: Dictionary) -> bool: return code != "" and o.kind == "confirm")
 	if code == "":
 		_sent = {}
+		_late = {}
 	# Without the mod on their own PC, they can only play along with these two kinds. And what runs online
 	# anyway isn't up to them. If that can't be told, their yes counts for it, so they have to hear of it.
 	var theirs := mods.filter(func(m: Dictionary) -> bool: return m.kind in ["visual", "host"] and int(m.asks) > 0)
@@ -97,38 +151,54 @@ func people(list: Array) -> void:
 			continue
 		_people_at = _now
 		_people[id] = {"name": shown, "code": "", "asked_at": 0.0, "saw": [], "said": "", "since": 0, "reminded": false,
-			"confirm": false, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hinted_at": -HINT_GAP}
+			"confirm": false, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hint_at": 0.0, "hinted_at": -HINT_GAP,
+			"help": false, "helps": 0, "helped_at": -HELP_GAP, "early": {}, "half": false, "lang": ""}
 	for id in _people.keys():
 		if not here.has(id):
 			_people.erase(id)
 
 
+## What has come out so far, for everybody in the lobby: "wait", "yes", "no", or "" if that isn't known.
+func outcome(state: String) -> void:
+	if state != _state:
+		_state = state
+		_state_at = _now
+
+
 ## Every line of the lobby's chat, also those of people with the manager and our own ones when Steam sends them
 ## back, with the number that Steam gives as its sender.
 func heard(id: int, text: String) -> void:
-	if _code == "":
-		# The match is about to start, and nobody is asked any more. A no still counts.
-		if _people.has(id) and _people[id].said == "yes" and _asked(_people[id]) and read(text).says == "no":
-			_take(id, "no")
-		return
 	_count += 1
 	if is_ours(text) and not _people.has(id):
-		if not _sent.is_empty() and text == _sent.text:
-			_arrived()
+		_is_back(text)
 		return
 	var line := read(text)
 	if line.says != "yes" and line.says != "no":
 		_talk[id] = _count
-	if not _people.has(id) or not _asked(_people[id]):
+	if not _people.has(id):
 		return
+	var p: Dictionary = _people[id]
+	if line.lang != "":
+		p.lang = line.lang
+	if _code != "" and _asked(p):
+		_weigh(id, line, not _others_talked(id))
+	elif _code == "" and p.said == "yes" and line.says == "no" and _asked(p):
+		# The match is about to start, and nobody is asked any more. A no still counts.
+		_take(id, "no")
+	elif line.says in ["yes", "no"] and (p.code != "" or p.half):
+		# There is no question just now, because somebody is coming in, or it's only half written.
+		p.early = {"line": line, "alone": not _others_talked(id), "at": _now, "half": p.half}
+
+
+func _weigh(id: int, line: Dictionary, alone: bool) -> void:
 	var p: Dictionary = _people[id]
 	match line.says:
 		"no":
 			_take(id, "no")
 		"yes":
-			if p.said == "yes" or _now - p.asked_at < TOO_SOON:
+			if p.said == "yes":
 				return
-			if line.sure or not _others_talked(id):
+			if _now - p.asked_at >= TOO_SOON and (line.sure or alone):
 				_take(id, "yes")
 			else:
 				_hint(id)
@@ -137,18 +207,28 @@ func heard(id: int, text: String) -> void:
 		"yes?":
 			if p.said == "":
 				_hint(id)
+		"perhaps":
+			if p.said == "" and alone:
+				_hint(id)
+		"help":
+			_help(id)
+		"what":
+			if p.said == "" and alone:
+				_help(id)
 
 
 func tick(now: float) -> void:
 	_now = now
 	if _code == "":
 		return
+	_take_early()
 	if not _sent.is_empty():
 		if now - _sent.at < ECHO:
 			return
-		# It never arrived, so the question starts anew.
-		_out = _out.filter(func(o: Dictionary) -> bool: return not o.kind in ["ask", "asked"])
-		_sent = {}
+		_give_up()
+	if hidden:
+		_out.clear()
+		return
 	if now < _next:
 		return
 	if _out.is_empty():
@@ -165,6 +245,51 @@ func tick(now: float) -> void:
 		return
 
 
+# Whoever answered while there was no question for a moment, and it is the same one again.
+func _take_early() -> void:
+	for id in _people.keys():
+		var p: Dictionary = _people[id]
+		if not p.early.is_empty() and _asked(p):
+			var early: Dictionary = p.early
+			p.early = {}
+			if _now - early.at <= EARLY:
+				_weigh(id, early.line, early.alone)
+
+
+# Our line didn't come back. A question starts anew, anything else is said once more.
+func _give_up() -> void:
+	_late = _sent
+	_sent = {}
+	_late.rest = _out.filter(func(o: Dictionary) -> bool: return o.kind in ["ask", "asked"])
+	_out = _out.filter(func(o: Dictionary) -> bool: return not o.kind in ["ask", "asked"])
+	_lost += 1
+	_last_round = _now               # it may only be slow
+	if _lost > 2 or not _late.kind in ["confirm", "hint", "help", "remind"]:
+		return
+	for id in _late.ids:
+		if _people.has(id):
+			var p: Dictionary = _people[id]
+			match _late.kind:
+				"confirm":
+					p.confirm = p.said != ""
+				"hint":
+					p.hint = true
+				"help":
+					p.help = true
+				"remind":
+					p.reminded = false
+
+
+func _is_back(text: String) -> void:
+	if not _sent.is_empty() and text == _sent.text:
+		_arrived()
+	elif not _late.is_empty() and text == _late.text and _late.code == _code and _sent.is_empty() and _out.is_empty():
+		_sent = _late
+		_out = _late.rest
+		_late = {}
+		_arrived()
+
+
 # --- What to say next --------------------------------------------------------------------------------
 
 # Whether what they were asked is still the question.
@@ -173,20 +298,22 @@ func _asked(p: Dictionary) -> bool:
 
 
 func _plan() -> void:
-	for said in ["no", "yes"]:
-		var ids := _those(func(p: Dictionary) -> bool: return p.confirm and p.said == said and _asked(p) and _now - p.confirmed_at >= CONFIRM_GAP)
-		if not ids.is_empty():
-			for id in ids:
-				_people[id].confirm = false
-				_people[id].confirmed_at = _now
-			_put("confirm", ids, ": yes, noted. Type N to change your mind." if said == "yes"
-				else ": no, noted. These mods stay off, everybody can still play. Type Y to change your mind.")
-			return
-	var unclear := _those(func(p: Dictionary) -> bool: return p.hint)
+	if _now - _confirmed_at >= CONFIRMS_GAP:
+		for said in ["no", "yes"]:
+			var ids := _those(func(p: Dictionary) -> bool: return p.confirm and p.said == said and _asked(p) and _now - p.confirmed_at >= CONFIRM_GAP)
+			if not ids.is_empty():
+				_confirm(ids, said)
+				return
+	for id in _those(func(p: Dictionary) -> bool: return p.help and _asked(p)):
+		_people[id].help = false
+		_explain(id)
+		return
+	var unclear := _those(func(p: Dictionary) -> bool: return p.hint and _asked(p) and _now >= p.hint_at)
 	if not unclear.is_empty():
 		for id in unclear:
 			_people[id].hint = false
-		_put("hint", unclear, ": is that about the mods? Please type just [Y] or [N].")
+			_people[id].hinted_at = _now
+		_in_words("hint", unclear, ": is that about the mods? Please type just [Y] or [N].")
 		return
 	if _mods.is_empty():
 		return
@@ -201,11 +328,68 @@ func _plan() -> void:
 			_waiting_since = -1.0
 			_ask(fresh)
 			return
-	var silent := _those(func(p: Dictionary) -> bool: return _asked(p) and p.said == "" and not p.reminded and _now - p.asked_at >= REMIND)
+	if _tell_news():
+		return
+	var silent := _those(func(p: Dictionary) -> bool: return _asked(p) and p.said == "" and not p.reminded and (_now - p.asked_at >= REMIND
+		or (_now - p.asked_at >= REMIND_SOONEST and _count - p.since >= OUT_OF_SIGHT)))
 	if not silent.is_empty():
 		for id in silent:
 			_people[id].reminded = true
-		_put("remind", silent, ": would you like to consent to the mods? Type [Y] or [N].")
+		_in_words("remind", silent, ": would you like to consent to the mods (%s)? Type [Y] or [N].")
+
+
+func _confirm(ids: Array, said: String) -> void:
+	_confirmed_at = _now
+	for id in ids:
+		_people[id].confirm = false
+		_people[id].confirmed_at = _now
+	if said == "no":
+		_put("confirm", ids, ": no, noted. These mods stay off, everybody can still play. Type Y to change your mind.")
+		return
+	var so: String = {"yes": " Everybody agreed, so these mods can be on.", "no": " Not everybody agreed, so these mods stay off.",
+		"wait": " Others still have to answer."}.get(_state, "")
+	if _state == "yes":
+		_news = "yes"
+	_put("confirm", ids, ": yes, noted.%s Type N to change your mind." % so)
+
+
+# People without the manager don't see what the others answered, so they hear how it ended.
+func _tell_news() -> bool:
+	if _state == _news or _now - _state_at < NEWS_AFTER or _now - _news_at < NEWS_GAP or not _people.values().all(_asked):
+		return false
+	if _state == "yes":
+		_put("news", [], " Everybody agreed, so these mods can be on: %s. Type N to change your mind.", _people.keys())
+	elif _state == "no" and _news == "yes" and not _people.values().any(func(p: Dictionary) -> bool: return p.said == "no"):
+		_put("news", [], " Somebody changed their mind, so these mods stay off. Everybody can still play.", _people.keys())
+	else:
+		if _state == "no":
+			_news = _state
+		return false
+	_news = _state
+	_news_at = _now
+	return true
+
+
+# For somebody who asks what this is.
+func _explain(id: int) -> void:
+	_people[id].helped_at = _now
+	_put("help", [], " Some players here use mods that need everybody's yes: %s. You don't have to install anything.", [id])
+	if _people[id].lang != "":
+		_in_words("help", [id], "")
+	elif _in_battle:
+		_put("help", [id], ": [Y] they can change this battle for everyone. [N] they stay off and you can still play.")
+	else:
+		_put("help", [id], ": [Y] their owners may use them, meant only to change what they see. [N] they stay off.")
+
+
+# Together in English, and one by one to whoever has written in a language we have the question in.
+func _in_words(kind: String, ids: Array, english: String) -> void:
+	var others := ids.filter(func(id: int) -> bool: return _people[id].lang == "")
+	if not others.is_empty():
+		_put(kind, others, english)
+	for id in ids:
+		if _people[id].lang != "":
+			_put(kind, [id], ": " + LANGUAGES[_people[id].lang][1])
 
 
 func _may_ask(id: int) -> bool:
@@ -215,18 +399,19 @@ func _may_ask(id: int) -> bool:
 
 func _ask(ids: Array) -> void:
 	_last_round = _now
+	_news = ""
 	for id in ids:
 		_rounds[id].append(_now)
 	# Whoever has read about these mods already gets one line. The others see it too, but it's meant for all of them.
 	var all := ids.size() == _people.size()
 	if ids.all(func(id: int) -> bool: return _people[id].saw == _mods):
-		var again := "nce more, because the players or mods have changed: do you consent to the mods? Type [Y] or [N]."
+		var again := "nce more, as players or mods changed: do you consent to %s? Type [Y] or [N]."
 		if all:
 			_put("asked", [], " O" + again, ids)
 		else:
 			_put("asked", ids, ": o" + again)
 		return
-	_put("ask", [], " This is a modded lobby. Mods: %s." % _list(_mods, LONGEST - TAG.length() - 33), ids)
+	_put("ask", [], " This is a modded lobby. Mods: %s.", ids)
 	_put("ask", [], " They can change this battle for everyone. Nothing is installed on your PC." if _in_battle
 		else " They are meant to change only what their owners see. Nothing is installed on your PC.", ids)
 	# With names only if somebody else in the chat isn't asked.
@@ -236,36 +421,53 @@ func _ask(ids: Array) -> void:
 		_put("asked", ids, ": would you like to consent? Type [Y] or [N]. N or no answer: they stay off, you can still play.")
 
 
-# `named`: whose names stand in front. `ids`: whom it is for, if those are others.
+# `named`: whose names stand in front. `ids`: whom it is for, if those are others. "%s" becomes the mods.
 func _put(kind: String, named: Array, rest: String, ids := named) -> void:
 	var text := TAG
+	var with_mods := rest.contains("%s")
 	if not named.is_empty():
-		text += " " + _list(named.map(func(id: int) -> String: return _people[id].name), LONGEST - TAG.length() - 1 - rest.length())
+		var room := LONGEST - TAG.length() - 1 - rest.length()
+		text += " " + _list(named.map(func(id: int) -> String: return _people[id].name), room - 10 if with_mods else room, "players")
+	if with_mods:
+		rest = rest.replace("%s", _list(_mods, LONGEST - text.length() - rest.length() + 2, "mods"))
 	_out.append({"kind": kind, "ids": ids, "text": text + rest, "code": _code, "mods": _mods})
 
 
 # As many as fit, then how many more there are. Always something, however little room there is.
-static func _list(names: Array, room: int) -> String:
+static func _list(names: Array, room: int, many: String) -> String:
 	for n in range(names.size(), 0, -1):
 		var left := names.size() - n
 		var text := ", ".join(PackedStringArray(names.slice(0, n))) + (" and %d more" % left if left > 0 else "")
 		if text.length() <= room:
 			return text
-	return ("%d players" % names.size() if names.size() > 1 else str(names[0])).left(room)
+	return ("%d %s" % [names.size(), many] if names.size() > 1 else str(names[0])).left(room)
 
 
 # --- Answers ----------------------------------------------------------------------------------------
 
 # Our line is in the chat, so from here on it can be answered.
 func _arrived() -> void:
+	_lost = 0
 	for id in _sent.ids:
 		if not _people.has(id):
 			continue
 		var p: Dictionary = _people[id]
-		if _sent.kind == "asked":
-			p.merge({"code": _sent.code, "asked_at": _now, "saw": _sent.mods, "said": "", "reminded": false, "confirm": false, "hint": false, "hints": 0}, true)
-		if _sent.kind != "ask":
-			p.since = _count
+		if _sent.kind == "ask":
+			p.half = true
+			continue
+		p.since = _count
+		if _sent.kind != "asked":
+			continue
+		var early: Dictionary = p.early
+		p.merge({"code": _sent.code, "asked_at": _now, "saw": _sent.mods, "said": "", "reminded": false, "confirm": false, "hint": false, "hints": 0, "help": false, "helps": 0,
+			"half": false, "early": {}}, true)
+		if early.is_empty() or _now - early.at > EARLY:
+			continue
+		# Typed before this line was there. A no is never wrong, a yes is asked back.
+		if early.line.says == "no":
+			_take(id, "no")
+		elif early.half:
+			_hint(id)
 	_sent = {}
 
 
@@ -279,6 +481,7 @@ func _others_talked(id: int) -> bool:
 func _take(id: int, said: String) -> void:
 	var p: Dictionary = _people[id]
 	p.hint = false
+	p.help = false
 	if p.said == said:
 		return
 	p.said = said
@@ -288,10 +491,18 @@ func _take(id: int, said: String) -> void:
 
 func _hint(id: int) -> void:
 	var p: Dictionary = _people[id]
-	if p.hints < MOST_HINTS and _now - p.hinted_at >= HINT_GAP:
+	if not p.hint and p.hints < MOST_HINTS:
 		p.hints += 1
-		p.hinted_at = _now
 		p.hint = true
+		p.hint_at = maxf(_now + HINT_AFTER, p.hinted_at + HINT_GAP)
+
+
+func _help(id: int) -> void:
+	var p: Dictionary = _people[id]
+	if not p.help and p.helps < MOST_HELPS and _now - p.helped_at >= HELP_GAP:
+		p.helps += 1
+		p.help = true
+		p.hint = false
 
 
 func _those(which: Callable) -> Array:
@@ -305,58 +516,124 @@ static func is_ours(text: String) -> bool:
 	return text.begins_with(TAG + " ")
 
 
-## {"says": "yes", "no", "yes?", "no?" (has such a word, but isn't an answer) or "", "sure": bool}
+## {"says", "sure": bool, "lang": a key of LANGUAGES or ""}. `says` is "yes" or "no" for a clear answer, "yes?" or "no?"
+## if it has such a word and isn't one, "perhaps" for what only might be an answer, "help" for a question
+## about the mods, "what" for a short question that may be about ours, and "" for everything else.
 static func read(text: String) -> Dictionary:
 	if _words.is_empty():
-		var lists := {"yes": YES, "no": NO, "not": NOT, "filler": FILLER, "sure": SURE}
+		var lists := {"yes": YES, "no": NO, "not": NOT, "filler": FILLER, "soft": SOFT, "sure": SURE, "about": ABOUT, "perhaps": PERHAPS, "what": WHAT}
+		for lang in LANGUAGES:
+			lists[lang] = LANGUAGES[lang][0]
 		for part in lists:
 			var all := {}
-			for w in lists[part].split(","):
+			for w in lists[part].split(",", false):
 				all[_short(w)] = true
 			_words[part] = all
-	var nothing := {"says": "", "sure": false}
 	if text.length() > LONGEST:
-		return nothing
-	var asks := text.contains("?") or text.contains("？")
-	var plain := clean(text.to_lower(), LONGEST).replace("'", "").replace("’", "").replace("?", " ").replace("？", " ")
+		return {"says": "", "sure": false, "lang": ""}
+	var plain := clean(_narrow(text).to_lower(), LONGEST)
+	for m in "'’`´":
+		plain = plain.replace(m, "")
+	var asks := plain.contains("?")
+	var whole := " ".join(plain.replace("?", " ").split(" ", false)).rstrip(".!")
+	plain = whole
 	for m in MARKS:
 		plain = plain.replace(m, " ")
+	var words := Array(plain.split(" ", false)).map(func(w: String) -> String: return w if w == "off" else _short(w))
+	var out := {"says": "", "sure": words.any(func(w: String) -> bool: return _words.sure.has(w)), "lang": _language(words, plain)}
+	out.says = _meaning(words, whole, asks)
+	out.sure = out.sure and out.says == "yes"
+	return out
+
+
+static func _meaning(words: Array, whole: String, asks: bool) -> String:
+	var about := words.any(func(w: String) -> bool: return _words.about.has(w))
+	var wonders := words.any(func(w: String) -> bool: return _words.what.has(w)) or ("was" in words and "ist" in words)
+	if WHAT_INSIDE.any(func(w: String) -> bool: return whole.contains(w)):
+		return "help" if ABOUT_INSIDE.any(func(w: String) -> bool: return whole.contains(w)) else ("what" if whole.length() <= 8 else "")
 	var yes := false
 	var no := false
-	var turned := false
-	var sure := false
-	var other := false
-	var rest := PackedStringArray()
-	var words := plain.split(" ", false)
+	var turned := 0
+	var rest := PackedStringArray()      # without the words that change nothing
+	var other := 0
+	var soft := 0
 	for w in words:
-		w = _short(w)
-		sure = sure or _words.sure.has(w)
 		if _words.yes.has(w):
 			yes = true
 		elif _words.no.has(w):
 			no = true
-		elif _words.not.has(w):
-			turned = true
+		elif _words.not.has(w) or (about and w == "off"):
+			turned += 1
 		elif _words.filler.has(w):
 			continue
+		elif _words.soft.has(w):
+			soft += 1
 		else:
-			other = true
+			other += 1
 		rest.append(w)
-	var says := ""
-	if yes or no:
-		says = "no?" if no or turned else "yes?"
-		if NEITHER.any(func(n: String) -> bool: return _short(n) == " ".join(rest)):
-			return {"says": "", "sure": false}
-		if not asks and not other:
-			if no != yes and not turned:
-				if no or not _short(words[0]) in ASKING:
-					says = "yes" if yes else "no"
-			elif turned and yes and not no:
-				says = "no"
-		# In a longer sentence the word means something else.
-		elif words.size() > 5:
-			return nothing
-	return {"says": says, "sure": sure and says == "yes"}
+	if NEITHER.any(func(n: String) -> bool: return _short(n) == " ".join(rest)):
+		return ""
+	if PERHAPS_LINES.has(whole):
+		return "perhaps"
+	var answers := words.any(func(w: String) -> bool: return w in ANSWERING)
+	if wonders and (about or ((yes or no) and answers)):
+		return "help"
+	if not yes and not no and turned == 0:
+		if about and asks:
+			return "help"
+		var only := Array(rest).all(func(w: String) -> bool: return _words.what.has(w) or w in IT or w == "was")
+		if (wonders and words.size() <= 5 and only) or (words.is_empty() and asks):
+			return "what"
+		if not rest.is_empty() and Array(rest).all(func(w: String) -> bool: return _words.perhaps.has(w)):
+			return "yes?" if about else "perhaps"
+		return "perhaps" if whole.length() == 1 and not whole.is_valid_int() else ""
+	if not yes and not no:
+		if not about:
+			return "perhaps" if other == 0 else ""
+		return "no" if turned == 1 and other == 0 and not asks else "no?"
+	# In a longer sentence the word means something else.
+	if words.size() > 5 and (asks or other > 0 or soft > 0) and not about:
+		return ""
+	var unclear := "no?" if no or turned > 0 else "yes?"
+	if asks or other > 0 or (yes and soft > 0):
+		return unclear
+	if turned > 0:
+		return "no" if yes != no and turned == 1 else unclear
+	if yes and no:
+		# "не согласен", "nie zgadzam się"
+		return "no" if rest.size() == 2 and rest[0] in NO_AS_NOT else unclear
+	return "no" if no else (unclear if words[0] in ASKING else "yes")
+
+
+# A guess at the language, only from what surely belongs to one.
+static func _language(words: Array, text: String) -> String:
+	var kanji := false
+	var cyrillic := false
+	for c in text:
+		var n := c.unicode_at(0)
+		if n >= 0x3040 and n <= 0x30ff:
+			return "ja"
+		if (n >= 0xac00 and n <= 0xd7a3) or (n >= 0x3131 and n <= 0x318e):
+			return "ko"
+		if c in "іїєґ":
+			return "uk"
+		kanji = kanji or (n >= 0x4e00 and n <= 0x9fff)
+		cyrillic = cyrillic or (n >= 0x400 and n <= 0x4ff)
+	if kanji or cyrillic:
+		return "zh" if kanji else "ru"
+	for lang in LANGUAGES:
+		if words.any(func(w: String) -> bool: return _words[lang].has(w)):
+			return lang
+	return ""
+
+
+# Wide letters, as Chinese and Japanese keyboards write them, are the same letters.
+static func _narrow(text: String) -> String:
+	var out := ""
+	for c in text:
+		var n := c.unicode_at(0)
+		out += String.chr(n - 0xfee0) if n >= 0xff01 and n <= 0xff5e else c
+	return out
 
 
 static func _short(word: String) -> String:

@@ -30,6 +30,7 @@ const KIND := {
 }
 
 var consent                          # consent.gd
+var _chat_shown := true
 var can_get := false                 # whether "Get missing mods" leads anywhere
 
 var _back: ColorRect
@@ -84,6 +85,13 @@ func look(may: bool, seconds: float) -> void:
 	_catch_up.visible = can_get and not consent.missing().is_empty()
 	for b in [_yes, _no]:
 		b.disabled = _hold > 0.0 or consent.question == "" or not consent.is_calm()
+
+
+## Whether people without the manager can see the question in chat at all.
+func show_chat(on: bool) -> void:
+	if on != _chat_shown:
+		_chat_shown = on
+		update()
 
 
 ## After `consent.changed`.
@@ -321,7 +329,8 @@ func _person(p: Dictionary) -> Control:
 		# Nobody has to explain themselves here, so it doesn't stand out.
 		text = "would rather play without them"
 	elif p.way == "chat":
-		text = "is asked in chat, because they play without the mod manager"
+		text = "is asked in chat, because they play without the mod manager" if _chat_shown \
+			else "can't be asked now: they play without the mod manager, and this kind of battle has no chat in the lobby"
 	var says := _wrapped(text, 14, colour)
 	out.add_child(says)
 	return out

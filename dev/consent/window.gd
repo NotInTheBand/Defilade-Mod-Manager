@@ -22,6 +22,7 @@ const LINK := preload("res://scripts/core/steam_link.gd")
 const LOBBY := preload("res://scripts/core/net_lobby.gd")
 const DOOR := preload("res://scripts/core/lobby_door.gd")
 const QUICK := preload("res://scripts/core/quick_match.gd")
+const DEFEND := preload("res://scripts/modes/front_defend.gd")
 
 var api := Api.new()
 var link: Node
@@ -127,6 +128,13 @@ func _ready() -> void:
 	ok("somebody without the manager: asked again", page.is_open() and asking.consent.others().any(func(o): return o.number == WORF and o.mods == null))
 	ok("no button for mods that can't be on with them", not page._catch_up.visible)
 	await picture("7-with-a-chat-player")
+	lobby.front = true
+	DEFEND.on = true
+	await wait(0.2)
+	ok("it says that nobody can be asked where the lobby shows no chat", says("no chat in the lobby"))
+	DEFEND.on = false
+	await wait(0.2)
+	ok("and that they are asked once it does", says("is asked in chat"))
 	lobby.hear(ANA, "[Mods] This is a modded lobby.")
 	lobby.hear(WORF, "[Mods] I made this up")
 	lobby.hear(WORF, "Y")
@@ -220,6 +228,9 @@ func click(on: Control) -> void:
 		Input.parse_input_event(e)
 		await get_tree().process_frame
 	await get_tree().process_frame
+
+func says(text: String) -> bool:
+	return page._who.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return text in l.text)
 
 func picture(name: String) -> void:
 	var to := OS.get_environment("PICTURES")
