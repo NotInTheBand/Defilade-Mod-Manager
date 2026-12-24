@@ -50,15 +50,27 @@ function getForGame({ name, made }, mods) {
 }
 
 // Another preset while the game runs, such as in a lobby. Its settings and its order wait until the game is closed.
-async function presetInGame({ name, own_settings }) {
+async function presetInGame({ name, own_settings, current }) {
+  const was = view.presets.list.find((p) => p.current).name;
+  if (current && !view.presets.edited) return closeMenus();
+  let clean = !view.presets.edited;
+  let save = false;
+  if (!clean && !current) {
+    const answer = await ask(`Your changes to ${was} aren't saved. Save them before you go on with ${name}?`, "Save", "Don't save");
+    if (!answer) return;
+    clean = true;
+    save = answer !== "other";
+  }
   closeMenus();
   let mods;
   try {
+    if (save) await invoke("preset_save");
     mods = await invoke("preset_mods", { name });
   } catch (e) {
     return say(String(e), true);
   }
   getMissing(`Use ${name} in the running game`, mods.map((m) => ({ id: m.id, name: m.name, version: m.version, page: m.mod_id })), name);
+  getting.clean = clean;
   if (own_settings) getting.note = `${name} keeps settings of its own. They only come with it once Defilade is closed and you switch to it.`;
   drawMissing();
 }

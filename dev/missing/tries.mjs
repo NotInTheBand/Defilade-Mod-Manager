@@ -166,6 +166,30 @@ const tries = {
     await t.has("#missing-note", "Realism is the preset in use now");
     await t.has("#preset-name", "Realism");
   },
+  "another preset, with changes that aren't saved": async (t) => {
+    await t.page.evaluate(() => invoke("take_out", { key: keyOf(view.mods.find((m) => m.id === "drone")) }).then(refresh));
+    const choose = async (name, answer) => {
+      await t.click("#preset");
+      await t.click(`#preset-list button.row >> text="${name}"`);
+      if (answer) await t.click(`#confirm button >> text="${answer}"`);
+    };
+    await choose("Realism", "Cancel");
+    await t.hidden("#missing");
+    await t.page.keyboard.press("Escape");
+    await choose("Realism", "Save");
+    await t.click("#missing-on");
+    await t.click("#missing-out");
+    await t.has("#preset-name", "Realism");
+    await t.hidden("#save");
+    await t.click("#missing-close");
+    // Back again: what was saved is still in there.
+    await choose("Everyday");
+    await t.has("#missing-title", "Use Everyday in the running game");
+    t.is(await t.page.evaluate(() => getting.list.map((i) => i.id).includes("drone")), false);
+    await t.click("#missing-close");
+    await choose("Realism");
+    await t.hidden("#missing");
+  },
   "the window notices that Defilade was closed": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT));
     await t.use();
