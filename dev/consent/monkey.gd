@@ -51,8 +51,37 @@ func run() -> void:
 	while now() < end:
 		turns += 1
 		await step()
+		if turns % 12 == 0:
+			await agree_all()
 		await wait([0.0, 0.0, 0.05, 0.05, 0.1, 0.3, 1.2].pick_random())
 	ok("%d things at random with %d times Agree, seed %d" % [turns, presses, seed_of], problems.is_empty())
+
+# Now and then everybody calms down and says yes, and it has to come out as one.
+func agree_all() -> void:
+	log_of.append("calm")
+	lobby.lobby = maxi(lobby.lobby, 1)
+	lobby.state = "open"
+	api.in_match = false
+	asking.aside(false)
+	chat.release_focus()
+	for id in lobby.members.keys():
+		if id != ME and not others.has(id):
+			go(id)
+	if lobby.members.size() < 2:
+		come(140)
+	lobby.owner_id = lobby.members.keys()[-1]
+	var c = asking.consent
+	var good := await until(func():
+		for o in others.values():
+			o.answer(true, o.question)
+		if c.question != "" and c.mine() != true:
+			if page.is_open():
+				tap(page._yes)
+			else:
+				tap(page._chip)
+		return c.state() in ["yes", "none"], 9.0)
+	if not good:
+		bad("no way to everybody's yes")
 
 func come(id: int) -> void:
 	lobby.members[id] = {"name": NAMES.pick_random()}

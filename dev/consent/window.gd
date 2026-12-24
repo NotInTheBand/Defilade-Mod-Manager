@@ -155,14 +155,14 @@ func run() -> void:
 	ok("the chat question isn't shown here, other people's lines are", lobby.lines.size() == 2)
 	key(KEY_ESCAPE)
 	await wait(0.4)
-	ok("Escape decides nothing", not page.is_open() and asking.consent.mine() == null and "your answer is missing" in page._chip.text)
+	ok("Escape decides nothing", not page.is_open() and asking.consent.mine() == null and page._chip.text.contains("your answer"))
 	await wait(2)
 	ok("and it doesn't come back by itself", not page.is_open())
 	lobby.members[BO] = {"name": "Bo"}
 	await wait(8)
 	lobby.members.erase(BO)
 	await wait(1.5)
-	ok("nor because somebody comes and goes", not page.is_open() and "your answer is missing" in page._chip.text)
+	ok("nor because somebody comes and goes", not page.is_open() and page._chip.text.contains("your answer"))
 	await click(page._chip)
 	await wait(0.9)
 	for n in 3:                      # Decide later, Keep them off, Agree

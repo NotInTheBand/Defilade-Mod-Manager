@@ -69,6 +69,21 @@ func twice() -> void:
 	press(KEY_ESCAPE, true, true)
 	ok("nor does one that is held down", escapes == 0)
 	press(KEY_ESCAPE, false)
+	await enter(31)
+	press(KEY_ESCAPE, true)          # and let go in another window
+	await wait(0.6)
+	escapes = 0
+	key(KEY_ESCAPE)
+	ok("Escape isn't lost if it was let go elsewhere", escapes == 1)
+	await enter(32)
+	for b in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_A]:
+		for down in [true, false]:
+			var e := InputEventJoypadButton.new()
+			e.button_index = b
+			e.pressed = down
+			Input.parse_input_event(e)
+			Input.flush_buffered_events()
+	ok("with a gamepad", not page.is_open())
 
 func busy() -> void:
 	chat.grab_focus()

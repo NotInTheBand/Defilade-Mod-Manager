@@ -275,6 +275,8 @@ func _input(event: InputEvent) -> void:
 	if key == menu_key or is_covered.call():
 		return
 	if not _is_open:
+		if event.pressed and not is_echo and _after <= 0.0:
+			_held = 0                # let go while another window had the keys
 		if key != 0 and (key == _held or (_after > 0.0 and key in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE])):
 			get_viewport().set_input_as_handled()
 			if not event.pressed:
@@ -350,7 +352,7 @@ func _update_chip() -> void:
 			if _blocked(people):
 				text = "Mods stay off: see why"
 			elif consent.mine() == null:
-				text = "Mods: your answer is missing"
+				text = "Mods: your answer is missing" if waiting.size() > 1 else "Mods: everyone waits for your answer"
 				colour = GOLD
 			else:
 				text = "Mods: waiting for %s" % (waiting[0].name if waiting.size() == 1 else "%d players" % waiting.size())
@@ -431,7 +433,7 @@ func _fit() -> void:
 func _section(name: String, about: String, rows: Array, names: Dictionary) -> void:
 	if rows.is_empty():
 		return
-	var head := _label(name, 12, FAINT, 620)
+	var head := _label(name if rows.size() < 4 else "%s: %d mods" % [name, rows.size()], 12, FAINT, 620)
 	head.uppercase = true
 	_list.add_child(head)
 	if about != "":
