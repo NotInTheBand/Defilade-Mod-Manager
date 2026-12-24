@@ -63,6 +63,8 @@ Only versions that players could download are listed, newest first. The manager 
 - That window also tells you when a mod on the list can't be downloaded any more, and when you have another version than the list. While Defilade runs, it can put the right version in the place of the other one without a restart.
 - Paste a list you already have as a preset, and the manager offers to switch to it. A newer list from the same friend can replace the earlier one.
 - Get every mod of a pasted list with only the Enter key.
+- Mods you loaded for a list while playing no longer slip into your own preset. After the game, one press takes them out again.
+- When a download has no mod in it, is damaged or is another version than the list has, the manager says so.
 - Copying a whole chat with several mod lists takes the last one, and a list still works without its first line.
 - Adding a file that your browser hasn't finished says so, instead of calling it broken.
 - Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.

@@ -470,6 +470,12 @@ function move(mod, to) {
   run(() => invoke("reorder", { keys: mods.map(keyOf) }));
 }
 
+// Here the bright button doesn't save, because most people don't want a lobby's mods in their own preset.
+async function askAboutBorrowed(from, to) {
+  const answer = await ask(`Since you saved ${from}, mods were loaded or taken out for a game. Keep ${from} as you saved it, and switch to ${to}?`, "Switch", "Save the changes first");
+  return answer === "other" || (answer && "other");
+}
+
 async function switchPreset(name) {
   const current = view.presets.list.find((p) => p.current);
   if (name === current.name && !view.presets.edited) return closeMenus();
@@ -477,6 +483,7 @@ async function switchPreset(name) {
   if (view.presets.edited) {
     const answer = name === current.name
       ? await ask(`Go back to the saved ${name}? Changes since then are lost.`, "Go back")
+      : isBorrowed() ? await askAboutBorrowed(current.name, name)
       : await ask(`Your changes to ${current.name} aren't saved. Save them before switching to ${name}?`, "Save and switch", "Don't save");
     if (!answer) return;
     save = name !== current.name && answer !== "other";
@@ -1672,6 +1679,11 @@ function drawIssues() {
   if (view.report?.game_updated && extender === "installed" && view.mods.some((m) => m.enabled))
     add(false, "Defilade was updated since your last game with mods. If a mod stops working, look for a newer version of it.",
       button("game-update-hide", "link", () => run(() => invoke("hide_game_update")), "Hide"));
+  const current = presets?.list.find((p) => p.current)?.name;
+  if (!view.running && !presets?.edited) borrowed.clear();
+  if (stillOn().length)
+    add(false, `${areFew(stillOn().map((m) => m.name), "is", "are")} still on from your last game. ${current} is saved without ${stillOn().length === 1 ? "it" : "them"}.`,
+      button("give-back", "link", () => switchPreset(current), `Back to ${current}`));
   if (affected.length && !view.running)
     add(true, `Defilade was updated, and ${affected.length === 1 ? `${affected[0].name} uses` : `${affected.length} mods use`} something it removed or changed.`,
       button("affected", "link", openAffected, "See what"),

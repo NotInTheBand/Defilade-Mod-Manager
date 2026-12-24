@@ -148,6 +148,34 @@ const tries = {
     }
     t.is(await t.page.evaluate(() => view.presets.list.length), before + 1);
   },
+  "a lobby's mods don't end up in the player's own preset": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT.with(2, "0.4.0")));
+    await t.use();
+    await t.click("#missing-on");
+    await t.has("#missing-note", "Loaded Night Battles");
+    await t.click("#missing-close");
+    await t.page.evaluate(() => { closeGame(); return refresh(); });
+    await t.has("#issues", "Night Battles is still on from your last game. Everyday is saved without it.");
+    await t.picture("still-on");
+    await t.click("#get-link");
+    await t.click("#missing-use", 450);
+    await t.has("#confirm-text", "Keep Everyday as you saved it, and switch to Lobby of Ann?");
+    await t.click("#confirm-yes");
+    await t.page.waitForFunction(() => view.presets.list.find((p) => p.current).name === "Lobby of Ann");
+    t.is((await t.calls("preset_save")).length, 0);
+    await t.hasNot("#issues", "still on from");
+  },
+  "a lobby's mods can be put away with one press": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT.with(2, "0.4.0")));
+    await t.use();
+    await t.click("#missing-on");
+    await t.has("#missing-note", "Loaded Night Battles");
+    await t.click("#missing-close");
+    await t.page.evaluate(() => { closeGame(); return refresh(); });
+    await t.click("[data-focus='give-back']");
+    await t.click("#confirm-yes");
+    await t.page.waitForFunction(() => !view.presets.edited && !view.mods.find((m) => m.id === "night").enabled);
+  },
   "only the Enter key": async (t) => {
     const enter = async () => { await t.page.waitForTimeout(500); await t.page.keyboard.press("Enter"); };
     const at = (id) => t.page.waitForFunction((id) => document.activeElement?.id === id && !document.body.inert, id, { timeout: 6000 });
