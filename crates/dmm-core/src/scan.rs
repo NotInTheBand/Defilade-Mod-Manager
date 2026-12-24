@@ -165,7 +165,8 @@ pub fn downloads(game: &Game, dir: &Path) -> Vec<Download> {
             // A browser can give a file the date it has on the server.
             let saved = about.modified().ok().max(about.created().ok())?;
             let old = now.duration_since(saved).is_ok_and(|d| d > RECENT);
-            (about.is_file() && about.len() <= MAX_DOWNLOAD && !old).then(|| (saved, e.path()))
+            let here = about.is_file() && !only_online(&about);
+            (here && about.len() <= MAX_DOWNLOAD && !old).then(|| (saved, e.path()))
         })
         .collect();
     files.sort_by(|a, b| b.cmp(a));
@@ -246,6 +247,27 @@ pub struct DownloadedMod {
 type Known = HashMap<(SystemTime, u64, PathBuf), Vec<(String, String)>>;
 static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 
+/// Files that OneDrive, iCloud and the like keep on the internet until somebody opens them. Looking
+/// into one would download it, with the window waiting for that.
+fn only_online(about: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        // Offline, recall on open, recall on data access.
+        const AWAY: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
+        std::os::windows::fs::MetadataExt::file_attributes(about) & AWAY != 0
+    }
+    #[cfg(target_os = "macos")]
+    {
+        const DATALESS: u32 = 0x4000_0000;
+        std::os::macos::fs::MetadataExt::st_flags(about) & DATALESS != 0
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = about;
+        false
+    }
+}
+
 fn seconds(time: SystemTime) -> f64 {
     time.duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
@@ -286,7 +308,11 @@ fn arrived_within(
         } else if is_unfinished(&path) {
             let old = now.duration_since(saved).is_ok_and(|d| d > STILL_COMING);
             unfinished += usize::from(!old);
-        } else if is_archive(&path) && about.len() > 0 && about.len() <= MAX_DOWNLOAD {
+        } else if !only_online(&about)
+            && is_archive(&path)
+            && about.len() > 0
+            && about.len() <= MAX_DOWNLOAD
+        {
             files.push((saved, about.len(), path));
         }
     }
