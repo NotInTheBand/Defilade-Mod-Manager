@@ -12,11 +12,14 @@ jobs:
       matrix:
         part: [escape, net, folders speed]
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run: { shell: bash }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: matrix.part == 'escape'
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: prototypes/containment, cache-on-failure: true }
       - if: matrix.part == 'escape'
         run: |
           cargo build --release --bin fence --manifest-path prototypes/containment/Cargo.toml
@@ -41,7 +44,9 @@ jobs:
     defaults:
       run: { shell: pwsh, working-directory: prototypes/containment }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: prototypes/containment, cache-on-failure: true, shared-key: trial }
       - run: cargo test --release
       - run: cargo build --release
       - name: Put the trial together
@@ -57,7 +62,7 @@ jobs:
           mkdir -p pack/joined
           cp target/release/joined.exe pack/joined/
           cp -r "pack/Fence trial/parts" pack/joined/joined-parts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.script == 'trial'
         with:
           name: joined-trial

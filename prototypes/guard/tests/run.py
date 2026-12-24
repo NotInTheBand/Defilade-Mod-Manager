@@ -96,7 +96,8 @@ def run(tries, guard, doors="tell", udp="0", ask=False, fence=False):
     with text.open("w") as f:
         try: subprocess.run(command, cwd=game, env=v, stdout=f, stderr=f, timeout=90)
         except subprocess.TimeoutExpired: check(False, tries + " run did not end by itself")
-    if not NT: subprocess.run(["wineserver", "-k"], env=env)
+    # What the attacks started may still run.
+    for x in ([["taskkill", "/F", "/T", "/IM", n] for n in ("game.exe", "helper.exe")] if NT else [["wineserver", "-k"]]): subprocess.run(x, env=env, capture_output=True)
     time.sleep(1)
     said = text.read_text(errors="replace")
     res = dict(l.split()[1:3] for l in said.splitlines() if l.startswith("RESULT"))
