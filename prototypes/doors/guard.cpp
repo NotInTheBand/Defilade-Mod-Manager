@@ -125,6 +125,7 @@ static bool device_ok(const wchar_t *p) { // controllers and the console
 
 static wstring widen(const char *s) { wchar_t b[32768]; b[0] = 0; if (s) MultiByteToWideChar(CP_ACP, 0, s, -1, b, 32768); return b; }
 #include "doors.h"
+#include "steam.h"
 
 // --- programs -------------------------------------------------------------
 // Defilade reads two things from the registry with reg.exe: whether it runs under
@@ -301,7 +302,7 @@ static Hook hooks[] = { H(CreateProcessW), H(ShellExecuteW), H(SetEnvironmentVar
 	O(GetFileAttributesExW), H(FindFirstFileW), H(FindFirstFileExW), H(SHFileOperationW) };
 // Without one of these the game still starts, and what it can't hold is named in the log.
 static Hook doors[] = { D(connect), D(WSAConnect), D(getaddrinfo), D(sendto), D(recvfrom), D(listen), D(closesocket),
-	D(PeekMessageW), D(GetClipboardData), D(GetDC), D(ReleaseDC), D(BitBlt), D(GetPixel), D(CoCreateInstance), D(GetMessageW) };
+	D(PeekMessageW), D(GetClipboardData), D(GetDC), D(ReleaseDC), D(BitBlt), D(GetPixel), D(CoCreateInstance), D(GetMessageW), D(GetProcAddress) };
 
 static bool install() {
 	std::vector<std::reference_wrapper<Hook>> list(std::begin(hooks), std::end(hooks));
@@ -344,7 +345,7 @@ static bool install() {
 
 struct GDInit { int level; void *user; void (*init)(void *, int); void (*deinit)(void *, int); };
 static void nothing(void *, int) {}
-extern "C" __declspec(dllexport) unsigned char guard_init(void *, void *, GDInit *r) {
+extern "C" __declspec(dllexport) unsigned char guard_init(void *get_proc, void *, GDInit *r) {
 	r->level = 0; r->init = nothing; r->deinit = nothing;
 	wchar_t b[32768]; InitializeCriticalSection(&g_lock);
 	GetEnvironmentVariableW(L"DMM_GUARD", b, 100); if (!GetLastError() || GetLastError() != ERROR_ENVVAR_NOT_FOUND) g_block = lower(b) != L"log";
@@ -363,5 +364,6 @@ extern "C" __declspec(dllexport) unsigned char guard_init(void *, void *, GDInit
 	if (GetEnvironmentVariableW(L"DMM_GUARD", b, 100) && lower(b) == L"off") return 1;
 	if (!install() && g_block) { refuse("STOP", L"a needed hook is missing"); ExitProcess(3); }
 	open_doors();
+	open_steam(get_proc);
 	return 1;
 }

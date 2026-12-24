@@ -33,6 +33,17 @@ pub enum Kind {
     Screen,
     Microphone,
     Code,
+    // Through Steam's library, which acts as the player. These always come with the word "use".
+    SteamSend,
+    SteamBrowser,
+    SteamName,
+    SteamSignIn,
+    SteamFriends,
+    SteamItems,
+    SteamFiles,
+    SteamProgress,
+    SteamSettings,
+    SteamOther,
 }
 
 impl Kind {
@@ -50,10 +61,31 @@ impl Kind {
         match self {
             Kind::Clipboard => &["clipboard_get"],
             Kind::Screen => &["screen_get_image", "screen_get_pixel"],
-            Kind::Microphone => &["AudioStreamMicrophone", "input_device"],
-            Kind::Link => &["shell_open"],
+            Kind::Microphone => &[
+                "AudioStreamMicrophone",
+                "input_device",
+                "startVoiceRecording",
+            ],
+            Kind::Link => &["shell_open", "activateGameOverlayToWebPage"],
+            Kind::SteamSend => &["connectP2P", "sendMessageToUser", "sendP2PPacket"],
+            Kind::SteamBrowser => &["createBrowser", "loadURL"],
+            Kind::SteamName => &[
+                "inviteUserTo",
+                "replyToFriendMessage",
+                "sendClanChatMessage",
+            ],
+            Kind::SteamSignIn => &["getAuthSessionTicket", "EncryptedAppTicket"],
+            Kind::SteamFriends => &["getFriendCount", "getFriendByIndex", "getUserSteamFriends"],
+            Kind::SteamItems => &["transferItemQuantity", "consumeItem", "subscribeItem"],
+            Kind::SteamFiles => &["fileWrite", "fileRead", "fileDelete", "fileForget"],
+            Kind::SteamProgress => &["setAchievement", "clearAchievement", "resetAllStats"],
+            Kind::SteamSettings => &["ConfigValue"],
             _ => &[],
         }
+    }
+
+    fn is_steam(self) -> bool {
+        self.word().starts_with("steam-")
     }
 }
 
@@ -150,6 +182,9 @@ impl Desk {
         if what.is_empty() || what.len() > LONGEST || !(open || seen) {
             return vec![];
         }
+        if kind.is_steam() && what != "use" {
+            return vec![];
+        }
         let print = match kind {
             Kind::Code => match self.fingerprint(what) {
                 Some(print) => Some(print),
@@ -175,7 +210,8 @@ impl Desk {
             q.print = print;
             return vec![];
         }
-        if self.questions.len() < MOST {
+        // There are only a few about Steam, so they always fit, whatever a mod made up before.
+        if kind.is_steam() || self.questions.len() < MOST {
             let shown = text::one_line(what, 300);
             self.questions.push(Question {
                 number: self.questions.len(),
@@ -270,6 +306,16 @@ fn sentence(kind: Kind, what: &str) -> String {
         Kind::Clipboard => "A mod wants to read what you last copied.".into(),
         Kind::Screen => "A mod wants a picture of your whole screen, not just the game.".into(),
         Kind::Microphone => "A mod wants to use your microphone.".into(),
+        Kind::SteamSend => "A mod wants to send data through Steam to an account outside your lobby.".into(),
+        Kind::SteamBrowser => "A mod wants to use Steam's browser, where you may be signed in.".into(),
+        Kind::SteamName => "A mod wants to do something on Steam in your name, such as inviting or writing to friends.".into(),
+        Kind::SteamSignIn => "A mod wants a Steam sign-in ticket, which proves to others that it is you.".into(),
+        Kind::SteamFriends => "A mod wants to read your Steam friends or groups.".into(),
+        Kind::SteamItems => "A mod wants to change your Steam items, purchases or Workshop.".into(),
+        Kind::SteamFiles => "A mod wants to read or change files in your Steam Cloud for this game.".into(),
+        Kind::SteamProgress => "A mod wants to change your Steam achievements or scores for this game.".into(),
+        Kind::SteamSettings => "A mod wants to change how Steam connects you. That could show others your internet address.".into(),
+        Kind::SteamOther => "The game or a mod used a function of Steam that we don't know yet.".into(),
         Kind::Code => format!(
             "A mod brings program code ({what}). Once it runs, nothing can hold it back. It starts with the next game."
         ),
@@ -329,6 +375,7 @@ pub fn who(game: &Game, q: &Question) -> Who {
             .map(|s| s.to_string())
             .collect::<Vec<_>>()),
         Kind::Clipboard | Kind::Screen | Kind::Microphone => vec![],
+        kind if kind.is_steam() => has(&["\"Steam\"".into()]),
         _ => {
             let online = |m: &&mods::Mod| {
                 let found = check::folder(&mods::path_of(game, m));
@@ -665,6 +712,46 @@ mod tests {
             assert_eq!(d.hear(&format!("ASK\tcode\t{bad}")), []);
         }
         assert_eq!(d.questions().len(), 1);
+    }
+
+    #[test]
+    fn steam_has_its_own_questions_with_nothing_personal_in_them() {
+        let t = tempfile::tempdir().unwrap();
+        let (g, mut d) = desk(t.path());
+        for n in 0..MOST + 5 {
+            d.hear(&format!("ASK\tweb\t{n}.example"));
+        }
+        assert_eq!(d.questions().len(), MOST);
+        // Every kind the library in the game can send.
+        let header = include_str!("../../../prototypes/doors/steam.h");
+        let mut kinds: Vec<_> = header
+            .split('"')
+            .filter(|w| w.starts_with("steam-"))
+            .collect();
+        kinds.sort();
+        kinds.dedup();
+        assert_eq!(kinds.len(), 10);
+        for kind in &kinds {
+            d.hear(&format!("ASK\t{kind}\t76561190000000001"));
+            d.hear(&format!("ASK\t{kind}\tuse"));
+        }
+        assert_eq!(d.questions().len(), MOST + kinds.len());
+        let yes = vec![Act::Send("YES\tsteam-browser\tuse\n".into())];
+        assert_eq!(d.answer(MOST, Say::Always).unwrap(), yes);
+        assert_eq!(d.hear("ASK\tsteam-browser\tuse"), yes);
+        let root = &g.mod_roots[0];
+        for (id, script) in [
+            ("gifts", "Engine.get_singleton(\"Steam\").createBrowser()"),
+            ("lobby", "Engine.get_singleton(\"Steam\").getLobbyOwner(1)"),
+        ] {
+            add(root, id, "");
+            fs::write(root.join(id).join("main.gd"), script).unwrap();
+        }
+        let q = |kind| d.questions().iter().find(|q| q.kind == kind).unwrap();
+        let named = who(&g, q(Kind::SteamBrowser));
+        assert_eq!(named, Who::Named(vec!["gifts".into()]));
+        let could = who(&g, q(Kind::SteamItems));
+        assert!(matches!(could, Who::Could(both) if both.len() == 2));
     }
 
     #[test]
