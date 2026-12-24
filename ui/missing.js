@@ -268,12 +268,14 @@ function drawMissing() {
   $("missing-on").hidden = !off;
   $("missing-on").disabled = view.running && !live;
   $("missing-on").textContent = live ? `Load ${count(off, "mod")}${loadsOther() ? " anyway" : " into the game"}` : `Turn on ${count(off, "mod")}`;
-  $("missing-on").classList.toggle("primary", !left && !files.length && !(live && loadsOther()));
+  // A page that was opened needs no second look, so what else can be done comes first then.
+  const fresh = canGet().some((i) => !getting.opened.has(i.id));
+  $("missing-on").classList.toggle("primary", !fresh && !files.length && !(live && loadsOther()));
   $("missing-out").hidden = !live || !view.live || Boolean(view.live_problem) || Boolean(left) || !notListed().length;
   $("missing-out").textContent = `Take out ${count(notListed().length, "mod")} not on the list`;
   $("missing-next").hidden = !left;
-  $("missing-next").textContent = getting.opened.size ? "Open next page" : "Open first page";
-  $("missing-next").classList.toggle("primary", !files.length);
+  $("missing-next").textContent = !fresh ? "Open a page again" : getting.opened.size ? "Open next page" : "Open first page";
+  $("missing-next").classList.toggle("primary", fresh && !files.length);
   $("missing-close").textContent = left ? "Later" : "Close";
   drawResume();
   dispatchEvent(new Event("missing-drawn"));
