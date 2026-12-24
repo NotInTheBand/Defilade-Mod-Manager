@@ -212,10 +212,11 @@ func _evening() -> void:
 	for id in pcs:
 		pcs[id].consent.set_mods([{"id": "tough", "name": "Tough", "version": "1", "print": "aaaaaaaaaaaa", "kind": "host", "asks": 1, "page": 0, "hint": ""}])
 	_wait(60)
-	for id in steam.people:
-		if id in CHATTERS:
-			_write(id, "Y")
-	_wait(5)
+	for again in 2:                  # whoever was asked very often gets another question only after the first Y
+		for id in steam.people:
+			if id in CHATTERS:
+				_write(id, "Y")
+		_wait(45 if again == 0 else 5)
 	for id in pcs:
 		pcs[id].consent.answer(true, pcs[id].consent.question)
 	_wait(3)

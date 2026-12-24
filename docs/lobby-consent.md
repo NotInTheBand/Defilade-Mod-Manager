@@ -151,6 +151,7 @@ made-up lobby, mouse and keys, and saves pictures.
 
 ```
 godot --headless --script dev/lobby/chat_consent.gd
+godot --headless --script dev/lobby/whole_chat.gd -- 60
 PICTURES=<folder> godot --path dev/consent --script "$PWD/dev/lobby/chat_pictures.gd"
 godot --headless --path dev/consent --script rules.gd
 godot --headless --path dev/consent --script crowd.gd

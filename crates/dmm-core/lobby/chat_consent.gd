@@ -152,14 +152,9 @@ func people(list: Array) -> void:
 			_people[id].name = shown
 			continue
 		_people_at = _now
-<<<<<<< HEAD
-		_people[id] = {"name": shown, "code": "", "asked_at": 0.0, "saw": [], "said": "", "since": 0, "reminded": false,
+		_people[id] = {"name": shown, "came": _now, "past": [], "wants": false, "code": "", "asked_at": 0.0, "saw": [], "said": "", "since": 0, "reminded": false,
 			"confirm": false, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hint_at": 0.0, "hinted_at": -HINT_GAP,
 			"help": false, "helps": 0, "helped_at": -HELP_GAP, "early": {}, "half": false, "lang": ""}
-=======
-		_people[id] = {"name": shown, "came": _now, "past": [], "code": "", "asked_at": 0.0, "saw": [], "said": "", "since": 0, "reminded": false,
-			"confirm": false, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hinted_at": -HINT_GAP}
->>>>>>> pr62
 	for id in _people.keys():
 		if not here.has(id):
 			_people.erase(id)
@@ -195,6 +190,7 @@ func heard(id: int, text: String) -> void:
 	elif line.says in ["yes", "no"] and (p.code != "" or p.half):
 		# There is no question just now, because somebody is coming in, or it's only half written.
 		p.early = {"line": line, "alone": not _others_talked(id), "at": _now, "half": p.half}
+		p.wants = true               # they are waiting for a question, however often they had one
 
 
 func _weigh(id: int, line: Dictionary, alone: bool) -> void:
@@ -334,8 +330,9 @@ func _plan() -> void:
 		return
 	if _mods.is_empty():
 		return
-	var fresh := _those(func(p: Dictionary) -> bool: return not _asked(p)).filter(_may_ask)
-	if fresh.is_empty():
+	var fresh := _those(func(p: Dictionary) -> bool: return not _asked(p))
+	# One line does for all of them, so whoever was asked often is only left out if nobody else is asked.
+	if not fresh.any(_may_ask):
 		_waiting_since = -1.0
 	else:
 		if _waiting_since < 0.0:
@@ -411,7 +408,7 @@ func _in_words(kind: String, ids: Array, english: String) -> void:
 
 func _may_ask(id: int) -> bool:
 	_rounds[id] = _rounds.get(id, []).filter(func(at: float) -> bool: return _now - at < ROUNDS_IN)
-	if _rounds[id].size() < MOST_ROUNDS:
+	if _rounds[id].size() < MOST_ROUNDS or _people[id].wants:
 		return true
 	# Others come and go, and this one can't answer without being asked.
 	return _now - _people[id].came >= PATIENT and _now - _rounds[id][-1] >= PATIENT
@@ -421,7 +418,7 @@ func _ask(ids: Array) -> void:
 	_last_round = _now
 	_news = ""
 	for id in ids:
-		_rounds[id].append(_now)
+		_rounds.get_or_add(id, []).append(_now)
 	# Whoever has read about these mods already gets one line. The others see it too, but it's meant for all of them.
 	var all := ids.size() == _people.size()
 	if ids.all(func(id: int) -> bool: return _people[id].saw == _mods):
@@ -467,20 +464,23 @@ static func _list(names: Array, room: int, many: String) -> String:
 
 # Our line is in the chat, so from here on it can be answered.
 func _arrived() -> void:
+	# First, because an answer can end the question right here.
+	var o := _sent
+	_sent = {}
 	_lost = 0
-	for id in _sent.ids:
+	for id in o.ids:
 		if not _people.has(id):
 			continue
 		var p: Dictionary = _people[id]
-		if _sent.kind == "ask":
+		if o.kind == "ask":
 			p.half = true
 			continue
 		p.since = _count
-		if _sent.kind != "asked":
+		if o.kind != "asked":
 			continue
 		var early: Dictionary = p.early
-		p.merge({"code": _sent.code, "asked_at": _now, "saw": _sent.mods, "said": "", "reminded": false, "confirm": false, "hint": false, "hints": 0, "help": false, "helps": 0,
-			"half": false, "early": {}}, true)
+		p.merge({"code": o.code, "asked_at": _now, "saw": o.mods, "said": "", "reminded": false, "confirm": false, "hint": false, "hints": 0, "help": false, "helps": 0,
+			"half": false, "early": {}, "wants": false}, true)
 		if early.is_empty() or _now - early.at > EARLY:
 			continue
 		# Typed before this line was there. A no is never wrong, a yes is asked back.
@@ -488,7 +488,6 @@ func _arrived() -> void:
 			_take(id, "no")
 		elif early.half:
 			_hint(id)
-	_sent = {}
 
 
 func _others_talked(id: int) -> bool:
