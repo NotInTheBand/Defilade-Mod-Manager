@@ -47,17 +47,24 @@ var still := func(code: String) -> bool: return code == _code
 
 # Repeated letters are taken out of both sides before comparing, so "yesss" is "yes". Only words that surely
 # say yes belong here: what also means "good" or "whatever" goes into PERHAPS.
-const YES := "y,yes,yeah,yea,yep,yup,yess,yas,ye,yeh,yah,ya,aye,ok,okay,okey,k,sure,fine,agree,agreed,accept,accepted,consent,allow,absolutely,definitely,affirmative,👍,✅," \
+const YES := "y,yes,yeah,yea,yep,yup,yess,yas,ye,yeh,yah,ya,aye,ok,okay,okey,k,sure,fine,agree,agreed,accept,accepted,consent,allow,absolutely,definitely,affirmative,👍,✅,✔," \
 	+ "ja,jo,jap,jep,jup,einverstanden,oui,ouais,daccord,jaccepte,accepte,si,sí,vale,acepto,sim,aceito,concordo,sì,accetto,daccordo,tak,zgoda,zgadzam,da,да,ага,ок,окей,согласен,согласна,так,згоден,згодна," \
 	+ "ano,áno,souhlasím,evet,tamam,igen,kyllä,joo,akkoord,okej,iya,setuju,ναι,نعم,موافق,כן,हाँ," \
 	+ "是,是的,好,好的,可以,可以的,同意,我同意,はい,うん,同意します,네,넵,예,응,ㅇ,ㅇㅋ,동의,동의합니다,동의해요"
-const NO := "n,no,nope,nop,noe,nah,na,nay,never,disagree,decline,declined,refuse,refused,deny,reject,negative,vanilla,without,👎,❌," \
+const NO := "n,no,nope,nop,noe,nah,na,nay,never,disagree,decline,declined,refuse,refused,deny,reject,negative,vanilla,without,👎,❌,✖," \
 	+ "nein,nö,kein,keine,ohne,non,sans,não,nao,sem,sin,senza,nie,bez,nee,geen,нет,неа,не,против,без,ні,ne,hayır,hayir,nem,ei,nej,nei,tidak,gak,όχι,οχι,لا,לא,नहीं," \
-	+ "不,不是,不要,不行,不可以,不用,不同意,我不同意,拒绝,我拒绝,いいえ,いや,だめ,ダメ,嫌,嫌だ,同意しません,아니,아니요,아니오,ㄴ,싫어,싫어요,안돼,안돼요"
+	+ "不,不是,不要,不行,不可以,不用,不想,不要了,不用了,不要mod,不要模组,結構です,不同意,我不同意,拒绝,我拒绝,いいえ,いや,だめ,ダメ,嫌,嫌だ,同意しません,아니,아니요,아니오,ㄴ,싫어,싫어요,안돼,안돼요"
 const NOT := "not,dont,cant,wont,cannot,doesnt,wouldnt,didnt,nicht,pas"
 const NO_AS_NOT := ["не", "ні", "nie", "não", "nao", "non", "ne"]
 const FILLER := "please,pls,plz,thanks,thank,you,thx,ty,man,bro,mate,dude,sir,guys,to,the,mod,mods,modded,with,me,by,i,im,am,do,it,its,is,thats,that,for,of" \
-	+ ",would,id,like,love,want,really,rather,these,those,this,them,all,any,use,have,give,my,can,may,are,very,much,się,sie,danke,bitte,merci,gracias,obrigado,grazie,dzięki,спасибо"
+	+ ",would,id,ill,like,love,want,really,rather,these,those,this,them,all,any,use,have,give,my,can,may,are,very,much,się,sie,danke,bitte,merci,gracias,obrigado,grazie,dzięki,спасибо" \
+	+ ",a,an,lol,haha,hell,fuck,fucking,damn,boss,will,just,ich,will,möchte,yo,quiero,je,veux,eu,quero,chcę,chce,хочу,надо,я"
+# Beside a yes these only say it again.
+const APPROVES := "good,cool,alright,great,klar,gerne,claro,dale,certo,beleza,jasne,dobrze,хорошо,конечно,course,좋아요"
+# These say no only together with the mods: "mods off", "i hate mods".
+const AGAINST := ["off", "hate", "suck", "sucks", "dislike", "against"]
+# With repeated letters taken out. "i dont have mods" is no answer. They have to hear that nobody needs to.
+const HAVING := ["have", "got", "use", "ned", "instal", "instaled", "download"]
 # Beside a no they change nothing. Beside a yes they could.
 const SOFT := "sorry,actually,wait,well,then,now,still,hm,um,uh,turn,play,playing,today"
 # These say that the question is meant, whatever else is being talked about.
@@ -65,17 +72,20 @@ const SURE := "y,agree,agreed,accept,accepted,consent,mod,mods,modded,同意,我
 const ABOUT := "mod,mods,modded,modding,моды,мод,модов,mody,模组,モッド,모드"
 # In front of a yes they make it a question, also without a question mark: "is it ok", "do i agree".
 const ASKING := ["is", "do", "am", "are", "can", "may", "should", "would", "does"]
-const NEITHER := ["not sure", "no sure", "no fine", "no idea"]
+const NEITHER := ["not sure", "no sure", "no idea"]
 # Mostly a yes, a slip of the finger, or a key of another keyboard. Never an answer, but worth asking back.
-const PERHAPS := "good,cool,alright,aight,bet,gladly,deal,roger,np,idc,idm,whatever,yse,ys,yed,yers,yesh,yeas,yex,yws,yrs,ues,tes,eys,mo,bo,ni,nk,on," \
-	+ "👌,🆗,klar,gerne,claro,dale,bueno,certo,beleza,blz,dobra,dobrze,jasne,spoko,хорошо,ладно,конечно,давай,olur,nu,行,没问题,没关系,了解,大丈夫,いいよ,いいです,좋아,좋아요"
+const PERHAPS := "maybe,yes1,good,cool,alright,aight,bet,gladly,deal,roger,np,idc,idm,whatever,yse,ys,yed,yers,yesh,yeas,yex,yws,yrs,ues,tes,eys,mo,bo,ni,nk,on," \
+	+ "👌,🆗,klar,gerne,claro,dale,bueno,certo,beleza,blz,dobra,dobrze,jasne,spoko,хорошо,ладно,конечно,давай,olur,nu,行,没问题,没关系,可以啊,可以吧,行吧,了解,はいはい,大丈夫,いいよ,いいです,좋아,좋아요"
 const PERHAPS_LINES := ["+", "++", "+1", "-", "1", "0", "go ahead", "go for it", "go on", "why not", "sounds good", "of course", "im down", "im in", "fair enough", "i do", "do it", "it works", "works for me",
-	"dont care", "i dont care", "dont mind", "i dont mind", "up to you", "no problem", "no prob", "no worries", "no objections", "va bene", "de acuerdo", "of course not"]
-const WHAT := "what,whats,wat,wut,which,why,how,who,whos,explain,info,huh,help,welche,warum,wer,que,qué,quoi,quels,pourquoi,cuales,cuáles,quais,co,jakie,что,какие,зачем,почему,кто"
+	"dont care", "i dont care", "dont mind", "i dont mind", "up to you", "no problem", "no prob", "no worries", "no objections", "va bene", "de acuerdo", "of course not", "y not", "i guess", "i guess so", "if you want", "bien sûr", "je veux bien", "pourquoi pas"]
+const SMILES := [":d", ":p", ":o", ":3", ";d", "=d", "xd", "<3", "^^"]
+const PART := ["only", "but", "except", "just", "without", "to", "for"]
+const WHAT := "where,what,whats,wat,wut,which,why,how,who,whos,explain,info,huh,help,virus,scam,bot,safe,welche,warum,wer,que,qué,quoi,quels,pourquoi,cuales,cuáles,quais,co,jakie,что,какие,зачем,почему,кто"
 const IT := ["это", "за", "ist", "das", "cest", "est", "esto", "eso", "isso", "questo", "bu"]
 # These languages leave no spaces between words.
 const WHAT_INSIDE := ["什么", "什麼", "何", "なに", "뭐", "무슨"]
 const ABOUT_INSIDE := ["模组", "モッド", "모드", "mod"]
+const NONE_HERE := ["没有mod", "没有模组", "没mod"]
 const ANSWERING := ["if", "say", "type", "press", "mean", "means"]
 const MARKS := ".,!()[]{}<>*\"“”„«»:;-_/\\~|+=…！。、，「」【】"
 
@@ -154,7 +164,7 @@ func people(list: Array) -> void:
 		_people_at = _now
 		_people[id] = {"name": shown, "came": _now, "past": [], "wants": false, "code": "", "asked_at": 0.0, "saw": [], "said": "", "since": 0, "reminded": false,
 			"confirm": false, "confirmed_at": -CONFIRM_GAP, "hint": false, "hints": 0, "hint_at": 0.0, "hinted_at": -HINT_GAP,
-			"help": false, "helps": 0, "helped_at": -HELP_GAP, "early": {}, "half": false, "lang": ""}
+			"part": false, "help": false, "helps": 0, "helped_at": -HELP_GAP, "early": {}, "half": false, "lang": ""}
 	for id in _people.keys():
 		if not here.has(id):
 			_people.erase(id)
@@ -183,6 +193,10 @@ func heard(id: int, text: String) -> void:
 	if line.lang != "":
 		p.lang = line.lang
 	if _code != "" and _asked(p):
+		if not line.says in ["yes", "no"] and p.said == "" and _mods.size() > 1 and _is_part(text):
+			p.part = true
+			_hint(id)
+			return
 		_weigh(id, line, not _others_talked(id))
 	elif _code == "" and p.said == "yes" and line.says == "no" and _asked(p):
 		# The match is about to start, and nobody is asked any more. A no still counts.
@@ -221,6 +235,14 @@ func _weigh(id: int, line: Dictionary, alone: bool) -> void:
 		"what":
 			if p.said == "" and alone:
 				_help(id)
+
+
+# Whether a line that is no clear answer is about one of the mods alone: "only snow", "yes but no tanks".
+func _is_part(text: String) -> bool:
+	var words := Array(clean(_narrow(text).to_lower(), LONGEST).replace(",", " ").replace(".", " ").replace("!", " ").split(" ", false))
+	if not words.any(func(w: String) -> bool: return w in PART or read(w).says in ["yes", "no"] or _words.not.has(w)):
+		return false
+	return _mods.any(func(m: String) -> bool: return Array(m.to_lower().split(" ", false)).any(func(n: String) -> bool: return n.length() > 3 and not _words.about.has(n) and n in words))
 
 
 func tick(now: float) -> void:
@@ -329,6 +351,14 @@ func _plan() -> void:
 		for id in unclear:
 			_people[id].hint = false
 			_people[id].hinted_at = _now
+		var parts := unclear.filter(func(id: int) -> bool: return _people[id].part)
+		if not parts.is_empty():
+			for id in parts:
+				_people[id].part = false
+			_put("hint", parts, ": it's one answer for all of these mods. [Y] all of them may be on, [N] all stay off.")
+		unclear = unclear.filter(func(id: int) -> bool: return not id in parts)
+		if unclear.is_empty():
+			return
 		_in_words("hint", unclear, ": is that about the mods? Please type just [Y] or [N].")
 		return
 	if _mods.is_empty():
@@ -546,7 +576,7 @@ static func is_ours(text: String) -> bool:
 ## about the mods, "what" for a short question that may be about ours, and "" for everything else.
 static func read(text: String) -> Dictionary:
 	if _words.is_empty():
-		var lists := {"yes": YES, "no": NO, "not": NOT, "filler": FILLER, "soft": SOFT, "sure": SURE, "about": ABOUT, "perhaps": PERHAPS, "what": WHAT}
+		var lists := {"yes": YES, "no": NO, "not": NOT, "filler": FILLER, "soft": SOFT, "sure": SURE, "about": ABOUT, "perhaps": PERHAPS, "what": WHAT, "approves": APPROVES}
 		for lang in LANGUAGES:
 			lists[lang] = LANGUAGES[lang][0]
 		for part in lists:
@@ -559,12 +589,16 @@ static func read(text: String) -> Dictionary:
 	var plain := clean(_narrow(text).to_lower(), LONGEST)
 	for m in "'’`´":
 		plain = plain.replace(m, "")
+	for m in SMILES:
+		if plain.ends_with(m) or plain.contains(m + " "):
+			plain = plain.replace(m, " ")
+	plain = _without_faces(plain)
 	var asks := plain.contains("?")
 	var whole := " ".join(plain.replace("?", " ").split(" ", false)).rstrip(".!")
 	plain = whole
 	for m in MARKS:
 		plain = plain.replace(m, " ")
-	var words := Array(plain.split(" ", false)).map(func(w: String) -> String: return w if w == "off" else _short(w))
+	var words := Array(plain.split(" ", false)).map(func(w: String) -> String: return w if w in AGAINST else _short(w))
 	var out := {"says": "", "sure": words.any(func(w: String) -> bool: return _words.sure.has(w)), "lang": _language(words, plain)}
 	out.says = _meaning(words, whole, asks)
 	out.sure = out.sure and out.says == "yes"
@@ -582,24 +616,31 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 	var rest := PackedStringArray()      # without the words that change nothing
 	var other := 0
 	var soft := 0
+	var approves := 0
 	for w in words:
 		if _words.yes.has(w):
 			yes = true
 		elif _words.no.has(w):
 			no = true
-		elif _words.not.has(w) or (about and w == "off"):
+		elif _words.not.has(w) or (about and w in AGAINST):
 			turned += 1
-		elif _words.filler.has(w):
+		elif _words.filler.has(w) or _words.about.has(w):
 			continue
 		elif _words.soft.has(w):
 			soft += 1
+		elif _words.approves.has(w):
+			approves += 1
 		else:
 			other += 1
 		rest.append(w)
+	if not yes or no:
+		other += approves
 	if NEITHER.any(func(n: String) -> bool: return _short(n) == " ".join(rest)):
 		return ""
 	if PERHAPS_LINES.has(whole):
 		return "perhaps"
+	if NONE_HERE.has(whole) or (not yes and words.any(func(w: String) -> bool: return w in HAVING) and (about or "instal" in words or "download" in words)):
+		return "help"
 	var answers := words.any(func(w: String) -> bool: return w in ANSWERING)
 	if wonders and (about or ((yes or no) and answers)):
 		return "help"
@@ -617,7 +658,7 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 			return "perhaps" if other == 0 else ""
 		return "no" if turned == 1 and other == 0 and not asks else "no?"
 	# In a longer sentence the word means something else.
-	if words.size() > 5 and (asks or other > 0 or soft > 0) and not about:
+	if words.size() > 5 and (asks or other > 0 or soft > 0) and not about and not "y" in words and not "n" in words:
 		return ""
 	var unclear := "no?" if no or turned > 0 else "yes?"
 	if asks or other > 0 or (yes and soft > 0):
@@ -627,7 +668,10 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 	if yes and no:
 		# "не согласен", "nie zgadzam się"
 		return "no" if rest.size() == 2 and rest[0] in NO_AS_NOT else unclear
-	return "no" if no else (unclear if words[0] in ASKING else "yes")
+	# "im fine" and "thats ok" are also what somebody says who'd rather not.
+	if words[0] in ASKING or (yes and words[0] in ["im", "its", "it", "thats", "that"] and not "with" in words and not about):
+		return unclear
+	return "no" if no else "yes"
 
 
 # A guess at the language, only from what surely belongs to one.
@@ -650,6 +694,15 @@ static func _language(words: Array, text: String) -> String:
 		if words.any(func(w: String) -> bool: return _words[lang].has(w)):
 			return lang
 	return ""
+
+
+# Yellow faces and the like say nothing here. A thumb or a tick does.
+static func _without_faces(text: String) -> String:
+	var out := ""
+	for c in text:
+		var n := c.unicode_at(0)
+		out += " " if (n >= 0x1f300 or (n >= 0x2600 and n <= 0x27bf)) and n < 0x20000 and not c in "👍👎👌🆗✅❌✔✖" else c
+	return out
 
 
 # Wide letters, as Chinese and Japanese keyboards write them, are the same letters.

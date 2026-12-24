@@ -107,7 +107,7 @@ func ask(ids := [BOB]) -> void:
 
 func test_words() -> void:
 	for t in ["y", "Y", "[Y]", " yes ", "Yes!", "YESSSS", "yeah", "yep", "yup", "ok", "OK.", "okay", "k", "kk", "sure", "sure man", "yes please", "I agree",
-			"i consent", "yes to the mods", "fine with me", "that's fine", "yes yes", "👍", "👍🏽", "ja", "Oui", "sí", "да", "tak", "sim", "はい", "是", "네", "ye​s"]:
+			"i consent", "yes to the mods", "fine with me", "that's fine with me", "yes yes", "👍", "👍🏽", "ja", "Oui", "sí", "да", "tak", "sim", "はい", "是", "네", "ye​s"]:
 		same(chat.read(t).says, "yes", t)
 	for t in ["n", "N", "[n]", "no", "NOOOO", "nope", "nah", "no thanks", "no mods", "no no", "not ok", "i dont agree", "I don't consent", "I do not agree", "👎", "nein", "non", "нет",
 			"nie", "não", "いいえ", "不", "아니요", "no, thank you"]:
@@ -132,6 +132,20 @@ func test_words() -> void:
 		check(chat.read(t).says in ["yes?", "no?", ""], "%s: %s" % [t, chat.read(t)])
 	for t in ["i was afk", "who is host", "gg", "what map", "good luck have fun", "lets go", "need more tanks", "im off", "3", "ready", "do you know if they have tanks"]:
 		same(chat.read(t).says, "", t)
+	# What people really type, and what it may look like.
+	var real := {
+		"yes": ["yes sir", "hell yes", "lol ok", "yes :D", "ok xD", "yes 😂", "👍👍", "okay cool", "ja gerne", "sí claro", "да, согласен", "да конечно", "tak jasne", "네 좋아요", "im fine with it", "it's ok with me", "ok thanks"],
+		"no": ["hell no", "lol no", "no :(", "no ty", "i hate mods", "mods suck", "no quiero", "je ne veux pas", "ich will keine mods", "не хочу", "без модов", "nie chcę", "não quero", "不想", "不要mod", "結構です", "not agree"],
+		"yes?": ["im ok", "i'm fine", "it's ok", "thats fine", "yes if they work", "yes to snow", "ok brb", "yes i am ready", "sure, i guess", "type y"],
+		"no?": ["no it's fine", "no thats ok", "can we play without mods", "yes and no", "Y / N", "y for snow, n for tanks", "nah im good", "sure why not", "no mods?"],
+		"perhaps": ["maybe", "i guess so", "y not", "if you want", "行吧", "いいです", "bien sûr"],
+		"help": ["i dont have mods", "i have no mods installed", "do i need mods", "where do i get the mods", "do i have to install something", "没有mod"],
+		"what": ["is this a virus", "are you a bot?", "bot?", "is it safe?"],
+		"": ["brb", "1 sec", "😂", "thanks", "i need more tanks", "have fun", "got it", "i have no idea", "where is bob", "stop", "kick him"],
+	}
+	for says in real:
+		for t in real[says]:
+			same(chat.read(t).says, says, t)
 	for w in chat.YES.split(","):
 		same(chat.read(w).says, "yes", w)
 	for w in chat.NO.split(","):
@@ -638,3 +652,18 @@ func test_long_evening() -> void:
 			if chat._code == "" and randi() % 8 == 0:
 				chat.question("q%d" % code, MODS)
 		check(ours().size() < 130, "too much is written: %d lines in %d seconds" % [ours().size(), int(now - 1000)])
+
+
+func test_only_one_of_the_mods() -> void:
+	for t in ["only snow", "yes but no tanks", "yes to snow", "not the tanks", "y for snow, n for tanks"]:
+		fresh()
+		ask()
+		line(BOB, t)
+		same(said, [], t)
+		wait(5)
+		check("one answer for all" in ours()[-1], "%s: %s" % [t, ours()[-1]])
+	fresh()
+	ask()
+	line(BOB, "need more tanks")
+	wait(5)
+	same(ours().size(), 3, "tanks alone are just tanks")
