@@ -170,7 +170,11 @@ func one_lobby() -> String:
 					steam.phase = "playing"
 					run(20)
 					steam.phase = "open"
-	run(300)
+	# At most: a chat question can wait 120 seconds, and what is said to it is confirmed.
+	for n in 60:
+		run(5)
+		if pcs.values().all(func(p): return p.consent.state() in ["yes", "none"] and not p.consent.settling()):
+			break
 	for id in pcs:
 		var c = pcs[id].consent
 		if c.question != "" and c.state() != "yes":

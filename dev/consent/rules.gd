@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 77
+const ALL := 82
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -44,6 +44,7 @@ func _init() -> void:
 	coming_back()
 	coming_back_with_chat()
 	at_random()
+	a_mod_goes_and_comes_back()
 	# A mistake in here ends a test early without a word.
 	if done != ALL:
 		failed += 1
@@ -472,3 +473,34 @@ func at_random() -> void:
 						if not agreed.get(p, []).any(func(there): return steam.people.keys().all(func(x): return x in there[0]) and pcs[id].all_mods().all(func(m): return Consent._key(m) in there[1])):
 							bad += 1
 	ok("%d times agreed at random, never without everybody's yes" % yes, bad == 0 and yes > 1000)
+
+func a_mod_goes_and_comes_back() -> void:
+	start([5, 3, 8], {5: [mod("tanks"), mod("rain")], 3: []})
+	run(8)
+	says(5, true)
+	says(3, true)
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	pcs[5].set_mods([mod("tanks")])
+	run(2)
+	pcs[5].set_mods([mod("tanks"), mod("rain")])
+	run(2)
+	ok("a mod is turned off and on again: still agreed", all_say("yes"))
+	pcs[5].set_mods([mod("tanks")])
+	run(1)
+	pcs[5].set_mods([mod("tanks"), mod("rain", "host", 1, "b")])
+	run(2)
+	ok("but not with other files", all_say("wait") and pcs[3].news() == {"people": [], "mods": [], "changed": ["Rain"], "gone": []})
+	start([5, 3], {5: [mod("tanks"), mod("rain")], 3: []})
+	run(2)
+	says(5, true)
+	says(3, false)
+	pcs[5].set_mods([mod("tanks")])
+	run(2)
+	ok("a mod goes after a no: it still counts, and they are shown the question again", all_say("no") and pcs[3].asks_me() and not pcs[5].asks_me() and pcs[3].news().gone == ["Rain"])
+	says(3, true)
+	ok("and can agree to the rest", all_say("yes") and not pcs[3].asks_me())
+	come(9, [])
+	pcs[5].set_mods([mod("tanks"), mod("snow")])
+	run(3)
+	ok("it says who and what is new", all_say("wait") and pcs[3].news() == {"people": ["Player 9"], "mods": ["Snow"], "changed": [], "gone": []})

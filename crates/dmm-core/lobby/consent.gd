@@ -38,7 +38,8 @@ var _people := {}                    # id -> {name, since, has, raw, mods: Array
 var _asker := 0
 var _round := ""
 var _ran := false                    # a match really began in this round
-var _known := {}                     # code -> {round, people: {id: true}, mods: {key: true}}
+var _known := {}                     # code -> {round, people: {id: name}, mods: {key: id}}
+var _names := {}                     # id -> name of every mod that was ever in a question here
 var _mine := []                      # [{said: bool, code}], the newest last. See `_newest`
 var _chat := {}                      # on the asker: id -> the same for somebody in chat
 var _settling := false               # there is something to ask, once it is known who just came in
@@ -135,7 +136,38 @@ func still(code: String) -> bool:
 
 ## Whether the pop-up should ask this player now.
 func asks_me() -> bool:
-	return question != "" and line.phase() == "open" and mine() == null and is_calm() and _can_agree()
+	return question != "" and line.phase() == "open" and (mine() == null or no_was_for_more()) and is_calm() and _can_agree()
+
+
+## Whether this player said no when there were more mods than now. That no still counts, but it may
+## have been about the one that is gone, so they get to see the question once more.
+func no_was_for_more() -> bool:
+	var last = _newest(_mine)
+	return last != null and not last.said and _known[question].mods.size() < _known[last.code].mods.size()
+
+
+## What is new since the question `code`, or since this player's last answer: {people: [names], mods:
+## [names], changed: [names], gone: [names]}. `changed`: other files or another label. Empty if that
+## question isn't known or was for another match.
+func news(code := "") -> Dictionary:
+	if code == "":
+		code = last_answered()
+	if question == "" or not _known.has(code) or _known[code].round != _known[question].round:
+		return {}
+	var out := {"people": [], "mods": [], "changed": [], "gone": []}
+	var now: Dictionary = _known[question]
+	var then: Dictionary = _known[code]
+	for id in now.people:
+		if not then.people.has(id):
+			out.people.append(now.people[id])
+	for key in now.mods:
+		var list: Array = out.changed if now.mods[key] in then.mods.values() else out.mods
+		if not then.mods.has(key) and not _names[now.mods[key]] in list:
+			list.append(_names[now.mods[key]])
+	for key in then.mods:
+		if not then.mods[key] in now.mods.values() and not _names[then.mods[key]] in out.gone:
+			out.gone.append(_names[then.mods[key]])
+	return out
 
 
 func is_calm() -> bool:
@@ -156,20 +188,6 @@ func newcomers() -> Array:
 ## question after the last of them is better than one for each.
 func still_filling() -> bool:
 	return not _mine.is_empty() and _now - _came < FILLING and _now - _filling_since < FILLING_MOST
-
-
-## What the question has now that it didn't have in that older one, both as names: {people, mods}.
-## Empty if the older one isn't known any more or was for another match.
-func news(code: String) -> Dictionary:
-	if question == "" or not _known.has(code) or _known[code].round != _round:
-		return {}
-	var then: Dictionary = _known[code]
-	var who := people().filter(func(p): return not then.people.has(p.id)).map(func(p): return p.name)
-	var what := {}
-	for m in all_mods():
-		if not then.mods.has(_key(m)):
-			what[m.id] = m.name if m.name != "" else m.id
-	return {"people": who, "mods": what.values()}
 
 
 ## The question that this player answered last, or "".
@@ -288,6 +306,7 @@ func _forget(lobby: int) -> void:
 	_known = {}
 	_mine = []
 	_chat = {}
+	_names = {}
 	_told_chat = ""
 	_calm_since = _now
 	_filling_since = _now
@@ -363,7 +382,11 @@ func _find_question() -> void:
 		if not _settling:
 			var who := _people.keys()
 			who.sort()
-			var mods := all_mods().map(_key)
+			var ids := {}
+			for m in all_mods():
+				ids[_key(m)] = m.id
+				_names[m.id] = m.name if m.name != "" else m.id
+			var mods := ids.keys()
 			mods.sort()
 			question = JSON.stringify([_round, who.map(func(id): return str(id)), mods]).sha256_text().left(12)
 			if not _known.has(question):
@@ -372,7 +395,7 @@ func _find_question() -> void:
 					for id in _chat:
 						kept.append_array(_chat[id].map(func(a): return a.code))
 					_known.erase(_known.keys().filter(func(c): return not c in kept)[0])
-				_known[question] = {"round": _round, "people": _as_set(who), "mods": _as_set(mods)}
+				_known[question] = {"round": _round, "people": _names_of(who), "mods": ids}
 	if question != was:
 		_calm_since = _now
 
@@ -389,12 +412,18 @@ func _covers(code: String) -> bool:
 
 
 # The newest answer that covers what is asked now, or null. The older ones are kept, because a yes
-# to exactly these people and mods still is one when somebody has left and come back.
+# to exactly these people and mods still is one when somebody has left and come back, or when a mod
+# was turned off and on again.
 func _newest(answers: Array) -> Variant:
 	for n in range(answers.size() - 1, -1, -1):
 		if _covers(answers[n].code):
-			return answers[n].said
+			return answers[n]
 	return null
+
+
+func _said(answers: Array) -> Variant:
+	var last = _newest(answers)
+	return last.said if last != null else null
 
 
 # A no takes back every yes before it.
@@ -408,13 +437,13 @@ func answer_of(id: int) -> Variant:
 	if not _people.has(id) or question == "":
 		return null
 	if id == line.me():
-		return _newest(_mine)
+		return _said(_mine)
 	match _way(id):
 		"popup":
 			return _read_answer(line.mark_of(id, SAID))
 		"chat":
 			if _asker == line.me():
-				return _newest(_chat.get(id, []))
+				return _said(_chat.get(id, []))
 			var text: String = line.mark_of(_asker, CHAT)
 			var code := text.get_slice(";", 0)
 			if text.length() > 2000 or not ";" in text or not _covers(code):
@@ -499,10 +528,10 @@ static func _key(m: Dictionary) -> String:
 	return JSON.stringify([m.id, m.print, m.kind]).sha256_text().left(16)
 
 
-static func _as_set(list: Array) -> Dictionary:
+func _names_of(ids: Array) -> Dictionary:
 	var out := {}
-	for x in list:
-		out[x] = true
+	for id in ids:
+		out[id] = _people[id].name
 	return out
 
 

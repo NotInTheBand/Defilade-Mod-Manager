@@ -124,40 +124,40 @@ func _shut() -> void:
 
 # "Decide later" holds while people come and go. Another mod is something else to decide.
 func _is_put_off() -> bool:
-	if consent.question == _put_off:
-		return true
+	if _put_off == "":
+		return false
 	var new: Dictionary = consent.news(_put_off)
-	return not new.is_empty() and new.mods.is_empty()
+	return not new.is_empty() and new.mods.is_empty() and new.changed.is_empty()
 
 
 # Why it is asked again, or what has changed under the player's eyes.
 func _tell_news() -> void:
-	var text := ""
+	var text := PackedStringArray()
 	if consent.settling():
-		text = "%s just came in. One moment." % _names(consent.newcomers())
+		text.append("%s just came in. One moment." % _some(consent.newcomers()))
 	elif consent.question != "":
-		var new: Dictionary = consent.news(_shown) if consent.mine() == null else {}
+		var new: Dictionary = consent.news(_shown) if _shown != "" and (consent.mine() == null or consent.no_was_for_more()) else {}
 		if not new.is_empty():
 			if not new.people.is_empty():
-				text = "%s came in, so everyone is asked again. " % _names(new.people)
-				if new.mods.is_empty():
-					text += "The mods are the same."
+				text.append("%s came in, so everyone is asked again." % _some(new.people))
+				if (new.mods + new.changed + new.gone).is_empty():
+					text.append("The mods are the same.")
 			if not new.mods.is_empty():
-				text += "New or changed: %s." % _names(new.mods)
-		if text == "" and _opened not in ["", consent.question]:
-			text = "Somebody has left or a mod is off now, so there is less to agree to than when you opened this."
+				text.append("New: %s." % _some(new.mods))
+			if not new.changed.is_empty():
+				text.append("Changed: %s." % _some(new.changed))
+			if not new.gone.is_empty():
+				text.append("No longer on: %s." % _some(new.gone))
+			if consent.no_was_for_more():
+				text.append("Your no still counts, unless you agree now.")
+		if text.is_empty() and _opened not in ["", consent.question]:
+			text.append("Somebody has left since you opened this.")
 		if _shown == "":
 			_shown = consent.question
 		if _opened == "":
 			_opened = consent.question
-	_news.text = text
-	_news.visible = text != ""
-
-
-static func _names(all: Array) -> String:
-	if all.size() > 3:
-		return "%s and %d more" % [", ".join(PackedStringArray(all.slice(0, 3))), all.size() - 3]
-	return " and ".join(PackedStringArray(all)) if all.size() < 3 else "%s, %s and %s" % all
+	_news.text = " ".join(text)
+	_news.visible = not text.is_empty()
 
 
 func _is_typing() -> bool:
@@ -169,6 +169,7 @@ func _press(yes: bool) -> void:
 	if _hold > 0.0 or _code == "":
 		return
 	var code := _code
+	_put_off = ""
 	_shut()
 	answered.emit(yes, code)
 
@@ -208,6 +209,14 @@ func _input(event: InputEvent) -> void:
 
 
 # --- What it shows -------------------------------------------------------------------------------
+
+static func _some(names: Array) -> String:
+	if names.size() == 1:
+		return names[0]
+	if names.size() > 3:
+		return "%s and %d more" % [", ".join(names.slice(0, 3)), names.size() - 3]
+	return "%s and %s" % [", ".join(names.slice(0, -1)), names[-1]]
+
 
 func _update_chip() -> void:
 	var rows: Array = consent.rows()

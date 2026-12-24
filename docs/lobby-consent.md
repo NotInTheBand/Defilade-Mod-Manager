@@ -20,7 +20,12 @@ by default. Read in the game's scripts of v0.1.261 and tried outside the game on
   or another label), and after a match that really began. **Not** asked again when somebody leaves, a mod is turned off,
   or somebody gets a mod that was in the question already: all of that was agreed to. So catching up with "Get missing
   mods" asks nobody again, as long as the files are the same.
-- If somebody comes in and goes again before answering, what the others had agreed to holds again.
+- Every answer is kept with the question it was given to, until the match is over. So when somebody leaves and comes
+  back with the same mods, or a mod is turned off and on again, the others aren't asked: they have agreed to exactly
+  that. Whoever left is asked, because an answer ends with leaving. A no takes back every yes before it.
+- A no holds, too, when a mod it may have been about is gone. But they are shown the question once more.
+- If several come in one after the other, whoever had answered before is asked once after the last of them, at most 15
+  seconds later. "Decide later" holds until there is another mod or a match was played.
 - One's own yes ends with the match, also if the asker never starts a new round.
 - **Two labels for one mod**: the label isn't one of the files in `print`, so players can have the same files and different
   labels. A `never` then keeps the mod off for everybody, and any other difference counts as `""`. Pop-up, question and `judge`
@@ -129,11 +134,13 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 ## Trying it
 
 `dev/lobby/run.sh` plays whole matches with DefiladeSE and made-up copies of the game, also one from a lobby. The others need nothing
-from the game. `rules.gd` puts several made-up PCs in one lobby, and `window.tscn` runs the pop-up with a
+from the game. `rules.gd` puts several made-up PCs in one lobby, `crowd.gd` lets people come and go at random and looks for
+anybody who is left without a question or an answer, and `window.tscn` runs the pop-up with a
 made-up lobby, mouse and keys, and saves pictures.
 
 ```
 godot --headless --path dev/consent --script rules.gd
+godot --headless --path dev/consent --script crowd.gd
 PICTURES=<folder> godot --path dev/consent window.tscn
 ```
 
