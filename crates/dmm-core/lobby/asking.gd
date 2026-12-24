@@ -42,7 +42,7 @@ func setup(api) -> void:
 		_page = api.load_script("consent_page.gd").new()
 		_page.consent = consent
 		_page.answered.connect(func(yes: bool, code: String) -> void: consent.answer(yes, code))
-		_page.is_covered = _is_covered
+		_page.is_covered = is_covered
 		_page.wants_missing.connect(func() -> void: get_missing.emit(consent.missing()))
 		add_child(_page)
 
@@ -74,20 +74,20 @@ func _process(_seconds: float) -> void:
 		if consent.i_am_asker():
 			_chat.tick(now)
 	if _page != null:
-		_page.menu_key = _menu_key()
+		_page.menu_key = menu_key()
 		_page.can_get = not get_missing.get_connections().is_empty()
 		_page.look(not _aside and line.lobby() != 0 and line.phase() == "open" and not _api.is_in_match())
 		line.hide_lines(consent.asker())
 
 
 # DefiladeSE's own menu lies over the pop-up, and people type in it.
-func _is_covered() -> bool:
+func is_covered() -> bool:
 	var se = _api.get_se()
 	var menu = se.get("_mod_menu") if is_instance_valid(se) else null
 	return is_instance_valid(menu) and menu.get("_is_open") == true
 
 
-func _menu_key() -> int:
+func menu_key() -> int:
 	var se = _api.get_se()
 	var config = se.get("config") if is_instance_valid(se) else null
 	return int(config.get("menu_hotkey", KEY_F9)) if config is Dictionary else KEY_F9

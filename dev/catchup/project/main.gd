@@ -6,6 +6,7 @@ class Api:
 	var dir: String
 	var in_match := false
 	var tree: SceneTree
+	var mods := {}                   # as DefiladeSE keeps them
 	func get_se(): return self
 	func resolve_path(name_of_file: String) -> String: return dir.path_join(name_of_file)
 	func is_in_match() -> bool: return in_match
@@ -28,7 +29,10 @@ class Asking extends Node:
 	signal get_missing(list)
 	var consent := Consent.new()
 	var is_aside := false
+	var menu_open := false           # DefiladeSE's
 	func aside(on: bool) -> void: is_aside = on
+	func is_covered() -> bool: return menu_open
+	func menu_key() -> int: return KEY_F9
 
 const HOST := [
 	{"id": "drone_controls_plus", "name": "Drone *Controls*", "version": "2.0.3", "page": 41.0},
@@ -118,6 +122,14 @@ func _ready() -> void:
 	await _picture("others")
 	await _wait()
 	_check("the manager hears of other files", _got("here.json").other_files == ["late"])
+	asking.consent.here = [HOST[0]]
+	api.mods = {"plain": {"status": "disabled"}, "late": {"status": "error"}}
+	asking.changed.emit()
+	_check("a mod that is here but doesn't run needs F9, no download", _states(window) == ["turned off here", "couldn't start here", "loaded"] and "Press F9" in window._say.text and not window._copy.visible)
+	await _picture("resting")
+	api.mods.erase("late")
+	asking.changed.emit()
+	_check("with one to download as well, the list is still the way", _states(window) == ["turned off here", "", "loaded"] and not "Press F9" in window._say.text)
 	asking.consent.here = [HOST[0], HOST[2]]
 	asking.consent.lacking = []
 	asking.changed.emit()
@@ -132,6 +144,11 @@ func _ready() -> void:
 	page.grab_focus()
 	await _click(Vector2(20, 20))
 	_check("a click beside it doesn't press the lobby's page", pressed[0] == 0)
+	asking.menu_open = true
+	_press(KEY_ESCAPE)
+	_check("keys belong to DefiladeSE's menu while that is open", window.is_open() and _leaked)
+	asking.menu_open = false
+	_leaked = false
 	_check("Escape closes only this window", _press(KEY_ESCAPE) and not window.is_open() and not _leaked)
 	await _click(Vector2(20, 20))
 	_check("nor does a second click or Escape", _press(KEY_ESCAPE) and not _leaked and pressed[0] == 0)

@@ -72,7 +72,7 @@ func setup(api, asking) -> void:
 	_api = api
 	_se = api.get_se()
 	_asking = asking
-	layer = 120
+	layer = 120                      # over the pop-up, under DefiladeSE's menu
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	# Keeps clicks from the lobby's page underneath.
 	_shield = ColorRect.new()
@@ -248,11 +248,12 @@ func _is_covered() -> bool:
 func _is_settling() -> bool:
 	return _closed_at >= 0.0 and Time.get_ticks_msec() / 1000.0 - _closed_at < AFTER
 
-# As in the pop-up: no key gets to the game's page, so nobody leaves the lobby with Escape.
+# As in the pop-up: no key gets to the game's page, so nobody leaves the lobby with Escape. While
+# DefiladeSE's menu is open, keys belong to that.
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		_by_key = false
-	if not event is InputEventKey or event.keycode == KEY_F9 or not (_is_covered() or _is_settling()):
+	if not event is InputEventKey or event.keycode == _asking.menu_key() or _asking.is_covered() or not (_is_covered() or _is_settling()):
 		return
 	get_viewport().set_input_as_handled()
 	if not event.pressed or not _is_covered():
@@ -420,6 +421,9 @@ func _show_rows() -> void:
 		elif mine.has(m[0]):
 			state = "loaded"
 			colour = GOOD
+		elif left.has(m[0]) and _rests(m[0]) != "":
+			state = _rests(m[0])
+			colour = GOLD
 		elif not left.has(m[0]):
 			state = "not needed any more"
 			colour = FAINT
@@ -439,6 +443,10 @@ func _show_rows() -> void:
 	if left.is_empty():
 		_say.text = "You have all of them now. Next comes the question about the mods."
 		_copy.hide()
+	elif left.keys().all(func(id): return not mine.has(id) and _rests(id) != ""):
+		# A download wouldn't change anything, so don't send anybody to the manager.
+		_copy.hide()
+		_say.text = "What is missing is already on this PC. Press %s: the list of mods there turns it on again, or says why it couldn't start." % OS.get_keycode_string(_asking.menu_key())
 	elif _opened:
 		_copy.hide()
 		_say.text = "Switch to Defilade Mod Management (%s+Tab). It has the list open, shows what to download and loads it into this game. You stay in the lobby." % ("Cmd" if OS.get_name() == "macOS" else "Alt")
@@ -468,6 +476,18 @@ func _left() -> Dictionary:
 	for m in clean(_asking.consent.missing()):
 		left[m[0]] = m
 	return left
+
+# Why a mod that is on this PC doesn't run, or "".
+func _rests(id: String) -> String:
+	var se = _api.get_se()
+	var known = se.get("mods") if is_instance_valid(se) else null
+	var record = known.get(id) if known is Dictionary else null
+	match record.get("status") if record is Dictionary else "":
+		"disabled":
+			return "turned off here"
+		"error":
+			return "couldn't start here"
+	return ""
 
 # By id, the version of what is on here.
 func _mine() -> Dictionary:
