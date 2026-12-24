@@ -59,6 +59,7 @@ const OFF := 0
 const HOST := 1
 const CLIENT := 2
 
+const DIRECTLY := 3
 const DIRECT := "it looks at the connection itself"
 const NO_WAY := "Players can only be asked in a normal lobby, or between two copies of Defilade on one PC."
 const FOR_HOST := "Waiting for the host."
@@ -146,6 +147,8 @@ func _mod_init(api) -> void:
 	if _broken != "":
 		_take_over(false)
 		_say("Not in use: %s Mods get the truth, as always." % _broken)
+		if _value(SOLO_SPLIT, "is_child") != true:
+			_api.load_script("asking.gd").say_out_of_step(_api)
 	elif _value(SOLO_SPLIT, "is_child") != true and not _take_over(true):
 		_asking = _api.load_script("asking.gd").new()
 		_asking.setup(_api)
@@ -574,7 +577,7 @@ func _tell_off(running: Dictionary) -> void:
 
 func _tell_mods() -> void:
 	if _asking != null:
-		_asking.set_mods(_mods.keys().map(func(id): return _mods[id].merged({"id": id})))
+		_asking.set_mods(_mods.keys().map(func(id): return _mods[id].merged({"id": id, "asks": asks_for_all(id, _mods[id], [])}, true)))
 
 func _forget() -> void:
 	_drop_card()
@@ -647,9 +650,11 @@ func _in_lobby(now: int) -> void:
 		var others: Array = consent.others()
 		var verdict := {"said": "off", "why": "There is nothing to ask."}
 		if consent.state() != "none":
-			verdict = {"said": "wait", "why": "You haven't answered."} if consent.mine() == null else judge(consent.mine(), _mods, others)
+			verdict = {"said": "wait", "why": "You haven't answered."} if consent.mine() == null else _judge_shown(consent, others)
 			if verdict["said"] == "wait" and _was_good:
 				verdict["why"] = "Somebody came in who wasn't asked."
+			elif verdict["said"] == "wait" and not consent.can_agree():
+				verdict = {"said": "bad", "why": "Not everybody's mods could be shown, so nobody could be asked."}
 			if shape.ends_with("true"):
 				verdict = {"said": "wait", "why": "Somebody is in the match who wasn't asked."}
 			if verdict["said"] == "good" and others.any(func(o): return o["number"] != _asking.line.owner() and _asking.line.mark_of(o["number"], OUTCOME) == "bad"):
@@ -686,6 +691,18 @@ func _in_lobby(now: int) -> void:
 	_say_outcome(_state)
 	if leads and _runs_elsewhere():
 		_hand_over(now)
+
+# Nobody can have agreed to what they weren't shown.
+func _judge_shown(consent, others: Array) -> Dictionary:
+	var shown := {}
+	for id in _mods:
+		if consent.shows(id):
+			shown[id] = _mods[id]
+	var verdict := judge(consent.mine(), shown, others)
+	for id in _mods if verdict["said"] == "good" else {}:
+		if not shown.has(id) and asks_for_all(id, _mods[id], []) in [1, 2] and not _mods[id].get("kind") in ["never", "reload"]:
+			verdict["off"][id] = "its id can't be shown to the others"
+	return verdict
 
 func _keep_out(verdict: Dictionary, why: String) -> void:
 	for id in verdict["on"].keys():
@@ -758,7 +775,7 @@ func _as_battle() -> void:
 	var on := {}
 	for id in word["on"]:
 		# The same folder of mods, but a file can have changed since the window loaded it, and what may never run is looked at here once more.
-		if _mods.has(id) and asks(_mods[id]) and _mods[id].get("reached") != false and _mods[id].get("print") == word["on"][id]:
+		if id is String and _mods.has(id) and not _mods[id].get("kind") in ["never", "reload"] and _mods[id].get("reached") != false and _mods[id].get("print") == word["on"][id]:
 			on[id] = word["on"][id]
 	_settle("good", "", on)
 
@@ -792,7 +809,8 @@ static func judge(agree: bool, mods: Dictionary, others: Array) -> Dictionary:
 	var at_host := []
 	for id in mods:
 		var mine: Dictionary = mods[id]
-		if not asks(mine):
+		var question := asks_for_all(id, mine, others)
+		if question == 0 or mine.get("kind") in ["never", "reload"]:
 			continue
 		var why := ""
 		var kind := kind_for_all(id, mine, others)
@@ -809,7 +827,7 @@ static func judge(agree: bool, mods: Dictionary, others: Array) -> Dictionary:
 					why = "not everyone has it"
 				elif theirs.get("print") != mine.get("print"):
 					why = "not everyone has the same version"
-		if mine.get("reached") == false:
+		if question == DIRECTLY:
 			why = DIRECT
 		if why == "":
 			on[id] = str(mine.get("print"))
@@ -829,14 +847,27 @@ static func kind_for_all(id: String, mine: Dictionary, others: Array) -> String:
 			kind = "never" if "never" in both else "reload" if "reload" in both else ""
 	return kind
 
+## Whether a mod asks if it is online: 0 no, 1 yes, 2 can't be told, DIRECTLY if it looks at the
+## connection itself, where our answer doesn't reach it. Players can have different versions of the
+## manager, and a newer one may see more in the same files. Everybody goes by the one that saw most, or
+## a mod would run at some and hold back at others.
+static func asks_for_all(id: String, mine: Dictionary, others: Array) -> int:
+	var most := DIRECTLY if mine.get("reached") == false else int(mine.get("asks", 0))
+	for other in others:
+		var theirs = other["mods"].get(id) if other["mods"] is Dictionary else null
+		if theirs is Dictionary and theirs.get("print") == mine.get("print"):
+			most = maxi(most, DIRECTLY if theirs.get("reached") == false else int(theirs.get("asks", 0)))
+	return most
+
 ## Which mods run at a player who joined. `agreed` is what the host found: id -> fingerprint.
 static func for_guest(mods: Dictionary, agreed, host: Dictionary) -> Dictionary:
 	var on := {}
 	var off := {}
 	for id in mods:
-		if not asks(mods[id]):
+		var question := asks_for_all(id, mods[id], [host])
+		if question == 0 or mods[id].get("kind") in ["never", "reload"]:
 			continue
-		if mods[id].get("reached") == false:
+		if question == DIRECTLY:
 			off[id] = DIRECT
 			continue
 		match kind_for_all(id, mods[id], [host]):
@@ -855,8 +886,8 @@ static func for_guest(mods: Dictionary, agreed, host: Dictionary) -> Dictionary:
 					off[id] = "the host doesn't have the same version on"
 	return {"on": on, "off": off}
 
-## Only these wait for an answer. The others run in any match. "never" is the author's no, and "reload"
-## one whose files changed since it was loaded.
+## Whether a mod would wait for an answer, going by what this PC knows. "never" is the author's no, and
+## "reload" one whose files changed since it was loaded.
 static func asks(about: Dictionary) -> bool:
 	return float(about.get("asks", 0)) > 0 and not about.get("kind") in ["never", "reload"]
 

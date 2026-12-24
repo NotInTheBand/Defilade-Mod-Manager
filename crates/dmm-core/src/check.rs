@@ -491,7 +491,7 @@ pub(crate) fn contents(path: &Path, is_entry: bool) -> std::io::Result<Contents>
 
 /// Whether there is something in here that Godot could run: a function, a variable, which can
 /// call one as it is made, or an object in a settings file, which can carry a script.
-fn holds_code(mut file: &mut dyn Read) -> std::io::Result<bool> {
+pub(crate) fn holds_code(mut file: &mut dyn Read) -> std::io::Result<bool> {
     static CODE: LazyLock<Regex> = LazyLock::new(|| {
         let name = r"[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]{0,99}";
         let gap = r"[ \t\r\n\\]{1,20}";

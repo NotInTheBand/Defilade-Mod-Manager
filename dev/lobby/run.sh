@@ -30,6 +30,13 @@ for who in host friend stranger window pal; do
   printf '\000\005' > "$dir/$who/mods/looks/._main.gd"
 done
 for who in friend pal; do echo '# newer' >> "$dir/$who/mods/differs/main.gd"; done
+# Theirs come from GitHub, on Windows and by way of a Mac. They are still the same mods.
+for who in friend pal; do
+  for mod in "$dir/$who"/mods/*/main.gd; do
+    sed -i "s/\$/$(printf '\r')/" "$mod"
+    printf '\0\005\026\007' > "$(dirname "$mod")/._main.gd"
+  done
+done
 for who in host friend window pal; do
   APPDATA="$dir/$who/appdata" "$put" "$dir/$who"
   # So that nobody waits long for the one who never answers.
