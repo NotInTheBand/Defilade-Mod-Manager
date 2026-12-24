@@ -26,6 +26,7 @@ const MOST_ANSWERS := 50
 const JUST_NOW := 10.0               # a no this fresh may not have reached the asker before they left
 const FILLING := 5.0                  # after somebody came in, others may be right behind them
 const FILLING_MOST := 15.0
+const ONE_BY_ONE := 4.0               # the same after somebody turned on a mod: they may turn on another
 
 var line                             # lobby_line.gd
 var off_here := {}                   # id -> print of the mods that are only switched off under F9 on this PC
@@ -213,7 +214,7 @@ func is_calm() -> bool:
 ## turning on one mod after the other. Then one question after the last of them is better than one for each.
 func still_filling() -> bool:
 	return not _mine.is_empty() and (_now - _came < FILLING and _now - _filling_since < FILLING_MOST
-			or _now - _calm_since < FILLING and _now - _changing_since < FILLING_MOST)
+			or _now - _calm_since < ONE_BY_ONE and _now - _changing_since < FILLING_MOST)
 
 
 func has_answered() -> bool:
@@ -509,7 +510,7 @@ func _find_question() -> void:
 			_known.erase(_known.keys()[0])
 		_known[question] = {"mods": ids}
 	if question != was:
-		if _now - _calm_since >= FILLING:
+		if _now - _calm_since >= ONE_BY_ONE:
 			_changing_since = _now
 		_calm_since = _now
 
@@ -567,25 +568,27 @@ func answer_of(id: int) -> Variant:
 				return _said(_chat.get(id, []))
 			var text: String = line.mark_of(_asker, CHAT)
 			var code := text.get_slice(";", 0)
-			if text.length() > 2000 or not ";" in text:
-				return null
+			if text.length() > 2000:
+				text = ""
 			for part in text.get_slice(";", 1).split(","):
 				if part == "%d=y" % id:
 					return _heard(id, true, code)
 				if part == "%d=n" % id:
 					return _heard(id, false, code)
+			_people[id].erase("said")
 	return null
 
 
 func _read_answer(id: int, text: String) -> Variant:
 	if text.length() != 14 or not text.substr(0, 2) in ["y.", "n."]:
+		_people[id].erase("said")
 		return null
 	return _heard(id, text[0] == "y", text.substr(2))
 
 
 # Everybody puts their answer under the question they see, and not everybody sees a change in the same
-# moment. So what somebody said before counts as well, as long as they still say the same. Otherwise a
-# mod that is turned off during a match would turn off everybody's for a moment.
+# moment. So what somebody said before counts as well, as long as they go on saying the same without
+# a break. Otherwise a mod that is turned off during a match would turn off everybody's for a moment.
 func _heard(id: int, yes: bool, code: String) -> Variant:
 	var said: Array = _people[id].get_or_add("said", [])
 	if _known.has(code) and (said.is_empty() or said[-1].code != code or said[-1].said != yes):

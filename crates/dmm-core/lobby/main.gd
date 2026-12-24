@@ -434,7 +434,7 @@ func _hold(new: Dictionary) -> void:
 	if names.is_empty():
 		return
 	var who: String = names[0] if names.size() == 1 else ", ".join(names.slice(0, 3)) + (" and %d more" % (names.size() - 3) if names.size() > 3 else "")
-	_show("%s: %s for the next match. In this one only the mods run that everyone was asked about when it began." % [who, "waits" if names.size() == 1 else "wait"])
+	_show("%s %s for the next match. In this one only the mods run that everyone was asked about when it began." % [who, "waits" if names.size() == 1 else "wait"])
 
 # From the moment the host starts it. The battle's own process gets its mods before that.
 func _has_begun() -> bool:
