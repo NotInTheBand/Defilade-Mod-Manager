@@ -262,7 +262,11 @@ static HMODULE WINAPI h_LoadLibraryExW(LPCWSTR n, HANDLE h, DWORD f) {
 	// Windows has. Nothing else is searched, so one that isn't there just isn't found.
 	if (n && *n && !wcspbrk(n, L"\\/:")) {
 		if (HMODULE m = GetModuleHandleW(n)) return m;
-		return LoadLibraryExW(n, nullptr, (f & ~(DWORD)LOAD_WITH_ALTERED_SEARCH_PATH) | LOAD_LIBRARY_SEARCH_SYSTEM32);
+		HMODULE m = LoadLibraryExW(n, nullptr, (f & ~(DWORD)LOAD_WITH_ALTERED_SEARCH_PATH) | LOAD_LIBRARY_SEARCH_SYSTEM32);
+		if (m || g_block) return m;
+		// Only watching changes nothing, so it's searched for as usual.
+		if ((m = LoadLibraryExW(n, h, f))) refuse("load library", n);
+		return m;
 	}
 	if (bad_library(n)) {
 		// A mod's own program code. Once loaded it can do anything, so this is one big question.
@@ -318,7 +322,7 @@ static bool bad_move(const wchar_t *a, const wchar_t *b) {
 static BOOL WINAPI h_MoveFileW(LPCWSTR a, LPCWSTR b) { if (bad_move(a, b)) DENY("move file", wstring(a) + L" -> " + b, FALSE); return MoveFileW(a, b); }
 static BOOL WINAPI h_MoveFileExA(LPCSTR a, LPCSTR b, DWORD f) { wstring x = widen(a), y = widen(b); if (!b || bad_move(x.c_str(), y.c_str())) DENY("move file", x + L" -> " + y, FALSE); return MoveFileExA(a, b, f); }
 static BOOL WINAPI h_ReplaceFileW(LPCWSTR a, LPCWSTR b, LPCWSTR c, DWORD f, LPVOID x, LPVOID y) { if (bad_move(a, b) || (c && bad_write(c))) DENY("move file", wstring(b) + L" -> " + a, FALSE); return ReplaceFileW(a, b, c, f, x, y); }
-static BOOLEAN WINAPI h_CreateSymbolicLinkW(LPCWSTR a, LPCWSTR, DWORD) { refuse("make link", a); SetLastError(ERROR_ACCESS_DENIED); return FALSE; }
+static BOOLEAN WINAPI h_CreateSymbolicLinkW(LPCWSTR a, LPCWSTR to, DWORD f) { DENY("make link", a ? a : L"", FALSE); return CreateSymbolicLinkW(a, to, f); }
 static BOOL WINAPI h_SetFileAttributesW(LPCWSTR p, DWORD a) { if (bad_write(p)) DENY("change file", p, FALSE); return SetFileAttributesW(p, a); }
 static DWORD WINAPI h_GetFileAttributesW(LPCWSTR p) { if (bad_stat(p)) DENY("look for file", p ? p : L"", INVALID_FILE_ATTRIBUTES); return GetFileAttributesW(p); }
 static BOOL WINAPI h_GetFileAttributesExW(LPCWSTR p, GET_FILEEX_INFO_LEVELS l, LPVOID o) { if (bad_stat(p)) DENY("look for file", p ? p : L"", FALSE); return GetFileAttributesExW(p, l, o); }
