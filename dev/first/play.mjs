@@ -8,8 +8,8 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const LOADER = "DefiladeSE libsentry_orig";
 const NAMES = { rain: "Heavy Rain", snow: "Deep Snow", roads: "Better Roads" };
 let failed = 0;
-// Several ways run at once.
-const port = 4700 + Number(env.DMM_WAY ?? 0);
+// Several ways run at once, perhaps beside another run.
+const port = 5000 + Math.floor(Math.random() * 20000);
 let current = "";
 
 const check = (what, good, more = "") => {
@@ -60,6 +60,7 @@ function pc(place, program) {
 class Window {
   async open(home, bin, vars) {
     this.port = port;
+    this.session = "";
     this.driver = spawn("WebKitWebDriver", [`--port=${this.port}`], { env: { ...env, ...vars, HOME: home, PATH: `${bin}:${env.PATH}`, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true" }, stdio: "ignore" });
     const made = await until(() => this.ask("", { capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary: env.DMM_APP } } } }).catch(() => null));
     if (!made) throw new Error("The manager didn't open");
@@ -117,6 +118,8 @@ class Window {
 class Screen {
   constructor(steam) { this.steam = steam; this.number = 0; }
   async order(what, seconds = 10) {
+    // Not its plain name, or the manager would take this for the game.
+    if (spawnSync("pgrep", ["-f", "^[.]/Defilade[.]exe"]).status !== 0) return null;
     const number = ++this.number;
     fs.writeFileSync(join(this.steam, "me.tmp"), `${number} ${what}`);
     fs.renameSync(join(this.steam, "me.tmp"), join(this.steam, "me.txt"));
@@ -127,7 +130,7 @@ class Screen {
       } catch { return null; }
     }, seconds);
   }
-  async seen() { return ((await this.order("look"))?.seen ?? []).join("\n"); }
+  async seen() { return ((await this.order("look", 3))?.seen ?? []).join("\n"); }
   shows(text, seconds = 25) { return until(async () => (await this.seen()).includes(text), seconds); }
   press(text, seconds = 15) { return until(async () => (await this.order(`click ${text}`))?.good, seconds); }
   async picture(name) { if (env.DMM_PICTURES) await this.order(`picture ${join(env.DMM_PICTURES, `${name}.png`)}`); }
@@ -171,7 +174,10 @@ async function evening(name, { host: hosts, me: mine, settings = {} }, way) {
   const opened = () => (fs.existsSync(join(steam, "opened.txt")) ? fs.readFileSync(join(steam, "opened.txt"), "utf8").trim().split("\n") : []);
   try {
     await open();
-    await way({ manager, screen, tell, download, opened, me, host, open });
+    // As the green button in Steam does.
+    const fromSteam = () => spawn(join(bin, "xdg-open"), ["steam://rungameid/5246700"], { env: { ...env, ...vars, DMM_ROAMING: me.roaming, DMM_GAME: me.game }, stdio: "ignore" });
+    const hostRuns = () => { try { return fs.readFileSync(join(steam, "host-runs.txt"), "utf8"); } catch { return ""; } };
+    await way({ fromSteam, hostRuns, manager, screen, tell, download, opened, me, host, open });
   } catch (e) {
     check("goes through", false, e.stack);
   } finally {
@@ -189,7 +195,7 @@ async function follow({ manager, screen, opened, download, files = {} }, most = 
   const got = new Set();
   let copied = false;
   let idle = 0;
-  for (let looked = 0; looked < 200 && idle < 8; looked++) {
+  for (let looked = 0; looked < 200 && idle < 14; looked++) {
     const seen = await screen.seen();
     const main = /\[(.+)\] \(main\)/.exec(seen)?.[1];
     const inManager = await manager.main();
@@ -208,13 +214,14 @@ async function follow({ manager, screen, opened, download, files = {} }, most = 
       if (await manager.press(inManager, 1)) did = `manager: ${inManager}`;
     } else if (main) {
       if (await screen.press(main, 1)) did = `game: ${main}`;
-    } else if (seen.includes("[Copy the mod list]")) {
-      if (await screen.press("Copy the mod list", 1)) did = "game: Copy the mod list";
     } else if (!copied && /press Ctrl\+V/.test(seen)) {
+      // The manager may have it already.
       copied = true;
+      await wait(2500);
+      if (await manager.main() !== inManager) continue;
       await manager.keys("\uE009", "v");
       did = "manager: Ctrl+V";
-    } else if (/have all of them now/.test(seen) && await screen.press("Close", 1)) did = "game: Close";
+    }
     if (did) {
       idle = 0;
       pressed.push(did);
@@ -266,8 +273,9 @@ const ways = {
     me: (pc) => mod(pc.mods, "snow", { page: 78 }),
   }, async (all) => {
     await enter(all);
+    check("the way to the missing mod", await all.screen.press("GET MISSING MODS"));
     const presses = await follow({ ...all, files: { 77: ["rain"] } });
-    check("the buttons that stand out lead there", presses !== null && presses <= 9, `${presses} presses`);
+    check("the buttons that stand out lead there", presses !== null && presses <= 7, `${presses} presses`);
     await match(all, ["Rain", "Snow"]);
   }],
 
@@ -276,9 +284,194 @@ const ways = {
     me: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
   }, async (all) => {
     await enter(all);
+    check("the way to the missing mod", await all.screen.press("GET MISSING MODS"));
     const presses = await follow({ ...all, files: { 77: ["rain", newer] } });
     check("the buttons that stand out lead there", presses !== null, "in circles");
     await match(all, ["Rain", "Snow"]);
+  }],
+
+  "The manager was closed after Play": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => mod(pc.mods, "snow", { page: 78 }),
+  }, async (all) => {
+    await enter(all);
+    await all.manager.close();
+    check("the way to the missing mod", await all.screen.press("GET MISSING MODS"));
+    check("is told to open the manager", await all.screen.shows("open it if it is closed", 5), await all.screen.seen());
+    await all.open();
+    check("which then shows the list", await until(async () => (await all.manager.text()).includes("Get the mods for Lobby of Ana"), 15), await all.manager.text());
+    const presses = await follow({ ...all, files: { 77: ["rain"] } });
+    check("the buttons that stand out lead there", presses !== null && presses <= 9, `${presses} presses`);
+    await match(all, ["Rain", "Snow"]);
+  }],
+
+  "The host changes mods meanwhile": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "roads", { page: 79 }); },
+    me: () => {},
+  }, async (all) => {
+    await until(() => fs.existsSync(join(all.host.place, "../steam/76561198000000001.json")), 20);
+    all.tell("without roads");
+    await enter(all);
+    check("the way to the missing mod", await all.screen.press("GET MISSING MODS"));
+    await until(async () => (await all.manager.text()).includes("Heavy Rain"));
+    await all.manager.press("Open first page");
+    all.tell("with roads");
+    check("the manager shows the new one, too", await until(async () => (await all.manager.text()).includes("Better Roads"), 10), await all.manager.text());
+    const presses = await follow({ ...all, files: { 77: ["rain"], 79: ["roads"] } });
+    check("the buttons that stand out lead there", presses !== null && presses <= 9, `${presses} presses`);
+    await match(all, ["Rain", "Roads"]);
+    const presets = JSON.parse(fs.readFileSync(join(all.me.place, "config/presets.json")));
+    check("one preset is kept for that lobby", JSON.stringify(presets).split('"Lobby of Ana').length === 2, JSON.stringify(presets));
+  }],
+
+  "One mod has no page": [{
+    host: (pc) => { mod(pc.mods, "rain"); mod(pc.mods, "roads", { page: 79 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => mod(pc.mods, "snow", { page: 78 }),
+  }, async (all) => {
+    await enter(all);
+    check("the way to the missing mods", await all.screen.press("GET MISSING MODS"));
+    await follow({ ...all, files: { 79: ["roads"] } }, 9);
+    await all.screen.press("CLOSE", 3);
+    check("can still agree to the others", await all.screen.press("AGREE"), await all.screen.seen());
+    await match(all, ["Roads", "Snow"], ["Rain"]);
+    check("and in the match why one is off", await all.screen.shows("Heavy Rain stays off", 5), await all.screen.seen());
+  }],
+
+  "The match starts too early": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => mod(pc.mods, "snow", { page: 78 }),
+  }, async (all) => {
+    await enter(all);
+    await all.screen.press("GET MISSING MODS");
+    await until(async () => (await all.manager.text()).includes("Heavy Rain"));
+    await all.manager.press("Open first page");
+    all.tell("start");
+    await all.screen.shows("BATTLE");
+    const file = all.download("rain", 77);
+    await wait(4000);
+    if (!await all.manager.press("Add 1 download", 2)) await all.manager.drop([file]);
+    await wait(2500);
+    const text = await all.manager.text();
+    check("nothing stands out that can't work now", !/^Load.*game$/.test(await all.manager.main() ?? ""), `${await all.manager.main()}\n${text}`);
+    check("the window says what to wait for", /match|battle/i.test(text), text);
+    await all.manager.picture(`${current}-in-the-match`);
+    all.tell("end");
+    await all.screen.shows("LOBBY");
+    const presses = await follow({ ...all, files: {} });
+    check("after the match the bright buttons go on", presses !== null, "in circles");
+    await match(all, ["Rain", "Snow"]);
+  }],
+
+  "Closes the game halfway": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => mod(pc.mods, "snow", { page: 78 }),
+  }, async (all) => {
+    await enter(all);
+    await all.screen.press("GET MISSING MODS");
+    await until(async () => (await all.manager.text()).includes("Heavy Rain"));
+    await wait(4000); // The manager looks every few seconds which lobby this is.
+    await all.screen.order("quit", 1);
+    check("the game is gone", await until(async () => (await all.screen.order("look", 1)) === null, 15));
+    check("the manager notices", await until(async () => /Defilade is closed now|Go back to the lobby/.test(await all.manager.text()), 25), await all.manager.text());
+    const presses = await follow({ ...all, files: { 77: ["rain"] } });
+    check("the buttons that stand out lead back into the lobby", presses !== null && presses <= 9, `${presses} presses`);
+    await match(all, ["Rain", "Snow"]);
+  }],
+
+  "Has a mod that the host lacks": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => { mod(pc.mods, "roads", { page: 79 }); mod(pc.mods, "snow", { page: 78 }); },
+  }, async (all) => {
+    await enter(all);
+    check("the way to the missing mod", await all.screen.press("GET MISSING MODS"));
+    const presses = await follow({ ...all, files: { 77: ["rain"] } });
+    check("the buttons that stand out lead there", presses !== null && presses <= 7, `${presses} presses`);
+    await match(all, ["Rain", "Snow"], ["Roads"]);
+  }],
+
+  "The manager's window is busy": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => mod(pc.mods, "snow", { page: 78 }),
+  }, async (all) => {
+    await enter(all);
+    await all.manager.run(`document.getElementById("paste-list").click()`);
+    await until(async () => /list/i.test(await all.manager.text()));
+    check("the way to the missing mod", await all.screen.press("GET MISSING MODS"));
+    await wait(4000);
+    check("what is open there stays", !(await all.manager.text()).includes("Get the mods for"), await all.manager.text());
+    check("and the game says to press Ctrl+V", (await all.screen.seen()).includes("Ctrl+V"), await all.screen.seen());
+    await all.manager.keys("\uE00C");
+    check("afterwards the list opens", await until(async () => (await all.manager.text()).includes("Get the mods for Lobby of Ana"), 10), await all.manager.text());
+    const presses = await follow({ ...all, files: { 77: ["rain"] } });
+    check("the buttons that stand out lead there", presses !== null && presses <= 7, `${presses} presses`);
+    await match(all, ["Rain", "Snow"]);
+  }],
+
+  "Downloads the wrong version": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77, ...newer }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => mod(pc.mods, "snow", { page: 78 }),
+  }, async (all) => {
+    await enter(all);
+    check("the way to the missing mod", await all.screen.press("GET MISSING MODS"));
+    await follow({ ...all, files: { 77: ["rain"] } }, 9);
+    const text = await all.manager.text();
+    check("the manager says that it is another version", /You have 1\.0, the list has 2\.0/.test(text), text);
+    await all.manager.picture(`${current}-says`);
+    await all.manager.drop([all.download("rain", 77, newer)]);
+    await wait(2500);
+    const presses = await follow({ ...all, files: {} });
+    check("the right one leads there", presses !== null && presses <= 9, `${presses} presses`);
+    await match(all, ["Rain", "Snow"]);
+  }],
+
+  "Leaves and comes back": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => mod(pc.mods, "snow", { page: 78 }),
+  }, async (all) => {
+    await enter(all);
+    await all.screen.press("GET MISSING MODS");
+    await until(async () => (await all.manager.text()).includes("Heavy Rain"));
+    await all.screen.press("CLOSE");
+    await wait(1200);
+    await all.screen.press("DECIDE LATER", 2);
+    await wait(1000); // Right after it, a click isn't meant for the page underneath.
+    check("leaves", await all.screen.press("Leave", 5) && await all.screen.shows("Join Ana's lobby", 5), await all.screen.seen());
+    const presses = await follow({ ...all, files: { 77: ["rain"] } });
+    check("gets the mod in the main menu", presses !== null && presses <= 5, `${presses} presses`);
+    check("and joins again", await all.screen.press("Join Ana's lobby"));
+    check("is asked", await all.screen.shows("May these mods be on in this match?"));
+    check("one press is enough then", (await follow(all)) === 1);
+    await match(all, ["Rain", "Snow"]);
+  }],
+
+  "Plays without mods and is asked in the chat": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77, label: "host" }); mod(pc.mods, "snow", { page: 78 }); },
+    me: () => {},
+  }, async (all) => {
+    all.fromSteam();
+    if (!await all.screen.press("Join Ana's lobby", 60)) throw new Error("The game didn't open");
+    check("the question comes in the chat", await all.screen.shows("[Y]", 40), await all.screen.seen());
+    await wait(1500);
+    await all.screen.order("say y");
+    await wait(4000);
+    await all.screen.picture(`${current}-chat`);
+    all.tell("start");
+    check("the mod runs at the host", await until(() => all.hostRuns() === "rain", 12), all.hostRuns());
+  }],
+
+  "Plays without mods and says no": [{
+    host: (pc) => mod(pc.mods, "rain", { page: 77, label: "host" }),
+    me: () => {},
+  }, async (all) => {
+    all.fromSteam();
+    if (!await all.screen.press("Join Ana's lobby", 60)) throw new Error("The game didn't open");
+    check("the question comes in the chat", await all.screen.shows("[Y]", 40), await all.screen.seen());
+    await wait(1500);
+    await all.screen.order("say no thanks");
+    await wait(4000);
+    all.tell("start");
+    await wait(6000);
+    check("no mod runs at the host", all.hostRuns() === "", all.hostRuns());
   }],
 
   "Agrees without reading": [{
@@ -293,10 +486,77 @@ const ways = {
   }],
 };
 
+// Presses anything anywhere. SEED=<number> repeats a run, as far as two windows can be repeated.
+// Only runs if it is asked for by name.
+ways["Presses at random"] = [{
+  host: (pc) => { mod(pc.mods, "rain", { page: 77, ...newer }); mod(pc.mods, "snow", { page: 78 }); },
+  me: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.off, "roads", { page: 79 }); },
+}, async (all) => {
+  let seed = Number(env.SEED ?? Date.now() % 100000);
+  console.log(`        SEED=${seed}`);
+  const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const { manager, screen } = all;
+  const files = { 77: ["rain", newer], 78: ["snow"], 79: ["roads"] };
+  const got = new Set();
+  const log = [];
+  const odd = new Set();
+  let agreed = false;
+  let playing = false;
+  await manager.press("Play");
+  const end = Date.now() + Number(env.SECONDS ?? 70) * 1000;
+  while (Date.now() < end) {
+    const text = await manager.text();
+    const seen = await screen.seen();
+    for (const t of [text, seen]) for (const m of t.match(/.*(undefined|\bnull\b|NaN|\[object).*/g) ?? []) odd.add(m);
+    if (/(Rain|Snow|Roads): running/.test(seen) && !agreed) odd.add("a mod runs without a yes");
+    const page = all.opened().map((o) => /mods\/(\d+)/.exec(o)?.[1]).find((n) => n && files[n] && !got.has(n));
+    const what = random(10);
+    if (page && what < 5) {
+      got.add(page);
+      all.download(files[page][0], page, files[page][1]);
+      log.push(`download ${files[page][0]}`);
+    } else if (what === 9) {
+      playing = !playing;
+      all.tell(playing ? "start" : "end");
+      log.push(playing ? "the match starts" : "the match ends");
+    } else if (what < 5) {
+      const some = (await manager.buttons()).filter((b) => !/^(Choose|Add mods|Mod pages)/.test(b));
+      const one = some[random(some.length || 1)];
+      if (one && await manager.press(one.split("\n")[0], 0).catch(() => false)) log.push(`manager: ${one.split("\n")[0]}`);
+    } else {
+      const some = [...seen.matchAll(/^\[(.+?)\]( \(main\))?$/gm)].map((m) => m[1]);
+      const one = some[random(some.length || 1)];
+      if (one) {
+        await screen.order(`click ${one}`, 3);
+        if (one === "AGREE") agreed = true;
+        log.push(`game: ${one}`);
+      }
+    }
+    await wait(random(900));
+  }
+  console.log(`        ${log.join("\n        ")}`);
+  check("nothing odd on the way", !odd.size, [...odd].join("\n        "));
+  // Then they pull themselves together: whatever they did, there has to be a way into a match with mods.
+  all.tell("end");
+  for (let i = 0; i < 4 && (await manager.run(`return document.querySelectorAll("dialog[open]").length`)); i++) await manager.keys("\uE00C");
+  if (await screen.order("look", 2) === null && !await screen.shows("", 5)) await manager.press("Play");
+  if (await screen.shows("Join Ana's lobby", 20)) await screen.press("Join Ana's lobby");
+  check("they get into the lobby", await screen.shows("LOBBY of Ana", 40), await screen.seen());
+  await screen.press("Mods: your answer", 2);
+  await wait(3000);
+  await follow({ ...all, files: Object.fromEntries(Object.entries(files).filter(([n]) => !got.has(n))) });
+  await manager.picture(`${current}-end-manager`);
+  await screen.picture(`${current}-end-game`);
+  all.tell("start");
+  await screen.shows("BATTLE");
+  await wait(4000);
+  console.log(`        ${(await screen.seen()).replace(/\n/g, " / ")}`);
+}];
+
 const names = Object.keys(ways);
 if (process.argv[2] === "list") {
   const part = (process.argv[3] ?? "").toLowerCase();
-  console.log(names.flatMap((n, i) => (n.toLowerCase().includes(part) ? [i] : [])).join("\n"));
+  console.log(names.flatMap((n, i) => (n.toLowerCase().includes(part) && (part || !/random/.test(n)) ? [i] : [])).join("\n"));
 } else {
   const name = names[Number(env.DMM_WAY)];
   await evening(name, ...ways[name]);

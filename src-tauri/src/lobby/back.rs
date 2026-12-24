@@ -17,7 +17,7 @@ use dmm_core::{
 };
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State, UserAttentionType};
 
 const FILE: &str = "lobby-back.json";
 
@@ -161,6 +161,24 @@ pub fn lobby_here(app: AppHandle, left: State<Left>, preset: String) -> Result<W
         own: lobby.as_ref().is_some_and(|l| l.1),
         back: way,
     })
+}
+
+/// The list that the player asked for in the game, unless it is the one with the number `seen`,
+/// and whether it was open here before.
+#[tauri::command(async)]
+pub fn lobby_wanted(app: AppHandle, seen: u64) -> Result<Option<(u64, String, bool)>> {
+    Ok(catchup::wanted(&game(&app)?).filter(|w| w.0 != seen))
+}
+
+/// The window shows that list now. It never comes to the front by itself, because the player may
+/// be typing in the game, so it only asks for attention in the taskbar.
+#[tauri::command(async)]
+pub fn lobby_opened(app: AppHandle, number: u64) -> Result<()> {
+    catchup::opened(&game(&app)?, number);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.request_user_attention(Some(UserAttentionType::Informational));
+    }
+    Ok(())
 }
 
 /// Not under the lock, because it takes several seconds and changes no files that anything else

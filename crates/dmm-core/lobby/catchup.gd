@@ -1,8 +1,8 @@
 extends CanvasLayer
 # dmm-lobby-mods-not-for-release
 # Part of the companion mod for agreed lobbies. "Get missing mods" in the pop-up opens this small
-# window. It puts the host's mods in the clipboard as a list that Defilade Mod Management reads, and
-# ticks off what has arrived. It also tells the manager which lobby this is, and closes the game
+# window. It hands the host's mods to Defilade Mod Management as a list, also in the clipboard in case
+# nobody takes it there, and ticks off what has arrived. It also tells the manager which lobby this is, and closes the game
 # when the manager asks, so that it can come back to the same lobby with other mods. After such a
 # restart it tells the manager and the player if the game didn't get in, and offers another try.
 # Whether somebody gets in stays the game's business: a try is the game's own way of joining.
@@ -13,6 +13,10 @@ const LEAVE := "leave.json"
 const LEFT := "left.json"
 const BACK := "back.json"
 const CAME := "came.json"
+const WANTED := "wanted.json"
+const OPENED := "opened.json"
+# The window stays this long once nothing is missing, to be read.
+const DONE_MS := 2500
 # So long the game may take to get an answer from Steam, counted from its first frame here.
 const JOIN_MS := 30000
 # The lobby's owner gives out a seat within a moment. Later the player may have chosen one.
@@ -41,6 +45,11 @@ var _told := ""
 var _wanted: Array = []
 # What is in the clipboard, to notice when something else is missing since.
 var _copied: Array = []
+# The last list for the manager, and whether it shows that one.
+var _sent := 0
+var _opened := false
+# Since when nothing is missing, or 0.
+var _done_since := 0
 var _shield: ColorRect
 var _closed_at := -1.0
 var _by_key := false
@@ -88,6 +97,8 @@ func _process(_delta: float) -> void:
 		here.other_files = _other_files()
 	if is_open() and (here.match or here.lobby == ""):
 		close()
+	_look_done(now)
+	_look_opened()
 	_look_back(here, now)
 	var text := JSON.stringify(here)
 	if text != _told and _write(HERE, text):
@@ -209,8 +220,9 @@ func open(missing: Array) -> void:
 	close()
 	_copied = []
 	_asking.aside(true)
+	_done_since = 0
 	_build()
-	_show_rows()
+	_on_copy()
 
 func close() -> void:
 	if not is_open():
@@ -350,9 +362,32 @@ func _on_copy() -> void:
 	var host := _host()
 	var said := copy(host[0], host[1], host[2])
 	_copied = host[0] if said == "" else []
+	_hand_over(host)
 	_show_rows()
-	if said != "":
+	if said != "" and not _opened:
 		_say.text = said
+
+# The manager shows this list if it is open. The player asked for that with their click here, and
+# it does no more than if they had pasted it there.
+func _hand_over(host: Array) -> void:
+	_sent = maxi(_sent + 1, int(Time.get_unix_time_from_system() * 1000.0))
+	_opened = false
+	if not host[0].is_empty():
+		_write(WANTED, JSON.stringify({"number": _sent, "text": list_text(host[0], host[1], host[2])}))
+
+func _look_opened() -> void:
+	if is_open() and not _opened and int(_read(_api.resolve_path(OPENED)).get("number", 0)) == _sent:
+		_opened = true
+		_show_rows()
+
+# So that the question comes back by itself, which is what the player is here for.
+func _look_done(now: int) -> void:
+	if not is_open() or not _left().is_empty():
+		_done_since = 0
+	elif _done_since == 0:
+		_done_since = now
+	elif now - _done_since > DONE_MS:
+		close()
 
 # The host can turn on another mod meanwhile, or somebody comes in with one.
 func _on_changed() -> void:
@@ -392,16 +427,27 @@ func _show_rows() -> void:
 	if _wanted.size() > ROWS:
 		_rows.add_child(_label("and %d more" % (_wanted.size() - ROWS), 16))
 	_copy.show()
+	var changed := not _copied.is_empty() and left.values().any(func(m): return not _copied.any(func(c): return c[0] == m[0] and c[2] == m[2]))
+	if changed and _opened:
+		# The manager has the old one open, so it gets the new one without another click here.
+		var host := _host()
+		_copied = host[0]
+		_hand_over(host)
+		_opened = true
+		changed = false
 	_copy.text = "COPY THE MOD LIST" if _copied.is_empty() else "COPY AGAIN"
 	if left.is_empty():
-		_say.text = "You have all of them now. Close this to answer the question about the mods."
+		_say.text = "You have all of them now. Next comes the question about the mods."
 		_copy.hide()
+	elif _opened:
+		_copy.hide()
+		_say.text = "Switch to Defilade Mod Management (%s+Tab). It has the list open, shows what to download and loads it into this game. You stay in the lobby." % ("Cmd" if OS.get_name() == "macOS" else "Alt")
 	elif _copied.is_empty():
 		_say.text = "Copy the list, then paste it into Defilade Mod Management. Nothing is downloaded or turned on until you say so there."
-	elif left.values().any(func(m): return not _copied.any(func(c): return c[0] == m[0] and c[2] == m[2])):
+	elif changed:
 		_say.text = "The mods in this lobby have changed since you copied the list. Copy it again and paste it into Defilade Mod Management once more. What you have already got stays."
 	else:
-		_say.text = "Copied. Switch to Defilade Mod Management with %s, then press %s there. It shows what to download and loads it into this game. You stay in the lobby." % (["Cmd+Tab", "Cmd+V"] if OS.get_name() == "macOS" else ["Alt+Tab", "Ctrl+V"])
+		_say.text = "The list is copied. Go to Defilade Mod Management, open it if it is closed, and press %s there. It shows what to download and loads it into this game. You stay in the lobby." % ("Cmd+V" if OS.get_name() == "macOS" else "Ctrl+V")
 
 # The mod on the left may be cut off, but never what is said about it.
 func _row(text: String, state: String, colour: Color) -> HBoxContainer:

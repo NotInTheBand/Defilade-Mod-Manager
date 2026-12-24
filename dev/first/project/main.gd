@@ -21,6 +21,7 @@ var where := ""
 var typed: LineEdit
 var last_order := ""
 var chat_at := 0
+var ran := "?"
 
 func _ready() -> void:
 	game = load("res://game.gd").new()
@@ -98,6 +99,11 @@ func _process(_delta: float) -> void:
 		_obey()
 	if where != "menu":
 		_draw_page()
+	if is_host and where == "match":
+		var runs := " ".join(MODS.filter(_runs))
+		if runs != ran:
+			ran = runs
+			FileAccess.open(folder.path_join("host-runs.txt"), FileAccess.WRITE).store_string(runs)
 
 # ---- The host, who agrees to everything ----
 
@@ -119,6 +125,11 @@ func _lead() -> void:
 			lobbies.phase("playing")
 		"end":
 			lobbies.phase("open")
+		"without", "with":
+			# As if the host had turned that mod off, or on again.
+			var helper = se.mods.dmm_lobby.instance
+			var on: Array = helper._mods.keys().filter(func(id): return order.get_slice(" ", 1) == "with" or id != order.get_slice(" ", 2))
+			helper._asking.set_mods(on.map(func(id): return helper._mods[id].merged({"id": id})))
 
 func _read(file: String) -> String:
 	var path := folder.path_join(file)
@@ -143,6 +154,10 @@ func _obey() -> void:
 	elif rest.begins_with("picture "):
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(rest.trim_prefix("picture "))
+	elif rest.begins_with("say "):
+		lobbies.say(rest.trim_prefix("say "))
+	elif rest == "quit":
+		get_tree().quit()
 	elif rest.begins_with("key "):
 		_key(OS.find_keycode_from_string(rest.trim_prefix("key ")))
 	var file := folder.path_join("said.txt")

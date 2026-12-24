@@ -351,13 +351,15 @@ function drawMissing() {
   $("missing-on").hidden = !off || allWait(toLoad());
   $("missing-on").disabled = view.running && !live;
   $("missing-on").textContent = live ? `Load ${count(off, "mod")}${view.live_busy ? " when possible" : loadsOther() ? " anyway" : " into the game"}` : `Turn on ${count(off, "mod")}`;
-  $("missing-on").classList.toggle("primary", !left && !files.length && !(live && loadsOther()));
+  // A page that was opened needs no second look, so what else can be done comes first then.
+  const next = nextToGet();
+  const fresh = Boolean(next) && !getting.opened.has(next.id);
+  $("missing-on").classList.toggle("primary", !fresh && !files.length && !(live && loadsOther()));
   $("missing-out").hidden = !live || !view.live || Boolean(view.live_problem) || Boolean(left) || Boolean(files.length) || !lookedForAll() || !notListed().length || allWait(notListed());
   $("missing-out").textContent = `Take out ${count(notListed().length, "mod")} not on the list${view.live_busy ? " when possible" : ""}`;
-  const next = nextToGet();
   $("missing-next").hidden = !next;
   if (next) $("missing-next").textContent = !next.page ? "Search Nexus Mods" : getting.opened.has(next.id) ? "Open the page again" : getting.opened.size ? "Open next page" : "Open first page";
-  $("missing-next").classList.toggle("primary", Boolean(next) && !getting.opened.has(next.id) && !files.length && !$("missing-on").matches(".primary:not([hidden])") && !$("missing-use").matches(".primary:not([hidden])"));
+  $("missing-next").classList.toggle("primary", fresh && !files.length && !$("missing-on").matches(".primary:not([hidden])") && !$("missing-use").matches(".primary:not([hidden])"));
   $("missing-close").textContent = left ? "Later" : "Close";
   drawResume();
   dispatchEvent(new Event("missing-drawn"));

@@ -161,7 +161,13 @@ addEventListener("DOMContentLoaded", () => {
     row.style.cssText = shown ? "display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 13px" : "";
     if (!shown) return;
     act.style.flex = "none";
-    act.classList.toggle("primary", Boolean(gone ? !left && !["missing-next", "missing-found"].some((id) => $(id).matches(".primary:not([hidden])")) : restart && !canGet().length && !otherOn().length && !toLoad().length));
+    // A mod that only this player has keeps nobody from playing, so that restart is an offer.
+    const must = needed() > notListed().length;
+    // Once this window was closed, no download can be added before Defilade is closed.
+    const first = toClose && !view.adding && !toLoad().length;
+    act.classList.toggle("primary", Boolean(gone ? !left && !["missing-next", "missing-found"].some((id) => $(id).matches(".primary:not([hidden])"))
+      : first || (must && restart && !canGet().length && !otherOn().length && !toLoad().length)));
+    if (first) $("missing-next").classList.remove("primary");
     // It switches to the preset as well.
     if (act.classList.contains("primary")) $("missing-use").classList.remove("primary");
     const come = where.own ? "Somebody else leads the lobby from then on, and you come back as a player." : "Your seat may be taken by then.";
@@ -212,6 +218,38 @@ addEventListener("DOMContentLoaded", () => {
       if (steps.length && Date.now() < until) go(steps);
     }
   }
+  // ---- What the player asked for in the game ----
+
+  // "Get missing mods" in the game does here what pasting its list would do. Nothing is downloaded
+  // or loaded by that. If something else is open here, it waits until that is done.
+  let asked = 0;
+  let taking = false;
+  async function take() {
+    const other = document.querySelector("dialog[open]:not(#missing)");
+    if (taking || busy || !where.open || !view.running || !view.live || !view.presets || other || document.body.inert) return;
+    taking = true;
+    try {
+      const [number, list, known] = await invoke("lobby_wanted", { seen: asked }) ?? [];
+      if (number && !document.querySelector("dialog[open]:not(#missing)") && !document.body.inert) {
+        asked = number; // Whatever is wrong with it stays wrong, and Ctrl+V tells what.
+        const read = await invoke("read_list", { text: list });
+        // This window was closed and opened again. If everything is on, there is nothing to show.
+        const on = (m) => view.mods.some((v) => v.id === m.id && v.enabled);
+        if (known && read.mods.every(on)) return;
+        const again = replaces() && read.name.startsWith(getting.preset);
+        const kept = await invoke("preset_keep_list", { text: list, name: again ? getting.preset : read.name, instead: replaces() });
+        await refresh();
+        getForGame(kept, read.mods, read.lost + read.unnamed);
+        await invoke("lobby_opened", { number });
+      }
+    } catch (e) {
+      if (!$("missing").open) say(String(e), true);
+    } finally {
+      taking = false;
+    }
+  }
+  setInterval(take, 1000);
+
   addEventListener("missing-drawn", look);
   const first = setInterval(() => {
     if (!view.game) return;
