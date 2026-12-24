@@ -1,21 +1,38 @@
 extends SceneTree
 # A made-up lobby in which people come, go, come back, change mods and take over as owner at random, some of
-# them without the companion. Everybody agrees whenever they are asked. Once it is calm, everybody has to have
-# agreed: nobody may be left who isn't asked, or whose answer isn't heard. It also counts the questions.
+# them without the companion, and each PC hears of everything a little later. Two things must hold:
+# - Nobody counts as agreed who didn't say yes to all of these people and mods, in one question, after their last no.
+# - Once it is calm and everybody wants the mods, everybody ends up agreed: nobody is left who isn't asked, or
+#   whose answer isn't heard.
 #   godot --headless --path dev/consent --script crowd.gd [-- first seed, how many]
 
 const PARTS := "../../crates/dmm-core/lobby/"
 
-class Line:
+class Line:                          # each PC hears of everything a little later, each in its own time
 	var steam: Dictionary
 	var id := 0
-	func lobby() -> int: return steam.lobby if steam.people.has(id) else 0
+	var lag := 0.0
+	func _then() -> Dictionary:
+		for n in range(steam.past.size() - 1, -1, -1):
+			if steam.past[n].at <= steam.now - lag:
+				return steam.past[n]
+		return steam.past[0]
+	func lobby() -> int: return steam.lobby if _then().people.has(id) else 0
 	func me() -> int: return id
-	func owner() -> int: return steam.owner
-	func phase() -> String: return steam.phase
-	func people() -> Array: return steam.people.keys().map(func(p): return {"id": p, "name": steam.people[p]})
-	func mark_of(who: int, key: String) -> String: return steam.data.get(who, {}).get(key, "")
-	func set_mark(key: String, value: String) -> void: steam.data.get_or_add(id, {})[key] = value
+	func owner() -> int: return _then().owner
+	func phase() -> String: return _then().phase
+	func people() -> Array:
+		var there: Dictionary = _then().people
+		return there.keys().map(func(p): return {"id": p, "name": there[p]})
+	func mark_of(who: int, key: String) -> String:
+		var all: Array = steam.data.get(who, {}).get(key, [])
+		for n in range(all.size() - 1, -1, -1):
+			if who == id or all[n][0] <= steam.now - lag:
+				return all[n][1]
+		return ""
+	func set_mark(key: String, value: String) -> void:
+		if mark_of(id, key) != value:
+			steam.data.get_or_add(id, {}).get_or_add(key, []).append([steam.now, value])
 
 var Consent: GDScript
 var Chat: GDScript
@@ -25,6 +42,9 @@ var plain := {}                      # id -> when they answer, 0 for nothing to 
 var now := 0.0
 var said := []                       # lines on their way: [who, text]
 var asked := {}                      # id -> how often
+var gave := {}                       # id -> [{people, mods, until}] of every yes in the pop-up
+var moody := true                    # some say no
+var wrong := ""
 var log := []
 
 
@@ -73,6 +93,7 @@ func come(id: int, companion: bool, mods: Array) -> void:
 	consent.line = Line.new()
 	consent.line.steam = steam
 	consent.line.id = id
+	consent.line.lag = [0.0, 0.3, 1.0, 3.0].pick_random()
 	consent.set_mods(mods)
 	chat.still = func(code: String) -> bool: return consent.still(code)
 	chat.say.connect(func(text: String) -> void: said.append([id, text]))
@@ -83,8 +104,37 @@ func come(id: int, companion: bool, mods: Array) -> void:
 	pcs[id] = {"consent": consent, "chat": chat}
 
 
+# What somebody said is seen elsewhere for a moment longer.
+func take_back(id: int) -> void:
+	for y in gave.get(id, []):
+		y.until = minf(y.until, now + 5.0)
+
+
+func answer(id: int, yes: bool) -> void:
+	var c = pcs[id].consent
+	var about: Array = [c.people().map(func(p): return p.id), c.all_mods().map(Consent._key)]
+	if c.answer(yes, c.question):
+		note("%d %s" % [id, "agrees" if yes else "says no"])
+		if yes:
+			gave.get_or_add(id, []).append({"people": about[0], "mods": about[1], "until": INF})
+		else:
+			take_back(id)
+
+
+# Whether somebody counts as agreed at `id` who never said so.
+func look_for_lies(id: int) -> void:
+	var c = pcs[id].consent
+	if c.question == "":
+		return
+	for p in c.people():
+		if p.said == true and p.way == "popup" and not gave.get(p.id, []).any(func(y): return y.until >= now \
+				and c.people().all(func(x): return x.id in y.people) and c.all_mods().all(func(m): return Consent._key(m) in y.mods)):
+			wrong = "%.1f: at %d, %d counts as agreed and never was" % [now, id, p.id]
+
+
 func go(id: int) -> void:
 	note("%d goes" % id)
+	take_back(id)
 	steam.people.erase(id)
 	steam.data.erase(id)
 	if pcs.has(id):
@@ -103,6 +153,10 @@ func go(id: int) -> void:
 func run(seconds: float) -> void:
 	for n in int(seconds * 4):
 		now += 0.25
+		steam.now = now
+		var last: Dictionary = steam.past[-1]
+		if last.people != steam.people or last.owner != steam.owner or last.phase != steam.phase:
+			steam.past.append({"at": now, "people": steam.people.duplicate(), "owner": steam.owner, "phase": steam.phase})
 		var lines := said
 		said = []
 		for l in lines:
@@ -110,7 +164,7 @@ func run(seconds: float) -> void:
 				continue
 			note("%d: %s" % l)
 			for id in pcs:
-				if pcs[id].consent.i_am_asker() and steam.phase in ["open", "starting"]:
+				if pcs[id].consent.i_am_asker() and pcs[id].consent.line.phase() in ["open", "starting"]:
 					pcs[id].chat.heard(l[0], l[1])
 			if "[Y]" in l[1]:
 				for id in plain:
@@ -120,7 +174,7 @@ func run(seconds: float) -> void:
 		for id in plain:
 			if plain[id] > 0 and now >= plain[id]:
 				plain[id] = 0.0
-				said.append([id, "y"])
+				said.append([id, "n" if moody and randf() < 0.15 else "y"])
 		for id in pcs:
 			var c = pcs[id].consent
 			c.tick(now)
@@ -128,9 +182,9 @@ func run(seconds: float) -> void:
 			if c.i_am_asker():
 				pcs[id].chat.tick(now)
 			if c.asks_me() and randf() < 0.1:
-				note("%d agrees" % id)
 				asked[id] = asked.get(id, 0) + 1
-				c.answer(true, c.question)
+				answer(id, not moody or randf() < 0.85)
+			look_for_lies(id)
 
 
 func one_lobby() -> String:
@@ -140,7 +194,10 @@ func one_lobby() -> String:
 	pcs = {}
 	plain = {}
 	asked = {}
-	steam = {"lobby": 77, "owner": 50, "phase": "open", "people": {}, "data": {}}
+	gave = {}
+	moody = true
+	wrong = ""
+	steam = {"lobby": 77, "owner": 50, "phase": "open", "people": {}, "data": {}, "now": now, "past": [{"at": 0.0, "people": {}, "owner": 50, "phase": "open"}]}
 	var has := {50: true}
 	var mods := {50: [mod(0), mod(1)]}
 	for id in range(41, 60):
@@ -171,10 +228,20 @@ func one_lobby() -> String:
 					run(20)
 					steam.phase = "open"
 	# At most: a chat question can wait 120 seconds, and what is said to it is confirmed.
+	moody = false
 	for n in 60:
 		run(5)
+		if n % 4 == 0:
+			for id in pcs:
+				if pcs[id].consent.mine() == false:
+					answer(id, true)
+			for id in plain:
+				if plain[id] == 0.0 and pcs.values().any(func(p): return p.consent.answer_of(id) == false):
+					said.append([id, "y"])
 		if pcs.values().all(func(p): return p.consent.state() in ["yes", "none"] and not p.consent.settling()):
 			break
+	if wrong != "":
+		return wrong
 	for id in pcs:
 		var c = pcs[id].consent
 		if c.question != "" and c.state() != "yes":
