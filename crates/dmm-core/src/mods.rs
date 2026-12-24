@@ -85,8 +85,13 @@ impl Manifest {
 /// second process.
 pub(crate) const BATTLE_PROCESS: &str = "battle_process";
 
+/// A choice about battles, read as loosely as DefiladeSE does.
+pub(crate) fn word(value: &Value) -> String {
+    value.as_str().unwrap_or_default().trim().to_lowercase()
+}
+
 pub(crate) fn works_in_both(json: &Value) -> bool {
-    json[BATTLE_PROCESS] == "works"
+    word(&json[BATTLE_PROCESS]) == "works"
 }
 
 pub(crate) fn read_json(path: &Path) -> Result<Value> {

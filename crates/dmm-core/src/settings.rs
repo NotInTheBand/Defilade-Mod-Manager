@@ -288,15 +288,17 @@ pub fn solo_battles(game: &Game, mods: &[Mod]) -> Option<SoloBattles> {
     let config = game.loader_config.as_ref().and_then(|p| read_json(p).ok());
     let config = config.unwrap_or_default();
     let choice = match config.get(mods::BATTLE_PROCESS) {
-        Some(saved) => serde_json::from_value(saved.clone()).unwrap_or(BattleProcess::Auto),
+        Some(saved) => {
+            serde_json::from_value(json!(mods::word(saved))).unwrap_or(BattleProcess::Auto)
+        }
         // DefiladeSE takes over the old switch this way.
         None if config[Switch::SingleProcessSp.key()] == false => BattleProcess::Two,
         None => BattleProcess::Auto,
     };
     // What the player chose for a mod in the F9 menu counts more than its author's word.
-    let works = |m: &Mod| match config["battle_process_mods"][&m.id].as_str() {
-        Some("works") => true,
-        Some("one") => false,
+    let works = |m: &Mod| match mods::word(&config["battle_process_mods"][&m.id]).as_str() {
+        "works" => true,
+        "one" => false,
         _ => m.both_processes,
     };
     let unsaid = mods.iter().filter(|m| m.enabled && !works(m));
@@ -1094,7 +1096,7 @@ func register_setting(key, spec): pass
             solo_battles(&g, &mods::list(&g))
         };
         for (id, line) in [
-            ("new", json!("works")),
+            ("new", json!(" Works")),
             ("odd", json!(["works"])),
             ("old", json!(null)),
         ] {
@@ -1121,7 +1123,7 @@ func register_setting(key, spec): pass
             version("1.3.0").unwrap()
         };
         let choice = |text: &str| with(text).choice;
-        assert_eq!(choice(r#"{"battle_process": "one"}"#), BattleProcess::One);
+        assert_eq!(choice(r#"{"battle_process": "One "}"#), BattleProcess::One);
         assert_eq!(choice(r#"{"battle_process": 7}"#), BattleProcess::Auto);
         assert_eq!(
             choice(r#"{"single_process_sp": false}"#),
