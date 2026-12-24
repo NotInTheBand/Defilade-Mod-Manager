@@ -409,10 +409,12 @@ func _look_at_mods() -> void:
 	else:
 		# Nobody can be asked now. What came in since hears the truth until the match is over,
 		# and what everybody agreed to goes on.
+		var new := {}
 		for id in now.keys():
 			if not _mods.has(id) or _mods[id].get("print") != now[id].get("print"):
-				_hold(id, now[id])
+				new[id] = now[id]
 				now.erase(id)
+		_hold(new)
 	_tell_off(now)
 	if now == _mods and now.keys() == _mods.keys():
 		return
@@ -422,12 +424,17 @@ func _look_at_mods() -> void:
 		_forget()
 		_settle("off", "")
 
-# F9 says that it's on, so without a word nobody would know why it does nothing.
-func _hold(id: String, about: Dictionary) -> void:
-	if not asks(about) or _held.get(id) == about.get("print"):
+# F9 says that they are on, so without a word nobody would know why they do nothing.
+func _hold(new: Dictionary) -> void:
+	var names := []
+	for id in new:
+		if asks(new[id]) and _held.get(id) != new[id].get("print"):
+			names.append(str(new[id].get("name", id)))
+		_held[id] = new[id].get("print")
+	if names.is_empty():
 		return
-	_held[id] = about.get("print")
-	_show("%s waits for the next match. In this one only the mods run that everyone was asked about when it began." % about.get("name", id))
+	var who: String = names[0] if names.size() == 1 else ", ".join(names.slice(0, 3)) + (" and %d more" % (names.size() - 3) if names.size() > 3 else "")
+	_show("%s: %s for the next match. In this one only the mods run that everyone was asked about when it began." % [who, "waits" if names.size() == 1 else "wait"])
 
 # From the moment the host starts it. The battle's own process gets its mods before that.
 func _has_begun() -> bool:
