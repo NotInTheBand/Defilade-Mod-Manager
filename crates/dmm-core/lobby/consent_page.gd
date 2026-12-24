@@ -291,6 +291,8 @@ func _input(event: InputEvent) -> void:
 				_held = 0
 		return
 	get_viewport().set_input_as_handled()
+	if key == KEY_TAB and event.shift_pressed:
+		return                       # opens and closes Steam's overlay, and Agree would be chosen after that
 	if not event.pressed or (event is InputEventKey and (event.alt_pressed or event.ctrl_pressed or event.meta_pressed)):
 		return                       # Alt and Tab only leaves the window
 	var all: Array = [_catch_up, _later, _no, _yes].filter(func(b): return b.visible and not b.disabled)
@@ -302,8 +304,7 @@ func _input(event: InputEvent) -> void:
 				_decide_later()
 		KEY_TAB, KEY_RIGHT, KEY_LEFT:
 			if not all.is_empty():
-				var back: bool = key == KEY_LEFT or (event is InputEventKey and event.shift_pressed)
-				all[posmod(at + (-1 if back else 1), all.size()) if at >= 0 else 0].grab_focus()
+				all[posmod(at + (-1 if key == KEY_LEFT else 1), all.size()) if at >= 0 else 0].grab_focus()
 				_by_key = true
 		KEY_DOWN:
 			_scroll.scroll_vertical += 60

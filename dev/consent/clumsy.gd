@@ -185,6 +185,15 @@ func back_to_the_window() -> void:
 	press(KEY_TAB, false)
 	key(KEY_ENTER)
 	ok("Alt and Tab chooses no button", asking.consent.mine() == null and page.is_open())
+	for n in 2:                      # Steam's overlay opens and closes
+		var e := InputEventKey.new()
+		e.keycode = KEY_TAB
+		e.shift_pressed = true
+		e.pressed = true
+		Input.parse_input_event(e)
+		press(KEY_TAB, false)
+	key(KEY_ENTER)
+	ok("nor do the keys for Steam's overlay", asking.consent.mine() == null and page.is_open())
 
 func odd_games() -> void:
 	await enter(40)
