@@ -173,6 +173,12 @@ func people(list: Array) -> void:
 			_people.erase(id)
 
 
+## Somebody has answered this question already, to whoever asked in chat before us.
+func knows(id: int, said: String, code: String) -> void:
+	if _people.has(id) and _people[id].code == "":
+		_people[id].merge({"code": code, "said": said, "asked_at": _now, "saw": _mods, "battle": _in_battle, "since": _count}, true)
+
+
 ## What has come out so far, for everybody in the lobby: "wait", "yes", "no", or "" if that isn't known.
 func outcome(state: String) -> void:
 	if state != _state:

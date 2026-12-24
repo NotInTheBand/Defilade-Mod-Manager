@@ -24,6 +24,7 @@ const MOST_BYTES := 3500             # Steam takes 8,192 for one player, and oth
 const MOST_MODS := 200
 const MOST_KNOWN := 200
 const MOST_ANSWERS := 50
+const JUST_NOW := 10.0               # a no this fresh may not have reached the asker before they left
 const FILLING := 5.0                  # after somebody came in, others may be right behind them
 const FILLING_MOST := 15.0
 
@@ -50,6 +51,8 @@ var _came := 0.0                     # when somebody last came in
 var _calm_since := 0.0
 var _seen := ""                      # what the last `changed` was about
 var _told_chat := ""
+var _handed := ""                    # what another asker wrote last about the answers from chat
+var _nos := {}                       # id -> when somebody in chat said no while another player was the asker
 
 
 # --- What others use ---------------------------------------------------------------------------
@@ -277,6 +280,28 @@ func heard_in_chat(id: int, said: String, code: String) -> void:
 	look()
 
 
+## On everybody but the asker: a clear no in chat, in case the asker leaves before passing it on.
+func overheard_no(id: int) -> void:
+	_nos[id] = _now
+
+
+# The asker has left or isn't it any more. What they passed on until then was said about the same
+# question, so nobody has to say it twice.
+func _take_over() -> void:
+	var code := _handed.get_slice(";", 0)
+	var list := _handed.get_slice(";", 1).split(",") if _handed.length() <= 2000 and ";" in _handed else PackedStringArray()
+	_handed = ""
+	if not _known.has(code) or _known[code].round != _round:
+		return
+	for id in _people:
+		if _way(id) != "chat":
+			continue
+		if "%d=n" % id in list or _now - _nos.get(id, -JUST_NOW) < JUST_NOW:
+			_remember(_chat.get_or_add(id, []), false, code)
+		elif "%d=y" % id in list:
+			_remember(_chat.get_or_add(id, []), true, code)
+
+
 # --- Looking at the lobby -----------------------------------------------------------------------
 
 func look() -> void:
@@ -293,6 +318,9 @@ func look() -> void:
 	_find_asker()
 	if _asker != line.me():
 		_chat = {}                   # whoever asks now hears the answers, also when somebody changes their mind
+		_handed = line.mark_of(_asker, CHAT) if _asker != 0 else ""
+	elif _handed != "":
+		_take_over()
 	_find_question()
 	_write()
 	_tell()
@@ -312,6 +340,8 @@ func _forget(lobby: int) -> void:
 	_chat = {}
 	_names = {}
 	_told_chat = ""
+	_handed = ""
+	_nos = {}
 	_calm_since = _now
 	_filling_since = _now
 	_came = _now
@@ -345,6 +375,7 @@ func _look_at_people() -> void:
 		if not there.has(id):
 			_people.erase(id)
 			_chat.erase(id)
+			_nos.erase(id)
 	for id in _people:
 		_people[id].way = _find_way(id)
 

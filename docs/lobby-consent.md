@@ -58,6 +58,8 @@ player mods stay off.
 - **The asker** is one player: the lobby's owner if they have the companion, else the lowest Steam number among those who
   have it. Only the asker writes in chat and reads answers there. If the asker leaves, the next one goes on with the same round.
   Whoever stops being the asker forgets the answers from chat, because they no longer hear when somebody changes their mind.
+  The next one takes over what the last one had passed on (`dmm_chat`) about the same question, so nobody has to say it twice. A
+  no that was written just then counts, whether or not it was passed on.
 - From Start until the match runs, nothing is written in chat, but a no there still counts. Later it doesn't, because it is
   about something else then.
 - Nobody writes a line in chat if everybody has the companion.

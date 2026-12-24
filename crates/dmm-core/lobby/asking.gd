@@ -29,8 +29,12 @@ func setup(api) -> void:
 	consent.asks_in_chat.connect(_on_asks_in_chat)
 	line.heard.connect(func(id: int, text: String) -> void:
 		# Once the match runs, a "no" in chat is about something else.
-		if _chat != null and consent.i_am_asker() and line.phase() in ["open", "starting"]:
-			_chat.heard(id, text))
+		if _chat == null or not line.phase() in ["open", "starting"]:
+			return
+		if consent.i_am_asker():
+			_chat.heard(id, text)
+		elif _chat.read(text).says == "no":
+			consent.overheard_no(id))
 	# Written by its own thread. Without it, people without the manager simply never answer.
 	if FileAccess.file_exists(api.resolve_path("chat_consent.gd")):
 		_chat = api.load_script("chat_consent.gd").new()
@@ -94,3 +98,6 @@ func _on_asks_in_chat(code: String) -> void:
 	if _chat != null:
 		_chat.people(consent.chat_people())
 		_chat.question(code, consent.rows() if code != "" else [])
+		for p in consent.people() if code != "" else []:
+			if p.way == "chat" and p.said != null:
+				_chat.knows(p.id, "yes" if p.said else "no", code)

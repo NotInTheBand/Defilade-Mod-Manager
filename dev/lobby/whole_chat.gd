@@ -100,7 +100,10 @@ func _companion(id: int) -> void:
 	chat.answered.connect(func(who: int, said: String, code: String) -> void: consent.heard_in_chat(who, said, code))
 	consent.asks_in_chat.connect(func(code: String) -> void:
 		chat.people(consent.chat_people())
-		chat.question(code, consent.rows() if code != "" else []))
+		chat.question(code, consent.rows() if code != "" else [])
+		for p in consent.people() if code != "" else []:
+			if p.way == "chat" and p.said != null:
+				chat.knows(p.id, "yes" if p.said else "no", code))
 	consent.set_mods(_mods())
 	pcs[id] = {"consent": consent, "chat": chat}
 
@@ -141,8 +144,11 @@ func _wait(seconds: float) -> void:
 			if l[1] in CHATTERS and says in ["yes", "no"]:
 				last[l[1]] = [now, says]
 			for id in pcs:
-				if pcs[id].consent.i_am_asker() and steam.phase in ["open", "starting"]:
-					pcs[id].chat.heard(l[1], l[2])
+				if steam.phase in ["open", "starting"]:
+					if pcs[id].consent.i_am_asker():
+						pcs[id].chat.heard(l[1], l[2])
+					elif says == "no":
+						pcs[id].consent.overheard_no(l[1])
 		for id in pcs.keys():
 			var c = pcs[id].consent
 			c.tick(now)
