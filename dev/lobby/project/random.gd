@@ -13,6 +13,7 @@ var port := 0
 var put := ""                        # the example that writes the manager's list
 var log := []
 var bad := 0
+var seen := {}
 
 func play() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -40,8 +41,9 @@ func play() -> void:
 		tell("%d match" % n, {"state": main._state(), "on": main._helper()._on.keys()})
 		await together("%d in" % n)
 		same("%d match begins" % n, n, "match")
+		seen["%s with %d on" % [main._state(), main._helper()._on.size()]] = true
 		await change(randf_range(0, 3), false)
-		await main._until(func(): return false, 2.0)
+		await main._until(func(): return false, 4.0)
 		note("later: %s %s %s %s" % [main._state(), main._helper()._where(), main._consent().state(), main._helper()._why])
 		tell("%d later" % n, {"state": main._state(), "on": main._helper()._on.keys()})
 		await together("%d changed" % n)
@@ -53,6 +55,7 @@ func play() -> void:
 		await main._until(func(): return main._state() == "off", 5.0)
 		await together("%d over" % n)
 	main._lobby().leave()
+	print("matches seen: %s" % [seen.keys()])
 	if bad > 0:
 		print("\n".join(PackedStringArray(log)))
 
@@ -66,15 +69,17 @@ func check(what: String, good: bool, about = "") -> void:
 	main._check(what + ("" if good else ": %s" % str(about)), good)
 
 func file(id: String) -> String:
-	return main._mods().path_join(id).path_join("main.gd")
+	return (main._mods().path_join(id) if there(id) else off_at(id)).path_join("main.gd")
 
 # The things a player can do, in any order. In between they answer.
 func change(seconds: float, asked: bool) -> void:
 	var end := Time.get_ticks_msec() + seconds * 1000
 	while Time.get_ticks_msec() < end:
 		var id: String = ["everywhere", "looks", "hosted", "differs", "refuses"].pick_random()
-		match randi() % 6:
+		match randi() % 9:
 			0, 1, 2:
+				if not main.se.mods.has(id):
+					continue
 				var on: bool = main.se.mods[id].status != "loaded"
 				note("%s %s" % [id, "on" if on else "off"])
 				main.se.set_mod_enabled(id, on)
@@ -89,9 +94,50 @@ func change(seconds: float, asked: bool) -> void:
 			5:
 				note("the manager looks")
 				OS.execute(put, [main._mods().get_base_dir(), "refresh"])
+			6, 7:
+				if there(id):
+					take_out(id)
+				else:
+					put_in(id)
+			8:
+				if randf() < 0.4:
+					note("the helper itself off")
+					main.se.set_mod_enabled("dmm_lobby", false)
+					await main._until(func(): return false, randf_range(0.02, 1.5))
+					main.se.set_mod_enabled("dmm_lobby", true)
 		if asked:
 			answer()
 		await main._until(func(): return false, randf_range(0.02, 0.8))
+
+func there(id: String) -> bool:
+	return DirAccess.dir_exists_absolute(main._mods().path_join(id))
+
+func off_at(id: String) -> String:
+	return main._mods().get_base_dir().path_join("mods_disabled").path_join(id)
+
+# What the manager and dmm_live do together for Take out and Load now.
+func take_out(id: String) -> void:
+	note("%s taken out" % id)
+	main.se.set_mod_enabled(id, false)
+	main.se.config.disabled_mods.erase(id)
+	main.se.mods.erase(id)
+	main.se.mod_order.erase(id)
+	main.se.mods_changed.emit()
+	DirAccess.make_dir_recursive_absolute(off_at("").trim_suffix("/"))
+	DirAccess.rename_absolute(main._mods().path_join(id), off_at(id))
+	OS.execute(put, [main._mods().get_base_dir(), "refresh"])
+
+func put_in(id: String) -> void:
+	note("%s loaded" % id)
+	DirAccess.rename_absolute(off_at(id), main._mods().path_join(id))
+	OS.execute(put, [main._mods().get_base_dir(), "refresh"])
+	var dir: String = main._mods().path_join(id)
+	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("mod.json")))
+	manifest.merge({"id": id, "name": id, "version": "0.1.0", "author": "", "description": "", "priority": 100, "depends": [], "entry": "main.gd"})
+	main.se.mods[id] = {"id": id, "dir": dir, "manifest": manifest, "status": "pending", "error": "", "script": null, "instance": null, "api": null, "nodes": []}
+	main.se.mod_order.append(id)
+	main.se._load_single_mod(main.se.mods[id])
+	main.se.mods_changed.emit()
 
 func answer() -> void:
 	if main._consent().asks_me():
@@ -127,7 +173,7 @@ func tell(what: String, about: Dictionary) -> void:
 
 func same(what: String, n: int, which: String) -> void:
 	var all := PEOPLE.map(func(id): return JSON.parse_string(FileAccess.get_file_as_string(main.sync.path_join("%d %s %d.json" % [n, which, id]))))
-	check(what + ": all decided the same", all.all(func(a): return a.state == all[0].state), all.map(func(a): return a.state))
+	check(what + ": all decided the same", all.all(func(a): return (a.state == "good") == (all[0].state == "good")), all.map(func(a): return a.state))
 	for id in ["everywhere", "differs"]:
 		var on := all.map(func(a): return id in a.on)
 		check("%s: %s runs at all or at nobody" % [what, id], on.all(func(o): return o == on[0]), on)

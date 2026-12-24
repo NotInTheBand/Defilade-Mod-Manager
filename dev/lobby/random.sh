@@ -39,8 +39,8 @@ one() {
       echo "FAILED  seed $1, player $me"
       grep -E "FAILED|SCRIPT ERROR" "$at/$me.log" | head -8
       touch "$dir/bad"
-      [ -z "${KEEP:-}" ] || cp "$at/$me.log" "$KEEP/$1-$me.log"
     fi
+    [ -z "${KEEP:-}" ] || cp "$at/$me.log" "$KEEP/$1-$me.log"
   done
 }
 while [ $# -gt 0 ]; do
