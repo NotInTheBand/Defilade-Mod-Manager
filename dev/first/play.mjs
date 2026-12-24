@@ -486,6 +486,72 @@ const ways = {
   }],
 };
 
+// Presses anything anywhere. SEED=<number> repeats a run, as far as two windows can be repeated.
+ways["Presses at random"] = [{
+  host: (pc) => { mod(pc.mods, "rain", { page: 77, ...newer }); mod(pc.mods, "snow", { page: 78 }); },
+  me: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.off, "roads", { page: 79 }); },
+}, async (all) => {
+  let seed = Number(env.SEED ?? Date.now() % 100000);
+  console.log(`        SEED=${seed}`);
+  const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const { manager, screen } = all;
+  const files = { 77: ["rain", newer], 78: ["snow"], 79: ["roads"] };
+  const got = new Set();
+  const log = [];
+  const odd = new Set();
+  let agreed = false;
+  let playing = false;
+  await manager.press("Play");
+  const end = Date.now() + Number(env.SECONDS ?? 70) * 1000;
+  while (Date.now() < end) {
+    const text = await manager.text();
+    const seen = await screen.seen();
+    for (const t of [text, seen]) for (const m of t.match(/.*(undefined|\bnull\b|NaN|\[object).*/g) ?? []) odd.add(m);
+    if (/(Rain|Snow|Roads): running/.test(seen) && !agreed) odd.add("a mod runs without a yes");
+    const page = all.opened().map((o) => /mods\/(\d+)/.exec(o)?.[1]).find((n) => n && files[n] && !got.has(n));
+    const what = random(10);
+    if (page && what < 5) {
+      got.add(page);
+      all.download(files[page][0], page, files[page][1]);
+      log.push(`download ${files[page][0]}`);
+    } else if (what === 9) {
+      playing = !playing;
+      all.tell(playing ? "start" : "end");
+      log.push(playing ? "the match starts" : "the match ends");
+    } else if (what < 5) {
+      const some = (await manager.buttons()).filter((b) => !/^(Choose|Add mods|Mod pages)/.test(b));
+      const one = some[random(some.length || 1)];
+      if (one && await manager.press(one.split("\n")[0], 0).catch(() => false)) log.push(`manager: ${one.split("\n")[0]}`);
+    } else {
+      const some = [...seen.matchAll(/^\[(.+?)\]( \(main\))?$/gm)].map((m) => m[1]);
+      const one = some[random(some.length || 1)];
+      if (one) {
+        await screen.order(`click ${one}`, 3);
+        if (one === "AGREE") agreed = true;
+        log.push(`game: ${one}`);
+      }
+    }
+    await wait(random(900));
+  }
+  console.log(`        ${log.join("\n        ")}`);
+  check("nothing odd on the way", !odd.size, [...odd].join("\n        "));
+  // Then they pull themselves together: whatever they did, there has to be a way into a match with mods.
+  all.tell("end");
+  for (let i = 0; i < 4 && (await manager.run(`return document.querySelectorAll("dialog[open]").length`)); i++) await manager.keys("\uE00C");
+  if (await screen.order("look", 2) === null && !await screen.shows("", 5)) await manager.press("Play");
+  if (await screen.shows("Join Ana's lobby", 20)) await screen.press("Join Ana's lobby");
+  check("they get into the lobby", await screen.shows("LOBBY of Ana", 40), await screen.seen());
+  await screen.press("Mods: your answer", 2);
+  await wait(3000);
+  await manager.picture(`${current}-end-manager`);
+  await screen.picture(`${current}-end-game`);
+  await follow({ ...all, files: Object.fromEntries(Object.entries(files).filter(([n]) => !got.has(n))) });
+  all.tell("start");
+  await screen.shows("BATTLE");
+  await wait(4000);
+  console.log(`        ${(await screen.seen()).replace(/\n/g, " / ")}`);
+}];
+
 const names = Object.keys(ways);
 if (process.argv[2] === "list") {
   const part = (process.argv[3] ?? "").toLowerCase();
