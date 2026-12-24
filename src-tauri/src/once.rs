@@ -98,8 +98,12 @@ pub fn come_up(app: &AppHandle) {
 /// Hides the window instead of closing it if `needed` says so, and ends the program once it isn't
 /// needed any more and hasn't come up again. `leave` is the last look before that, and says
 /// whether everything is as it should be. True if the window stays.
-pub fn hide(window: &Window, needed: fn() -> bool, leave: fn(&AppHandle) -> bool) -> bool {
-    if window.label() != MAIN || !needed() || window.hide().is_err() {
+pub fn hide(
+    window: &Window,
+    needed: fn(&AppHandle) -> bool,
+    leave: fn(&AppHandle) -> bool,
+) -> bool {
+    if window.label() != MAIN || !needed(window.app_handle()) || window.hide().is_err() {
         return false;
     }
     let window = window.clone();
@@ -112,8 +116,10 @@ pub fn hide(window: &Window, needed: fn() -> bool, leave: fn(&AppHandle) -> bool
             if window.is_visible().unwrap_or(true) {
                 return;
             }
-            let again = last.elapsed() >= LINGER && !needed() && !leave(window.app_handle());
-            if needed() {
+            let again = last.elapsed() >= LINGER
+                && !needed(window.app_handle())
+                && !leave(window.app_handle());
+            if needed(window.app_handle()) {
                 in_use = Instant::now();
                 last = in_use;
             } else if again && in_use.elapsed() < LONGEST {

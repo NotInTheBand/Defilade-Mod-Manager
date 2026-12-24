@@ -1644,6 +1644,15 @@ fn tell_guard(mut input: impl Write, early: Option<Vec<u8>>, told: Receiver<News
     }
 }
 
+/// A game with mods that this window started is open, or something like adding mods isn't done.
+fn at_work(app: &AppHandle) -> bool {
+    let busy = matches!(
+        app.state::<Busy>().0.try_lock(),
+        Err(std::sync::TryLockError::WouldBlock)
+    );
+    busy || with_guard(|_| ()).is_some()
+}
+
 /// Makes sure that a game that is still open with mods has a guard, should that have been ended.
 /// Otherwise puts back what is left to put back, and says whether that worked.
 fn look_after(app: &AppHandle) -> bool {
@@ -1845,7 +1854,7 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if once::hide(window, || with_guard(|_| ()).is_some(), look_after) {
+                if once::hide(window, at_work, look_after) {
                     api.prevent_close();
                 }
             }
