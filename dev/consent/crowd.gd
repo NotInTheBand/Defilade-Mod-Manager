@@ -124,6 +124,17 @@ func answer(id: int, yes: bool) -> void:
 			take_back(id)
 
 
+# What a yes in chat was about: the question that the asker had put to them there.
+func in_chat(id: int, yes: bool) -> void:
+	if not yes:
+		take_back(id)
+		return
+	for one in pcs.values():
+		var theirs: Dictionary = one.chat._people.get(id, {})
+		if one.consent.i_am_asker() and one.consent._known.has(theirs.get("code", "")):
+			gave.get_or_add(id, []).append({"mods": one.consent._known[theirs.code].mods.keys(), "until": INF})
+
+
 # Whether somebody counts as agreed at `id` who never said so.
 func look_for_lies(id: int) -> void:
 	var c = pcs[id].consent
@@ -139,7 +150,7 @@ func look_for_lies(id: int) -> void:
 			if not on in c._known[c.question].mods.values():
 				wrong = "%.1f: %s is on at %d, and nobody was asked about it" % [now, on, id]
 	for p in c.people():
-		if p.said == true and p.way == "popup" and not gave.get(p.id, []).any(func(y): return y.until >= now \
+		if p.said == true and not gave.get(p.id, []).any(func(y): return y.until >= now \
 				and about.all(func(key): return key in y.mods)):
 			wrong = "%.1f: at %d, %d counts as agreed and never was" % [now, id, p.id]
 
@@ -175,6 +186,8 @@ func run(seconds: float) -> void:
 			if not steam.people.has(l[0]):
 				continue
 			note("%d: %s" % l)
+			if plain.has(l[0]):
+				in_chat(l[0], l[1] == "y")
 			for id in pcs:
 				if pcs[id].consent.i_am_asker() and pcs[id].consent.line.phase() in ["open", "starting"]:
 					pcs[id].chat.heard(l[0], l[1])
