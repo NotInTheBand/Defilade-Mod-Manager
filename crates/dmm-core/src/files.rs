@@ -40,6 +40,9 @@ pub(crate) fn replace_through(
     written
 }
 
+/// How many other names are tried while something is in the way.
+const MAX_TRIES: usize = 100;
+
 /// Always a new file, so nothing is written through a link left at this name. What can't be
 /// removed, such as a folder, gets a name beside it.
 fn new_file(wanted: PathBuf) -> io::Result<(PathBuf, fs::File)> {
@@ -51,7 +54,7 @@ fn new_file(wanted: PathBuf) -> io::Result<(PathBuf, fs::File)> {
         let _ = fs::remove_file(&path);
         match fs::File::create_new(&path) {
             Ok(file) => return Ok((path, file)),
-            Err(_) if n < 100 && path.symlink_metadata().is_ok() => {
+            Err(_) if n < MAX_TRIES && path.symlink_metadata().is_ok() => {
                 n += 1;
                 let mut other = std::ffi::OsString::from(format!("{n}-"));
                 other.push(&name);
@@ -108,8 +111,17 @@ pub(crate) fn writable(file: &Path) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Puts folders at every name that would be tried, so that nothing can be written.
+    pub(crate) fn block(tmp: &Path) -> Vec<PathBuf> {
+        let name = tmp.file_name().unwrap().to_string_lossy();
+        let others = (1..=MAX_TRIES).map(|n| tmp.with_file_name(format!("{n}-{name}")));
+        let all: Vec<_> = std::iter::once(tmp.into()).chain(others).collect();
+        all.iter().for_each(|p| fs::create_dir(p).unwrap());
+        all
+    }
 
     #[test]
     fn writes_past_whatever_is_in_the_way() {

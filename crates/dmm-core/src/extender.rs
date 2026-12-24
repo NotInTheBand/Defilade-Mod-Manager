@@ -458,6 +458,10 @@ pub(crate) fn arm(game: &Game) -> Result<()> {
     if is_stand_in(&live) {
         return Err("Another mod has replaced the game's libsentry file, so DefiladeSE can't load. Uninstall that mod first.".into());
     }
+    // Such as after a crash. Copying that would spoil the kept original, the only good one left.
+    if read(&live)?.is_none() {
+        return Err("The game's own libsentry file is missing or empty. To fix it, open Defilade's Properties in Steam, then Installed Files, and choose Verify integrity of game files.".into());
+    }
     // Copied every time, because a Steam update can change it.
     put(&live, &original)?;
     put(&parked, &live)
@@ -740,5 +744,16 @@ mod tests {
             (live(g).as_str(), before.left.as_slice()),
             ("changed", &[DLL.to_string()][..])
         );
+    }
+
+    #[test]
+    fn an_empty_library_never_replaces_the_kept_original() {
+        let t = tempfile::tempdir().unwrap();
+        for g in while_playing(t.path()) {
+            let (live, original) = places(&g);
+            fs::write(&live, "").unwrap();
+            assert!(arm(&g).is_err());
+            assert_eq!(fs::read_to_string(original).unwrap(), "game");
+        }
     }
 }

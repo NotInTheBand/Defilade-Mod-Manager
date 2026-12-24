@@ -10,7 +10,7 @@ use crate::{
     install,
     mods::{self, sibling},
     nexus::{self, Source},
-    unpack::has_file,
+    unpack::{has_file, MAX_BYTES},
     Result,
 };
 use serde::Serialize;
@@ -29,6 +29,8 @@ const RECENT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// These are looked at without being asked, so it has to stay quick.
 const MAX_DOWNLOADS: usize = 12;
 const MAX_DOWNLOAD: u64 = 500 * 1024 * 1024;
+/// What one of them may take on the disk while it is looked at.
+const MAX_UNPACKED: u64 = 1024 * 1024 * 1024;
 
 #[derive(Debug, Default, Serialize)]
 pub struct Scan {
@@ -104,7 +106,7 @@ pub fn scan(game: &Game, paths: &[PathBuf]) -> Result<Scan> {
     };
     let installed = mods::list(game);
     for (path, file) in walk.items {
-        match candidates(game, &installed, &path, &file) {
+        match candidates(game, &installed, &path, &file, MAX_BYTES) {
             Ok(found) => out.mods.extend(found),
             Err(problem) => out.failed.push(Failed { file, problem }),
         }
@@ -115,7 +117,7 @@ pub fn scan(game: &Game, paths: &[PathBuf]) -> Result<Scan> {
 
 /// The same look at one mod folder, for putting back what was removed.
 pub(crate) fn one(game: &Game, path: &Path, file: &str) -> Result<Candidate> {
-    let found = candidates(game, &mods::list(game), path, file)?;
+    let found = candidates(game, &mods::list(game), path, file, MAX_BYTES)?;
     found
         .into_iter()
         .next()
@@ -161,7 +163,9 @@ pub fn downloads(game: &Game, dir: &Path) -> Vec<Download> {
     let installed = mods::list(game);
     let mut mods: Vec<Candidate> = files
         .iter()
-        .filter_map(|(_, path)| candidates(game, &installed, path, &name_of(path)).ok())
+        .filter_map(|(_, path)| {
+            candidates(game, &installed, path, &name_of(path), MAX_UNPACKED).ok()
+        })
         .flatten()
         .collect();
     flag_repeats(&mut mods);
@@ -299,6 +303,7 @@ fn candidates(
     installed: &[mods::Mod],
     path: &Path,
     file: &str,
+    max: u64,
 ) -> Result<Vec<Candidate>> {
     let size = fs::metadata(path)
         .ok()
@@ -318,7 +323,7 @@ fn candidates(
         changes: None,
         trusted: false,
     };
-    install::look(game, path, |found| {
+    install::look(game, path, max, |found| {
         if let Some((_, folder)) = &found.extender {
             let version = extender::version_in(folder).unwrap_or_default();
             let old = (extender::status(game) == Status::Installed)
@@ -337,7 +342,7 @@ fn candidates(
             )]);
         }
         let mods = found.mods.iter().map(|(dir, m)| {
-            let old = installed.iter().find(|o| o.id.eq_ignore_ascii_case(&m.id));
+            let old = mods::copy_of(installed, &m.id);
             let state = match old {
                 None => State::New,
                 // Whatever this is, it is better than a mod that won't load.
@@ -857,5 +862,25 @@ mod tests {
         assert!(found.iter().all(|f| f.saved > 0));
         assert!(found.windows(2).all(|w| w[0].saved >= w[1].saved));
         assert!(downloads(&g, &t.path().join("nowhere")).is_empty());
+    }
+
+    #[test]
+    fn a_small_download_cannot_fill_the_disk() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(&t.path().join("game"));
+        let body = "x".repeat(5000);
+        let files = [("a/mod.json", json("a", "1")), ("a/big.pck", body)];
+        let files = files.each_ref().map(|(n, b)| (*n, b.as_bytes()));
+        let texts = files.map(|(n, b)| (n, std::str::from_utf8(b).unwrap()));
+        let archive = t.path().join("a.zip");
+        for kind in 0..3 {
+            match kind {
+                0 => make_zip(&archive, &texts),
+                1 => make_7z(&archive, &files, 0),
+                _ => make_rar(&archive, rars::ArchiveVersion::Rar50, &files),
+            }
+            assert!(candidates(&g, &[], &archive, "a", 4000).is_err());
+            assert!(candidates(&g, &[], &archive, "a", 6000).is_ok());
+        }
     }
 }

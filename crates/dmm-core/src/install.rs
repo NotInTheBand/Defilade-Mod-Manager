@@ -9,12 +9,18 @@ use crate::{
     mods::{self, is_plain_name, Manifest},
     names,
     nexus::{self, Source},
-    order, removed, snapshots,
-    unpack::{copy_in, is_safe_name, unpack, unpack_some},
+    order, pages, removed, snapshots,
+    unpack::{copy_in, is_safe_name, unpack, unpack_some, MAX_BYTES},
     Result,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// What the working folder's name starts with. The number of this process follows.
+pub(crate) const STAGING: &str = ".dmm-staging-";
+/// After this long, a working folder is a leftover from a crash or a power cut.
+const LEFT_BEHIND: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Deletes the unpacked files however the install ends.
 struct Staging(PathBuf);
@@ -28,7 +34,8 @@ impl Staging {
     /// Next to `mods`, so the finished mod can be moved into place in one step.
     fn new(game: &Game) -> Result<Staging> {
         let root = game.mod_roots.first().ok_or("No mod folder found")?;
-        let name = format!(".dmm-staging-{}", std::process::id());
+        clear_left_behind(root);
+        let name = format!("{STAGING}{}", std::process::id());
         let staging = Staging(mods::sibling(root, &name));
         let _ = fs::remove_dir_all(&staging.0);
         // Fails if something of an earlier archive is still there, so the two can't mix.
@@ -41,6 +48,24 @@ impl Staging {
     }
 }
 
+/// Removes working folders that nothing uses any more. Each can take gigabytes.
+fn clear_left_behind(root: &Path) {
+    let entries = root.parent().and_then(|p| fs::read_dir(p).ok());
+    for e in entries.into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let number = name.strip_prefix(STAGING).unwrap_or_default();
+        let ours = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+        // Of a link itself, so one never counts as a folder.
+        let Some(about) = e.metadata().ok().filter(|m| ours && m.is_dir()) else {
+            continue;
+        };
+        let age = about.modified().ok().and_then(|t| t.elapsed().ok());
+        if age.is_some_and(|a| a > LEFT_BEHIND) {
+            let _ = fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 /// What an archive or a folder holds, once checked.
 pub(crate) struct Contents {
     pub mods: Vec<(PathBuf, Manifest)>,
@@ -49,17 +74,18 @@ pub(crate) struct Contents {
 }
 
 /// Reads what is in an archive or an unpacked mod, and gives it to `then` before the working
-/// files are deleted again.
+/// files are deleted again. An archive may unpack to at most `max` bytes.
 pub(crate) fn look<T>(
     game: &Game,
     item: &Path,
+    max: u64,
     then: impl FnOnce(&Contents) -> Result<T>,
 ) -> Result<T> {
     if item.is_dir() {
         return then(&contents(game, item, None)?);
     }
     let staging = Staging::new(game)?;
-    unpack_some(item, &staging.0, &|path| !check::is_media(path))?;
+    unpack_some(item, &staging.0, &|path| !check::is_media(path), max)?;
     then(&contents(game, &staging.0, Some(&staging.0))?)
 }
 
@@ -172,7 +198,7 @@ pub(crate) fn refuse_unless(
 /// For tests and trying things out: takes everything in any format `unpack` knows, and
 /// doesn't ask about what the check finds.
 pub fn from_zip(game: &Game, archive: &Path) -> Result<Vec<String>> {
-    let trusted = look(game, archive, |found| {
+    let trusted = look(game, archive, MAX_BYTES, |found| {
         let mut trusted = Trusted::default();
         trusted.trust(EXTENDER_FOLDER, &found.check_extender());
         for (dir, m) in &found.mods {
@@ -270,7 +296,7 @@ fn install(
         }
     }
 
-    let old_of = |m: &Manifest| installed.iter().find(|o| same(&o.id, m));
+    let old_of = |m: &Manifest| mods::copy_of(&installed, &m.id);
     // Everything that can still go wrong because of what is in a mod comes first.
     for (dir, m) in &plan {
         if let Some(old) = old_of(m).map(|o| mods::path_of(game, o)) {
@@ -329,7 +355,10 @@ pub(crate) fn keep_settings(old: &Path, new: &Path) -> Result<()> {
                 .iter()
                 .any(|k| x.eq_ignore_ascii_case(k))
         });
-        let ours = e.file_name() == nexus::RECORD;
+        // Our own note, and the old version's page, which the new one may no longer have.
+        let ours = [nexus::RECORD, pages::FILE]
+            .iter()
+            .any(|n| e.file_name() == *n);
         if path.is_file() && is_data && !ours && !target.exists() {
             ctx(
                 fs::copy(&path, &target),
@@ -568,7 +597,7 @@ pub(crate) mod tests {
             super::add(&g, &z, Some(&["ok".into()]), &trusted).unwrap(),
             ["ok"]
         );
-        let found = look(&g, &z, |f| {
+        let found = look(&g, &z, MAX_BYTES, |f| {
             let net = f.mods.iter().find(|m| m.1.id == "net").unwrap();
             Ok(check::folder(&net.0))
         });
@@ -696,5 +725,57 @@ pub(crate) mod tests {
         let script = g.mod_roots[0].join("DefiladeSE/core/DefiladeSE.gd");
         fs::write(script, "const SE_VERSION := \"1.3\"").unwrap();
         assert_eq!(extender::installed_zip_size(&g), None);
+    }
+
+    #[test]
+    fn an_update_goes_to_the_copy_that_is_on() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let put = |dir: &str, priority: i64| {
+            let dir = t.path().join(dir);
+            fs::create_dir_all(&dir).unwrap();
+            let json = format!(r#"{{"id":"cool","version":"1","priority":{priority}}}"#);
+            fs::write(dir.join("mod.json"), json).unwrap();
+        };
+        put("mods_disabled/cool", 1);
+        put("mods/cool", 100);
+        let z = t.path().join("a.zip");
+        make_zip(&z, &[("mod.json", r#"{"id":"cool","version":"2"}"#)]);
+        from_zip(&g, &z).unwrap();
+        let on = mods::list(&g).into_iter().find(|m| m.enabled).unwrap();
+        assert_eq!(on.version, "2");
+    }
+
+    #[test]
+    fn clears_what_a_crash_left_and_nothing_else() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let dirs = ["1", "2", "2x", ""].map(|n| t.path().join(format!("{STAGING}{n}")));
+        for dir in &dirs {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let old = std::time::SystemTime::now() - 2 * LEFT_BEHIND;
+        for dir in [&dirs[0], &dirs[2], &dirs[3]] {
+            let Ok(dir) = File::open(dir) else {
+                return; // Windows doesn't open folders this way.
+            };
+            dir.set_modified(old).unwrap();
+        }
+        drop(Staging::new(&g).unwrap());
+        assert_eq!(dirs.map(|d| d.exists()), [false, true, true, true]);
+    }
+
+    #[test]
+    fn an_update_keeps_what_the_mod_saved_but_not_its_old_page() {
+        let t = tempfile::tempdir().unwrap();
+        let (old, new) = (t.path().join("old"), t.path().join("new"));
+        fs::create_dir_all(&new).unwrap();
+        fs::create_dir_all(&old).unwrap();
+        for file in ["saved.json", pages::FILE, nexus::RECORD] {
+            fs::write(old.join(file), "{}").unwrap();
+        }
+        keep_settings(&old, &new).unwrap();
+        let there = |file: &str| new.join(file).exists();
+        assert!(there("saved.json") && !there(pages::FILE) && !there(nexus::RECORD));
     }
 }
