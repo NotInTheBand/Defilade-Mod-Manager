@@ -341,6 +341,11 @@ func is_off_here(row: Dictionary) -> bool:
 
 # --- For the chat -------------------------------------------------------------------------------
 
+## Also while Steam has lost it for a moment.
+func is_in_lobby() -> bool:
+	return _lobby != 0
+
+
 func i_am_asker() -> bool:
 	return _lobby != 0 and _asker == line.me()
 

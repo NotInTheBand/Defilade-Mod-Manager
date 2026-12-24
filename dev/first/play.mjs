@@ -431,12 +431,13 @@ const ways = {
     await until(async () => (await all.manager.text()).includes("Heavy Rain"));
     await all.screen.press("CLOSE");
     await wait(1200);
-    await all.screen.press("LATER", 2);
+    await all.screen.press("DECIDE LATER", 2);
+    await wait(1000); // Right after closing, a click still belongs to the pop-up.
     check("leaves", await all.screen.press("Leave", 5), await all.screen.seen());
     const presses = await follow({ ...all, files: { 77: ["rain"] } });
     check("gets the mod in the main menu", presses !== null && presses <= 5, `${presses} presses`);
     check("and joins again", await all.screen.press("Join Ana's lobby"));
-    check("is asked", await all.screen.shows("May these mods be on in this match?"));
+    check("is asked", await all.screen.shows("May these mods be on in this lobby's matches?"));
     check("one press is enough then", (await follow(all)) === 1);
     await match(all, ["Rain", "Snow"]);
   }],

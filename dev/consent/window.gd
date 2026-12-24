@@ -237,6 +237,20 @@ func run() -> void:
 	ok("none of it is in the host's own chat box", lobby.lines.is_empty())
 	await wait(1)
 	ok("marks are there", link.data[ME].dmm == "2")
+	# "Decide later", then out and in again: whoever comes in is asked.
+	const BACK := 92
+	lobby.members[BACK] = {"name": "Back"}
+	link.data[BACK] = {"dmm": "2", "dmm_mods": JSON.stringify([["fog", "Fog", "1", "fedcba987654", "visual", 1, 5, ""]])}
+	ok("another mod: asked", await until(func(): return page.is_open(), 8))
+	await wait(1.5)
+	await click(page._later)
+	await wait(1.0)
+	var was_in: int = lobby.lobby
+	lobby.lobby = 0
+	link.data.erase(ME)
+	await wait(0.6)
+	lobby.lobby = was_in
+	ok("asked again after leaving and coming back", await until(func(): return page.is_open(), 8))
 	# The game stands still just as somebody comes in. Their texts are read a moment after that.
 	const LATE_ONE := 91
 	lobby.members[LATE_ONE] = {"name": "Late"}
@@ -273,6 +287,12 @@ func ok(what: String, good: bool) -> void:
 	if not good:
 		failed += 1
 	print(("ok      " if good else "FAILED  ") + what)
+
+func until(what: Callable, longest: float) -> bool:
+	var end := Time.get_ticks_msec() + longest * 1000
+	while not what.call() and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	return what.call()
 
 func wait(seconds: float) -> void:
 	await get_tree().create_timer(seconds).timeout

@@ -217,7 +217,7 @@ func _is_put_off() -> bool:
 	return not new.is_empty() and new.mods.is_empty() and new.changed.is_empty()
 
 
-## A match has begun. "Decide later" meant until then.
+## A match has begun, or the player has left the lobby. "Decide later" meant until then.
 func later_is_over() -> void:
 	_put_off = ""
 
