@@ -350,7 +350,8 @@ func _value(path: String, name_of: String) -> Variant:
 	return script.get(name_of) if script != null else null
 
 static func _alive(x) -> bool:
-	return x is Object and is_instance_valid(x)
+	# In this order: `is Object` with something that was deleted stops the function in the released game.
+	return is_instance_valid(x) and x is Object
 
 # "" with no match, also while the lobby is open again and the joined players are still connected
 # to the host of the last one. Between copies on this PC "host" or "guest". From a lobby "window" (the host's,

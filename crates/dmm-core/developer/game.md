@@ -727,7 +727,8 @@ hurts is doing them for every pair of soldiers, or for all soldiers in one frame
 ## What goes wrong most
 
 - **Treating squad members as soldiers.** `squad.members[0].hp` gives nothing. It is `squad.members[0].body.hp`.
-- **Keeping a unit too long.** Soldiers and vehicles are freed. Check `is_instance_valid(it)` each time.
+- **Keeping a unit too long.** Soldiers and vehicles are freed. Check `is_instance_valid(it)` each time. Check it before
+  `it is Node` or any other class: with something freed, `is` silently ends your function. **[tested]**
 - **Counting the dead.** Skip whoever is `dead`, `downed` or `retired`.
 - **Doing much for every unit in every frame.** One physics step took up to 3 to 4.5 ms with only 22 soldiers on a fast computer, and a
   whole frame at 60 a second has 16.7 ms. **[seen]** Spread work over frames, or look a few times a second.

@@ -51,7 +51,7 @@ func note(others: Array) -> void:
 	_note_under(game, game.get("arena"), shadows)
 	for about in game.get_property_list():
 		var value = game.get(about.name) if about.usage & PROPERTY_USAGE_SCRIPT_VARIABLE else null
-		if value is Object and is_instance_valid(value) and _is_games(value.get_script()):
+		if typeof(value) == TYPE_OBJECT and is_instance_valid(value) and _is_games(value.get_script()):
 			_parts[about.name] = value if value is RefCounted else weakref(value)
 
 # The game closes: from here on nothing may live longer because of us.
@@ -184,8 +184,10 @@ func _statics(script: GDScript) -> Dictionary:
 	for about in script.get_property_list():
 		if about.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
 			var value = script.get(about.name)
-			if value is Object:
-				value = value.get_instance_id()
+			# It can name something that is deleted by now, such as after a battle. In the released
+			# game, `is Object` then stops this function and any call crashes. It equals null there.
+			if typeof(value) == TYPE_OBJECT:
+				value = value.get_instance_id() if is_instance_valid(value) else null
 			elif value is Array or value is Dictionary:
 				value = hash(value)
 			out[about.name] = var_to_str(value) if not value is int else value

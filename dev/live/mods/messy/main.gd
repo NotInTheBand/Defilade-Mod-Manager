@@ -9,6 +9,9 @@ func _mod_init(api) -> void:
 	var rule = load("res://scripts/rule.gd")
 	rule.kept = "changed by messy"
 	rule.set("other", 5)
+	# Deleted when the mod goes, which is as good as nothing.
+	rule.borrowed = _own
+	add_child(_own)
 	Engine.max_fps = 77
 	# What mods forget, and the helper puts back.
 	rule.shown = false
@@ -17,6 +20,7 @@ func _mod_init(api) -> void:
 	game.part = null
 	# Nothing else holds on to this one.
 	game.taken_for_good = null
+	game.came_later = null
 	game.smoke.cast_shadow = 0
 	# What it only names: it is in `core`, or the mod deleted it, or it has a script of the mod's own.
 	load("res://scripts/core/net_lobby.gd").with_friends = false
@@ -47,6 +51,7 @@ func _stray() -> void:
 
 var _api
 var _kept
+var _own := Node.new()
 
 func _mod_unload() -> void:
 	var late := Node.new()

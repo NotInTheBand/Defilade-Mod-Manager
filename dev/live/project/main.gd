@@ -152,6 +152,13 @@ func _after_an_update() -> void:
 	_done()
 
 func _taking_out(rule) -> void:
+	# As after a battle. The released Godot stops a function that asks what such a thing is, or crashes.
+	var gone := Node.new()
+	rule.holder = gone
+	rule.typed_holder = gone
+	game.last_unit = gone
+	gone.free()
+	game.came_later = load("res://scripts/part.gd").new()
 	_check("not one that another needs", "needs it" in await _ask("late", "late", "unload") and _runs("late"))
 	_check("one can be taken out", await _ask("child", "child", "unload") == "" and not se.mods.has("child") and _copies("child") == 0 and _left() == [])
 	_check("and is off until the manager has moved it", "child" in _off() and await _ask("child", "child", "", ["child"]) == "" and not "child" in _off())
@@ -187,7 +194,7 @@ func _taking_out(rule) -> void:
 	_check("in an open lobby too", await _ask("messy", "messy", "unload") == "" and not se.mods.has("messy"))
 	Lobby_i().lobby = 0
 	_check("it finds what is left, and only that", _left() == ["net_lobby.gd: with_friends", "rule.gd: kept", "max_fps", "Stray", "game.gd: deleted", "Part", "StrayLabel"])
-	_check("what mods forget is put back", rule.shown and game.taken_for_good != null and game.part == game.get_node("Part") and game.smoke.cast_shadow == 1)
+	_check("what mods forget is put back", rule.shown and game.taken_for_good != null and game.came_later != null and game.part == game.get_node("Part") and game.smoke.cast_shadow == 1)
 	_check("and what it surely made is gone", not game.has_node("Made") and not game.has_node("BuiltWhileLeaving"))
 	_check("but not what the mod put back for the game", game.has_node("GameMenu") and game.get_node("GameMenu").get_child_count() == 1)
 	Engine.max_fps = fps

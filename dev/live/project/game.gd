@@ -3,6 +3,8 @@ extends Node
 
 var arena = null
 var cfg = null
+var last_unit = null
+var came_later = null
 var _menu_backdrop := false
 var _menu_in_match := false
 var match_over := false
