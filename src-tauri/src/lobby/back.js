@@ -150,7 +150,7 @@ addEventListener("DOMContentLoaded", () => {
     // One without a link may be nowhere to be found, and that shouldn't keep anybody here.
     const left = canGet().filter((i) => i.page).length;
     // Coming back with the same wrong version would help nobody.
-    const other = toSwapClosed().length;
+    const other = toSwapClosed().length + atClose().length;
     const step = where.back?.step;
     const gone = Boolean(getting.preset) && where.back?.preset === getting.preset && (step === "left" || step === "again");
     const open = Boolean(getting.preset) && where.open;

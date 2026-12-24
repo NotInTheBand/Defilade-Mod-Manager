@@ -21,7 +21,14 @@ const GONE = ["taken", "Taken Down", "1.0", 66];
 const NOWHERE = ["home", "Homemade", "1.0", null];
 
 // The other states of dev/fake-backend.js that some of them begin in.
-const begins = { "coming back later still shows what is missing": "lobbylacks", "the game that started meanwhile counts": "none", "lists of the same friend don't pile up": "none", "a preset that gets another name or goes": "lobby", "only the Enter key": "lobby" };
+const begins = {
+  "an update in the middle of a battle waits for its end": "battle",
+  "coming back later still shows what is missing": "lobbylacks",
+  "the game that started meanwhile counts": "none",
+  "lists of the same friend don't pile up": "none",
+  "a preset that gets another name or goes": "lobby",
+  "only the Enter key": "lobby",
+};
 
 const tries = {
   "coming back later still shows what is missing": async (t) => {
@@ -288,6 +295,7 @@ const tries = {
     await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
     await t.use();
     await t.hidden("#missing-back");
+    await t.has("#missing-next", "Open first page");
     await t.arrive("winter@1.1.0");
     await t.has("#missing-found", "Add 1 download");
     await t.hidden("#missing-back");
@@ -315,18 +323,40 @@ const tries = {
     await t.use();
     await t.page.evaluate(() => startBattle());
     await t.arrive("winter@1.1.0");
-    await t.has("#missing-about", "not right now", 8000);
-    await t.has("#missing-about", "Winter Camouflage is on, but not as in the list");
-    await t.hidden("#missing-found");
+    await t.has("#missing-about", "can be added now, and goes in a little later", 8000);
+    await t.click("#missing-found");
+    await t.confirmReview("winter");
+    await t.has("#missing-about", "Winter Camouflage waits for that");
     await t.click("#missing-on");
-    await t.has("#missing-about", "Night Battles waits for that");
+    await t.has("#missing-about", "Winter Camouflage, Night Battles wait for that");
     await t.has("#missing-list", "Waits");
     await t.picture("battle");
     await t.page.evaluate(() => endBattle());
-    await t.has("#missing-found", "Add 1 download", 9000);
-    await t.has("#missing-list", "On");
+    await t.page.waitForFunction(() => view.mods.find((m) => m.id === "winter").version === "1.1.0" && view.mods.find((m) => m.id === "night").enabled, null, { timeout: 15000 });
+    await t.hasNot("#missing-about", "not as in the list");
+    t.is(await t.page.evaluate(() => queue.length), 0);
+  },
+  "an update in the middle of a battle waits for its end": async (t) => {
+    await t.drop("radio@1.2.0");
+    await t.has("#message", "Quiet Radio Chatter waits until Defilade is at its main menu");
+    await t.has("#mods", "On, update waits");
+    await t.page.evaluate(() => { endBattle(); dispatchEvent(new Event("focus")); });
+    await t.has("#message", "Added Quiet Radio Chatter. Loaded Quiet Radio Chatter");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "radio").version), "1.2.0");
+  },
+  "a mod whose files the game reads until it closes waits for that": async (t) => {
+    await t.set("otherFiles", ["sight"]);
+    await t.paste(listOf("Lobby of Ann", SIGHT));
+    await t.use();
+    await t.arrive("sight@0.9.1");
     await t.click("#missing-found");
-    await t.has("#missing-note", "Added Winter Camouflage");
+    await t.confirmReview("sight");
+    await t.has("#missing-about", "Longer Sight Ranges can only be replaced once Defilade is closed.");
+    await t.has("#missing-back", "Close Defilade to add it");
+    await t.hidden("#missing-found");
+    await t.picture("at-close");
+    await t.page.evaluate(() => closeGame());
+    await t.has("#missing-note", "Added Longer Sight Ranges", 8000);
   },
   "a bad file brings the old version back": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));

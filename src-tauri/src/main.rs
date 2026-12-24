@@ -843,6 +843,14 @@ fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<Vec<String>> 
     live::load(&game, &key)
 }
 
+/// Whether the running game holds on to files of this mod until it closes, also after taking it out.
+#[tauri::command(async)]
+fn live_stays(app: AppHandle, busy: State<Busy>, key: Key) -> Result<bool> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    Ok(live::stays(&game, &find_mod(&game, &key)?))
+}
+
 /// Why the running game can't load or take out anything at the moment, or nothing.
 #[tauri::command(async)]
 fn live_stuck(app: AppHandle, busy: State<Busy>) -> Result<Option<String>> {
@@ -1980,6 +1988,7 @@ fn main() {
             set_all_enabled,
             load_now,
             take_out,
+            live_stays,
             live_stuck,
             remove,
             reorder,

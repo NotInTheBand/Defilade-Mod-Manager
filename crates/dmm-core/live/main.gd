@@ -436,7 +436,12 @@ func _unload(id: String, number: int) -> void:
 	_free(made)
 	await get_tree().process_frame
 	if _taken:
-		left.append_array(_taken.left(texts))
+		# Mods made from the same example often share a file.
+		var others := []
+		for other in _se.mods.values():
+			if other.get("status") == "loaded":
+				_scripts_of(str(other.get("dir", "")), others)
+		left.append_array(_taken.left(texts, others))
 	else:
 		left.append("something this couldn't check")
 	if not left.is_empty() and not title in _remains:
