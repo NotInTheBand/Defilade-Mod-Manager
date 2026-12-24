@@ -7,6 +7,8 @@ extends RefCounted
 
 const PEOPLE := [21, 22, 23]
 const ROUNDS := 3
+const OTHER := "# other\n"
+const BROKEN := "func (\n"            # as after a slip in an editor: it does not load
 
 var main: Node
 var me := 0
@@ -100,10 +102,10 @@ func change(seconds: float, asked: bool) -> void:
 				note("loads all again")
 				main.se.reload_all_mods()
 			4:
-				var text := FileAccess.get_file_as_string(file(id)).trim_suffix("# other\n")
-				var other := randf() < 0.3
-				note("%s has %s files" % [id, "other" if other else "the usual"])
-				FileAccess.open(file(id), FileAccess.WRITE).store_string(text + ("# other\n" if other else ""))
+				var text := FileAccess.get_file_as_string(file(id)).trim_suffix(OTHER).trim_suffix(BROKEN)
+				var end_of: String = ["", "", "", "", OTHER, OTHER, BROKEN].pick_random()
+				note("%s has %s files" % [id, {"": "the usual", OTHER: "other", BROKEN: "broken"}[end_of]])
+				FileAccess.open(file(id), FileAccess.WRITE).store_string(text + end_of)
 			5:
 				note("the manager looks")
 				refresh()
