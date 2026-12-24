@@ -640,7 +640,10 @@ impl Reader {
         } else {
             if self.is(":") && !self.accessor_follows() {
                 self.at += 1;
-                self.kind_of()?;
+                // `: =` is the same as `:=`.
+                if !self.is("=") {
+                    self.kind_of()?;
+                }
             }
             if self.eat("=") {
                 value = Some(self.expr()?);
@@ -667,8 +670,9 @@ impl Reader {
             return Ok(());
         }
         let block = self.new_line();
+        let mut more = false;
         loop {
-            if block.is_some() && self.new_line() != block {
+            if block.is_some() && self.new_line() != block && !more {
                 return Ok(());
             }
             let which = self.start(|r| r.name())?;
@@ -692,7 +696,8 @@ impl Reader {
                     body,
                 }));
             }
-            self.eat(",");
+            // The next one can stand in the same line.
+            more = self.eat(",");
             if block.is_none() && self.peek().is_none() {
                 return Ok(());
             }
@@ -1222,6 +1227,8 @@ var p: int:
 	get:
 		return p
 var q := 1: set = _set_q
+var o: int:
+	set = _set_q, get = _get_q
 
 static func s(a: Array[int], b := 2, ...rest) -> Dictionary[String, int]: return {}
 func _ready() -> void:
@@ -1260,6 +1267,7 @@ func _ready() -> void:
 	super._ready()
 	var r = """a
 # b""" % [1]
+	var u: = 1
 	match.x = 2
 	match [a, 1]:
 		[1, _]: pass
@@ -1273,10 +1281,10 @@ func last(): pass
         assert_eq!(class.unread, [] as [usize; 0]);
         let names: Vec<_> = class.funcs.iter().map(|f| f.name.to_string()).collect();
         assert_eq!(names, ["p.set", "p.get", "s", "_ready", "last"]);
-        assert_eq!(class.funcs[3].body.len(), 16);
+        assert_eq!(class.funcs[3].body.len(), 17);
         assert!(class.funcs[2].rest && !class.funcs[3].rest);
         assert_eq!(class.classes[0].funcs.len(), 1);
-        assert_eq!(class.vars.len(), 9);
+        assert_eq!(class.vars.len(), 10);
     }
 
     #[test]

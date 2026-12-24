@@ -712,7 +712,7 @@ mod tests {
                 &file,
                 &[
                     (&(id.clone() + "mod.json"), &json),
-                    (&(id + "main.gd"), "x"),
+                    (&(id + "main.gd"), "extends Node"),
                 ],
             );
             file

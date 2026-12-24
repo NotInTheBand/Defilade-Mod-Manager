@@ -178,9 +178,9 @@ mod tests {
     fn goes_back_to_a_version_and_forward_again() {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());
-        from_zip(&g, &zip(t.path(), "1", "x")).unwrap();
+        from_zip(&g, &zip(t.path(), "1", "extends Node")).unwrap();
         mods::set_enabled(&g, 0, "smoke", false, true).unwrap();
-        from_zip(&g, &zip(t.path(), "2", "x")).unwrap();
+        from_zip(&g, &zip(t.path(), "2", "extends Node")).unwrap();
         fs::write(t.path().join("mods/smoke/saved.json"), "{}").unwrap();
         assert_eq!(removed(&g), [("1".into(), Some("2".into()))]);
 
@@ -201,7 +201,7 @@ mod tests {
     fn a_removed_mod_comes_back_off() {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());
-        from_zip(&g, &zip(t.path(), "1", "x")).unwrap();
+        from_zip(&g, &zip(t.path(), "1", "extends Node")).unwrap();
         mods::set_enabled(&g, 0, "smoke", false, true).unwrap();
         // Without an id of its own, the folder's name counts, not the time in front of it.
         fs::write(t.path().join("mods/smoke/mod.json"), r#"{"version":"1"}"#).unwrap();

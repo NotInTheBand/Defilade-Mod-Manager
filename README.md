@@ -86,7 +86,7 @@ DefiladeSE runs mods inside the game without limits, so a mod could read your fi
 - hides what it does
 - can't be checked, such as program files and most `.pck` files with scripts in them
 
-It also goes through the mod's scripts step by step, with nothing behind them: where a script would start a program or connect to a website, the manager only writes that down. That is how it can often name the website, program or folder.
+It also goes through the mod's scripts step by step, with nothing behind them: where a script would start a program or connect to a website, the manager only writes that down. That is how it can often name the website, program or folder. If it can't read a line of a script, it tells you which one, because it may have missed something there.
 
 A mod with a warning isn't ticked in the list, so it is only added if you choose it. A warning doesn't mean that the mod is harmful. The author's page may explain it. Mods you put in the folder yourself are checked too: open one to see **What it can do**, and choose **I trust this mod** to stop the warning. You are asked again if an update can do something new or reaches another website, program or folder, and at every update of a mod that has parts the check can't read.
 
