@@ -3,7 +3,7 @@
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later),
-// marks (a development build with single player mods), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
+// marks (a development build with single player mods), nocopy (Play can't copy the saves), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, failed, never or nomods.
 const state = new URLSearchParams(location.search).get("state");
@@ -285,7 +285,11 @@ const commands = {
   },
   keep_mod: ({ key, trouble }) => { const { source } = find({ key }); kept.push(`${source.mod_id}/${source.size}/${trouble}`); },
   open_mod_page: () => {}, find_on_nexus: () => {},
-  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: () => ({ battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] }), stop_game: () => { running = false; report.stopped = true; },
+  choose_game: () => true, open_mods: () => {}, open_mod: () => {}, open_page: () => {}, play: ({ copy }) => {
+    if (state === "nocopy" && copy) throw "Your saves weren't copied. Could not copy your saves, because the disk is full. Make some room on it, then try again.";
+    return { battles: state === "many" ? 2 : 0, unread: state === "many" ? ["mod_stats.db"] : [] };
+  },
+  stop_game: () => { running = false; report.stopped = true; },
   choose_mods: ({ folder }) => [folder ? "C:\\Downloads\\Mods" : "C:\\Downloads\\Input Helper.zip"],
   // One file is a simple new mod. A folder has some of everything.
   scan_mods: changeBeside(({ paths }) => {

@@ -1452,19 +1452,14 @@ fn open_mods(app: AppHandle) -> Result<()> {
 }
 
 /// Starts the game through Steam, which also applies Proton on Linux. With DefiladeSE
-/// installed, mods are on for this run only. Returns what wasn't copied.
+/// installed, mods are on for this run only. `copy` is off if the player wants to play although
+/// their saves can't be copied. Returns what wasn't copied.
 #[tauri::command(async)]
-fn play(app: AppHandle, busy: State<Busy>) -> Result<saves::LeftOut> {
+fn play(app: AppHandle, busy: State<Busy>, copy: bool) -> Result<saves::LeftOut> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
-    let left_out = start_game(
-        &config_dir(&app)?,
-        &game,
-        found_early(&app),
-        None,
-        false,
-        None,
-    )?;
+    let (dir, early) = (config_dir(&app)?, found_early(&app));
+    let left_out = start_with(&dir, &game, early, None, false, None, copy)?;
     show_splash(&app, game);
     Ok(left_out)
 }
@@ -1478,6 +1473,18 @@ fn start_game(
     ask: Option<&Ask>,
     close: bool,
     link: Option<String>,
+) -> Result<saves::LeftOut> {
+    start_with(config_dir, game, early, ask, close, link, true)
+}
+
+fn start_with(
+    config_dir: &Path,
+    game: &Game,
+    early: Option<Vec<u8>>,
+    ask: Option<&Ask>,
+    close: bool,
+    link: Option<String>,
+    copy: bool,
 ) -> Result<saves::LeftOut> {
     if ask.is_some() && extender::status(game) != Status::Installed {
         return Err("Snapshots need DefiladeSE".into());
@@ -1499,6 +1506,7 @@ fn start_game(
     scenarios::say_hello(game, env!("CARGO_PKG_VERSION"));
     session::play(
         game,
+        copy,
         || spawn_guard(config_dir, game, early),
         || {
             // As late as this, so that only this one game finds it. A failed start takes it out.
@@ -1637,14 +1645,13 @@ fn tell_guard(mut input: impl Write, early: Option<Vec<u8>>, told: Receiver<News
 }
 
 /// Makes sure that a game that is still open with mods has a guard, should that have been ended.
-fn look_after(app: &AppHandle) {
+/// Otherwise puts back what is left to put back, and says whether that worked.
+fn look_after(app: &AppHandle) -> bool {
     let busy = app.state::<Busy>();
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
-    if let Ok(game) = game(app) {
-        let _ = session::tidy(&game, || {
-            spawn_guard(&config_dir(app)?, &game, found_early(app))
-        });
-    }
+    let Ok(game) = game(app) else { return true };
+    let guard = || spawn_guard(&config_dir(app)?, &game, found_early(app));
+    session::tidy(&game, guard).is_ok()
 }
 
 /// Runs this program again without a window, to clean up when the game closes. Returns once

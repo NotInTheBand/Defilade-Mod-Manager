@@ -16,6 +16,8 @@ const STEP: Duration = Duration::from_millis(250);
 const PATIENCE: Duration = Duration::from_secs(4);
 /// The game can be started again right after it closed, to come back to a lobby.
 const LINGER: Duration = Duration::from_secs(15);
+/// How long to go on trying to put everything back, should something hold on to a file.
+const LONGEST: Duration = Duration::from_secs(600);
 
 /// Holds the place of the only window until this program ends, however it ends.
 pub struct Only {
@@ -94,25 +96,27 @@ pub fn come_up(app: &AppHandle) {
 }
 
 /// Hides the window instead of closing it if `needed` says so, and ends the program once it isn't
-/// needed any more and hasn't come up again. `leave` is the last look before that. True if the
-/// window stays.
-pub fn hide(window: &Window, needed: fn() -> bool, leave: fn(&AppHandle)) -> bool {
+/// needed any more and hasn't come up again. `leave` is the last look before that, and says
+/// whether everything is as it should be. True if the window stays.
+pub fn hide(window: &Window, needed: fn() -> bool, leave: fn(&AppHandle) -> bool) -> bool {
     if window.label() != MAIN || !needed() || window.hide().is_err() {
         return false;
     }
     let window = window.clone();
     std::thread::spawn(move || {
         let mut last = Instant::now();
+        let mut in_use = last;
         while last.elapsed() < LINGER {
             std::thread::sleep(STEP);
             // Whoever closes it again starts another one of these.
             if window.is_visible().unwrap_or(true) {
                 return;
             }
-            if last.elapsed() >= LINGER && !needed() {
-                leave(window.app_handle());
-            }
+            let again = last.elapsed() >= LINGER && !needed() && !leave(window.app_handle());
             if needed() {
+                in_use = Instant::now();
+                last = in_use;
+            } else if again && in_use.elapsed() < LONGEST {
                 last = Instant::now();
             }
         }

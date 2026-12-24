@@ -1951,12 +1951,23 @@ function withoutMods() {
   return { missing: " without mods, because DefiladeSE isn't installed", needs_reinstall: " without mods, because part of DefiladeSE is missing" }[view.extender] ?? "";
 }
 
+// The same as in session.rs.
+const NOT_COPIED = "Your saves weren't copied.";
 async function start(first = async () => {}) {
   if (!(await checkedToPlay())) return;
-  run(async () => {
-    await first();
-    return invoke("play");
-  }, ({ battles, unread }) => {
+  let notCopied = "";
+  const play = (copy) => run(async () => {
+    if (copy) await first();
+    try {
+      return await invoke("play", { copy });
+    } catch (e) {
+      if (!String(e).startsWith(NOT_COPIED)) throw e;
+      notCopied = String(e);
+      return null;
+    }
+  }, (left) => {
+    if (!left) return "";
+    const { battles, unread } = left;
     let text = `Starting Defilade${withoutMods()}`;
     if (battles) text += `. Your ${battles === 1 ? "oldest saved battle wasn't" : `${battles} oldest saved battles weren't`} copied, because the copies would take too much space`;
     if (unread.length) {
@@ -1967,6 +1978,10 @@ async function start(first = async () => {}) {
     startNote = { text, at: Date.now() };
     return text;
   });
+  await play(true);
+  if (!notCopied) return;
+  if (await ask(`${notCopied.replace(/\.?$/, ".")} If a mod spoils them while you play, the manager can't put them back as they are now.`, "Start without a copy")) await play(false);
+  else say(notCopied, true);
 }
 $("play").onclick = () => start();
 $("stop").onclick = async () => {
