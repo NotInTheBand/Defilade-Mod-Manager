@@ -441,7 +441,7 @@ fn copy_all(
             // If the file itself is the trouble, such as one that some program is writing.
             let at_fault = hash(&from).map_or(true, |h| h != file.sha256);
             if !at_fault || Kind::of(path) != Kind::Other || needed.contains(path) {
-                return Err(format!("Could not copy your saves ({path}): {e}"));
+                return ctx(Err(e), format!("Could not copy your saves ({path})"));
             }
             *file = File::unread();
         }

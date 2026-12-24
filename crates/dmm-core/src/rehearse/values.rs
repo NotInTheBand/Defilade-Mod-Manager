@@ -243,13 +243,21 @@ impl Val {
                 (V::Script(a), V::Script(b)) => Rc::ptr_eq(a, b),
                 (V::Object(a), V::Object(b)) => Rc::ptr_eq(a, b),
                 (V::Lambda(a), V::Lambda(b)) => Rc::ptr_eq(&a.func, &b.func),
-                (V::Method(a), V::Method(b)) => a.1 == b.1 && a.0.twin(&b.0),
+                (V::Method(a), V::Method(b)) => a.1 == b.1 && plain_twin(&a.0, &b.0),
                 (V::Null | V::Bool(_) | V::Int(_) | V::Float(_), _) => {
                     std::mem::discriminant(&self.v) == std::mem::discriminant(&other.v)
                         && self.same(other) == Some(true)
                 }
                 _ => false,
             }
+    }
+}
+
+/// Functions of functions could go on forever, so those are only the same if they are one.
+fn plain_twin(a: &Val, b: &Val) -> bool {
+    match (&a.v, &b.v) {
+        (V::Method(a), V::Method(b)) => Rc::ptr_eq(a, b),
+        _ => a.twin(b),
     }
 }
 
