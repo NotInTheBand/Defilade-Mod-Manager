@@ -150,13 +150,15 @@ another window of ours is open: `asking.aside(true)`, and `false` to come back.
 from the game. `rules.gd` puts several made-up PCs in one lobby, `crowd.gd` lets people come and go at random and looks for
 anybody who is left without a question or an answer, `matches.gd` plays whole evenings of matches with crashes, rematches and
 people who come late, and `window.tscn` runs the pop-up with a
-made-up lobby, mouse and keys, and saves pictures.
+made-up lobby, mouse and keys, and saves pictures. `clumsy.tscn` does the same with somebody who clicks twice, has another
+menu open or a tiny window: add whatever a player found to break.
 
 ```
 godot --headless --path dev/consent --script rules.gd
 godot --headless --path dev/consent --script crowd.gd
 godot --headless --path dev/consent --script matches.gd [-- part of a test's name]
 PICTURES=<folder> godot --path dev/consent window.tscn
+godot --path dev/consent clumsy.tscn
 ```
 
 `matches.gd` also plays 12 evenings at random. `EVENINGS=100` plays more, and `EVENING=<number>` repeats one and tells what happened.
