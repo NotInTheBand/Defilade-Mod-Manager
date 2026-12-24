@@ -113,6 +113,7 @@ setInterval(lookForDownloads, 3000);
 // Only what still helps: the file may have been added since it was found.
 const waitingFor = (item) => {
   const mod = copyOf(item);
+  if (mod && queued(mod)?.items) return null; // Chosen already.
   if (mod && (!isOther(item, mod) || (view.running && mod.enabled && !canSwap()))) return null;
   return getting.waiting.find((f) => f.id === item.id) ?? null;
 };

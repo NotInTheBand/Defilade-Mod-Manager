@@ -142,6 +142,7 @@ const tries = {
     await t.click("#missing-found");
     await t.has("#missing-about", "Longer Sight Ranges can only be replaced once Defilade is closed.");
     await t.has("#missing-back", "Close Defilade to add it");
+    await t.hidden("#missing-found");
     await t.picture("at-close");
     await t.page.evaluate(() => closeGame());
     await t.has("#missing-note", "Added Longer Sight Ranges", 8000);
