@@ -19,6 +19,7 @@ func run() -> void:
 	await twice()
 	await busy()
 	await other_menus()
+	await again_and_again()
 	await back_to_the_window()
 	await odd_games()
 	await sizes()
@@ -157,6 +158,23 @@ func other_menus() -> void:
 	asking.aside(false)
 	await wait(0.3)
 	ok("the small button is back after another window", page._chip.visible)
+
+# Somebody turns one mod after the other on and off.
+func again_and_again() -> void:
+	await enter(41)
+	var opened := 0
+	for n in 5:
+		theirs.set_mods([mod("rain%d" % n, "Rain %d" % n, "1", "visual", 1)])
+		if await until(func(): return page.is_open(), 2.5):
+			opened += 1
+			await until(func(): return not page._yes.disabled, 2.5)
+			await click(page._yes)
+	ok("mods that change all the time don't open it each time: %d of 5" % opened, opened == 3 or opened == 2)
+	ok("but the small button says that an answer is missing", page._chip.visible and "answer" in page._chip.text)
+	page._quiet = 0.0
+	ok("and after a while it asks again", await until(func(): return page.is_open(), 1.0))
+	await until(func(): return not page._yes.disabled, 2.0)
+	await click(page._yes)
 
 func back_to_the_window() -> void:
 	await enter(9)

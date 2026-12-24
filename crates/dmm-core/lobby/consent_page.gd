@@ -20,6 +20,9 @@ const WIDE := 680.0
 const MOST_LIST := 360.0
 const HOLD := 0.7                    # seconds in which a press doesn't count, after it opened or changed
 const MOST_ROWS := 250
+const OFTEN := 3                     # after so many times it waits before it opens by itself again,
+const REST := 20.0                   # first so long and then twice as long each time,
+const LONGEST_REST := 300.0          # up to this. The small button is there meanwhile
 const AFTER := 0.4                   # seconds in which clicks and keys still stay here after it closed
 const WRITING := 4.0                 # seconds since the last key, after which nobody is writing any more
 const FEW := 6                       # so many players get a line each
@@ -66,6 +69,8 @@ var _is_open := false
 var _may := false
 var _first_catch_up := false         # "Get missing mods" is the golden button, not Agree
 var _after := 0.0                    # how long clicks and keys still stay here
+var _times := 0                      # how often it opened by itself lately
+var _quiet := 0.0                    # how long it leaves the player alone, see `REST`
 var _held := 0                       # the key that closed it, until it is let go
 var _since_key := 1000.0
 var _looked := 0
@@ -122,15 +127,20 @@ func look(may: bool) -> void:
 		_after -= seconds
 		if _after <= 0.0 and not _is_open:
 			_back.hide()
+	_quiet = maxf(_quiet - seconds, -LONGEST_REST)
+	if _quiet <= -LONGEST_REST:
+		_times = 0
 	if not may:
 		_may = false
+		_times = 0
+		_quiet = 0.0
 		_shut()
 		_chip.hide()
 		return
 	if not _may:
 		_may = true
 		_update_chip()
-	if not is_open() and consent.asks_me() and not _is_put_off() and not consent.still_filling() and not _is_busy():
+	if not is_open() and _quiet <= 0.0 and consent.asks_me() and not _is_put_off() and not consent.still_filling() and not _is_busy():
 		_open(false)
 	elif is_open() and not _by_hand and consent.question == "":
 		_shut()                      # nothing to ask any more
@@ -162,6 +172,7 @@ func update() -> void:
 func _open(by_hand: bool) -> void:
 	_by_key = false
 	_by_hand = by_hand
+	_times += 0 if by_hand else 1
 	_code = consent.question
 	_shown = ""
 	_tell_news()
@@ -187,6 +198,9 @@ func _shut() -> void:
 	if not is_open():
 		return
 	_is_open = false
+	if not _by_hand:
+		# Somebody who turns mods on and off all the time, or wants to annoy, can't keep others busy.
+		_quiet = minf(REST * pow(2, _times - OFTEN), LONGEST_REST) if _times >= OFTEN else 0.0
 	_by_hand = false
 	_after = AFTER
 	_back.color.a = 0.0
