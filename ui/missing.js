@@ -268,27 +268,31 @@ function gameText() {
   const restart = toRestart().map((i) => i.name);
   const mixed = outOfOrder().map((m) => m.name);
   const extra = notListed().map((m) => m.name);
+  // As long as pages have to be opened, nothing else is said, or nobody reads any of it. The rows and
+  // buttons show the rest.
+  const next = nextToGet();
+  const atEnd = !next || getting.opened.has(next.id);
   return [
     view.live_problem && `Mods can't be loaded into this game. ${view.live_problem}`,
     left > closed.length && (view.adding ? howToGet()
       : view.live_problem ? "Close Defilade to add downloads."
       : "Downloads can't be added to this game, because this window was closed since you pressed Play. You can add them once Defilade is closed."),
-    closed.length && `${areFew(closed, "can't", "can't")} be downloaded any more. You can go on without ${closed.length === 1 ? "it" : "them"}, or ask the host to turn ${closed.length === 1 ? "it" : "them"} off.`,
+    atEnd && closed.length && `${areFew(closed, "can't", "can't")} be downloaded any more. You can go on without ${closed.length === 1 ? "it" : "them"}, or ask the host to turn ${closed.length === 1 ? "it" : "them"} off.`,
     other.some((i) => !swap.includes(i)) && "In a lobby, everybody needs the same version of a mod. Earlier ones are often under Old files on its Files page.",
     there.length && (view.live_busy ? `The other ${there.length === 1 ? "version" : "versions"} of ${few(there)} can be added now, and ${there.length === 1 ? "goes" : "go"} in a little later. ${view.live_busy}`
       : `The other ${there.length === 1 ? "version" : "versions"} of ${few(there)} can go into the running game now, without a restart.`),
     wrong.length && `${areFew(wrong, "is", "are")} on, but not as in the list. Add the right ${wrong.length === 1 ? "one" : "ones"} here, and Defilade changes over without a restart. Earlier versions are often under Old files on a mod's Files page.`,
     view.live_busy && (soon.length || wrong.length) && !there.length && !ready && `That has to wait a moment. ${view.live_busy}`,
     closing.length && `${areFew(closing, "runs", "run")} already, so close Defilade before you add the right ${closing.length === 1 ? "one" : "ones"}.`,
-    ready && view.live_busy ? `${count(ready, "mod")} can be loaded into the running game, but not right now. ${view.live_busy}`
+    !atEnd ? "" : ready && view.live_busy ? `${count(ready, "mod")} can be loaded into the running game, but not right now. ${view.live_busy}`
       : ready && !loadsOther() && `${count(ready, "mod")} can be loaded into the running game now.`,
     soon.length && `${someOf(soon.map((q) => q.name))} ${soon.length === 1 ? "waits" : "wait"} for that. Keep the manager open.`,
     later.length && `${few(later)} can only be replaced once Defilade is closed. The new ${later.length === 1 ? "version goes" : "versions go"} in by ${later.length === 1 ? "itself" : "themselves"} then, if you keep the manager open.`,
     !left && !ready && !restart.length && !other.length && !there.length && !later.length && !soon.length && "All of them are on in the running game. Go back to Defilade.",
-    getting.unnamed && `The list isn't complete: ${count(getting.unnamed, "more mod is", "more mods are")} on for the others. Ask whoever leads the lobby for their own list: Preset, Copy for Discord.`,
+    atEnd && getting.unnamed && `The list isn't complete: ${count(getting.unnamed, "more mod is", "more mods are")} on for the others. Ask whoever leads the lobby for their own list: Preset, Copy for Discord.`,
     restart.length && `${areFew(restart, "needs", "need")} a restart: close Defilade, then come back to this window.`,
-    mixed.length && `${areFew(mixed, "changes", "change")} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
-    view.remains.length && `${few(view.remains)} left something behind in the game. Restart before the match.`,
+    atEnd && mixed.length && `${areFew(mixed, "changes", "change")} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
+    atEnd && view.remains.length && `${few(view.remains)} left something behind in the game. Restart before the match.`,
     // One thing after the other.
     !canGet().length && lookedForAll() && !waitingFiles().length && extra.length && `You also have ${someOf(extra)} on, which ${extra.length === 1 ? "isn't" : "aren't"} on the list.`,
   ].filter(Boolean);

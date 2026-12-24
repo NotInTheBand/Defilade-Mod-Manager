@@ -531,7 +531,6 @@ const tries = {
     await t.paste(listOf("Lobby of Ann", GONE, NOWHERE, ROADS));
     await t.use();
     await t.has("#missing-list", "Nexus Mods staff removed its page");
-    await t.has("#missing-about", "Taken Down can't be downloaded any more");
     await t.picture("closed-page");
     await t.click("#missing-list button >> nth=0");
     await t.click("#missing-list button >> nth=1", 800);
@@ -541,6 +540,7 @@ const tries = {
     await t.click("#missing-next");
     await t.page.waitForTimeout(100);
     t.is((await t.calls("open_need_page")).map((c) => c.page).join(), "57");
+    await t.has("#missing-about", "Taken Down can't be downloaded any more");
   },
   "a mod that isn't on the list is named": async (t) => {
     await t.paste(listOf("Lobby of Ann", ROADS));
