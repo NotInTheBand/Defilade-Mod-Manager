@@ -67,6 +67,8 @@ func _ready() -> void:
 	_check("when the manager gives up", await _ask("given_up", "given_up", "hold") == "" and "given_up" in _off() and await _ask("given_up", "given_up", "", ["given_up"]) == "" and not "given_up" in _off())
 	await _ask("one", "one", "hold")
 	await _ask("two", "two", "hold")
+	_turn_on("half")
+	_check("a mod that starts without one of its parts says so", await _ask("half") == "" and _runs("half") and _read_answer("answer.json").errors[0].ends_with("in: part.gd"))
 	_check("two at once", "one" in _off() and "two" in _off())
 	_check("one is given back while the next is asked for", await _ask("three", "three", "hold", ["one"]) == "" and not "one" in _off() and "two" in _off() and "three" in _off())
 	await _ask("", "", "", ["two", "three"])

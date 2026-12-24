@@ -206,12 +206,6 @@ pub fn stuck(game: &Game) -> Option<String> {
     None
 }
 
-/// Whether a part of the mod only starts together with the game. The helper says so if the mod
-/// replaces something that the game can't load again.
-pub fn needs_restart(game: &Game, m: &Mod) -> bool {
-    has_library(game, m) || state(game).partly.contains(&m.id)
-}
-
 /// DefiladeSE opens libraries in this folder before anything else.
 fn has_library(game: &Game, m: &Mod) -> bool {
     mods::path_of(game, m).join("native").is_dir()
@@ -234,12 +228,19 @@ fn names(request: &Value) -> Vec<String> {
 /// Loads a mod that is off into the running game and leaves it on. If the game says no, or
 /// doesn't answer, everything is as before. The caller has made sure that the person accepted
 /// what the mod can do.
-pub fn load(game: &Game, key: &Key) -> Result<Mod> {
+///
+/// Returns the errors that were logged meanwhile: a mod can run without one of its parts.
+pub fn load(game: &Game, key: &Key) -> Result<Vec<String>> {
+    #[cfg_attr(not(feature = "lobby-mods"), allow(unused_variables))]
     let m = load_within(game, key, PATIENCE, &closed(game))?;
     // So that everybody in the lobby is told and asked again. The mod runs either way.
     #[cfg(feature = "lobby-mods")]
     let _ = crate::lobby::add(game, &m);
-    Ok(m)
+    let answer = folder(game).and_then(|d| read_json(&d.join(ANSWER)).ok());
+    let errors = answer.unwrap_or_default()["errors"].take();
+    let errors = errors.as_array().into_iter().flatten();
+    let errors = errors.filter_map(|e| e.as_str()).map(|e| one_line(e, 200));
+    Ok(errors.take(3).collect())
 }
 
 fn closed(game: &Game) -> impl Fn() -> bool + '_ {
@@ -395,7 +396,7 @@ fn ask(
                 Silence::Slow(false) => format!("Defilade didn't answer, so {name} wasn't {done}. Wait until you see the main menu or the lobby, and try again."),
                 Silence::Slow(true) => format!("Defilade began to {doing} {name} and hasn't finished. If it doesn't react any more, close it and start it again."),
                 Silence::Closed(false) => format!("Defilade closed before {name} was {done}."),
-                Silence::Closed(true) if done == "loaded" => format!("Defilade closed while it was loading {name}, so that mod may have crashed it. It stays off."),
+                Silence::Closed(true) if done == "loaded" => format!("Defilade closed while it was loading {name}, so that mod may have crashed it. It is off again, so Play starts without it."),
                 Silence::Closed(true) => format!("Defilade closed while it was taking out {name}."),
             });
         }

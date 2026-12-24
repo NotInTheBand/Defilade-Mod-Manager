@@ -363,7 +363,7 @@ const commands = {
     if (mod.id === "maps") throw `${mod.name} wasn't loaded. DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod.`;
     mod.active_folder = mod.enabled = true;
     late.push(mod.id);
-    return false;
+    return mod.id === "drone" ? ["[drone] Could not read waypoints.json"] : [];
   },
   set_all_enabled: change((a) => { for (const m of a.keys.map((key) => find({ key }))) m.active_folder = a.enabled; }),
   remove: change((a) => { const m = find(a); mods = mods.filter((x) => x !== m); }),

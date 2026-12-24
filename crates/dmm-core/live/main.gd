@@ -39,6 +39,9 @@ var _told := {}
 var _problem := ""
 # Whether the mod brings something that only the next start takes in.
 var _stale := false
+# What the mod or DefiladeSE wrote into the log as an error while it was loaded. It can run without
+# one of its parts, and nothing else would say so.
+var _errors := []
 var _late := []
 var _partly := []
 var _remains := []
@@ -107,8 +110,9 @@ func _process(_delta: float) -> void:
 		_unload(str(request.get("id", "")), number)
 		return
 	_stale = false
+	_errors = []
 	var problem := _handle(request, number)
-	_api.save_json(ANSWER, {"number": number, "problem": problem, "later": _stale})
+	_api.save_json(ANSWER, {"number": number, "problem": problem, "later": _stale, "errors": _errors.slice(0, 5)})
 
 # A mod that is switched off and on again in the F9 menu also comes last from then on.
 func _look_for_late() -> void:
@@ -252,7 +256,12 @@ func _load(id: String, folder: String) -> String:
 	_se.mod_order.erase(id)
 	_se.mod_order.append(id)
 	var there := _nodes()
+	if _se.has_signal("log_added"):
+		_se.log_added.connect(_hear)
 	_se._load_single_mod(record)
+	if _se.has_signal("log_added"):
+		_se.log_added.disconnect(_hear)
+	_errors = _errors.map(func(e): return e.replace(dir + "/", ""))
 	_made[id] = _new_nodes(there)
 	var good: bool = record["status"] == "loaded"
 	if good:
@@ -278,6 +287,11 @@ func _load(id: String, folder: String) -> String:
 	_se.mods_changed.emit()
 	_refresh_menu()
 	return "" if good else _why(str(record["error"]))
+
+func _hear(entry) -> void:
+	var text := str(entry)
+	if "[ERROR]" in text:
+		_errors.append(text.get_slice("[ERROR]", 1).strip_edges())
 
 # What DefiladeSE noted, with what the player can do about it.
 func _why(error: String) -> String:

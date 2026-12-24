@@ -231,15 +231,16 @@ const outOfOrder = () => view.mods.filter((m) => m.enabled && view.late.includes
 
 // Into the game that is running.
 async function loadNow(mod) {
+  await waitForCheck();
   const all = withNeeds([mod]).filter((m) => !m.enabled);
   if (!(await sureAbout(all, "Load"))) return;
   await run(async () => {
     forget(all);
-    const { done, failed, text } = await loadEach(all);
+    const { done, failed, notes, text } = await loadEach(all);
     if (done.includes(mod)) picked = { ...keyOf(mod), active_folder: true };
     if (failed) throw text;
     const also = all.filter((m) => m !== mod).map((m) => m.name);
-    return `${mod.name} is loaded and stays on.${also.length ? ` So ${also.length === 1 ? "is" : "are"} ${named(also)}, which it needs.` : ""}`;
+    return `${mod.name} is loaded and stays on.${also.length ? ` So ${also.length === 1 ? "is" : "are"} ${named(also)}, which it needs.` : ""}${notes.map((n) => ` ${n}`).join("")}`;
   }, (text) => text);
   if (document.activeElement === document.body) document.querySelector('[data-focus="take-out"]')?.focus();
 }
@@ -251,6 +252,7 @@ const queued = (mod) => queue.find((q) => q.root === mod.root && q.entry === mod
 const forget = (mods) => { queue = queue.filter((q) => !mods.some((m) => m.root === q.root && m.entry === q.entry)); };
 
 async function putInQueue(mods, on) {
+  if (on) await waitForCheck();
   const all = on ? withNeeds(mods).filter((m) => !m.enabled) : mods;
   if (on && !(await sureAbout(all, "Load"))) return;
   await run(async () => {
@@ -265,6 +267,7 @@ async function changeInGame(mods, on) {
   if (view.live_problem || view.live_busy) await putInQueue(mods, on);
   else if (mods.length === 1) await (on ? loadNow(mods[0]) : takeOutNow(mods[0]));
   else {
+    if (on) await waitForCheck();
     const all = on ? withNeeds(mods).filter((m) => !m.enabled) : mods;
     if (!on || (await sureAbout(all, "Load"))) await run(async () => {
       forget(all);
@@ -316,14 +319,15 @@ async function workOffQueue() {
 // only fail the same way, some after a long wait.
 async function oneByOne(mods, on, pick, action) {
   let waiting = mods;
-  const failed = [], done = [];
+  const failed = [], done = [], notes = [];
   let stuck = null;
   while (waiting.length && !stuck) {
     const next = pick(waiting);
     waiting = waiting.filter((m) => m !== next);
     say(`${on ? "Loading" : "Taking out"} ${next.name}${mods.length > 1 ? ` (${done.length + failed.length + 1} of ${mods.length})` : ""}…`);
     try {
-      await action(next);
+      const note = await action(next);
+      if (note) notes.push(note);
       done.push(next);
     } catch (e) {
       failed.push(String(e));
@@ -332,8 +336,8 @@ async function oneByOne(mods, on, pick, action) {
     }
   }
   const some = (all) => (all.length > 3 ? count(all.length, "mod") : named(all.map((m) => m.name)));
-  const text = [done.length && (on ? `Loaded ${some(done)} into the game.` : `Took ${some(done)} out of the game.`), ...failed].filter(Boolean).join(" ");
-  return { done, failed: failed.length, text };
+  const text = [done.length && (on ? `Loaded ${some(done)} into the game.` : `Took ${some(done)} out of the game.`), ...notes, ...failed].filter(Boolean).join(" ");
+  return { done, failed: failed.length, notes, text };
 }
 
 // What a mod needs comes before the mod itself.
@@ -341,12 +345,14 @@ const loadEach = (mods) => oneByOne(mods, true,
   (waiting) => waiting.find((m) => !m.missing.some((id) => waiting.some((o) => o.id === id && o !== m))) ?? waiting[0],
   async (mod) => {
     if (unasked(checkOf(mod)).length) await trust(mod);
-    await invoke("load_now", { key: keyOf(mod) });
+    const errors = await invoke("load_now", { key: keyOf(mod) });
+    return errors.length && `${mod.name} logged ${errors.length === 1 ? "an error" : "errors"}, so part of it may not work: ${errors.join("; ")}.`;
   });
 
 // The game keeps a mod that another one needs, so the later ones in the order go first.
 const takeOutEach = (mods) => oneByOne([...mods].reverse(), false, (waiting) => waiting[0],
-  (mod) => invoke("take_out", { key: keyOf(mod) }));
+  // What it left behind is in `view.remains` from the next look on.
+  async (mod) => { await invoke("take_out", { key: keyOf(mod) }); });
 
 // Out of the game that is running.
 const takeOutNow = (mod) => run(() => {
@@ -578,9 +584,8 @@ async function install(picks) {
     say(`${$("message-text").textContent}. It loads your mods, so it isn't in the list with them. Its version and switches are under Options.`);
   if (!added.length) return;
   if (view.running) {
-    // Load now is in a mod's details.
     if (!$("message").classList.contains("error"))
-      say(`${$("message-text").textContent}. To use ${added.length === 1 ? "it" : "one"} in the running game, ${added.length === 1 ? "choose" : "open it and choose"} Load now.`);
+      say(`${$("message-text").textContent}. To use ${added.length === 1 ? "it" : "them"} in the running game, choose ${added.length > 1 ? "Turn on" : view.live_busy ? "Load when possible" : "Load now"}.`);
     if (added.length === 1) {
       $("filter").value = "";
       picked = keyOf(added[0]);
@@ -1598,9 +1603,23 @@ async function checkExtender() {
 }
 
 // Looks at the files again only when a mod was added or updated, or when `again` is set.
-async function checkFiles(again = false) {
+let fileCheck; // The check that runs or ran last, to wait for it.
+function checkFiles(again = false) {
   const asked = JSON.stringify(view.mods.map((m) => [placeOf(m), m.version, m.source]).sort());
-  if (asked === checks.asked && !again) return;
+  if (asked !== checks.asked || again) fileCheck = lookAtFiles(asked);
+  return fileCheck;
+}
+
+// Right after the window opened, or after a mod was added, the check can still be at it.
+async function waitForCheck() {
+  const focusAgain = rememberFocus();
+  document.body.inert = true;
+  await checkFiles();
+  document.body.inert = false;
+  focusAgain();
+}
+
+async function lookAtFiles(asked) {
   checks.asked = asked;
   let found;
   try {
@@ -2115,4 +2134,4 @@ window.__TAURI__.event.listen("show-report", async () => {
   if (view.report && !document.querySelector("dialog[open]")) openReport();
 });
 // Unlock the window again once the game closes, and show how it went.
-setInterval(() => { if (view.running || view.guarded) refreshQuietly(); }, 5000);
+setInterval(() => { if (view.running || view.guarded || queue.length) refreshQuietly(); }, 5000);

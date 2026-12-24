@@ -786,9 +786,9 @@ fn refuse_while_running(game: &Game) -> Result<()> {
     Ok(())
 }
 
-/// Loads a mod into the running game. True if a part of it only starts with the next one.
+/// Loads a mod into the running game. Returns the errors that were logged meanwhile.
 #[tauri::command(async)]
-fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<bool> {
+fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<Vec<String>> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
     let game = game(&app)?;
     if !session::game_running(game.build) || !session::guarded(&game) {
@@ -799,8 +799,7 @@ fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<bool> {
     if !read_trusted(&app)?.covers(&m.id, &findings) {
         return Err(format!("{} can do things outside the game that you haven't accepted yet. Look at \"What it can do\" in its details first.", m.name));
     }
-    let m = live::load(&game, &key)?;
-    Ok(live::needs_restart(&game, &m))
+    live::load(&game, &key)
 }
 
 /// Why the running game can't load or take out anything at the moment, or nothing.
