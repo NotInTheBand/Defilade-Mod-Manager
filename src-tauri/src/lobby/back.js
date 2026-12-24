@@ -141,18 +141,18 @@ addEventListener("DOMContentLoaded", () => {
     // One without a link may be nowhere to be found, and that shouldn't keep anybody here.
     const left = canGet().filter((i) => i.page).length;
     // Coming back with the same wrong version would help nobody.
-    const other = otherOn().length;
+    const other = toSwapClosed().length;
     const step = where.back?.step;
     const gone = Boolean(getting.preset) && where.back?.preset === getting.preset && (step === "left" || step === "again");
     const open = Boolean(getting.preset) && where.open;
     const toClose = open && ((left && !view.adding) || other);
-    const restart = open && !toClose && needed();
+    const restart = open && !toClose && !waitingFiles().length && needed(); // One thing after the other.
     const shown = Boolean(toClose || restart || gone);
     row.hidden = !shown;
     row.style.cssText = shown ? "display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 13px" : "";
     if (!shown) return;
     act.style.flex = "none";
-    act.classList.toggle("primary", Boolean(gone ? !left : restart && !left && !toLoad().length));
+    act.classList.toggle("primary", Boolean(gone ? !left : restart && !canGet().length && !otherOn().length && !toLoad().length));
     const come = where.own ? "Somebody else leads the lobby from then on, and you come back as a player." : "Your seat may be taken by then.";
     if (gone) {
       const back = where.back.open;
@@ -167,7 +167,7 @@ addEventListener("DOMContentLoaded", () => {
     } else {
       act.textContent = where.alone ? "Restart Defilade" : "Restart into the lobby";
       about.textContent = where.alone ? "You are alone in the lobby, so a restart closes it. Open a new one afterwards."
-        : `A restart takes you out of the lobby and back in, with exactly the mods on the list${left ? " that you have" : ""}. ${come}`;
+        : `A restart takes you out of the lobby and back in, with exactly the mods on the list${left ? " that you have" : ""}.${otherOn().length ? ` ${named(otherOn().map((i) => i.name))} would still be the wrong one.` : ""} ${come}`;
       act.onclick = () => start(null, [leave]);
     }
   }

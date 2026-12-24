@@ -385,6 +385,46 @@ mod tests {
     use crate::mods::tests::{add, game};
 
     #[test]
+    fn another_version_takes_the_place_of_one_that_runs() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let zip = t.path().join("rain.zip");
+        let one = r#"{"id":"rain","version":"1.0"}"#;
+        let two = r#"{"id":"rain","version":"2.0"}"#;
+        fs::create_dir_all(g.mod_roots[0].join("rain")).unwrap();
+        fs::write(g.mod_roots[0].join("rain/mod.json"), one).unwrap();
+        crate::install::tests::make_zip(&zip, &[("rain/mod.json", two)]);
+        prepare(&g).unwrap();
+        let dir = folder(&g).unwrap();
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let helper = std::thread::spawn(move || {
+            let mut heard = vec![];
+            while stopped.try_recv() == Err(std::sync::mpsc::TryRecvError::Empty) {
+                let asked = read_json(&dir.join(REQUEST)).unwrap_or_default();
+                let next = (asked["number"].clone(), asked["do"].clone());
+                if !next.0.is_null() && heard.last() != Some(&next) {
+                    let said = json!({"number": next.0, "problem": "", "left": []});
+                    write_json(&dir.join(ANSWER), &said, "x").unwrap();
+                    heard.push(next);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let now = || {
+            let m = mods::list(&g).into_iter().find(|m| m.id == "rain");
+            m.map(|m| (Key::of(&m), m.version, m.enabled)).unwrap()
+        };
+        let add = || crate::install::add_beside_game(&g, &zip, None, &Default::default());
+        assert!(add().is_err(), "the game still uses it");
+        unload(&g, &now().0).unwrap();
+        add().unwrap();
+        load(&g, &now().0).unwrap();
+        assert_eq!((now().1.as_str(), now().2), ("2.0", true));
+        stop.send(()).unwrap();
+        helper.join().unwrap();
+    }
+
+    #[test]
     fn takes_a_mod_out_and_tells_what_is_left() {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());

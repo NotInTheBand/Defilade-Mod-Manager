@@ -340,6 +340,7 @@ const commands = {
   }),
   take_out: ({ key }) => {
     const mod = find({ key });
+    if (window.stuckMods.includes(mod.id)) throw `${mod.name} wasn't taken out. Another mod needs it. Take that out first.`;
     mod.active_folder = mod.enabled = false;
     return mod.id === "winter" ? ["vehicle.gd: snow", "files that take the place of the game's"] : [];
   },
@@ -575,7 +576,7 @@ commands.restore_saves = change(({ id, parts }) => {
 });
 window.calls = [];
 // What a try can put into the downloads folder, and what the lobby says about files.
-Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], closeGame: () => { running = inLobby = false; } });
+Object.assign(window, { inDownloads: [], unfinished: 0, otherFiles: [], stuckMods: [], closeGame: () => { running = inLobby = false; } });
 // Call window.dragFiles("enter" | "drop" | "leave", paths) to act out a drag from the desktop.
 const webview = { getCurrentWebview: () => ({ onDragDropEvent: async (f) => { window.dragFiles = (type, paths) => f({ payload: { type, paths } }); } }) };
 let progress;

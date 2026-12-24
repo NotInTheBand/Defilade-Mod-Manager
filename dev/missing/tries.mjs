@@ -102,7 +102,12 @@ const tries = {
     await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
     await t.use();
     await t.has("#missing-list", "You have 1.2.0, the list has 1.1.0");
-    await t.has("#missing-about", "Winter Camouflage runs already");
+    await t.has("#missing-about", "Winter Camouflage is on, but not as in the list");
+    await t.set("stuckMods", ["winter"]);
+    await t.arrive("winter@1.1.0");
+    await t.click("#missing-found");
+    await t.confirmReview("winter");
+    await t.has("#missing-note", "needs it");
     await t.has("#missing-back", "Close Defilade to add it");
     await t.picture("other-version");
     await t.click("#missing-back");
@@ -111,6 +116,32 @@ const tries = {
     await t.confirmReview("winter");
     await t.has("#missing-back", "Go back to the lobby");
     await t.hasNot("#missing-list", "the list has");
+  },
+  "another version that runs is changed over in the game": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
+    await t.use();
+    t.is(await t.page.$eval("#missing-back", (b) => b.classList.contains("primary")), false);
+    await t.arrive("winter@1.1.0");
+    await t.has("#missing-found", "Add 1 download");
+    await t.hidden("#missing-back");
+    await t.picture("change-over");
+    await t.click("#missing-found");
+    await t.confirmReview("winter");
+    await t.has("#missing-note", "Added Winter Camouflage");
+    await t.has("#missing-list", "1.1.0");
+    await t.hasNot("#missing-list", "the list has");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "winter").enabled), true);
+    await t.has("#missing-about", "left something behind");
+  },
+  "saying no in the review leaves the running mod alone": async (t) => {
+    await t.paste(listOf("Lobby of Ann", ROADS, WINTER));
+    await t.use();
+    await t.arrive("winter@1.1.0", "roads@2.0");
+    await t.click("#missing-found");
+    await t.page.waitForSelector("#review[open]");
+    await t.page.keyboard.press("Escape");
+    await t.has("#missing-list", "You have 1.2.0");
+    t.is((await t.calls("take_out")).length, 0);
   },
   "another version that is off isn't loaded by mistake": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT));
@@ -126,7 +157,8 @@ const tries = {
     await t.paste(listOf("Lobby of Ann", SIGHT));
     await t.use();
     await t.has("#missing-list", "with other files");
-    await t.has("#missing-back", "Close Defilade to add it");
+    await t.has("#missing-about", "without a restart");
+    t.is(await t.page.$eval("#missing-back", (b) => b.classList.contains("primary")), false);
     await t.picture("other-files");
   },
   "a page that is closed says so": async (t) => {
@@ -220,6 +252,7 @@ let failed = 0;
 // Side by side, because most of the time is spent waiting.
 await Promise.all(Object.entries(tries).filter(([name]) => name.includes(only)).map(async ([name, what]) => {
   const page = await browser.newPage({ viewport: { width: 1000, height: 680 }, deviceScaleFactor: pictures ? 2 : 1 });
+  page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   try {

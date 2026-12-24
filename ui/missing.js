@@ -7,6 +7,8 @@
 const nothingToGet = () => ({ title: "", list: [], opened: new Set(), note: "", preset: "", made: false,
   partly: new Set(), remains: new Set(),
   otherFiles: new Set(), // Ids of mods whose version is right and files aren't, if the game says so.
+  stuck: new Set(), // Ids of mods that the game didn't let go.
+  tried: new Set(), // Files that were added already.
   closed: new Map(), // Page numbers to why Nexus Mods doesn't offer them any more.
   waiting: [], unfinished: 0, mark: "" }); // What was found in the downloads folder.
 let getting = nothingToGet();
@@ -51,8 +53,12 @@ function getForGame({ name, made }, mods) {
 const forRunning = () => Boolean(getting.preset) && view.running;
 const plainVersion = (v) => v.trim().toLowerCase().replace(/^v+/, "");
 const isOther = (item, mod) => (Boolean(item.version) && plainVersion(item.version) !== plainVersion(mod.version)) || getting.otherFiles.has(item.id);
-// Runs, but not as on the list. That needs another download, and Defilade closed.
+// Runs, but not as on the list. That needs another download.
 const otherOn = () => getting.list.filter((i) => copyOf(i)?.enabled && isOther(i, copyOf(i)));
+// The game lets go of the wrong one, and loads the right one in its place.
+const canSwap = () => forRunning() && view.adding && view.live && !view.live_problem;
+// Those that only a closed game lets go.
+const toSwapClosed = () => otherOn().filter((i) => !canSwap() || getting.stuck.has(i.id));
 const toLoad = () => {
   if (view.live_problem) return [];
   const off = getting.list.filter((i) => copyOf(i) && !copyOf(i).enabled);
@@ -92,7 +98,7 @@ let watching = false;
 async function lookForDownloads() {
   if (watching || !$("missing").open || document.body.inert || document.querySelectorAll("dialog[open]").length > 1 || !canAddNow()) return;
   const mine = getting;
-  const wanted = mine.list.filter((i) => !copyOf(i) || isOther(i, copyOf(i))).map(({ id, version }) => ({ id, version }));
+  const wanted = mine.list.filter((i) => !copyOf(i) || isOther(i, copyOf(i))).map(({ id, version }) => ({ id, version, other_files: mine.otherFiles.has(id) }));
   if (!wanted.length) return;
   watching = true;
   try {
@@ -110,8 +116,10 @@ setInterval(lookForDownloads, 3000);
 // Only what still helps: the file may have been added since it was found.
 const waitingFor = (item) => {
   const mod = copyOf(item);
-  if (mod && (!isOther(item, mod) || (view.running && mod.enabled))) return null;
-  return getting.waiting.find((f) => f.id === item.id) ?? null;
+  if (mod && (!isOther(item, mod) || (view.running && mod.enabled && !canSwap()))) return null;
+  const file = getting.waiting.find((f) => f.id === item.id && !getting.tried.has(f.path));
+  // One wrong version for another would be no help.
+  return file && !(mod && item.version && plainVersion(file.version) !== plainVersion(item.version)) ? file : null;
 };
 const waitingFiles = () => (canAddNow() ? [...new Set(getting.list.map(waitingFor).filter(Boolean).map((f) => f.path))] : []);
 
@@ -174,8 +182,11 @@ function gameText() {
   const left = toGet().length;
   const ready = toLoad().length;
   const closed = toGet().filter((i) => getting.closed.has(i.page)).map((i) => i.name);
-  const other = getting.list.filter((i) => copyOf(i) && isOther(i, copyOf(i)));
-  const running = otherOn().map((i) => i.name);
+  const other = getting.list.filter((i) => copyOf(i) && isOther(i, copyOf(i)) && !waitingFor(i));
+  const closing = toSwapClosed().map((i) => i.name);
+  const swap = otherOn().filter((i) => !toSwapClosed().includes(i));
+  const there = swap.filter(waitingFor).map((i) => i.name);
+  const wrong = swap.filter((i) => !waitingFor(i)).map((i) => i.name);
   const restart = toRestart().map((i) => i.name);
   const mixed = outOfOrder().map((m) => m.name);
   const extra = notListed().map((m) => m.name);
@@ -186,14 +197,16 @@ function gameText() {
       : "Downloads can't be added to this game, because this window was closed since you pressed Play. You can add them once Defilade is closed."),
     closed.length && `${areFew(closed, "can't", "can't")} be downloaded any more. You can go on without ${closed.length === 1 ? "it" : "them"}, or ask the host to turn ${closed.length === 1 ? "it" : "them"} off.`,
     other.length && "In a lobby, everybody needs the same version of a mod. Nexus Mods often keeps earlier ones under Old files on the mod's Files page.",
-    running.length && `${areFew(running, "runs", "run")} already, so close Defilade before you add the right one.`,
+    there.length && `The other ${there.length === 1 ? "version" : "versions"} of ${named(there)} can go into the running game now, without a restart.`,
+    wrong.length && `${areFew(wrong, "is", "are")} on, but not as in the list. Download the right ${wrong.length === 1 ? "one" : "ones"} and add ${wrong.length === 1 ? "it" : "them"} here. Defilade then changes over without a restart.`,
+    closing.length && `${areFew(closing, "runs", "run")} already, so close Defilade before you add the right ${closing.length === 1 ? "one" : "ones"}.`,
     ready && !loadsOther() && `${count(ready, "mod")} can be loaded into the running game now.`,
-    !left && !ready && !restart.length && !other.length && "All of them are on in the running game. Go back to Defilade.",
+    !left && !ready && !restart.length && !other.length && !there.length && "All of them are on in the running game. Go back to Defilade.",
     restart.length && `${areFew(restart, "needs", "need")} a restart: close Defilade, then come back to this window.`,
     mixed.length && `${areFew(mixed, "changes", "change")} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
     getting.remains.size && `${named([...getting.remains])} left something behind in the game. Restart before the match.`,
     // One thing after the other.
-    !canGet().length && extra.length && `You also have ${someOf(extra)} on, which ${extra.length === 1 ? "isn't" : "aren't"} on the list.`,
+    !canGet().length && !waitingFiles().length && extra.length && `You also have ${someOf(extra)} on, which ${extra.length === 1 ? "isn't" : "aren't"} on the list.`,
   ].filter(Boolean);
 }
 
@@ -259,7 +272,7 @@ function drawMissing() {
   $("missing-list").replaceChildren(...getting.list.map(missingRow));
   $("missing-note").textContent = plain(getting.note);
   // Another version of a mod can be added too.
-  const lacks = getting.list.some((i) => !copyOf(i) || (isOther(i, copyOf(i)) && !(live && copyOf(i).enabled)));
+  const lacks = getting.list.some((i) => !copyOf(i) || (isOther(i, copyOf(i)) && !(live && copyOf(i).enabled && !canSwap())));
   $("missing-add").hidden = !lacks || !canAddNow();
   $("missing-found").hidden = !files.length;
   $("missing-found").textContent = `Add ${count(files.length, "download")}`;
@@ -269,10 +282,10 @@ function drawMissing() {
   $("missing-on").disabled = view.running && !live;
   $("missing-on").textContent = live ? `Load ${count(off, "mod")}${loadsOther() ? " anyway" : " into the game"}` : `Turn on ${count(off, "mod")}`;
   $("missing-on").classList.toggle("primary", !left && !files.length && !(live && loadsOther()));
-  $("missing-out").hidden = !live || !view.live || Boolean(view.live_problem) || Boolean(left) || !notListed().length;
+  $("missing-out").hidden = !live || !view.live || Boolean(view.live_problem) || Boolean(left) || Boolean(files.length) || !notListed().length;
   $("missing-out").textContent = `Take out ${count(notListed().length, "mod")} not on the list`;
   $("missing-next").hidden = !left;
-  $("missing-next").textContent = getting.opened.size ? "Open next page" : "Open first page";
+  if (left) $("missing-next").textContent = !nextToGet().page ? "Search Nexus Mods" : getting.opened.size ? "Open next page" : "Open first page";
   $("missing-next").classList.toggle("primary", !files.length);
   $("missing-close").textContent = left ? "Later" : "Close";
   drawResume();
@@ -292,13 +305,19 @@ function drawResume() {
 async function addToMissing(getPaths) {
   $("missing").close();
   say("");
-  const added = (await addMods(getPaths, pickListed)) ?? [];
-  for (const m of added) getting.otherFiles.delete(m.id);
+  const out = [];
+  const added = (await addMods(getPaths, pickListed, (picks) => letGo(picks, out))) ?? [];
+  for (const m of added) {
+    getting.otherFiles.delete(m.id);
+    getting.tried.add(m.path);
+  }
   const extra = added.filter((m) => !getting.list.some((i) => i.id === m.id)).map((m) => m.name);
   // What the usual way says about turning mods on doesn't fit here, but its problems do.
   const failed = $("message").classList.contains("error") && $("message-text").textContent;
+  // Also the old one, if the new one couldn't be added.
+  const stays = await putIn(out);
   getting.note = [
-    failed,
+    failed, ...stays,
     !failed && added.length && `Added ${someOf(added.map((m) => m.name))}.`,
     extra.length && `${areFew(extra, "isn't", "aren't")} on the list, so ${extra.length === 1 ? "it stays" : "they stay"} off.`,
   ].filter(Boolean).join(" ");
@@ -307,12 +326,50 @@ async function addToMissing(getPaths) {
   showMissing();
 }
 
+// The game can't use a mod whose files are being replaced, so it lets go of those first. `out`
+// gets what it let go.
+async function letGo(picks, out) {
+  const runs = view.mods.filter((m) => m.enabled && picks.some((p) => p.id === m.id));
+  if (!runs.length || !canSwap()) return true;
+  let good = false;
+  await run(async () => {
+    for (const mod of runs) {
+      say(`Taking out ${mod.name}…`);
+      getting.stuck.add(mod.id);
+      if ((await invoke("take_out", { key: keyOf(mod) })).length) getting.remains.add(mod.name);
+      getting.stuck.delete(mod.id);
+      out.push(mod.id);
+    }
+    good = true;
+  });
+  return good;
+}
+
+// They were on before, so nobody has to press anything to get them back.
+async function putIn(ids) {
+  const failed = [];
+  if (!ids.length) return failed;
+  await run(async () => {
+    for (const mod of ids.map((id) => view.mods.find((m) => m.id === id && !m.enabled)).filter(Boolean)) {
+      say(`Loading ${mod.name}…`);
+      try {
+        if (await invoke("load_now", { key: keyOf(mod) })) getting.partly.add(mod.id);
+        late.add(mod.id);
+      } catch (e) {
+        failed.push(String(e));
+      }
+    }
+  });
+  return failed;
+}
+
 // Of several copies, the one in the list's version is what is needed, also if it is older than a
 // copy that is here.
 function pickListed(mods) {
   for (const { id, version } of getting.list) {
     const right = version && mods.find((m) => m.id === id && plainVersion(m.version) === plainVersion(version));
-    if (right && right.state !== "same") for (const m of mods) if (m.id === id) m.pick = m === right;
+    const wrong = getting.otherFiles.has(id);
+    if (right && (right.state !== "same" || wrong)) for (const m of mods) if (m.id === id) m.pick = m === right;
   }
 }
 

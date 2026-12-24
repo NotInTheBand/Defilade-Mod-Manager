@@ -434,7 +434,9 @@ const occupied = () => document.body.inert || Boolean(document.querySelector("di
 
 // Looks at what was chosen first, and returns what was added. A single mod with nothing to flag goes straight in.
 // `prefer` can change which of the mods found are ticked.
-async function addMods(getPaths, prefer = () => {}) {
+// `prefer` can choose among copies, and `ready` runs before anything is installed. If it gives false,
+// nothing is.
+async function addMods(getPaths, prefer = () => {}, ready = () => true) {
   closeMenus();
   let found;
   await run(async () => {
@@ -448,7 +450,8 @@ async function addMods(getPaths, prefer = () => {}) {
   if (!mods.length) return say(nothingFound(failed, other), true);
   prefer(mods);
   const simple = mods.length === 1 && !failed.length && !other.length && mods[0].pick && isPlain(mods[0]);
-  return install(simple ? mods : await review(found));
+  const picks = simple ? mods : await review(found);
+  return picks.length && (await ready(picks)) ? install(picks) : [];
 }
 
 // Nothing about it needs a decision.
