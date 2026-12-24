@@ -352,6 +352,8 @@ func _fill() -> void:
 	var blocked := _blocked(people)
 	if asks and blocked:
 		_about.text = "This can't be asked at the moment, so they stay off. Everyone can still play. The reason is below."
+	elif said != false and consent.state() == "no" and consent.i_lead():
+		_about.text = "Somebody would rather play without them, so they stay off. You can start as usual. If it is only about one of them, turn that one off with %s: then they are asked about the rest." % OS.get_keycode_string(menu_key)
 	elif asks:
 		_about.text = "They are only turned on if everyone agrees. If anyone says no, they stay off and everyone can still play. Your answer also holds for whoever joins later, as long as the mods stay the same."
 	elif people.size() == 1:
