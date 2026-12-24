@@ -96,7 +96,7 @@ A version of DefiladeSE that the manager doesn't know gives a warning as well, b
 
 ### New downloads
 
-When you open **Add mods**, the manager looks in your Downloads folder and lists mods you don't have yet and newer versions of the ones you have. It only looks while you open that menu or the window with mods to get, only at `.zip`, `.7z` and `.rar` files from the last 7 days, and not in folders inside. The window with mods to get also finds a mod that your browser or you have unpacked there. Mods with a warning aren't ticked, and nothing is added until you choose **Add**. On a Mac, the system may ask first whether the manager can use that folder.
+When you open **Add mods**, the manager looks in your Downloads folder and lists mods you don't have yet and newer versions of the ones you have. It only looks while you open that menu or the window with mods to get, only at `.zip`, `.7z` and `.rar` files from the last 7 days, and not in folders inside. The window with mods to get also finds a mod that your browser or you have unpacked there. Mods with a warning aren't ticked, and nothing is added until you choose **Add**. On a Mac, the system may ask first whether the manager can use that folder. The window with mods to get also looks in the folder you last chose files from, for browsers that save somewhere else.
 
 ### Add many mods at once
 

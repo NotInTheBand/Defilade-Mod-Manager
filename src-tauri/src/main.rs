@@ -662,9 +662,12 @@ fn listed_downloads(
     wanted: Vec<Wanted>,
     seen: String,
 ) -> Result<InDownloads> {
-    let dir = downloads_folder().ok_or("There is no downloads folder")?;
+    let mut dirs: Vec<PathBuf> = downloads_folder().into_iter().collect();
+    // Where the person last took mods from. Their browser may save there.
+    let last = read_settings(&app).add_from;
+    dirs.extend(last.filter(|d| d.is_dir() && !dirs.contains(d)));
     change_or_add(&app, &busy, |game, _| {
-        Ok(scan::arrived(game, &dir, &wanted, &seen))
+        Ok(scan::arrived(game, &dirs, &wanted, &seen))
     })
 }
 

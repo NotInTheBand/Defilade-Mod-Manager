@@ -165,8 +165,9 @@ async function lookForDownloads() {
     const same = unfinished === mine.unfinished && noMod?.saved === mine.noMod?.saved && (files === null || JSON.stringify(files) === JSON.stringify(mine.waiting));
     if (unfinished !== mine.unfinished) mine.since = Date.now();
     Object.assign(mine, { mark, unfinished, noMod, waiting: files ?? mine.waiting });
-    const hint = mine === getting && mayAsk() !== mine.asked;
-    mine.asked = mayAsk();
+    const asks = mayAsk() || mayBeElsewhere();
+    const hint = mine === getting && asks !== mine.asked;
+    mine.asked = asks;
     if (mine === getting && (!same || hint) && $("missing").open) redrawMissing();
   } catch {
     // Nobody asked for this, and files can still be dropped on the window.
@@ -295,12 +296,15 @@ function gameText() {
 
 // Browsers can hold a file back until somebody says that they want to keep it.
 const ASKS_MS = 60000;
+// Nothing has come for a while, although a page is open.
+const mayBeElsewhere = () => getting.opening > 0 && !getting.unfinished && !getting.tried.size && !getting.waiting.length && Date.now() / 1000 - getting.opening > 90;
 const mayAsk = () => getting.unfinished > 0 && Date.now() - getting.since > ASKS_MS;
 const howToGet = () => [
   "Choose the manual download on each mod's page. The file shows up here when it is in your Downloads folder, or drop it on this window.",
   getting.unfinished && `${count(getting.unfinished, "download is", "downloads are")} still running.`,
   // Only what came after a page was opened. Others have nothing to do with the list.
   getting.opening && getting.noMod?.saved >= getting.opening && `\nThere is no mod in ${getting.noMod.name}, or it is damaged. Try another file on the mod's page, or download it again.`,
+  mayBeElsewhere() && "Has your browser saved it somewhere else? Press Choose files, and the manager looks in that folder, too, from then on.",
   mayAsk() && "If it doesn't get any further, look at the downloads in your browser. It may be asking whether to keep the file.",
 ].filter(Boolean).join(" ");
 

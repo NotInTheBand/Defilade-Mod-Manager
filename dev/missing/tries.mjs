@@ -191,6 +191,17 @@ const tries = {
     await t.has("#missing-list", "page opened");
     t.is(await t.page.evaluate(() => view.presets.list.filter((p) => p.name.startsWith("Lobby of Ann")).length), 1);
   },
+  "a browser that saves somewhere else": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, ROADS));
+    await t.use();
+    await t.click("#missing-next");
+    await t.has("#missing-list", "page opened");
+    await t.page.evaluate(() => { getting.opening -= 100; });
+    await t.has("#missing-about", "Has your browser saved it somewhere else?");
+    await t.arrive("roads@2.0");
+    await t.has("#missing-found", "Add 1 download");
+    await t.hasNot("#missing-about", "somewhere else");
+  },
   "only the Enter key": async (t) => {
     const enter = async () => { await t.page.waitForTimeout(500); await t.page.keyboard.press("Enter"); };
     const at = (id) => t.page.waitForFunction((id) => document.activeElement?.id === id && !document.body.inert, id, { timeout: 6000 });

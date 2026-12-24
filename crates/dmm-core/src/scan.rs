@@ -246,14 +246,15 @@ static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
 
 /// Looks in the downloads folder for mods that are wanted and not installed, or installed in
 /// another version. The version that is wanted counts before a newer one. This is asked every few
-/// seconds, so it only looks into files after something has changed.
-pub fn arrived(game: &Game, dir: &Path, wanted: &[Wanted], seen: &str) -> InDownloads {
-    arrived_within(game, dir, wanted, seen, LOOK)
+/// seconds, so it only looks into files after something has changed. `dirs` are where downloads end
+/// up, because some people have them saved elsewhere.
+pub fn arrived(game: &Game, dirs: &[PathBuf], wanted: &[Wanted], seen: &str) -> InDownloads {
+    arrived_within(game, dirs, wanted, seen, LOOK)
 }
 
 fn arrived_within(
     game: &Game,
-    dir: &Path,
+    dirs: &[PathBuf],
     wanted: &[Wanted],
     seen: &str,
     time: Duration,
@@ -261,7 +262,8 @@ fn arrived_within(
     let begun = Instant::now();
     let now = SystemTime::now();
     let (mut unfinished, mut files, mut folders) = (0, Vec::new(), Vec::new());
-    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+    let inside = |dir| fs::read_dir(dir).into_iter().flatten().flatten();
+    for e in dirs.iter().flat_map(inside) {
         let Some(about) = e.metadata().ok().filter(|m| !m.is_symlink()) else {
             continue;
         };
@@ -925,7 +927,8 @@ mod tests {
             want("have", "1"),
             want("other", "1"),
         ];
-        let first = arrived(&g, &d, &list, "");
+        let dirs = [d.clone()];
+        let first = arrived(&g, &dirs, &list, "");
         let mut files: Vec<(String, String)> = first
             .files
             .unwrap()
@@ -942,31 +945,43 @@ mod tests {
         assert_eq!(first.no_mod.unwrap().name, "broken.zip");
 
         // Nothing is opened again until something changes.
-        let again = arrived(&g, &d, &list, &first.mark);
+        let again = arrived(&g, &dirs, &list, &first.mark);
         assert_eq!((again.files, again.unfinished), (None, 1));
         zip(&d.join("c.zip"), "c", "1");
         fs::remove_file(d.join("c.zip.part")).unwrap();
-        let done = arrived(&g, &d, &list, &first.mark);
+        let done = arrived(&g, &dirs, &list, &first.mark);
         assert_eq!((done.files.unwrap().len(), done.unfinished), (4, 0));
-        let done = arrived(&g, &d, &list, &first.mark).mark;
+        let done = arrived(&g, &dirs, &list, &first.mark).mark;
         add(&g, &d.join("b.zip"), None).unwrap();
-        assert_ne!(arrived(&g, &d, &list, &done).mark, done, "after adding one");
+        assert_ne!(
+            arrived(&g, &dirs, &list, &done).mark,
+            done,
+            "after adding one"
+        );
+
+        // A browser can save them somewhere else.
+        let other = t.path().join("elsewhere");
+        fs::create_dir(&other).unwrap();
+        zip(&other.join("far.zip"), "far", "1");
+        let both = [d.clone(), other];
+        let far = arrived(&g, &both, &[want("far", "1")], "");
+        assert_eq!(far.files.unwrap()[0].id, "far");
 
         // Neither the installed version nor the one on the list.
         zip(&d.join("third.zip"), "have", "3");
         newest("third.zip", 120);
-        let third = arrived(&g, &d, &[want("have", "2")], "");
+        let third = arrived(&g, &dirs, &[want("have", "2")], "");
         assert_eq!(third.files.unwrap()[0].version, "3");
         assert_eq!(third.no_mod, None, "the newest one has a mod");
         fs::remove_file(d.join("third.zip")).unwrap();
 
         // The right version with the wrong files: any other copy may be the right one.
         let paths = |list: &[Wanted]| -> Vec<String> {
-            let files = arrived(&g, &d, list, "").files.unwrap();
+            let files = arrived(&g, &dirs, list, "").files.unwrap();
             files.iter().map(|f| name_of(&f.path)).collect()
         };
         // A folder full of big ones is gone through in several looks, which all get further.
-        let more = |seen: &str| arrived_within(&g, &d, &list, seen, Duration::ZERO);
+        let more = |seen: &str| arrived_within(&g, &dirs, &list, seen, Duration::ZERO);
         for i in 0..3 {
             zip(&d.join(format!("late{i}.zip")), "late", &i.to_string());
         }
@@ -978,7 +993,7 @@ mod tests {
             now = more(&now.mark);
         }
         assert!(looks > 1);
-        assert_eq!(now.mark, arrived(&g, &d, &list, "").mark);
+        assert_eq!(now.mark, arrived(&g, &dirs, &list, "").mark);
 
         let mut have = want("have", "1");
         have.other_files = true;
