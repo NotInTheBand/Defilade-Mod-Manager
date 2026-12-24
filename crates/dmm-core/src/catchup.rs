@@ -216,6 +216,15 @@ impl Back {
         }
     }
 
+    /// The player gave a preset another name.
+    pub fn follow(&mut self, from: &str, to: &str) {
+        for name in [&mut self.preset, &mut self.was] {
+            if name == from {
+                *name = to.into();
+            }
+        }
+    }
+
     /// Nothing if there is none, or if the file isn't ours any more.
     pub fn read(file: &Path) -> Option<Back> {
         let back: Back = serde_json::from_value(read_json(file).ok()?).ok()?;
@@ -459,6 +468,17 @@ mod tests {
             here: lobby.map(place),
             came: None,
         }
+    }
+
+    #[test]
+    fn a_renamed_preset_is_still_the_one_to_go_back_with() {
+        let mut b = Back::new(&place(NUMBER), "Lobby of Ann", None, 1000);
+        b.was = "Everyday".into();
+        b.follow("Lobby of Ann", "Fridays");
+        b.follow("Something else", "Other");
+        assert_eq!((b.preset.as_str(), b.was.as_str()), ("Fridays", "Everyday"));
+        b.follow("Everyday", "Alone");
+        assert_eq!((b.preset.as_str(), b.was.as_str()), ("Fridays", "Alone"));
     }
 
     #[test]

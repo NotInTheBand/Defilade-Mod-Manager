@@ -28,6 +28,7 @@ const begins = {
   "lists of the same friend don't pile up": "none",
   "a preset that gets another name or goes": "lobby",
   "only the Enter key": "lobby",
+  "the way back follows a preset with another name": "lobbylacks",
 };
 
 const tries = {
@@ -108,6 +109,14 @@ const tries = {
     await t.arrive("winter@1.1.0", "winter@1.3.0");
     await t.has("#missing-list", "the list has 1.1.0, downloaded");
     await t.has("#missing-found", "Add 1 download");
+  },
+  "the way back follows a preset with another name": async (t) => {
+    await t.has("#lobby-back", "the mods of With friends");
+    await t.page.click("#preset");
+    await t.page.click("[data-focus='rename With friends']");
+    await t.page.fill("[data-focus='rename']", "Fridays");
+    await t.page.keyboard.press("Enter");
+    await t.has("#lobby-back", "the mods of Fridays");
   },
   "only the Enter key": async (t) => {
     const enter = async () => { await t.page.waitForTimeout(500); await t.page.keyboard.press("Enter"); };

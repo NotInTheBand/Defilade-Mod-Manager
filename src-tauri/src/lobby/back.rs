@@ -48,6 +48,17 @@ impl Left {
 }
 
 impl Ways {
+    fn follow(&mut self, from: &str, to: &str, file: &PathBuf) -> Result<()> {
+        if let Some(maybe) = &mut self.maybe {
+            maybe.follow(from, to);
+        }
+        let mut back = self.back.clone();
+        if let Some(back) = &mut back {
+            back.follow(from, to);
+        }
+        self.keep(back, file)
+    }
+
     fn keep(&mut self, back: Option<Back>, file: &PathBuf) -> Result<()> {
         if self.back != back {
             match &back {
@@ -61,6 +72,13 @@ impl Ways {
         }
         Ok(())
     }
+}
+
+/// So that a preset with another name is still the one to come back with.
+pub fn renamed(app: &AppHandle, from: &str, to: &str) -> Result<()> {
+    let left = app.state::<Left>();
+    let (mut ways, file) = left.ways(app)?;
+    ways.follow(from, to, &file)
 }
 
 #[derive(serde::Serialize)]

@@ -586,7 +586,7 @@ const commands = {
   lobby_forget: () => { wayBack = null; },
   preset_forget: ({ id }) => { preset.on = preset.on.filter((x) => x !== id); preset.order = preset.order.filter((x) => x !== id); },
   open_gone_page: () => {},
-  preset_rename: ({ from, to }) => { presets.find((p) => p.name === from).name = to; },
+  preset_rename: ({ from, to }) => { presets.find((p) => p.name === from).name = to; if (wayBack?.preset === from) wayBack.preset = to; },
   preset_delete: change(({ name }) => {
     const current = preset.name === name;
     presets = presets.filter((p) => p.name !== name);

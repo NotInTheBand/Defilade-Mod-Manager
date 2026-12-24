@@ -1366,7 +1366,10 @@ fn preset_add(app: AppHandle, busy: State<Busy>, name: String, own_settings: boo
 #[tauri::command(async)]
 fn preset_rename(app: AppHandle, busy: State<Busy>, from: String, to: String) -> Result<()> {
     let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
-    change_presets(&app, &game(&app)?, |p, _| p.rename(&from, &to))
+    change_presets(&app, &game(&app)?, |p, _| p.rename(&from, &to))?;
+    #[cfg(feature = "lobby-mods")]
+    lobby::back::renamed(&app, &from, to.trim())?;
+    Ok(())
 }
 
 /// The copies made before games with mods, compared with the saves as they are now.
