@@ -110,7 +110,9 @@ static void talk() {
 	size_t told = 0; // of g_unsent, on this connection
 	for (;; Sleep(20)) {
 		if (pipe == INVALID_HANDLE_VALUE) {
-			pipe = CreateFileW(g_pipe.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
+			// Exactly what the pipe gives to the fenced game (WHO_MAY in doors.rs). GENERIC_WRITE would
+			// also ask to put up a pipe of that name, and then the fence refuses all of it.
+			pipe = CreateFileW(g_pipe.c_str(), 0x12019B, 0, nullptr, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
 			if (pipe == INVALID_HANDLE_VALUE) { Sleep(300); continue; }
 			told = 0; // the program outside may be a new one, so it hears all of it again
 			in.clear();
