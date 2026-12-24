@@ -65,7 +65,7 @@ go, and a number at the end of the list says how many. Mods whose id can't be sh
 count there, too, and stay off.
 
 Two players can have different versions of the manager, and then see different things in the same files. For `asks` the
-higher number counts at both. What a Mac leaves in folders (`._main.gd`, `.DS_Store`) isn't in `print`.
+higher number counts at both. What a Mac leaves in folders (`._main.gd`, `.DS_Store`) and our notes for people who make a mod aren't in `print`.
 
 `code`: 12 letters of a SHA-256 over the round, the Steam numbers and the mods (id, print, kind), all sorted. Everybody
 works it out from what they see. Each companion remembers what every code of this lobby stood for. An answer counts if its

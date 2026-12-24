@@ -12,6 +12,7 @@ use crate::{
     check::{self, Contents},
     game::Game,
     mods::{self, Mod},
+    notes,
 };
 use regex::Regex;
 use serde::Serialize;
@@ -182,7 +183,9 @@ pub fn look(dir: &Path) -> Record {
         let name = check::shown(dir, &path);
         // A link can point anywhere.
         let plain = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
-        if plain && is_from_a_mac(&path) {
+        if plain
+            && (is_from_a_mac(&path) || path.parent() == Some(dir) && notes::is_ours(&name, &path))
+        {
             continue;
         }
         let Some(contents) = plain
@@ -1240,6 +1243,9 @@ func _begin():
                 ("desktop.ini", "[.ShellClassInfo]"),
             ],
         );
+        assert_eq!(look(t.path()), first);
+        // Our notes for whoever makes this mod. Packing leaves them out, so nobody else has them.
+        write(t.path(), &[("DEFILADE.md", notes::GUIDE)]);
         assert_eq!(look(t.path()), first);
         // A script that only has such a name is one.
         write(t.path(), &[("._main.gd", "extends Node\n")]);
