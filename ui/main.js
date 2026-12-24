@@ -253,7 +253,7 @@ const forget = (mods) => { queue = queue.filter((q) => !mods.some((m) => m.root 
 
 async function putInQueue(mods, on) {
   if (on) await waitForCheck();
-  const all = on ? withNeeds(mods).filter((m) => !m.enabled) : mods;
+  const all = on ? withNeeds(mods).filter((m) => !m.enabled) : await sureToTakeOut(mods);
   if (on && !(await sureAbout(all, "Load"))) return;
   await run(async () => {
     if (on) for (const mod of all) if (unasked(checkOf(mod)).length) await trust(mod);
@@ -265,10 +265,10 @@ async function putInQueue(mods, on) {
 // From the list: now if the game can, otherwise as soon as it can.
 async function changeInGame(mods, on) {
   if (view.live_problem || view.live_busy) await putInQueue(mods, on);
-  else if (mods.length === 1) await (on ? loadNow(mods[0]) : takeOutNow(mods[0]));
+  else if (mods.length === 1 && (on || withUsers(mods).length === 1)) await (on ? loadNow(mods[0]) : takeOutNow(mods[0]));
   else {
     if (on) await waitForCheck();
-    const all = on ? withNeeds(mods).filter((m) => !m.enabled) : mods;
+    const all = on ? withNeeds(mods).filter((m) => !m.enabled) : await sureToTakeOut(mods);
     if (!on || (await sureAbout(all, "Load"))) await run(async () => {
       forget(all);
       const { failed, text } = await (on ? loadEach(all) : takeOutEach(all));
@@ -315,6 +315,31 @@ async function workOffQueue() {
   }
 }
 
+// The rest of the window is locked while the game works on a mod. A mod can freeze the game for
+// good, so after a while this offers the only thing that helps then.
+const SLOW_MS = 10000;
+async function withWayOut(name, on, action) {
+  const dialog = $("slow");
+  let timer;
+  const later = () => { timer = setTimeout(() => dialog.showModal(), SLOW_MS); };
+  $("slow-text").textContent = plain(`Defilade is still ${on ? "loading" : "taking out"} ${name}. That can take a minute, and the game stands still meanwhile. If it stays frozen, stop it. You leave your lobby then, if you're in one.`);
+  $("slow-stop").disabled = false;
+  $("slow-stop").onclick = async () => {
+    $("slow-stop").disabled = true;
+    await invoke("stop_game").catch((e) => { $("slow-text").textContent = String(e); });
+  };
+  $("slow-wait").onclick = () => dialog.close();
+  dialog.onclose = later; // Also with Escape.
+  later();
+  try {
+    return await action();
+  } finally {
+    dialog.onclose = null;
+    clearTimeout(timer);
+    if (dialog.open) dialog.close();
+  }
+}
+
 // Goes on with the others if one fails, unless the game can't do anything now: then each would
 // only fail the same way, some after a long wait.
 async function oneByOne(mods, on, pick, action) {
@@ -326,12 +351,12 @@ async function oneByOne(mods, on, pick, action) {
     waiting = waiting.filter((m) => m !== next);
     say(`${on ? "Loading" : "Taking out"} ${next.name}${mods.length > 1 ? ` (${done.length + failed.length + 1} of ${mods.length})` : ""}…`);
     try {
-      const note = await action(next);
+      const note = await withWayOut(next.name, on, () => action(next));
       if (note) notes.push(note);
       done.push(next);
     } catch (e) {
       failed.push(String(e));
-      stuck = await invoke("live_stuck");
+      stuck = await invoke("live_stuck").catch(String);
       if (stuck && waiting.length) failed.push(`${named(waiting.map((m) => m.name))} ${waiting.length === 1 ? "wasn't" : "weren't"} tried.`);
     }
   }
@@ -349,16 +374,34 @@ const loadEach = (mods) => oneByOne(mods, true,
     return errors.length && `${mod.name} logged ${errors.length === 1 ? "an error" : "errors"}, so part of it may not work: ${errors.join("; ")}.`;
   });
 
-// The game keeps a mod that another one needs, so the later ones in the order go first.
-const takeOutEach = (mods) => oneByOne([...mods].reverse(), false, (waiting) => waiting[0],
+// And here after it.
+const takeOutEach = (mods) => oneByOne(mods, false,
+  (waiting) => waiting.find((m) => !waiting.some((o) => o !== m && o.needs.includes(m.id))) ?? waiting[0],
   // What it left behind is in `view.remains` from the next look on.
   async (mod) => { await invoke("take_out", { key: keyOf(mod) }); });
 
 // Out of the game that is running.
+// With the mods that need it, because the game keeps a mod that another one still needs.
+function withUsers(mods) {
+  const all = [...mods];
+  for (const mod of all)
+    all.push(...view.mods.filter((m) => m.enabled && m.needs.includes(mod.id) && !all.includes(m)));
+  return all;
+}
+
+async function sureToTakeOut(mods) {
+  const all = withUsers(mods);
+  const more = all.slice(mods.length);
+  if (!more.length) return all;
+  const names = named(more.map((m) => m.name));
+  const question = `${names} ${more.length === 1 ? "needs" : "need"} ${mods.length === 1 ? mods[0].name : "what you take out"}, so ${more.length === 1 ? "it goes" : "they go"} too. Take out ${count(all.length, "mod")}?`;
+  return (await ask(question, "Take out")) ? all : [];
+}
+
 const takeOutNow = (mod) => run(() => {
   forget([mod]);
   say(`Taking out ${mod.name}…`);
-  return invoke("take_out", { key: keyOf(mod) });
+  return withWayOut(mod.name, false, () => invoke("take_out", { key: keyOf(mod) }));
 }, (left) => {
   picked = { ...keyOf(mod), active_folder: false };
   return left.length
@@ -1438,7 +1481,7 @@ function liveRow(mod) {
     return [view.live_busy, button("later-now", "link", () => putInQueue([mod], on), on ? "Load when possible" : "Take out when possible")];
   return on
     ? ["Defilade is running. This mod can start without a restart. Most mods then count from your next battle.", button("load-now", "link", () => loadNow(mod), "Load now")]
-    : ["Defilade is running. This mod can be taken out without a restart.", button("take-out", "link", () => takeOutNow(mod), "Take out")];
+    : ["Defilade is running. This mod can be taken out without a restart.", button("take-out", "link", () => changeInGame([mod], false), "Take out")];
 }
 
 const showButton = (mod) => button(`show ${mod.root}/${mod.active_folder}/${mod.entry}`, "link", () => {
@@ -2100,6 +2143,7 @@ function withoutMods() {
 }
 
 async function start(first = async () => {}) {
+  if (queue.length) await workOffQueue();
   if (!(await checkedToPlay())) return;
   run(async () => {
     await first();

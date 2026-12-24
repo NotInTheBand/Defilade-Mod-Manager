@@ -319,7 +319,7 @@ fn load_within(
         }
         if let Err(e) = mods::move_to(game, &m, true) {
             release(&dir, &m);
-            return Err(e);
+            return Err(format!("{} wasn't loaded, because its folder can't be moved. Another program may be using it, such as a virus scanner or an open folder. Try again in a moment.\n{e}", m.name));
         }
     }
     let now = Mod {

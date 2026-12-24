@@ -113,7 +113,10 @@ function gameText(left, ready) {
 async function takeOutOthers() {
   $("missing").close();
   if (view.live_busy) await putInQueue(notListed(), false);
-  else await inWindow(() => takeOutEach(notListed()));
+  else {
+    const mods = await sureToTakeOut(notListed());
+    if (mods.length) await inWindow(() => takeOutEach(mods));
+  }
   showMissing();
 }
 

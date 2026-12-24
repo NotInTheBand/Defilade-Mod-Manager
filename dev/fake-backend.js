@@ -1,5 +1,5 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=nogame, first (nothing installed yet), nomods, many, noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
+// Add ?state=nogame, first (nothing installed yet), nomods, many, noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later),
@@ -76,7 +76,7 @@ const find = ({ key }) => {
   if (!m) throw `"${key.entry}" is no longer there`;
   return m;
 };
-let running = ["running", "battle", "starting", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater"].includes(state);
+let running = ["running", "frozen", "battle", "starting", "livegone", "clashrunning", "devgame", "scenariosgame", "steam", "lobby", "lobbylater"].includes(state);
 // In a lobby of a running game. In "lobbylater" the window was closed since Play.
 let inLobby = running && state.startsWith("lobby");
 let leftLobby = false;
@@ -243,7 +243,7 @@ const commands = {
       guarded: running && state !== "steam", report: none || state === "nomods" ? null : report, switches,
       extender: state === "nogame" ? null : none ? "missing" : "installed",
       extender_version: none ? null : "1.1.3",
-      mods: mods.map(({ needs, settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: needs.filter((n) => !on.has(n)) })),
+      mods: mods.map(({ settings, ...m }) => ({ ...m, enabled: on.has(m.id), page: Boolean(pageFor[m.id]), missing: m.needs.filter((n) => !on.has(n)) })),
       presets: damaged || ["nogame", "problem"].includes(state) ? null : {
         list: presets.map((p) => ({ name: p.name, on: p.on.length, current: p === preset, own_settings: Boolean(p.settings) })),
         edited: !same || Boolean(preset.settings && JSON.stringify(preset.settings) !== JSON.stringify(settingsNow())), gone: notInstalled(),
@@ -357,8 +357,10 @@ const commands = {
     } else mods.push(mod(id, m.name, m.version, "Kestrel", "", [], { active_folder: false }));
     return m.name;
   }),
-  load_now: ({ key }) => {
+  load_now: async ({ key }) => {
     const mod = find({ key });
+    while (state === "frozen" && running) await new Promise((done) => setTimeout(done, 200));
+    if (state === "frozen") throw `Defilade closed while it was loading ${mod.name}, so that mod may have crashed it. It is off again, so Play starts without it.`;
     if (waits) throw `${mod.name} wasn't loaded. ${waits}`;
     if (mod.id === "maps") throw `${mod.name} wasn't loaded. DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod.`;
     mod.active_folder = mod.enabled = true;
@@ -541,5 +543,5 @@ window.__TAURI__ = { webview, event, core: { invoke: async (name, args = {}) => 
   await new Promise((r) => setTimeout(r, 15));
   window.calls.push([name, args]);
   if (!commands[name]) throw `Unknown command ${name}`;
-  return structuredClone(commands[name](args));
+  return structuredClone(await commands[name](args));
 } } };

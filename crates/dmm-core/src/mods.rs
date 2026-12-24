@@ -194,6 +194,8 @@ pub struct Mod {
     /// Will load: in `mods`, and not switched off in the F9 menu.
     pub enabled: bool,
     pub missing: Vec<String>,
+    /// Ids of all mods it needs, also those that are on.
+    pub needs: Vec<String>,
     #[serde(skip)]
     pub(crate) after: Vec<String>,
     #[serde(skip)]
@@ -285,6 +287,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             description: manifest.description,
             active_folder,
             enabled: false,
+            needs: manifest.depends.clone(),
             missing: manifest.depends,
             after: manifest.after,
             priority: manifest.priority,
