@@ -250,7 +250,7 @@ func test_not_asked_not_counted() -> void:
 	here([BOB])
 	chat.question("one", MODS)
 	line(BOB, "y")
-	wait(8.5)
+	wait(4)
 	line(BOB, "y")
 	same(said, [], "before the question is whole")
 	line(CAT, "y")
@@ -321,7 +321,7 @@ func test_somebody_joins() -> void:
 	wait(40)
 	var before := lines.size()
 	chat.question("two", MODS)
-	wait(3)
+	wait(1)
 	here([BOB, ANN])
 	wait(15)
 	same(ours(before).size(), 3, "the whole question, as Ann hasn't seen it")
@@ -506,7 +506,7 @@ func test_other_talk_brings_nothing() -> void:
 	ask([BOB, ANN])
 	for t in ["hey all", "i was afk", "who is host", "need more tanks", "which map?", "what map?", "gg", "3", "ready", "lets go", "my mic is off"]:
 		line(BOB, t)
-		wait(1)
+		wait(0.5)
 	same(ours().size(), 3, "quiet: %s" % [ours().slice(3)])
 
 

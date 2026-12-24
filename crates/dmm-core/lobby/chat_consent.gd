@@ -16,7 +16,7 @@ const TAG := "[Mods]"
 const LONGEST := 120                # the game cuts what is longer
 const LINE_GAP := 1.2               # seconds between two of our lines
 const ECHO := 8.0                   # Steam sends our own lines back. Without that, nobody has read them
-const SETTLE := 8.0                 # after the question changed: whoever joined may turn out to have no manager
+const SETTLE := 3.0                 # after the question changed. consent.gd has waited 6 seconds before that for a manager to show
 const SETTLE_PEOPLE := 2.0
 const SETTLE_MOST := 30.0
 const ROUND_GAP := 30.0
@@ -420,7 +420,7 @@ func _tell_news() -> bool:
 # For somebody who asks what this is.
 func _explain(id: int) -> void:
 	_people[id].helped_at = _now
-	_put("help", [], " Some players here use mods that need everybody's yes: %s. You don't have to install anything.", [id])
+	_put("help", [], " These mods need everybody's yes: %s. You don't have to install anything.", [id])
 	if _people[id].lang != "":
 		_in_words("help", [id], "")
 	elif _in_battle:
