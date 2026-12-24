@@ -235,6 +235,14 @@ func run() -> void:
 	ok("none of it is in the host's own chat box", lobby.lines.is_empty())
 	await wait(1)
 	ok("marks are there", link.data[ME].dmm == "2")
+	# The game stands still just as somebody comes in. Their texts are read a moment after that.
+	const LATE_ONE := 91
+	lobby.members[LATE_ONE] = {"name": "Late"}
+	await wait(0.4)
+	var lines_before: int = lobby.said.size()
+	OS.delay_msec(7000)
+	await wait(0.6)
+	ok("while the game stands still, nobody is taken for somebody without the manager", not asking.consent.people().any(func(p): return p.id == LATE_ONE and p.way == "chat") and lobby.said.size() == lines_before)
 	asking.free()
 	ok("and taken away when the mod is unloaded", link.data[ME].values().all(func(t): return t == ""))
 
