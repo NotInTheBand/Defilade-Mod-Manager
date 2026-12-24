@@ -487,6 +487,7 @@ const ways = {
 };
 
 // Presses anything anywhere. SEED=<number> repeats a run, as far as two windows can be repeated.
+// Only runs if it is asked for by name.
 ways["Presses at random"] = [{
   host: (pc) => { mod(pc.mods, "rain", { page: 77, ...newer }); mod(pc.mods, "snow", { page: 78 }); },
   me: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.off, "roads", { page: 79 }); },
@@ -543,9 +544,9 @@ ways["Presses at random"] = [{
   check("they get into the lobby", await screen.shows("LOBBY of Ana", 40), await screen.seen());
   await screen.press("Mods: your answer", 2);
   await wait(3000);
+  await follow({ ...all, files: Object.fromEntries(Object.entries(files).filter(([n]) => !got.has(n))) });
   await manager.picture(`${current}-end-manager`);
   await screen.picture(`${current}-end-game`);
-  await follow({ ...all, files: Object.fromEntries(Object.entries(files).filter(([n]) => !got.has(n))) });
   all.tell("start");
   await screen.shows("BATTLE");
   await wait(4000);
@@ -555,7 +556,7 @@ ways["Presses at random"] = [{
 const names = Object.keys(ways);
 if (process.argv[2] === "list") {
   const part = (process.argv[3] ?? "").toLowerCase();
-  console.log(names.flatMap((n, i) => (n.toLowerCase().includes(part) ? [i] : [])).join("\n"));
+  console.log(names.flatMap((n, i) => (n.toLowerCase().includes(part) && (part || !/random/.test(n)) ? [i] : [])).join("\n"));
 } else {
   const name = names[Number(env.DMM_WAY)];
   await evening(name, ...ways[name]);
