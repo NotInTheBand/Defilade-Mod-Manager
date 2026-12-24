@@ -47,6 +47,7 @@ type Files = BTreeMap<String, (u64, Option<SystemTime>)>;
 pub(crate) struct Beside {
     files: Files,
     steam_build: Option<String>,
+    started: bool,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -99,13 +100,27 @@ impl Beside {
         Beside {
             files: look(game),
             steam_build: game.steam_build(),
+            started: false,
         }
     }
 
-    /// Nothing if a Steam update can be why something is different.
+    fn same_version(&self, game: &Game) -> bool {
+        game.steam_is_done() && game.steam_build() == self.steam_build
+    }
+
+    /// Called when the game is first seen. Steam may have updated it until then, but not while it
+    /// runs.
+    pub fn game_started(&mut self, game: &Game) {
+        if !self.same_version(game) {
+            *self = Beside::take(game);
+        }
+        self.started = true;
+    }
+
+    /// Nothing if a Steam update before the game started can be why something is different.
     pub fn changes(&self, game: &Game) -> Changes {
         let mut changes = Changes::default();
-        if !game.steam_is_done() || game.steam_build() != self.steam_build {
+        if !self.started && !self.same_version(game) {
             return changes;
         }
         for (name, now) in look(game) {

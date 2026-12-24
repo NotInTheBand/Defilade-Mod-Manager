@@ -11,7 +11,9 @@ Only versions that players could download are listed, newest first. The manager 
 - Stop a frozen game from the manager. After a crash or a stop, see which mods are new since your last good game, and play without them.
 - The report on your last game with mods tells you when new program files turned up next to Defilade, and can move them out.
 - Get told when your mods were changed while you played, and put them back with one click. A bad mod can hide in another one that way.
+- Defilade goes back to how it was before you played in more cases where something got in the way of that, and the report on your last game tells you more often when its files were changed.
 - The manager puts back which mod warnings you accepted if something changes that while you play, and tells you.
+- Checking mods for updates no longer fails for all of them when Nexus Mods can't answer for one.
 - Get told when something was set to start by itself with your computer while you played.
 - See which of your mods use something that an update of Defilade removed or changed.
 - Load a mod that is off while Defilade is running, without a restart. At the main menu, or in a lobby before the match starts, open the mod in the manager and press **Load now**. Most mods then count from your next battle.
@@ -22,9 +24,11 @@ Only versions that players could download are listed, newest first. The manager 
 - Developer mode can find mistakes that Defilade itself never reports. Turn on "Find hidden mistakes" in the log's options, play with your mod, and the log names the file and line.
 - Developer mode can write notes for an AI assistant into your mod's folder, with what works in DefiladeSE and what to avoid.
 - Those notes come with a guide to how Defilade is built, for AI assistants and for people. You can also copy it from the log's options and paste it into a chat.
+- Developer mode is stricter about never running a script while it checks it.
 - A new tab, **Mod pages**, shows the settings of all your mods in one place. Find any setting by name, undo what you changed, or go back to a mod's defaults.
 - Mods can bring their own page for that tab, with numbers, tables and buttons. It comes with the mod's zip, and removing the mod removes it. Pages only hold data, so a mod can't run anything in the manager.
 - Change mod settings while Defilade is running, if you started it with **Play**.
+- Fixed: a mod with a huge script or an endless setting name could freeze the manager or bury its window.
 - Save a battle as a snapshot and start Defilade straight into it, to test a mod (developer mode). It can also start a battle of the size you choose and save that.
 - Take and start snapshots from a script or an AI assistant.
 - With The Scenario Box installed: the **Scenarios** tab shows your scenarios and the mods each one needs. It turns those on and starts the game with that scenario chosen.
@@ -33,6 +37,7 @@ Only versions that players could download are listed, newest first. The manager 
 - The check of a mod's files goes through its scripts step by step, without running them. It finds more tricks, such as changing other mods or sending your files away, and names the website, program or folder.
 - A mod that only searches a text for backslashes is no longer said to use files outside the game's folders.
 - Get asked again when an update of a mod you trust reaches another website, program or folder.
+- "I trust this mod" counts only for what the manager showed you. If the mod changed since then, you get to look again first. Your mods are also checked again after each game.
 - Get a warning when a mod has a name that is easy to mistake for Defilade or a mod you have, such as "DefiIade" with a capital i.
 - Update the manager with one button. If you got it from GitHub, press Update when a new version is out. It never updates by itself, and if the new version doesn't start, you get your old one back.
 - Some mods could crash Defilade while it closed, because they left models behind. The manager now clears those away first.
@@ -52,9 +57,6 @@ Only versions that players could download are listed, newest first. The manager 
 - Put back a mod you removed, or go back to the version you had before an update. Look for **Put back a mod** in Options.
 - Save a preset with its own mod settings, so "Hard" and "With friends" can use the same mods with different options. Your other presets keep sharing theirs.
 - Get all mods a preset, a scenario or a lobby still needs from one window. It opens each page in turn, takes the files you drop on it and ticks the mods off.
-- "I trust this mod" counts only for what the manager showed you. If the mod changed since then, you get to look again first. Your mods are also checked again after each game.
-- Developer mode is stricter about never running a script while it checks it.
-- Fixed: a mod with a huge script or an endless setting name could freeze the manager or bury its window.
 - Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
 
 ## 0.6.0 (2026-12-22)

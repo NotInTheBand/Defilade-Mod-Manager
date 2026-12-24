@@ -80,6 +80,20 @@ fn stops_a_running_game_and_says_so() {
         assert!(begun.elapsed() < Duration::from_secs(30));
         std::thread::sleep(Duration::from_millis(100));
     }
+    // The mark is gone, and a window starts another guard before this one looks. That one knows
+    // nothing from before the game, so it mustn't write the report or take over.
+    let mark = dir.join("mods/DefiladeSE/dmm-session");
+    fs::remove_file(&mark).unwrap();
+    fs::create_dir_all(mark.join("x")).unwrap();
+    let mut second = Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "guards_too"])
+        .env("DMM_TEST_GAME", &dir)
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(5));
+    let own = std::process::id().to_string();
+    assert_eq!(fs::read_to_string(&mark).unwrap(), own);
     // As a mod could.
     let left = program.with_file_name("version.dll");
     fs::write(&left, "x").unwrap();
@@ -89,6 +103,8 @@ fn stops_a_running_game_and_says_so() {
         assert!(!p.join().unwrap().success());
     }
     guard.join().unwrap().unwrap();
+    assert!(second.wait().unwrap().success());
+    assert!(!mark.exists());
     let last = report::last(&game, &mods::list(&game)).unwrap();
     // This game starts too soon after the guard for Windows' list of tasks, which the report may
     // say, but not as something serious.
@@ -106,6 +122,13 @@ fn stops_a_running_game_and_says_so() {
     assert!(!left.exists());
     assert!(last.text.contains("Stop button"));
     assert!(session::stop(&game).is_err());
+}
+
+#[test]
+#[ignore = "stands in for a second guard in the other test"]
+fn guards_too() {
+    let dir = std::env::var_os("DMM_TEST_GAME").unwrap();
+    session::guard(dir.as_ref(), None, None, None).unwrap();
 }
 
 #[test]

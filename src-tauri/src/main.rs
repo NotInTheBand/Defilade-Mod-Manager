@@ -329,7 +329,13 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
     let mut problems = Vec::new();
     if let Some(g) = &game {
         problems.extend(
-            session::tidy(g, || spawn_guard(&config_dir(&app)?, g, found_early(&app))).err(),
+            session::tidy(g, || match with_guard(|_| ()) {
+                // It is still at work and marks the game again by itself. Another one would
+                // know nothing from before the game.
+                Some(()) => Ok(()),
+                None => spawn_guard(&config_dir(&app)?, g, found_early(&app)),
+            })
+            .err(),
         );
     }
     let running = game
@@ -1641,6 +1647,8 @@ fn spawn_guard(config_dir: &Path, game: &Game, early: Option<Vec<u8>>) -> Result
         None => std::env::current_exe().map_err(|e| e.to_string())?,
     };
     let trusted = Trusted::read(&config_dir.join(TRUSTED));
+    // Then mods may have changed that list, so nothing is accepted by it until the game closes.
+    let late = session::game_running(game.build);
     let mut command = std::process::Command::new(exe);
     // In its own group, so it isn't closed along with the app or the terminal it's in.
     #[cfg(unix)]
@@ -1677,7 +1685,9 @@ fn spawn_guard(config_dir: &Path, game: &Game, early: Option<Vec<u8>>) -> Result
         ended: ended.clone(),
         trusted,
     };
-    *GUARD_LINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
+    if !late {
+        *GUARD_LINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(link);
+    }
     std::thread::spawn(move || {
         let _ = guard.wait();
         ended.store(true, Ordering::Relaxed);

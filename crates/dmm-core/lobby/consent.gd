@@ -229,6 +229,8 @@ func look() -> void:
 	line.set_mark(MODS, pack(_mods))
 	_look_at_people()
 	_find_asker()
+	if _asker != line.me():
+		_chat = {}                   # whoever asks now hears the answers, also when somebody changes their mind
 	_find_question()
 	_write()
 	_tell()
@@ -296,13 +298,18 @@ func _find_asker() -> void:
 		if _is_round(theirs) and theirs != _round:
 			_round = theirs
 			_ran = false
+		elif _ran and not running:
+			# One's own yes was for that match, whatever the asker says. A new round comes in a moment.
+			_mine = {}
+			_ran = false
+			_calm_since = _now + 3.0
 	_ran = _ran or running
 
 
 func _find_question() -> void:
 	var was := question
 	question = ""
-	if _people.size() >= 2 and _round != "" and all_mods().any(depends):
+	if _people.size() >= 2 and _round != "" and rows().any(depends):
 		# Not before it is known who has the companion.
 		if not _people.keys().any(func(id): return _way(id) == "unknown"):
 			var who := _people.keys()
