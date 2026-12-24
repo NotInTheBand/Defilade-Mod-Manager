@@ -68,7 +68,7 @@ const FILLER := "please,pls,plz,thanks,thank,you,thx,ty,man,bro,mate,dude,sir,gu
 	+ ",a,an,lol,haha,hell,fuck,fucking,damn,boss,will,just,ich,will,möchte,yo,quiero,je,veux,eu,quero,chcę,chce,хочу,надо,я"
 # Yes in one language and something else in another: "thanks", "so", "again", "year". They count from somebody
 # known to write in that language, or once we have asked back. The language, or "" if we have no text in it.
-const TWO_WAYS := {"tak": "pl", "так": "uk", "igen": "", "ano": ""}
+const TWO_WAYS := {"tak": "pl", "так": "uk", "igen": "", "ano": "", "jo": "de"}
 # "Please" and "thank you" beside a yes or a no.
 const POLITE := "tak,tack,graag,bedankt,dank,dankjewel,děkuji,díky,dekuji,prosím,prosim,proszę,prosze,poproszę,dziękuję,dziekuje,teşekkürler,tesekkurler,teşekkür,ederim,lütfen,lutfen,köszönöm,kérem,kiitos," \
 	+ "пожалуйста,пж,дякую,будь,ласка,por,favor,お願いします,谢谢,ありがとう,감사합니다,부탁해요,terima,kasih"
@@ -836,6 +836,9 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 		return "no" if rest.size() == 2 and rest[0] in NO_AS_NOT else unclear
 	# "im fine" and "thats ok" are also what somebody says who'd rather not.
 	if words[0] in ASKING or (yes and words[0] in ["im", "its", "it", "thats", "that"] and not "with" in words and not about):
+		return unclear
+	# "I can agree" is one letter away from "can't".
+	if yes and "can" in words and words[0] == "i":
 		return unclear
 	if yes and not about and not "with" in words and not words.any(func(w: String) -> bool: return w != "y" and _words.sure.has(w) or w in ["alow", "alowed"]):
 		var elsewhere := words.any(func(w: String) -> bool: return w in ELSEWHERE) and not (words.has("thank") and words.count("you") == 1)

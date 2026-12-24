@@ -929,3 +929,19 @@ func test_a_no_in_other_words() -> void:
 		check(chat.read(t).says != "no", "%s: %s" % [t, chat.read(t).says])
 	for t in ["i vote yes", "my answer is yes", "yes from me"]:
 		same(chat.read(t).says, "yes?", t)
+
+
+func test_a_slip_makes_no_yes() -> void:
+	var letters := "abcdefghijklmnopqrstuvwxyz "
+	for t in ["no", "nope", "nah", "no mods", "i dont agree", "i cant agree", "turn them off", "disagree"]:
+		var slips := {}
+		for i in t.length():
+			slips[t.erase(i)] = true
+			for c in letters:
+				slips[t.insert(i, c)] = true
+				slips[t.left(i) + c + t.substr(i + 1)] = true
+		for s in slips:
+			var line: Dictionary = chat.read(s)
+			if line.says == "yes" and line.two_ways == "" and not s in ["yah", "i want agree"]:    # what people do write for yes
+				check(false, "'%s' for '%s' is a yes" % [s, t])
+	count += 1
