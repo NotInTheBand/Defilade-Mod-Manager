@@ -365,6 +365,49 @@ const ways = {
     check("the first preset is as it was", list[0].name === "Everyday" && list[0].mods.filter((m) => m.on).map((m) => m.id).join() === "rain,snow", JSON.stringify(list));
   }],
 
+  "Another preset during a match, and back again": [{
+    host: (pc) => { mod(pc.mods, "roads", { page: 79 }); mod(pc.mods, "snow", { page: 78 }); },
+    me: (pc) => {
+      mod(pc.mods, "rain", { page: 77 });
+      mod(pc.mods, "snow", { page: 78 });
+      mod(pc.off, "roads", { page: 79 });
+      const preset = (name, ...on) => ({ name, mods: ["rain", "roads", "snow"].map((id) => ({ id, name: NAMES[id], on: on.includes(id) })) });
+      fs.writeFileSync(join(pc.place, "config/presets.json"), JSON.stringify({ current: 0, list: [preset("Everyday", "rain", "snow"), preset("With Ana", "roads", "snow")] }));
+    },
+  }, async (all) => {
+    const { manager, screen } = all;
+    const choose = async (name) => {
+      await manager.run(`document.getElementById("preset").click()`);
+      return manager.press(name);
+    };
+    const shows = (text) => until(async () => (await manager.text()).includes(text), 10);
+    await enter(all);
+    check("agrees", await screen.press("AGREE"), await screen.seen());
+    await match(all, ["Snow"], ["Roads"]);
+    check("the other preset can be chosen", await choose("With Ana"));
+    check("the window says what to wait for", await shows("The match has begun"), await manager.text());
+    await manager.picture(`${current}-in-the-match`);
+    check("nothing goes into the running match", !(await manager.press("Load 1 mod", 2)) || !(await screen.seen()).includes("Roads: on"), await manager.text());
+    all.tell("end");
+    check("back in the lobby it loads", await until(async () => await manager.press("Load 1 mod", 1), 15), await manager.text());
+    check("takes out", await manager.press("Take out 1 mod"), await manager.text());
+    check("it is the preset in use then", await shows("With Ana is the preset in use now"), await manager.text());
+    check("the same files as at the others", !(await manager.text()).includes("other files"), await manager.text());
+    await manager.press("Close");
+    // Changed their mind, before they answered in the game.
+    check("back to the first", await choose("Everyday"), await manager.text());
+    check("loads", await manager.press("Load 1 mod"), await manager.text());
+    check("takes out the other", await manager.press("Take out 1 mod"), await manager.text());
+    check("it is in use again", await shows("Everyday is the preset in use now"), await manager.text());
+    await manager.press("Close");
+    await wait(6000);
+    await follow(all, 4);
+    await match(all, ["Snow"], ["Roads"]);
+    const { list } = JSON.parse(fs.readFileSync(join(all.me.place, "config/presets.json")));
+    const on = list.map((p) => p.mods.filter((m) => m.on).map((m) => m.id).sort().join());
+    check("both presets are as they were", on.join(" ") === "rain,snow roads,snow", on.join(" "));
+  }],
+
   "The match starts too early": [{
     host: (pc) => { mod(pc.mods, "rain", { page: 77 }); mod(pc.mods, "snow", { page: 78 }); },
     me: (pc) => mod(pc.mods, "snow", { page: 78 }),

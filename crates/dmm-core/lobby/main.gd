@@ -137,7 +137,8 @@ func _mod_init(api) -> void:
 		return
 	_se.set_meta(KEEP, true)
 	if _se.has_signal("mods_changed"):
-		_se.connect("mods_changed", _look_at_mods)
+		# The list first, or a mod that was just loaded counts as an unknown one for a second.
+		_se.connect("mods_changed", _look_at_list)
 	_agree = config.get("agree") == true
 	_listed = config["mods"]
 	_list_time = FileAccess.get_modified_time(_api.resolve_path(CONFIG))
@@ -165,8 +166,8 @@ func _exit_tree() -> void:
 # deletes us only once the next helper is there, which has to find everything as it was.
 func _mod_unload() -> void:
 	set_process(false)
-	if _se.has_signal("mods_changed") and _se.is_connected("mods_changed", _look_at_mods):
-		_se.disconnect("mods_changed", _look_at_mods)
+	if _se.has_signal("mods_changed") and _se.is_connected("mods_changed", _look_at_list):
+		_se.disconnect("mods_changed", _look_at_list)
 	if _asking != null:
 		var off = _se.config.get("disabled_mods") if _se.get("config") is Dictionary else null
 		if off is Array and KEEP in off:
