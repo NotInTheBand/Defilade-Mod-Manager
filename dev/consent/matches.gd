@@ -634,6 +634,26 @@ func test_the_asker_crashes() -> void:
 	ok("but not once that player has left", pcs[3].consent.answer_of(9) == null and not on_in_battle("rules"))
 
 # The file that asking.gd keeps them in, on a real disk.
+# What was off when the match began stays off, also if the helper that knew it is replaced.
+func test_mods_loaded_anew_after_somebody_left() -> void:
+	for who in [1, 2]:
+		start({1: [mod("maps"), mod("odd", "")], 2: [mod("maps"), mod("odd", "")], 3: [mod("maps")]})
+		all_agree()
+		match_of()
+		go(3)
+		run(2.0)
+		ok("a mod that the one who left didn't have stays off", on("maps", 1) and on("maps", 2) and not on("odd", 1) and not on("odd", 2))
+		_reload(pcs[who], pcs[who].mods)
+		var never := true
+		for n in 100:
+			tick()
+			never = never and not on("odd", 1) and not on("odd", 2)
+		ok("also after %d loaded all mods anew" % who, never and on("maps", 1) and on("maps", 2))
+		over()
+		match_of()
+		ok("and in the next match it is on", on("odd", 1) and on("odd", 2))
+		over()
+
 func test_the_file_with_the_answer() -> void:
 	var asking = _script(FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join(PARTS + "asking.gd")).replace("OS.get_temp_dir()", "\"%s\"" % folder)).new()
 	start({5: [mod("maps")], 3: [mod("maps")]})
@@ -813,16 +833,19 @@ func _evening(number: int) -> void:
 	in_match = false
 	doubt = false
 	slowest = [0.0, 0.0, 0.5, 2.0].pick_random()
+	var most: int = [5, 5, 10].pick_random()
 	start({1: some.call(), 2: some.call(), 3: some.call()})
+	for id in range(4, most - 1):
+		come(id, null if id % 5 == 0 else some.call())
 	for turn in 60:
 		quiet = 0.0
 		var what := randi() % 18
 		var who: int = steam.people.keys().pick_random()
 		match what:
 			0, 1:
-				for id in range(1, 6):
+				for id in range(1, most + 1):
 					if not steam.people.has(id):
-						come(id, null if id == 5 else some.call() if not before_crash.has(id) or randi() % 3 == 0 else before_crash[id].mods)
+						come(id, null if id % 5 == 0 else some.call() if not before_crash.has(id) or randi() % 3 == 0 else before_crash[id].mods)
 						# A crash in a match isn't leaving. Whether it counts right after the match is left open.
 						if before_crash.has(id) and before_crash[id].crashed:
 							before_crash[id].back = Clock.now
@@ -854,6 +877,11 @@ func _evening(number: int) -> void:
 					_ended()
 			7, 8:
 				if not in_match:
+					# Mostly they wait for each other before START.
+					for n in 2 if randi() % 3 > 0 else 0:
+						run(8.0)
+						_all_who_are_asked()
+						run(1.0 + 2.0 * slowest)
 					began = {}
 					first_on = INF
 					not_agreed = 0.0
@@ -904,6 +932,7 @@ func _evening(number: int) -> void:
 
 # DefiladeSE loads every mod again, ours too. What the helper leaves behind on Steam is taken away first.
 func _reload(pc: PC, mods: Array) -> void:
+	pc.window.main._hand_on()
 	for key in ["dmm", "dmm_mods", "dmm_said", "dmm_round", "dmm_chat", "dmm_match"]:
 		pc.consent.line.set_mark(key, "")
 	var line = pc.consent.line
@@ -915,13 +944,15 @@ func _reload(pc: PC, mods: Array) -> void:
 	for game in [pc.window]:
 		var was = game.main
 		game.main = _helper(pc, game)
+		game.main._take_on()
 		was._asking.free()
 		was.free()
 
 func _all_who_are_asked() -> void:
 	for pc in pcs.values():
 		var c = pc.consent
-		if c.asks_me():
+		# Now and then somebody also changes their mind.
+		if c.asks_me() or (steam.phase == "open" and c.mine() == false and randi() % 2 == 0):
 			if c.answer(true, c.question):
 				said_yes.get_or_add(pc.id, []).append(c._mine[-1].asked.merged(c._mine[-1].listed))
 		if c.i_am_asker() and steam.phase == "open" and c.question != "":
@@ -942,6 +973,11 @@ func _look_around(number: int, turn: int) -> void:
 	for id in frozen:
 		if _stands_still(id):
 			quiet = 0.0
+	# What is asked is up to consent.gd, but whatever runs has to be in one yes of everybody.
+	var asked: Array = pcs.values()[0].consent._known.get(pcs.values()[0].consent.question, {"mods": {}}).mods.keys()
+	var agreed_to := func(keys: Array) -> bool: return steam.people.keys().all(func(id): return said_yes.get(id, []).any(func(a): return a.has_all(keys)))
+	var agreed: bool = agreed_to.call(asked) and not asked.is_empty()
+	not_agreed = 0.0 if agreed else not_agreed + STEP
 	if quiet < 0.3 + 3.0 * slowest:
 		return
 	var at := [number, turn, snappedf(quiet, 0.01), steam.people.keys(), "host %d" % steam.host]
@@ -954,11 +990,6 @@ func _look_around(number: int, turn: int) -> void:
 		if quiet > 1.0 + 3.0 * slowest and games.any(func(g): return g[1].main._state != "off" or not g[1].main._on.is_empty()):
 			_wrong("something is left after a match", at)
 		return
-	# What is asked is up to consent.gd, but whatever runs has to be in one yes of everybody.
-	var asked: Array = pcs.values()[0].consent._known.get(pcs.values()[0].consent.question, {"mods": {}}).mods.keys()
-	var agreed_to := func(keys: Array) -> bool: return steam.people.keys().all(func(id): return said_yes.get(id, []).any(func(a): return a.has_all(keys)))
-	var agreed: bool = agreed_to.call(asked) and not asked.is_empty()
-	not_agreed = 0.0 if agreed else not_agreed + STEP
 	too_long = too_long or not_agreed > 15.0 or pcs.values().any(func(pc): return pc.consent.mine() == false)
 	var on := {}                     # mod -> where it runs
 	for g in games:

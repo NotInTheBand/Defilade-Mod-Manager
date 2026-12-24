@@ -20,6 +20,9 @@ extends Node
 # card there, so a match with them never counts as agreed.
 
 const KEEP := "dmm_lobby"
+## What was decided in the match that runs, for the helper that comes after a reload of all mods.
+const RUNNING := "dmm_lobby_match"
+const DECIDED := ["_match", "_refused", "_was_good", "_room", "_agreed", "_first", "_paused"]
 const CONFIG := "lobby.json"
 const FORMAT := 1
 const HERE := "127.0.0.1"
@@ -155,6 +158,7 @@ func _mod_init(api) -> void:
 		_catchup.setup(_api, _asking)
 		add_child(_catchup)
 		_tell_mods()
+		_take_on()
 	_write_state()
 
 func _exit_tree() -> void:
@@ -164,6 +168,7 @@ func _exit_tree() -> void:
 # has to find everything as it was.
 func _mod_unload() -> void:
 	set_process(false)
+	_hand_on()
 	# At once, or it would clear what the next one writes beside this player.
 	if _asking != null:
 		_say_outcome("")
@@ -174,6 +179,22 @@ func _mod_unload() -> void:
 		_asking.queue_free()
 		_asking = null
 	_give_back()
+
+# Otherwise the next one would decide anew in the middle of a battle, and a mod could come on that
+# had been off, only because somebody has left since then.
+func _hand_on() -> void:
+	if _match != "" and _where() in ["window", "joined"]:
+		_se.set_meta(RUNNING, {"lobby": _asking.line.lobby(), "is": DECIDED.map(func(n): return get(n))})
+
+func _take_on() -> void:
+	if not _se.has_meta(RUNNING):
+		return
+	var was: Dictionary = _se.get_meta(RUNNING)
+	_se.remove_meta(RUNNING)
+	if _where() in ["window", "joined"] and was["lobby"] == _asking.line.lobby():
+		for n in DECIDED.size():
+			set(DECIDED[n], was["is"][n])
+		_waiting_since = Time.get_ticks_msec()
 
 func _give_back() -> void:
 	_on = {}
@@ -535,7 +556,11 @@ func _verdict(shape: String, others: Array, leads: bool) -> Dictionary:
 		if not new.is_empty():
 			return {"said": "wait", "why": "%s came in and wasn't asked." % ", ".join(new)}
 		# Only people who agreed are left, perhaps just this one.
-		verdict = {"said": "good", "why": "", "on": _first.duplicate(), "off": {}, "at_host": _first.keys().filter(func(id): return kind_for_all(id, _mods[id], others) == "host")}
+		var still_there := {}
+		for id in _first:
+			if _mods.has(id):
+				still_there[id] = str(_mods[id].get("print"))
+		verdict = {"said": "good", "why": "", "on": still_there, "off": {}, "at_host": still_there.keys().filter(func(id): return kind_for_all(id, _mods[id], others) == "host")}
 	elif consent.mine() == null:
 		return {"said": "wait", "why": "You haven't answered, or the players or mods changed after you did."}
 	else:
