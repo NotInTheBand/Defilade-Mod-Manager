@@ -225,6 +225,12 @@ func _consent():
 func _agree(people: int) -> bool:
 	return await _until(func(): return _consent().people().size() == people and _consent().asks_me() and _consent().answer(true, _consent().question), 20.0)
 
+# With so many people, one's own yes still counts and nobody asks for it.
+func _still(people: int, state: String) -> bool:
+	if not await _until(func(): return _consent().people().size() == people and _consent().state() == state, 20.0):
+		return false
+	return not await _until(func(): return _consent().asks_me(), 2.0) and _consent().mine() == true
+
 func _window() -> void:
 	var Split = load("res://scripts/core/mp_split.gd")
 	_enter(WINDOW)
@@ -259,7 +265,7 @@ func _window() -> void:
 
 	# Somebody without the manager answers in chat.
 	_lobby().put_in(CHATTER, "Chatter", {})
-	_check("asked again", await _agree(3) and _consent().state() == "wait")
+	_check("only they are asked", await _still(3, "wait"))
 	_check("the question is in the chat", await _until(func(): return _lobby().said.any(func(t): return "[Y]" in t), 20.0))
 	await _until(func(): return false, 3.0) # Nobody reads and answers faster, so that wouldn't count.
 	_lobby().link.lobby_message.emit(_lobby().lobby, CHATTER, "yes", 1)
@@ -276,7 +282,7 @@ func _window() -> void:
 
 	# The pal is in the match long before this window is.
 	_lobby().take_out(CHATTER)
-	_check("two are asked again", await _agree(2) and await _until(func(): return _consent().state() == "yes", 20.0))
+	_check("the two agree as before", await _still(2, "yes"))
 	_say("pal-first")
 	await _heard("pal-waits")
 	_start(Split)
@@ -354,7 +360,7 @@ func _pal() -> void:
 	await _heard("ended")
 	net.stop()
 	_check("off after the match", await _until(func(): return _state() == "off") and _all(false))
-	_check("is asked again", await _agree(3))
+	_check("isn't asked again after a match", await _still(3, "wait"))
 	await _heard("ready-2")
 	net.join("steam", PORT + 1)
 	_check("good again", await _until(func(): return _state() == "good", 20.0))
@@ -362,7 +368,7 @@ func _pal() -> void:
 	_say("pal-good-2")
 	await _until(func(): return _lobby().state == "open", 20.0)
 	net.stop()
-	_check("agrees once more", await _agree(2))
+	_check("nor after the next one", await _still(2, "yes"))
 	await _heard("pal-first")
 	net.join("steam", PORT + 1)
 	await _until(func(): return false, 4.0) # Longer than somebody who has to answer gets here.

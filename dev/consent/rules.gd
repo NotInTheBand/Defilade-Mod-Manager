@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 92
+const ALL := 94
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -173,7 +173,10 @@ func who_is_asked_again() -> void:
 	ok("gone again: what was agreed holds", all_say("yes"))
 	steam.phase = "open"
 	run(2)
-	ok("after a match: asked again", all_say("wait") and pcs.values().all(func(c): return c.asks_me()))
+	ok("after a match: nobody is asked again", all_say("yes") and pcs.values().all(func(c): return not c.asks_me()))
+	says(3, false)
+	ok("but everybody can still change their mind", all_say("no"))
+	says(3, true)
 	var old: String = pcs[5].question
 	pcs[3].set_mods([mod("other")])
 	run(1)
@@ -299,14 +302,22 @@ func match_is_over() -> void:
 	for p in [5, 3]:
 		says(p, true)
 	var round_before: String = pcs[5].line.mark_of(5, "dmm_round")
-	steam.phase = "playing"
-	run(2)
-	pcs.erase(5)                     # It never makes a new round.
-	steam.phase = "open"
-	run(1)
-	ok("one's own yes ends with the match, whatever the asker says", pcs[3]._round == round_before and pcs[3].mine() == null and not pcs[3].asks_me())
+	for n in 3:
+		steam.phase = "playing"
+		run(2)
+		if n == 1:
+			steam.owner = 3          # Whoever asks may change meanwhile.
+		steam.phase = "open"
+		run(5)
+	ok("a yes holds for every match in this lobby", pcs[3]._round == round_before and all_say("yes") and not pcs[3].asks_me() and not pcs[5].asks_me())
+	pcs[5].set_mods([mod("tanks", "host", 1, "b")])
+	run(3)
+	ok("but not for other files", all_say("wait") and pcs[3].asks_me() and pcs[5].asks_me())
+	pcs[5].set_mods([mod("tanks")])
+	steam.lobby = 78
+	steam.data = {}
 	run(4)
-	ok("and they are asked again", pcs[3].asks_me())
+	ok("and not in the next lobby", all_say("wait") and pcs[3].asks_me() and pcs[5].asks_me())
 
 # On Windows, a file is gone for a moment while a newer one takes its place.
 func a_file_changes() -> void:
@@ -498,8 +509,7 @@ func owner_starts_anew() -> void:
 	ok("the same after all mods were loaded anew", all_say("wait") and pcs[5].asks_me() and not pcs[3].asks_me() and not pcs[8].asks_me())
 
 # People come, go, change mods and answer. "yes" may only ever be there if everybody who is in said
-# yes to at least these mods, together in one question, since the last match and
-# since they last said no.
+# yes to at least these mods, together in one question, since they last said no.
 func at_random() -> void:
 	seed(4)
 	var bad := 0
@@ -521,8 +531,6 @@ func at_random() -> void:
 				2:
 					pcs[who].set_mods(range(randi() % 3).map(func(n): return mod("m%d" % n, "host", 1, ["a", "a", "a", "b"].pick_random())))
 				3:
-					if steam.phase == "playing":
-						agreed.clear()
 					steam.phase = "playing" if steam.phase == "open" and randi() % 3 == 0 else "open"
 				4:
 					run(1.5)

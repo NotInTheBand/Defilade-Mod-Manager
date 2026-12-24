@@ -177,9 +177,11 @@ func run() -> void:
 	await wait(0.6)
 	lobby.state = "open"
 	api.in_match = false
+	await wait(2)
+	ok("not asked again after a match", not page.is_open() and asking.consent.mine() == true)
 	theirs.set_mods(range(24).map(func(n): return mod("m%d" % n, "A mod with quite a long name, as some of them have, number %d" % n, "1.%d" % n, ["host", "visual", "", "everyone"][n % 4], 1)))
 	await wait(3)
-	ok("asked again after the match", page.is_open())
+	ok("but for other mods", page.is_open())
 	await picture("8-many-mods")
 	get_window().size = Vector2i(1280, 720)
 	page.update()

@@ -366,7 +366,7 @@ func test_match() -> void:
 	same(said.size(), 1, "and nothing is read")
 	chat.question("two", MODS)
 	wait(15)
-	check("Once more" in lines[-1][1], "asked again afterwards")
+	check("Once more" in lines[-1][1], "another question is asked")
 
 
 func test_line_is_lost() -> void:

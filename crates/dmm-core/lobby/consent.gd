@@ -1,7 +1,7 @@
 extends RefCounted
 # dmm-lobby-mods-not-for-release
 #
-# "May these mods be on in this match?" Who has to answer, what they answered, and whether it still
+# "May these mods be on in this lobby's matches?" Who has to answer, what they answered, and whether it still
 # counts. It knows neither Steam nor the game nor a window: `line` (lobby_line.gd) reads and writes
 # the short texts that each player has in the lobby. Strangers write those, so all of them are
 # checked here. Someone with a changed copy of this can lie: it helps honest people agree.
@@ -40,7 +40,6 @@ var _next := 0.0
 var _people := {}                    # id -> {name, since, has, raw, mods: Array or null}
 var _asker := 0
 var _round := ""
-var _ran := false                    # a match really began in this round
 var _known := {}                     # code -> {round, mods: {key: id}}
 var _names := {}                     # id -> name of every mod that was ever in a question here
 var _mine := []                      # [{said: bool, code, round, asked, listed}], the newest last. See `_remember`
@@ -324,7 +323,6 @@ func _forget(lobby: int) -> void:
 	_last_look = []
 	_asker = 0
 	_round = ""
-	_ran = false
 	_known = {}
 	_listed = {}
 	_mine = []
@@ -393,7 +391,6 @@ func _find_asker() -> void:
 	var with := _people.keys().filter(func(id): return _people[id].has)
 	with.sort()
 	_asker = line.owner() if line.owner() in with else (with[0] if not with.is_empty() else 0)
-	var running: bool = line.phase() in ["ready", "playing"]
 	if _asker == line.me():
 		if _round == "":
 			# Somebody else may have been the asker before we came in.
@@ -402,24 +399,16 @@ func _find_asker() -> void:
 				if _is_round(line.mark_of(id, ROUND)):
 					_round = line.mark_of(id, ROUND)
 					break
-		if (_round == "" and (with.size() == 1 or _now - _in_since >= FOR_ROUND)) or (_ran and not running):
+		if _round == "" and (with.size() == 1 or _now - _in_since >= FOR_ROUND):
 			_round = "%08x" % randi()
-			_ran = false
 		if _round != "":
 			line.set_mark(ROUND, _round)
 	elif _asker != 0:
 		var theirs: String = line.mark_of(_asker, ROUND)
 		# Whoever starts anew as the asker finds the round at the others.
 		line.set_mark(ROUND, "" if _is_round(theirs) else _round)
-		if _is_round(theirs) and theirs != _round:
+		if _is_round(theirs):
 			_round = theirs
-			_ran = false
-		elif _ran and not running:
-			# One's own yes was for that match, whatever the asker says. A new round comes in a moment.
-			_mine = []
-			_ran = false
-			_calm_since = _now + 3.0
-	_ran = _ran or running
 
 
 # Whether an answer can ever turn it on. A new one of the others is no reason to ask again.
