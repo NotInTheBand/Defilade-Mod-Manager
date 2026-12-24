@@ -50,6 +50,8 @@ var _hold := 0.0
 var _by_key := false                 # a button was chosen with the keyboard, so Enter presses it
 var _by_hand := false                # opened with the small button
 var _put_off := ""                   # "Decide later" for this question
+var _opened := ""                    # the first question since it opened
+var _shown := ""                     # the question that was on the screen last, or was answered
 var _fonts := {}
 
 
@@ -77,9 +79,9 @@ func look(may: bool, seconds: float) -> void:
 		_shut()
 		_chip.hide()
 		return
-	if not is_open() and consent.asks_me() and consent.question != _put_off and not _is_typing():
+	if not is_open() and consent.asks_me() and not _is_put_off() and not consent.still_filling() and not _is_typing():
 		_open(false)
-	elif is_open() and not _by_hand and consent.question == "":
+	elif is_open() and not _by_hand and consent.question == "" and not consent.settling():
 		_shut()                      # nothing to ask any more
 	_catch_up.visible = can_get and not consent.missing().is_empty()
 	for b in [_yes, _no]:
@@ -92,10 +94,8 @@ func update() -> void:
 	if not is_open():
 		return
 	if consent.question != _code:
-		if _code != "" and consent.question != "":
-			_news.text = "The players or mods have changed since you opened this."
-			_news.show()
 		_code = consent.question
+		_tell_news()
 		_hold = HOLD
 		_by_key = false
 	_fill()
@@ -105,7 +105,9 @@ func _open(by_hand: bool) -> void:
 	_by_key = false
 	_by_hand = by_hand
 	_code = consent.question
-	_news.hide()
+	_shown = consent.last_answered()
+	_opened = _code
+	_tell_news()
 	_hold = HOLD
 	_back.show()
 	_chip.hide()
@@ -118,6 +120,44 @@ func _shut() -> void:
 		_back.hide()
 		_by_hand = false
 		_update_chip()
+
+
+# "Decide later" holds while people come and go. Another mod is something else to decide.
+func _is_put_off() -> bool:
+	if consent.question == _put_off:
+		return true
+	var new: Dictionary = consent.news(_put_off)
+	return not new.is_empty() and new.mods.is_empty()
+
+
+# Why it is asked again, or what has changed under the player's eyes.
+func _tell_news() -> void:
+	var text := ""
+	if consent.settling():
+		text = "%s just came in. One moment." % _names(consent.newcomers())
+	elif consent.question != "":
+		var new: Dictionary = consent.news(_shown) if consent.mine() == null else {}
+		if not new.is_empty():
+			if not new.people.is_empty():
+				text = "%s came in, so everyone is asked again. " % _names(new.people)
+				if new.mods.is_empty():
+					text += "The mods are the same."
+			if not new.mods.is_empty():
+				text += "New or changed: %s." % _names(new.mods)
+		if text == "" and _opened not in ["", consent.question]:
+			text = "Somebody has left or a mod is off now, so there is less to agree to than when you opened this."
+		if _shown == "":
+			_shown = consent.question
+		if _opened == "":
+			_opened = consent.question
+	_news.text = text
+	_news.visible = text != ""
+
+
+static func _names(all: Array) -> String:
+	if all.size() > 3:
+		return "%s and %d more" % [", ".join(PackedStringArray(all.slice(0, 3))), all.size() - 3]
+	return " and ".join(PackedStringArray(all)) if all.size() < 3 else "%s, %s and %s" % all
 
 
 func _is_typing() -> bool:
@@ -134,7 +174,7 @@ func _press(yes: bool) -> void:
 
 
 func _decide_later() -> void:
-	_put_off = consent.question
+	_put_off = consent.question if consent.question != "" else _shown
 	_shut()
 
 
@@ -190,6 +230,8 @@ func _update_chip() -> void:
 			else:
 				var waiting := people.filter(func(p): return p.said == null).size()
 				text = "Mods: waiting for %s" % ("1 player" if waiting == 1 else "%d players" % waiting)
+		"none" when consent.settling():
+			text = "Mods: somebody just came in"
 	_chip.text = text
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)
@@ -197,7 +239,7 @@ func _update_chip() -> void:
 
 
 func _fill() -> void:
-	var asks: bool = consent.question != ""
+	var asks: bool = consent.question != "" or consent.settling()
 	var said = consent.mine()
 	_title.text = "May these mods be on in this match?" if asks else "Mods in this lobby"
 	if asks:

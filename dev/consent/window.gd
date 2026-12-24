@@ -18,6 +18,7 @@ class Api:                           # what DefiladeSE gives a mod, as far as as
 const ME := 11
 const ANA := 5
 const WORF := 30
+const BO := 31
 const LINK := preload("res://scripts/core/steam_link.gd")
 const LOBBY := preload("res://scripts/core/net_lobby.gd")
 const DOOR := preload("res://scripts/core/lobby_door.gd")
@@ -126,7 +127,19 @@ func _ready() -> void:
 	await wait(9.0)
 	ok("somebody without the manager: asked again", page.is_open() and asking.consent.others().any(func(o): return o.number == WORF and o.mods == null))
 	ok("no button for mods that can't be on with them", not page._catch_up.visible)
+	ok("and it says who is new, and only them", page._news.visible and "Worf came in" in page._news.text and not "Ana" in page._news.text and "are the same" in page._news.text)
 	await picture("7-with-a-chat-player")
+	lobby.members[BO] = {"name": "Bo"}
+	await wait(0.6)
+	ok("somebody comes in while it is open: it stays and waits", page.is_open() and page._yes.visible and page._yes.disabled and page._news.text == "Bo just came in. One moment.")
+	await picture("7b-somebody-just-came-in")
+	await click(page._yes)
+	ok("a press doesn't fall through to the game", pressed_below == 0 and page.is_open())
+	await wait(8.5)
+	ok("then it can be answered", page.is_open() and not page._yes.disabled and "Bo" in page._news.text)
+	lobby.members.erase(BO)
+	await wait(1.5)
+	ok("gone again: it doesn't speak of them any more", page.is_open() and not "Bo " in page._news.text and not page._yes.disabled)
 	lobby.hear(ANA, "[Mods] This is a modded lobby.")
 	lobby.hear(WORF, "[Mods] I made this up")
 	lobby.hear(WORF, "Y")
@@ -137,6 +150,11 @@ func _ready() -> void:
 	ok("Escape decides nothing", not page.is_open() and asking.consent.mine() == null and "your answer is missing" in page._chip.text)
 	await wait(2)
 	ok("and it doesn't come back by itself", not page.is_open())
+	lobby.members[BO] = {"name": "Bo"}
+	await wait(8)
+	lobby.members.erase(BO)
+	await wait(1.5)
+	ok("nor because somebody comes and goes", not page.is_open() and "your answer is missing" in page._chip.text)
 	await click(page._chip)
 	await wait(0.9)
 	for n in 3:                      # Decide later, Keep them off, Agree

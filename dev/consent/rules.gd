@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 65
+const ALL := 77
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -41,6 +41,8 @@ func _init() -> void:
 	asker_comes_back()
 	match_is_over()
 	a_file_changes()
+	coming_back()
+	coming_back_with_chat()
 	at_random()
 	# A mistake in here ends a test early without a word.
 	if done != ALL:
@@ -336,18 +338,108 @@ func many_mods() -> void:
 	run(2)
 	ok("too many: no yes possible", Consent.pack(lots) == "!" and pcs[3].state() != "yes" and not pcs[3].asks_me() and not pcs[5].asks_me())
 
+# Somebody drops out of the lobby and comes back, with the same mods. The others have agreed to exactly
+# that already, so only whoever left is asked once more.
+func coming_back() -> void:
+	start([5, 3, 9], {5: [mod("tanks")], 3: [], 9: [mod("rain")]})
+	run(2)
+	for p in [5, 3, 9]:
+		says(p, true)
+	for n in 3:
+		go(9)
+		run(3)
+		come(9, [mod("rain")])
+		run(3)
+	ok("back again: only whoever left is asked", pcs[9].asks_me() and not pcs[5].asks_me() and not pcs[3].asks_me() and all_say("wait"))
+	says(9, true)
+	ok("and with their yes everybody has agreed", all_say("yes"))
+	go(9)
+	run(2)
+	come(9, [mod("rain"), mod("snow")])
+	run(3)
+	ok("back with another mod: everybody is asked", pcs.values().all(func(c): return c.asks_me()))
+	go(9)
+	run(2)
+	come(9, [mod("rain")])
+	run(3)
+	ok("back without it: what was agreed holds", not pcs[5].asks_me() and not pcs[3].asks_me())
+	says(5, false)
+	go(9)
+	run(2)
+	come(9, [mod("rain")])
+	run(3)
+	ok("a no isn't asked about again either", not pcs[5].asks_me() and pcs[5].mine() == false and all_say("no"))
+	go(9)
+	run(2)
+	says(5, true)
+	come(9, [mod("rain")])
+	run(3)
+	says(9, true)
+	ok("the no to those three isn't turned into a yes by one to two", pcs[5].mine() != true and not all_say("yes"))
+	says(5, true)
+	ok("until they say so", all_say("yes"))
+	says(3, false)
+	go(9)
+	run(2)
+	come(9, [mod("rain")])
+	run(3)
+	says(9, true)
+	ok("a yes that was taken back doesn't return", pcs[3].mine() != true and not all_say("yes"))
+
+# The same with somebody who is asked in chat: chat_consent.gd as asking.gd runs it.
+func coming_back_with_chat() -> void:
+	var Chat := GDScript.new()
+	Chat.source_code = FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join(PARTS + "chat_consent.gd"))
+	Chat.reload()
+	start([5, 3, 8], {5: [mod("tanks")], 3: []})
+	var chat = Chat.new()
+	var asker = pcs[5]
+	var lines := []
+	chat.still = func(code: String) -> bool: return asker.still(code)
+	chat.say.connect(func(text: String) -> void: lines.append(text))
+	chat.answered.connect(func(id: int, said: String, code: String) -> void: asker.heard_in_chat(id, said, code))
+	asker.asks_in_chat.connect(func(code: String) -> void:
+		chat.people(asker.chat_people())
+		chat.question(code, asker.rows() if code != "" else []))
+	var pass_time := func(seconds: float) -> void:
+		for n in int(seconds * 2):
+			run(0.5)
+			chat.people(asker.chat_people())
+			chat.tick(now)
+			if not chat._sent.is_empty():
+				chat.heard(5, chat._sent.text)
+	pass_time.call(25)
+	chat.heard(8, "y")
+	says(5, true)
+	says(3, true)
+	ok("agreed, one of them in chat", all_say("yes"))
+	go(3)
+	pass_time.call(10)
+	come(3, [])
+	var before := lines.size()
+	pass_time.call(60)
+	says(3, true)
+	ok("back again: nobody in chat is asked a second time", all_say("yes") and lines.size() == before)
+	chat.heard(8, "n")
+	run(1)
+	ok("a no in chat after that", all_say("no"))
+	chat.heard(8, "y")
+	run(1)
+	ok("and a yes", all_say("yes"))
+
 # People come, go, change mods and answer. "yes" may only ever be there if everybody who is in said
-# yes to at least these mods and these people since the last match.
+# yes to at least these mods and these people, together in one question, since the last match and
+# since they last said no.
 func at_random() -> void:
 	seed(4)
 	var bad := 0
 	var yes := 0
 	for game in 25:
 		start([5, 3], {5: [mod("m0")], 3: []})
-		var agreed := {}             # id -> [people, mods] of the last yes
+		var agreed := {}             # id -> [[people, mods], ...] of every yes since the last no
 		for turn in 80:
 			var who: int = pcs.keys().pick_random()
-			match randi() % 9:
+			match randi() % 10:
 				0:
 					var id := randi_range(1, 9)
 					if not steam.people.has(id):
@@ -362,18 +454,21 @@ func at_random() -> void:
 					if steam.phase == "playing":
 						agreed.clear()
 					steam.phase = "playing" if steam.phase == "open" and randi() % 3 == 0 else "open"
+				4:
+					run(1.5)
+					if pcs[who].question != "" and pcs[who].answer(false, pcs[who].question):
+						agreed.erase(who)
 				_:
 					run(1.5)
 					for id in pcs:
 						if pcs[id].asks_me():
 							pcs[id].answer(true, pcs[id].question)
-							agreed[id] = [steam.people.keys(), pcs[id].all_mods().map(Consent._key)]
+							agreed.get_or_add(id, []).append([steam.people.keys(), pcs[id].all_mods().map(Consent._key)])
 			run(1)
 			for id in pcs:
 				if pcs[id].state() == "yes":
 					yes += 1
 					for p in steam.people:
-						var there: Array = agreed.get(p, [[], []])
-						if not steam.people.keys().all(func(x): return x in there[0]) or not pcs[id].all_mods().all(func(m): return Consent._key(m) in there[1]):
+						if not agreed.get(p, []).any(func(there): return steam.people.keys().all(func(x): return x in there[0]) and pcs[id].all_mods().all(func(m): return Consent._key(m) in there[1])):
 							bad += 1
 	ok("%d times agreed at random, never without everybody's yes" % yes, bad == 0 and yes > 1000)
