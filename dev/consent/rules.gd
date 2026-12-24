@@ -2,7 +2,7 @@ extends SceneTree
 # Tries the rules of consent.gd with several made-up PCs in one lobby. Needs nothing from the game.
 
 const PARTS := "../../crates/dmm-core/lobby/"
-const ALL := 92
+const ALL := 101
 
 class Line:                          # what lobby_line.gd is for one PC
 	var steam: Dictionary            # shared: {lobby, owner, phase, people: {id: name}, data: {id: {}}}
@@ -48,6 +48,7 @@ func _init() -> void:
 	no_at_the_wrong_moment()
 	mods_reloaded()
 	at_random()
+	a_mode_of_a_mod()
 	a_mod_goes_and_comes_back()
 	# A mistake in here ends a test early without a word.
 	if done != ALL:
@@ -542,6 +543,52 @@ func at_random() -> void:
 						if not agreed.get(p, []).any(func(there): return pcs[id].all_mods().filter(Consent._waits).all(func(m): return Consent._key(m) in there)):
 							bad += 1
 	ok("%d times agreed at random, never without everybody's yes" % yes, bad == 0 and yes > 1000)
+
+# Gods Eye View in The Scenario Box: a question of its own, whatever else is asked in the same lobby.
+func a_mode_of_a_mod() -> void:
+	var box := mod("scenario_box", "host", 0)
+	var eye := mod("scenario_box/gods_eye")
+	var rain := mod("rain")
+	start([5, 3, 8], {5: [box, rain], 3: []})
+	run(8)
+	says(5, true)
+	says(3, true)
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	ok("everybody agreed to a mod", all_say("yes"))
+	var older: String = pcs[5].question
+	pcs[5].set_mods([box, rain, eye])
+	run(8)
+	ok("that is no yes to the mode, although the Box was in the list", all_say("wait") and pcs[3].asks_me() and pcs[5].question != older)
+	pcs[5].heard_in_chat(8, "yes", older)
+	run(1)
+	ok("a late yes from chat to the older question isn't one either", pcs[5].people().all(func(p): return p.said != true))
+	says(5, true)
+	says(3, false)
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	ok("one no", all_say("no"))
+	pcs[5].set_mods([box, rain])
+	run(3)
+	says(3, true)
+	pcs[5].heard_in_chat(8, "yes", pcs[5].question)
+	run(1)
+	ok("the host does without the mode, and the mod can still be on", all_say("yes"))
+	pcs[5].set_mods([box, rain, eye])
+	run(8)
+	ok("wanted again: whoever said no hasn't said yes to it since", not all_say("yes") and pcs[3].mine() != true)
+	start([5, 3], {5: [box, eye], 3: []})
+	run(8)
+	says(5, true)
+	says(3, true)
+	ok("everybody agreed to the mode", all_say("yes"))
+	pcs[5].set_mods([box, eye, rain])
+	run(3)
+	ok("that is no yes to a mod", all_say("wait") and pcs[3].asks_me())
+	pcs[5].set_mods([mod("scenario_box", "host", 0, "b"), mod("scenario_box/gods_eye", "host", 1, "b")])
+	run(3)
+	ok("nor to the mode of another version", all_say("wait"))
+
 
 func a_mod_goes_and_comes_back() -> void:
 	start([5, 3, 8], {5: [mod("tanks"), mod("rain")], 3: []})
