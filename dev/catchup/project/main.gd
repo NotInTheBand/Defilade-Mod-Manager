@@ -105,11 +105,13 @@ func _ready() -> void:
 	await _wait()
 	_check("once the manager has it open, the player is sent there", "Switch to Defilade Mod Management" in window._say.text)
 	await _picture("opened")
-	asking.consent.people[1].mods = HOST
-	asking.consent.lacking = [HOST[2]]
+	var last := {"id": "last", "name": "Last one", "version": "1", "page": 8}
+	asking.consent.people[1].mods = HOST + [more, last]
+	asking.consent.lacking = [HOST[2], more, last]
 	asking.changed.emit()
 	var next: Dictionary = _got("wanted.json")
-	_check("which gets the next list by itself", next.number > wanted.number and not "Late one" in next.text and not "changed since" in window._say.text)
+	_check("which gets the next list by itself", next.number > wanted.number and "Last one" in next.text and not "changed since" in window._say.text)
+	window._wanted = window._wanted.filter(func(m): return m[0] != "last")
 	asking.consent.people[1].mods = HOST + [more]
 	asking.consent.lacking = [HOST[2], more]
 	asking.changed.emit()
