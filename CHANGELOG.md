@@ -57,7 +57,7 @@ Only versions that players could download are listed, newest first. The manager 
 - Developer mode can write notes for an AI assistant into your mod's folder, with a guide to how Defilade is built. You can also copy the guide and paste it into a chat.
 - Developer mode can pack your mod into a zip for Nexus Mods, and tells you what to look at before you upload it.
 - Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
-- Checking for updates and showing very large mods is more reliable, and so is developer mode's check for mistakes in scripts.
+- Checking for updates and showing very large mods is more reliable, and so is developer mode's check for mistakes in scripts. It no longer lists parts of your own mod as possible mistakes.
 
 ## 0.6.0 (2026-12-22)
 
