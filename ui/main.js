@@ -182,6 +182,11 @@ function withNeeds(mods) {
 
 // Asks about mods that reach beyond the game or were taken down. True if there is nothing to ask.
 // `what` is what is about to happen to them, for the question and its button.
+// What the player said yes to, by mod. A mod's files can change while the question is open or while
+// the mod waits for the battle to end, so nothing that wasn't named is accepted.
+const agreed = new Map();
+const kindsOf = (mod) => unasked(checkOf(mod)).map((f) => f.kind);
+
 async function sureAbout(mods, what) {
   const risky = mods.filter((m) => unasked(checkOf(m)).length);
   const down = mods.filter(takenDown);
@@ -196,7 +201,10 @@ async function sureAbout(mods, what) {
   const question = mods.length === 1
     ? `${what} ${mods[0].name}? ${why(mods[0])}${risky.length ? " Only go on if you trust whoever made it." : ""}`
     : `${what} ${count(mods.length, "mod")}? ${doubtful.length === 1 ? "One needs" : `${doubtful.length} need`} a closer look:\n\n${doubtful.map((m) => `${m.name}: ${why(m)}`).join("\n")}\n\nOnly go on if you trust whoever made them.`;
-  return Boolean(await ask(question, what));
+  const kinds = risky.map((m) => [placeOf(m), kindsOf(m)]);
+  if (!(await ask(question, what))) return false;
+  for (const [place, named] of kinds) agreed.set(place, named);
+  return true;
 }
 
 async function setAllEnabled(asked, enabled, done = "") {
@@ -300,11 +308,17 @@ async function workOffQueue() {
   const open = $("missing").open;
   if (open) $("missing").close();
   if (closed) {
+    const changed = on.filter((m) => kindsOf(m).some((k) => !agreed.get(placeOf(m))?.includes(k)));
+    for (const mod of changed) on.splice(on.indexOf(mod), 1);
     await run(async () => {
       if (off.length) await invoke("set_all_enabled", { keys: off.map(keyOf), enabled: false });
       for (const mod of on) if (unasked(checkOf(mod)).length) await trust(mod);
       if (on.length) await invoke("set_all_enabled", { keys: on.map(keyOf), enabled: true });
-    }, [on.length && `${named(on.map((m) => m.name))} ${on.length === 1 ? "is" : "are"} on for the next start.`, off.length && `${named(off.map((m) => m.name))} ${off.length === 1 ? "is" : "are"} off now.`].filter(Boolean).join(" "));
+    }, [
+      on.length && `${named(on.map((m) => m.name))} ${on.length === 1 ? "is" : "are"} on for the next start.`,
+      off.length && `${named(off.map((m) => m.name))} ${off.length === 1 ? "is" : "are"} off now.`,
+      changed.length && `${named(changed.map((m) => m.name))} changed after you said yes, so ${changed.length === 1 ? "it stays" : "they stay"} off. Look at what ${changed.length === 1 ? "it" : "they"} can do before you turn ${changed.length === 1 ? "it" : "them"} on.`,
+    ].filter(Boolean).join(" "));
   } else {
     const said = [];
     await run(async () => {
@@ -417,9 +431,7 @@ const takeOutNow = (mod) => run(() => {
     : `${mod.name} is out of the running game and off. The check found nothing left of it, but it can't see everything. If something looks odd, restart Defilade.`;
 });
 
-async function trust(mod) {
-  // What the question named. The mod may have changed since.
-  const kinds = unasked(checkOf(mod)).map((f) => f.kind);
+async function trust(mod, kinds = agreed.get(placeOf(mod)) ?? []) {
   await invoke("trust_mod", { key: keyOf(mod), kinds });
   checks.asked = "";
 }
@@ -1228,7 +1240,8 @@ function checkSection(mod) {
   else section.append(el("ul", "can", ...found.findings.map((f) =>
     el("li", f.asks && !found.trusted ? "warn" : "", icon(f.asks ? "warn" : "info"), el("span", "", canDo(f), el("small", "", f.places.join("; ")))))));
   if (unasked(found).length) {
-    const accept = button("trust", "", () => run(() => trust(mod)), icon("tick"), "I trust this mod");
+    const kinds = kindsOf(mod);
+    const accept = button("trust", "", () => run(() => trust(mod, kinds)), icon("tick"), "I trust this mod");
     accept.disabled = !view.adding;
     section.append(accept);
   }
