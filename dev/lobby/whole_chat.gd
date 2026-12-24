@@ -117,6 +117,8 @@ func _companion(id: int) -> void:
 	chat.still = func(code: String) -> bool: return consent.still(code)
 	chat.say.connect(func(text: String) -> void:
 		ours += 1
+		if ["Guns", "Maps", "Cheats", "Paint", "Radio"].any(func(n: String) -> bool: return n in text):
+			_wrong("chat names a mod that no answer there can turn on")
 		if randf() >= lose:
 			_write(id, text)
 		else:
@@ -153,7 +155,7 @@ func _go(id: int) -> void:
 
 
 func _mods() -> Array:
-	var all := [["tough", "host", 1], ["snow", "visual", 1], ["guns", "", 1], ["hud", "visual", 2]]
+	var all := [["tough", "host", 1], ["snow", "visual", 1], ["guns", "", 1], ["hud", "visual", 2], ["maps", "everyone", 1], ["cheats", "never", 1], ["paint", "reload", 1], ["radio", "visual", 0]]
 	return all.filter(func(_m: Array) -> bool: return randi() % 3 > 0).map(func(m: Array) -> Dictionary:
 		return {"id": m[0], "name": m[0].capitalize(), "version": "1", "print": m[0].sha256_text().left(12), "kind": m[1], "asks": m[2], "page": 0, "hint": ""})
 

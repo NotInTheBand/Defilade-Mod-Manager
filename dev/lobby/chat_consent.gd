@@ -1074,3 +1074,21 @@ func test_only_this_match() -> void:
 		line(BOB, t)
 		wait(12)
 		check(said.is_empty() and "[Y]" in ours()[-1] and ours()[-1].contains("Bob"), "%s: %s" % [t, ours()[-1]])
+
+
+func test_faces_are_no_language() -> void:
+	for t in ["¯\\_(ツ)_/¯", "щ(゚Д゚щ)", "(っ◕‿◕)っ", "( ͡° ͜ʖ ͡°)", "ಠ_ಠ"]:
+		var r: Dictionary = chat.read(t)
+		check(r.lang == "" and r.says == "", "%s: %s" % [t, r])
+	for t in {"да": "ru", "はい": "ja", "モッド": "ja", "是": "zh", "네": "ko", "ок да": "ru"}:
+		same(chat.read(t).lang, {"да": "ru", "はい": "ja", "モッド": "ja", "是": "zh", "네": "ko", "ок да": "ru"}[t], t)
+
+
+func test_do_i_have_to() -> void:
+	for t in ["do i have to?", "can i still play if i say no?", "so i don't need them?", "is it optional", "are they visual only?", "is this official?", "wtf"]:
+		fresh()
+		ask()
+		var before := lines.size()
+		line(BOB, t)
+		wait(20)
+		check(not ours(before).is_empty() and said.is_empty(), "%s: %s" % [t, ours(before)])

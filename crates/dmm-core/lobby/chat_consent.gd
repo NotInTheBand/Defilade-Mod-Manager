@@ -96,7 +96,7 @@ const ABOUT := "mod,mods,modded,modding,моды,мод,модов,mody,模组,�
 const ASKING := ["is", "do", "am", "are", "can", "may", "should", "would", "does"]
 # Around a no, these only say it again: "changed my mind, no", "oops meant n", "we dont want mods".
 const STILL_NO := "meant,mean,changed,mind,oops,ops,nvm,nevermind,said,already,from,hard,big,vote,votes,answer,gonna,going,say,go,going,chance,firm,solid,still"
-const NO_LINES := ["doch nicht", "lieber nicht", "doch nein", "nee doch nicht", "eher nicht", "besser nicht", "ohne mods lieber", "lieber ohne mods", "ohne mods bitte", "ohne mods", "lieber ohne", "mejor no", "mejor sin mods", "sin mods mejor", "sin mods", "finalement non", "plutôt non", "sans mods", "sans mods svp", "лучше не надо", "лучше не", "лучше без", "лучше без модов", "только без модов", "melhor não", "melhor nao", "melhor sem", "melhor sem mods", "raczej nie", "lepiej nie", "bez modów", "bez modow", "bez modów proszę", "meglio di no", "meglio senza", "senza mod", "niente mod", "modsuz olsun", "modsuz", "mod istemiyorum", "やっぱりなし", "やめとく", "やめておく", "やめておきます", "モッドなしで", "モッドなし", "还是不要", "还是不要了", "还是算了", "算了", "算了吧", "안할래요", "안할래", "그냥 안할래", "모드 없이", 
+const NO_LINES := ["heck no", "lmao no", "no maam", "nossir", "no sir", "hell naw", "doch nicht", "lieber nicht", "doch nein", "nee doch nicht", "eher nicht", "besser nicht", "ohne mods lieber", "lieber ohne mods", "ohne mods bitte", "ohne mods", "lieber ohne", "mejor no", "mejor sin mods", "sin mods mejor", "sin mods", "finalement non", "plutôt non", "sans mods", "sans mods svp", "лучше не надо", "лучше не", "лучше без", "лучше без модов", "только без модов", "melhor não", "melhor nao", "melhor sem", "melhor sem mods", "raczej nie", "lepiej nie", "bez modów", "bez modow", "bez modów proszę", "meglio di no", "meglio senza", "senza mod", "niente mod", "modsuz olsun", "modsuz", "mod istemiyorum", "やっぱりなし", "やめとく", "やめておく", "やめておきます", "モッドなしで", "モッドなし", "还是不要", "还是不要了", "还是算了", "算了", "算了吧", "안할래요", "안할래", "그냥 안할래", "모드 없이", 
 	"revoke", "i revoke", "opt out", "i opt out", "withdraw", "i withdraw", "count me out", "i take back my yes", "take back my yes", "i take my yes back", "cancel my yes", "undo my yes", "get rid of them", "none", "none of them", "none pls", "none please", "none thanks", "neither", "neither of them", "không đồng ý", "bu yao", "nu vreau", "nu multumesc", "nu mulțumesc", "gak mau", "ga mau", "nggak mau", "tidak mau", "ei käy", "ne zelim", "ne želim", "ne nado", "ne hochu", "ne xochu", "net spasibo", "όχι ευχαριστώ", "nei det vil jeg ikke", "det vil jag inte", "nahi yaar", "nahi bhai", "not a chance", "certainly not", "count me out", "none of them", "hard pass", "no way jose", "in your dreams", "over my dead body", "no way", "no way man", "no way bro", "no consent", "vanilla only", "only vanilla", "i prefer vanilla", "id prefer vanilla", "prefer vanilla", "lets play vanilla", "play vanilla", "normal game", "normal game pls", "normal game please", "lets play normal", "play normal"]
 # What to do with them, said about all of the mods: "turn them off", "disable the mods".
 const TURN_OFF := ["disable", "remove", "uninstal"]
@@ -106,7 +106,8 @@ const HANDLING := ["turn", "leave", "kep", "put", "switch", "the", "please", "pl
 # Asked by people who are careful about strangers' mods. Only if nobody else is talking.
 const WORRIES := ["virus", "vírus", "wirus", "вирус", "gefährlich", "banned", "peligroso", "seguro", "seguros", "читы", "бан", "ban", "baned", "vac", "cheat", "cheats", "cheating", "hack", "hacks", "hacking", "malware", "advantage", "crash", "lag", "cost", "fre", "legit", "dangerous"]
 const WORRIED := ["ist", "sind", "es", "est", "é", "jest", "это", "is", "are", "wil", "can", "do", "does", "could", "would", "get"]
-const WHAT_LINES := ["what does it do", "who said no", "who said n", "who voted no", "why is it off", "why are they off", "what do they do", "what does this do", "what do these do", "which ones", "which one", "what ones", "list", "show me", "how does this work", "how does it work", "tell me more", "more info", "consent to what", "agree to what", "yes to what", "to what"]
+const WHAT_LINES := ["do i have to", "do i have to answer", "do we have to", "do i need to", "must i", "is it optional", "is that optional", "can i still play", "can i still play if i say no", "can i play without", "so i dont need them", "so i dont need to install", "do i need them", "so nothing gets installed", "does it install anything", "are they visual only", "is it visual only", "is it cosmetic", "are they cosmetic", "is it only visual", "does the host need it only", "only the host needs it", "is this official", "is this from the game", "is this steam", "wtf is this", "wth is this", "wtf", "wth", 
+	"what does it do", "who said no", "who said n", "who voted no", "why is it off", "why are they off", "what do they do", "what does this do", "what do these do", "which ones", "which one", "what ones", "list", "show me", "how does this work", "how does it work", "tell me more", "more info", "consent to what", "agree to what", "yes to what", "to what"]
 # Whoever is tired of us. Then nobody reminds them, and nothing counts as an answer.
 const ENOUGH := ["stop", "stop it", "stop spamming", "stop spam", "stop asking", "shut up", "shut up bot", "stfu", "leave me alone", "fk off", "fuck off", "piss off", "go away", "bot stop", "enough", "stop the bot", "stop bot", "stop this bot", "mute", "mute bot", "can you stop", "please stop", "pls stop"]
 # Whoever has answered and wants to know whether it arrived: they hear it once more.
@@ -126,7 +127,8 @@ const NEITHER := ["not sure", "no sure", "no idea"]
 # Mostly a yes, a slip of the finger, or a key of another keyboard. Never an answer, but worth asking back.
 const PERHAPS := "maybe,yes1,good,cool,alright,aight,bet,gladly,deal,roger,np,idc,idm,whatever,yse,ys,yed,yers,yesh,yeas,yex,yws,yrs,ues,tes,eys,mo,bo,ni,nk,on," \
 	+ "👌,🆗,klar,gerne,claro,dale,bueno,certo,beleza,blz,dobra,dobrze,jasne,spoko,хорошо,ладно,конечно,давай,olur,nu,行,没问题,没关系,可以啊,可以吧,行吧,了解,はいはい,大丈夫,いいよ,いいです,좋아,좋아요"
-const PERHAPS_LINES := ["ny", "yn", "yesnt", "noyes", "yesno", "only this match", "just this match", "this match only", "just this once", "only this once", "only once", "once", "opt in", "keep them", "keep them on", "leave it on", "leave them on", "you decide", "your call", "nothing against it", "i want agree", "want agree", "đồng ý", "dong y", "được", "ได้", "ได้ครับ", "ได้ค่ะ", "ตกลง", "hao", "hao de", "keyi", "xing", "bu", "hai", "hai hai", "daijoubu", "thik hai", "theek hai", "haan bhai", "na3am", "aywa", "la", "boleh", "opo", "oo", "sige",
+const PERHAPS_LINES := ["looks good", "looks good to me", "looks fun", "sounds fun", "sounds great", "sounds nice", "lgtm", "yis", "yiss", "yuh", "yessir", "yesh", "affirm", "copy", "copy that", "ten four", "im game", "bring it on", "hit me", "sounds bad", "looks bad", "sus", "kinda sus", "sounds sus", "naur", "negatory", "do one vanilla first", "lets do one round vanilla first", "lets play vanilla first", 
+	"ny", "yn", "yesnt", "noyes", "yesno", "only this match", "just this match", "this match only", "just this once", "only this once", "only once", "once", "opt in", "keep them", "keep them on", "leave it on", "leave them on", "you decide", "your call", "nothing against it", "i want agree", "want agree", "đồng ý", "dong y", "được", "ได้", "ได้ครับ", "ได้ค่ะ", "ตกลง", "hao", "hao de", "keyi", "xing", "bu", "hai", "hai hai", "daijoubu", "thik hai", "theek hai", "haan bhai", "na3am", "aywa", "la", "boleh", "opo", "oo", "sige",
 	"net", "davai", "da davai", "nado", "mne vse ravno", "pofig", "пофиг", "мне пофиг", "мне всё равно", "мне все равно", "норм", "можно", "я за", "давайте", "sigur", "de acord", "može", "moze", "slažem se", "slazem se", "nai", "naí", "ochi",
 	"kyl", "juu", "joo käy", "självklart", "gärna", "visst", "det går bra", "helt sikkert", "prima", "goed", "is goed", "natuurlijk", "liever niet", "+", "++", "+1", "-", "1", "0", "go ahead", "go for it", "go on", "why not", "sounds good", "of course", "im down", "im in", "fair enough", "i do", "do it", "it works", "works for me",
 	"if u want", "as you wish", "as you like", "if you say so", "i suppose", "i suppose so", "suppose so", "guess so", "probably", "probably not", "most likely", "certainly", "count me in", "im out", "skip", "idk", "idk man", "i dont know", "dunno", "depends", "it depends", "lets try", "lets try it", "try it", "ill try", "ill try it", "maybe later", "next time", "not this time", "dont care", "i dont care", "dont mind", "i dont mind", "up to you", "no problem", "no prob", "no worries", "no objections", "va bene", "de acuerdo", "of course not", "y not", "i guess", "i guess so", "if you want", "bien sûr", "je veux bien", "pourquoi pas"]
@@ -894,16 +896,20 @@ static func _meaning(words: Array, whole: String, asks: bool) -> String:
 static func _language(words: Array, text: String) -> String:
 	var kanji := false
 	var cyrillic := false
+	var before := 0
 	for c in text:
 		var n := c.unicode_at(0)
-		if n >= 0x3040 and n <= 0x30ff:
+		# One such letter alone is part of a face, like ¯\\_(ツ)_/¯ and щ(゚Д゚щ).
+		var two := absi(n - before) < 0x100
+		before = n
+		if n >= 0x3041 and n <= 0x30fe and two:
 			return "ja"
 		if (n >= 0xac00 and n <= 0xd7a3) or (n >= 0x3131 and n <= 0x318e):
 			return "ko"
 		if c in "іїєґ":
 			return "uk"
 		kanji = kanji or (n >= 0x4e00 and n <= 0x9fff)
-		cyrillic = cyrillic or (n >= 0x400 and n <= 0x4ff)
+		cyrillic = cyrillic or (n >= 0x400 and n <= 0x4ff and two)
 	if kanji or cyrillic:
 		return "zh" if kanji else "ru"
 	for lang in LANGUAGES:
