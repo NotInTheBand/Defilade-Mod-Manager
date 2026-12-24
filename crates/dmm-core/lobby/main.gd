@@ -126,6 +126,9 @@ var _around := {}                    # who was there when it was last found good
 var _first = null
 var _frozen := []
 var _paused := ""
+var _here := [0, 0]                 # whose PC runs the match, and the number of our connection to it
+var _old_bad := {}                   # players whose "bad" is still from the match before
+var _began := 0
 var _role := OFF
 var _seen_players := ""
 var _waiting_since := 0
@@ -208,7 +211,7 @@ func _hand_on() -> void:
 	remove_child(_catchup)
 	remove_child(_asking)
 	_se.set_meta(HANDED, {"asking": _asking, "catchup": _catchup, "match": _match, "refused": _refused, "why": _why, "told": _told, "waiting_since": _waiting_since, "was_good": _was_good, "word_file": _word_file, "mods": _mods, "held": _held,
-		"agreed": _agreed, "agreed_in": _agreed_in, "was_open": _was_open, "room": _room, "around": _around, "first": _first, "paused": _paused})
+		"agreed": _agreed, "agreed_in": _agreed_in, "was_open": _was_open, "room": _room, "around": _around, "first": _first, "paused": _paused, "here": _here, "old_bad": _old_bad, "began": _began})
 	_word_file = ""
 	# If nobody comes, they go too, and the others in the lobby see it.
 	get_tree().create_timer(1.0).timeout.connect(_asking.nobody_came.bind(_catchup))
@@ -244,6 +247,9 @@ func _take_over(wanted: bool) -> bool:
 	_around = handed["around"]
 	_first = handed["first"]
 	_paused = handed["paused"]
+	_here = handed["here"]
+	_old_bad = handed["old_bad"]
+	_began = handed["began"]
 	if _refused:
 		_settle("bad", handed["why"])
 	return true
@@ -441,6 +447,11 @@ func _look(now: int) -> void:
 	match _where():
 		"":
 			_forget()
+			_old_bad = {}
+			if _asking != null and _asking.line.lobby() != 0:
+				for p in _asking.line.people():
+					if _asking.line.mark_of(p["id"], OUTCOME) == "bad":
+						_old_bad[p["id"]] = true
 			_settle("off", "")
 		"far":
 			_drop_card()
@@ -703,9 +714,16 @@ func _as_guest(now: int) -> void:
 func _in_lobby(now: int) -> void:
 	var consent = _asking.consent
 	var leads: bool = _where() == "window"
+	# A window that hung between two matches hasn't seen the lobby in between, and would go on with what
+	# it knew about the last one.
+	var here := [_asking.line.host(), _own_number() if not leads else 0]
+	if _match != "" and (here[0] != _here[0] or (here[1] != _here[1] and 0 not in [here[1], _here[1]])):
+		_forget()
+	_here = here if here[1] != 0 or here[0] != _here[0] else _here
 	if _match == "":
 		_match = "lobby"
 		_waiting_since = now
+		_began = now
 	if not _refused:
 		var shape := _shape()
 		var others: Array = consent.others()
@@ -782,11 +800,19 @@ func _verdict(shape: String, others: Array, leads: bool) -> Dictionary:
 		verdict = _judge_shown(consent, others)
 	if verdict["said"] == "wait" and not new.is_empty():
 		verdict["why"] = "%s came in and wasn't asked." % ", ".join(new)
-	if verdict["said"] == "good" and others.any(func(o): return o["number"] != _asking.line.host() and _asking.line.mark_of(o["number"], OUTCOME) == "bad"):
+	if verdict["said"] == "good" and others.any(func(o): return o["number"] != _asking.line.host() and _says_bad(o["number"])):
 		verdict = {"said": "bad", "why": "They stay off in another player's game."}
 	if not leads and verdict["said"] == "good":
 		verdict = _as_host_says(others, verdict)
 	return verdict
+
+# A window that hangs can't take back what it said about the match before, so that doesn't count at
+# first. If it goes on saying so, its mods are off, and then they have to be off at everybody.
+func _says_bad(id: int) -> bool:
+	if _asking.line.mark_of(id, OUTCOME) != "bad":
+		_old_bad.erase(id)
+		return false
+	return not _old_bad.has(id) or _last_look - _began > PATIENCE_MS
 
 # Names of those who came into the lobby after it was found good.
 func _newcomers() -> Array:
