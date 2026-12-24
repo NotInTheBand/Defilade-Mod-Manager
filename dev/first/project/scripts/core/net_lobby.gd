@@ -14,8 +14,9 @@ var said := []
 
 func enter(folder: String, id: int, owner: int) -> void:
 	DirAccess.make_dir_recursive_absolute(folder)
-	link = load("res://scripts/core/steam_link.gd").new()
-	add_child(link)
+	if link == null: # It stays, also from one lobby to the next.
+		link = load("res://scripts/core/steam_link.gd").new()
+		add_child(link)
 	link.folder = folder
 	link.my_id = id
 	link.mine = {"name": "Player %d" % id}

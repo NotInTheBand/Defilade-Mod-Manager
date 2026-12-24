@@ -174,7 +174,10 @@ async function evening(name, { host: hosts, me: mine, settings = {} }, way) {
   const opened = () => (fs.existsSync(join(steam, "opened.txt")) ? fs.readFileSync(join(steam, "opened.txt"), "utf8").trim().split("\n") : []);
   try {
     await open();
-    await way({ manager, screen, tell, download, opened, me, host, open });
+    // As the green button in Steam does.
+    const fromSteam = () => spawn(join(bin, "xdg-open"), ["steam://rungameid/5246700"], { env: { ...env, ...vars, DMM_ROAMING: me.roaming, DMM_GAME: me.game }, stdio: "ignore" });
+    const hostRuns = () => { try { return fs.readFileSync(join(steam, "host-runs.txt"), "utf8"); } catch { return ""; } };
+    await way({ fromSteam, hostRuns, manager, screen, tell, download, opened, me, host, open });
   } catch (e) {
     check("goes through", false, e.stack);
   } finally {
@@ -429,14 +432,45 @@ const ways = {
     await until(async () => (await all.manager.text()).includes("Heavy Rain"));
     await all.screen.press("CLOSE");
     await wait(1200);
-    await all.screen.press("LATER", 2);
-    check("leaves", await all.screen.press("Leave", 5), await all.screen.seen());
+    await all.screen.press("DECIDE LATER", 2);
+    await wait(1000); // Right after it, a click isn't meant for the page underneath.
+    check("leaves", await all.screen.press("Leave", 5) && await all.screen.shows("Join Ana's lobby", 5), await all.screen.seen());
     const presses = await follow({ ...all, files: { 77: ["rain"] } });
     check("gets the mod in the main menu", presses !== null && presses <= 5, `${presses} presses`);
     check("and joins again", await all.screen.press("Join Ana's lobby"));
     check("is asked", await all.screen.shows("May these mods be on in this match?"));
     check("one press is enough then", (await follow(all)) === 1);
     await match(all, ["Rain", "Snow"]);
+  }],
+
+  "Plays without mods and is asked in the chat": [{
+    host: (pc) => { mod(pc.mods, "rain", { page: 77, label: "host" }); mod(pc.mods, "snow", { page: 78 }); },
+    me: () => {},
+  }, async (all) => {
+    all.fromSteam();
+    if (!await all.screen.press("Join Ana's lobby", 60)) throw new Error("The game didn't open");
+    check("the question comes in the chat", await all.screen.shows("[Y]", 40), await all.screen.seen());
+    await wait(1500);
+    await all.screen.order("say y");
+    await wait(4000);
+    await all.screen.picture(`${current}-chat`);
+    all.tell("start");
+    check("the mod runs at the host", await until(() => all.hostRuns() === "rain", 12), all.hostRuns());
+  }],
+
+  "Plays without mods and says no": [{
+    host: (pc) => mod(pc.mods, "rain", { page: 77, label: "host" }),
+    me: () => {},
+  }, async (all) => {
+    all.fromSteam();
+    if (!await all.screen.press("Join Ana's lobby", 60)) throw new Error("The game didn't open");
+    check("the question comes in the chat", await all.screen.shows("[Y]", 40), await all.screen.seen());
+    await wait(1500);
+    await all.screen.order("say no thanks");
+    await wait(4000);
+    all.tell("start");
+    await wait(6000);
+    check("no mod runs at the host", all.hostRuns() === "", all.hostRuns());
   }],
 
   "Agrees without reading": [{

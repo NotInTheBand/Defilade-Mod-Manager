@@ -60,6 +60,7 @@ var _hold := 0.0
 var _by_key := false                 # a button was chosen with the keyboard, so Enter presses it
 var _by_hand := false                # opened with the small button
 var _put_off := ""                   # "Decide later" for this question
+var _lacked := false                 # mods were missing here at the last look
 var _shown := ""                     # the question that was on the screen last, or was answered
 var _fonts := {}
 var _is_open := false
@@ -115,6 +116,11 @@ func look(may: bool, seconds: float) -> void:
 		_after -= seconds
 		if _after <= 0.0 and not _is_open:
 			_back.hide()
+	# "Later" was about this lobby, and about mods that the player perhaps had to get first.
+	var lacks: bool = not consent.missing().is_empty()
+	if consent.line.lobby() == 0 or (_lacked and not lacks):
+		_put_off = ""
+	_lacked = lacks
 	if not may:
 		_may = false
 		_shut()

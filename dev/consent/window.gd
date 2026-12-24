@@ -160,7 +160,11 @@ func run() -> void:
 	lobby.members.erase(BO)
 	await wait(1.5)
 	ok("nor because somebody comes and goes", not page.is_open() and "your answer is missing" in page._chip.text)
-	await click(page._chip)
+	lobby.lobby = 0
+	await wait(0.6)
+	lobby.lobby = 7
+	await wait(8)
+	ok("but it asks again in the next lobby", page.is_open())
 	await wait(0.9)
 	for n in 3:                      # Decide later, Keep them off, Agree
 		key(KEY_TAB)
