@@ -10,6 +10,7 @@
 
 use crate::{
     ctx,
+    files::replace,
     game::Game,
     is_damaged,
     mods::{self, Mod},
@@ -22,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 
 const LONGEST_NAME: usize = 60;
@@ -68,6 +70,9 @@ pub struct Presets {
     /// What all other presets use, while the current one has settings of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shared: Option<Saved>,
+    /// Settings that `write` still has to put in place, the later ones over the earlier.
+    #[serde(skip)]
+    pending: Option<[Saved; 2]>,
 }
 
 #[derive(Debug, Serialize)]
@@ -222,6 +227,7 @@ impl Presets {
                     settings: None,
                 }],
                 shared: None,
+                pending: None,
             });
         }
         let bytes = ctx(fs::read(file), "Could not read your presets")?;
@@ -242,7 +248,28 @@ impl Presets {
         is_damaged(file, Presets::is_whole)
     }
 
-    pub fn write(&self, file: &Path) -> Result<()> {
+    /// Saves the presets, and puts the settings in place that the current one needs. The order
+    /// matters: whatever stops this halfway, the shared settings are in one of the two files.
+    pub fn write(&mut self, file: &Path, game: &Game) -> Result<()> {
+        let Some([shared, own]) = self.pending.take() else {
+            return self.save_to(file);
+        };
+        let put = || settings::put(game, &[&shared, &own]);
+        if self.shared.is_none() {
+            put()?;
+            return self.save_to(file);
+        }
+        let before = fs::read(file).ok();
+        self.save_to(file)?;
+        put().inspect_err(|_| {
+            let _ = match before {
+                Some(bytes) => replace(file, |out| out.write_all(&bytes)),
+                None => fs::remove_file(file),
+            };
+        })
+    }
+
+    fn save_to(&self, file: &Path) -> Result<()> {
         let json = serde_json::to_value(self).map_err(|e| e.to_string())?;
         if let Some(dir) = file.parent() {
             ctx(fs::create_dir_all(dir), "Could not save your presets")?;
@@ -317,7 +344,8 @@ impl Presets {
         self.list[self.current].settings.is_some() && !own_settings
     }
 
-    /// Puts the settings in place for a preset that comes after the current one.
+    /// Works out the settings for a preset that comes after the current one. `write` puts them
+    /// in place.
     fn use_settings(&mut self, next: Option<&Settings>, game: &Game) -> Result<()> {
         if next.is_none() && self.shared.is_none() {
             return Ok(());
@@ -350,8 +378,8 @@ impl Presets {
                     .insert(key.clone(), value);
             }
         }
-        settings::put(game, &[&shared, &own])?;
-        self.shared = next.map(|_| shared);
+        self.shared = next.map(|_| shared.clone());
+        self.pending = Some([shared, own]);
         Ok(())
     }
 
@@ -641,7 +669,7 @@ mod tests {
         order::set(&g, &keys).unwrap();
         p.add(" Realism ", false, &g).unwrap();
         assert_eq!(state(&g), "c+ b+ a-");
-        p.write(&file).unwrap();
+        p.write(&file, &g).unwrap();
 
         let mut p = Presets::read(&file, &[]).unwrap();
         let view = p.view(&mods::list(&g));
@@ -686,8 +714,10 @@ mod tests {
         };
         let changed = |p: &Presets| p.settings_changed(&mods::list(&g), &g);
 
-        let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
+        let file = t.path().join("app/presets.json");
+        let mut p = Presets::read(&file, &mods::list(&g)).unwrap();
         p.add("Hard", true, &g).unwrap();
+        p.write(&file, &g).unwrap();
         assert!(!changed(&p));
         set("a", 7);
         set("b", 8);
@@ -701,11 +731,11 @@ mod tests {
             fs::write(&config, c.to_string()).unwrap();
         };
         note(6);
-        let file = t.path().join("app/presets.json");
-        p.write(&file).unwrap();
+        p.write(&file, &g).unwrap();
         let mut p = Presets::read(&file, &[]).unwrap();
 
         p.switch("Default", &g).unwrap();
+        p.write(&file, &g).unwrap();
         assert_eq!(
             values(),
             serde_json::json!({"a": {"size": 2, "score": 6}, "b": {}})
@@ -714,6 +744,7 @@ mod tests {
         set("b", 3);
         assert!(!changed(&p));
         p.switch("Hard", &g).unwrap();
+        p.write(&file, &g).unwrap();
         assert_eq!(
             (&values()["a"]["size"], &values()["b"]["size"]),
             (&7.into(), &8.into())
@@ -723,16 +754,21 @@ mod tests {
         // From one with its own settings to another, and by undoing.
         set("a", 1);
         p.add("Easy", true, &g).unwrap();
+        p.write(&file, &g).unwrap();
         p.switch("Hard", &g).unwrap();
+        p.write(&file, &g).unwrap();
         assert_eq!(values()["a"]["size"], 7);
         set("a", 4);
         p.switch("Hard", &g).unwrap();
+        p.write(&file, &g).unwrap();
         assert_eq!(values()["a"]["size"], 7);
         p.switch("Easy", &g).unwrap();
+        p.write(&file, &g).unwrap();
         // The default is left to the mod.
         assert_eq!(values()["a"].get("size"), None);
         assert!(!changed(&p));
         p.delete("Easy", &g).unwrap();
+        p.write(&file, &g).unwrap();
         assert_eq!(
             (&values()["a"]["size"], &values()["b"]["size"]),
             (&2.into(), &3.into())
@@ -743,12 +779,14 @@ mod tests {
         let text = fs::read_to_string(&main).unwrap();
         fs::write(&main, text.replace('9', "5")).unwrap();
         p.switch("Hard", &g).unwrap();
+        p.write(&file, &g).unwrap();
         assert_eq!(
             (&values()["a"]["size"], &values()["b"]["size"]),
             (&2.into(), &8.into())
         );
         assert!(p.leaves_own_settings(false) && !p.leaves_own_settings(true));
         p.add("Shared", false, &g).unwrap();
+        p.write(&file, &g).unwrap();
         assert_eq!(values()["b"]["size"], 3);
         assert_eq!(settings::config(&g).unwrap()["x"], 1);
     }
@@ -847,7 +885,7 @@ mod tests {
 
         // It survives being written, and a mod that arrives takes its place.
         let file = t.path().join("presets.json");
-        p.write(&file).unwrap();
+        p.write(&file, &g).unwrap();
         let p = Presets::read(&file, &[]).unwrap();
         for (id, want) in [("y", "b+ y+ a+ extra-"), ("x", "x+ b+ y+ a+ extra-")] {
             let before = mods::list(&g);
@@ -945,7 +983,7 @@ mod tests {
             assert!(Presets::is_damaged(&file));
             crate::set_aside(&file).unwrap();
             assert!(!Presets::is_damaged(&file));
-            Presets::read(&file, &[]).unwrap().write(&file).unwrap();
+            Presets::read(&file, &[]).unwrap().write(&file, &g).unwrap();
             assert!(!Presets::is_damaged(&file));
         }
         // Both damaged ones are still there.
@@ -953,5 +991,54 @@ mod tests {
             let kept = fs::read_to_string(t.path().join(name)).unwrap();
             assert!(kept.ends_with(text), "{name}");
         }
+    }
+
+    #[test]
+    fn a_failed_save_does_not_cost_the_shared_settings() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g.mod_roots[0], "a", "");
+        let script = "func _init():\n\tapi.register_setting(\"size\", {\"type\": \"int\", \"default\": 1})\n";
+        fs::write(g.mod_roots[0].join("a/main.gd"), script).unwrap();
+        let config = g.loader_config.clone().unwrap();
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        let set = |n: i64| {
+            let key = Key::of(&mods::list(&g)[0]);
+            settings::set(&g, &key, "size", n.into()).unwrap();
+        };
+        let size = || settings::config(&g).unwrap()["mod_settings"]["a"]["size"].clone();
+        let file = t.path().join("presets.json");
+        let read = || Presets::read(&file, &mods::list(&g)).unwrap();
+
+        set(2);
+        let mut p = read();
+        p.add("Hard", true, &g).unwrap();
+        p.write(&file, &g).unwrap();
+        set(7);
+        p.save(&g).unwrap();
+        p.write(&file, &g).unwrap();
+        p.switch("Default", &g).unwrap();
+        p.write(&file, &g).unwrap();
+        assert_eq!(size(), 2);
+
+        // Something is in the way, so the presets can't be saved.
+        let block = t.path().join("presets.json.tmp");
+        fs::create_dir(&block).unwrap();
+        fs::write(block.join("x"), "").unwrap();
+        let mut p = read();
+        p.switch("Hard", &g).unwrap();
+        assert!(p.write(&file, &g).is_err());
+        assert_eq!(size(), 2);
+        fs::remove_dir_all(&block).unwrap();
+
+        // The settings can't be saved, so the presets stay as they were.
+        let before = fs::read(&file).unwrap();
+        let block = config.with_extension("json.tmp");
+        fs::create_dir(&block).unwrap();
+        fs::write(block.join("x"), "").unwrap();
+        let mut p = read();
+        p.switch("Hard", &g).unwrap();
+        assert!(p.write(&file, &g).is_err());
+        assert_eq!((size(), fs::read(&file).unwrap()), (2.into(), before));
     }
 }
