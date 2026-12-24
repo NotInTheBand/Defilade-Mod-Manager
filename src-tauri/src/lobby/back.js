@@ -155,18 +155,33 @@ addEventListener("DOMContentLoaded", () => {
     const open = Boolean(getting.preset) && where.open;
     const toClose = open && ((left && !view.adding) || other);
     const restart = open && !toClose && needed();
-    const shown = Boolean(toClose || restart || gone);
+    // Nothing goes into the game during a match, so that everybody keeps the same mods.
+    const later = where.begun && forRunning() && toLoad().length > 0;
+    if (later) {
+      $("missing-on").disabled = true;
+      $("missing-on").classList.remove("primary");
+    }
+    act.hidden = later;
+    const shown = Boolean(toClose || restart || gone || later);
     row.hidden = !shown;
     row.style.cssText = shown ? "display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 13px" : "";
     if (!shown) return;
+    if (later) return void (about.textContent = "The match has begun. You can load the rest as soon as it is over and you are back in the lobby. Until then they stay off for you.");
     act.style.flex = "none";
-    act.classList.toggle("primary", Boolean(gone ? !left : restart && !left && !toLoad().length));
+    // A mod that only this player has keeps nobody from playing, so that restart is an offer.
+    const must = needed() > notListed().length;
+    // Once this window was closed, no download can be added before Defilade is closed.
+    const first = toClose && !view.adding && !toLoad().length;
+    act.classList.toggle("primary", Boolean(gone ? !left : first || (must && restart && !left && !toLoad().length)));
+    if (first) $("missing-next").classList.remove("primary");
     const come = where.own ? "Somebody else leads the lobby from then on, and you come back as a player." : "Your seat may be taken by then.";
     if (gone) {
       const back = where.back.open;
       act.textContent = back ? "Go back to the lobby" : "Start Defilade";
       about.textContent = `Defilade starts with exactly the mods of ${plain(getting.preset)}${left ? " that you have" : ""}${back ? " and joins the lobby again, if it is still open and has a place." : ". The lobby has closed, because nobody else was in it."}`;
       act.onclick = () => start(where.back.mods);
+      // Going back switches as well, and only that way leads into the lobby.
+      if (!left) $("missing-use").classList.remove("primary");
     } else if (toClose) {
       act.textContent = `Close Defilade to add ${left + other === 1 ? "it" : "them"}`;
       about.textContent = where.alone ? "You are alone in the lobby, so it closes too. Open a new one afterwards."
@@ -209,6 +224,38 @@ addEventListener("DOMContentLoaded", () => {
       if (steps.length && Date.now() < until) go(steps);
     }
   }
+  // ---- What the player asked for in the game ----
+
+  // "Get missing mods" in the game does here what pasting its list would do. Nothing is downloaded
+  // or loaded by that. If something else is open here, it waits until that is done.
+  let asked = 0;
+  let taking = false;
+  async function take() {
+    const other = document.querySelector("dialog[open]:not(#missing)");
+    if (taking || busy || !where.open || !view.running || !view.live || !view.presets || other || document.body.inert) return;
+    taking = true;
+    try {
+      const [number, list, known] = await invoke("lobby_wanted", { seen: asked }) ?? [];
+      if (number && !document.querySelector("dialog[open]:not(#missing)") && !document.body.inert) {
+        asked = number; // Whatever is wrong with it stays wrong, and Ctrl+V tells what.
+        const read = await invoke("read_list", { text: list });
+        // This window was closed and opened again. If everything is on, there is nothing to show.
+        const on = (m) => view.mods.some((v) => v.id === m.id && v.enabled);
+        if (known && read.mods.every(on)) return;
+        const again = replaces() && read.name.startsWith(getting.preset);
+        const kept = await invoke("preset_keep_list", { text: list, name: again ? getting.preset : read.name, instead: replaces() });
+        await refresh();
+        getForGame(kept, read.mods);
+        await invoke("lobby_opened", { number });
+      }
+    } catch (e) {
+      if (!$("missing").open) say(String(e), true);
+    } finally {
+      taking = false;
+    }
+  }
+  setInterval(take, 1000);
+
   addEventListener("missing-drawn", look);
   const first = setInterval(() => {
     if (!view.game) return;
