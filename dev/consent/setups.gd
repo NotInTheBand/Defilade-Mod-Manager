@@ -29,6 +29,7 @@ func _init() -> void:
 	other_asks()
 	names()
 	slow_steam()
+	order()
 	at_random()
 	print("All good" if failed == 0 else "%d failed" % failed)
 	quit(1 if failed > 0 else 0)
@@ -119,6 +120,18 @@ func names() -> void:
 	steam.people = {5: "you", 3: "", 8: "\u200b"}
 	run(1)
 	ok("nobody is called like this player, or nothing", pcs[3].people().map(func(p): return p.name) == ["\"you\"", "A player", "A player"])
+
+func order() -> void:
+	var clash := func(id: String, with: Array, kind := "") -> Dictionary: return mod(id, kind).merged({"clashes": with})
+	var a: Dictionary = clash.call("a", ["b"])
+	var b: Dictionary = clash.call("b", ["a"])
+	var c: Dictionary = clash.call("c", [])
+	start({5: [a, b, c], 3: [b, c, a], 8: [c, a, b]})
+	ok("clashing mods in another order: the owner and that player hear of it, nobody else", pcs[5].other_order() == [{"who": 3, "mods": ["a", "b"]}]
+		and pcs[3].other_order() == [{"who": 5, "mods": ["b", "a"]}] and pcs[8].other_order() == [])
+	ok("  and can agree all the same", agree())
+	start({5: [clash.call("a", ["b"], "host"), b], 3: [b, clash.call("a", ["b"], "host")]})
+	ok("not if one of them only runs at the host", pcs[5].other_order() == [] and pcs[3].other_order() == [])
 
 class Slow extends Node:             # Steam, giving back what was written only when told to
 	var my_id := 3

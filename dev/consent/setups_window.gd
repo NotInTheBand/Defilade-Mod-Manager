@@ -22,6 +22,15 @@ func run() -> void:
 	theirs.set_mods(hers + quiet)
 	await wait(1.5)
 	ok("and what the list had no room for is counted", "that the list has no room for" in words())
+	var tanks := mod("tanks", "More Tanks", "1.4", "everyone", 1)
+	var rain := mod("rain", "Heavy Rain", "0.9", "everyone", 1)
+	theirs.set_mods([tanks, rain])
+	asking.set_mods([rain.merged({"clashes": ["tanks"]}), tanks.merged({"clashes": ["rain"]})])
+	await wait(2.0)
+	ok("clashing mods that load in another order", "Heavy Rain and More Tanks change the same things, and \u2068Ana\u2069 loads them the other way round." in words())
+	await picture("other-order")
+	theirs.set_mods(hers + quiet)
+	await wait(1.0)
 	# Steam Deck, 4:3, very wide, and a screen on which everything is drawn larger.
 	for size: Vector3 in [Vector3(1280, 800, 1), Vector3(1024, 768, 1), Vector3(3440, 1440, 1), Vector3(3840, 2160, 2), Vector3(1920, 1080, 1.5), Vector3(1280, 800, 1.5)]:
 		get_window().size = Vector2i(int(size.x), int(size.y))

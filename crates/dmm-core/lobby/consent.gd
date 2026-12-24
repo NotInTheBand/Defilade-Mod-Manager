@@ -63,6 +63,8 @@ func set_mods(list: Array) -> void:
 		var kind := str(m.get("kind", ""))
 		var mod := {"id": str(m.id), "name": plain(m.get("name", ""), 60), "version": plain(m.get("version", ""), 24), "print": str(m.get("print", "")).left(12),
 			"kind": kind if kind in KINDS else "", "asks": clampi(int(m.get("asks", 2)), 0, 3), "page": maxi(int(m.get("page", 0)), 0), "hint": _hint(m.get("hint", ""))}
+		if m.get("clashes") is Array:
+			mod.clashes = m.clashes  # for `other_order`. The others aren't told
 		if ids.has(mod.id):
 			continue
 		ids[mod.id] = true
@@ -260,6 +262,35 @@ func _find_rows() -> Array:
 		if row.versions.any(func(v): return v.asks != row.asks):
 			row.asks = 2
 	return out.values()
+
+
+## Mods that change the same thing, where the one that loads last wins, and that load the other way round
+## at somebody else: [{who: id, mods: [id, id]}]. Players are compared with the lobby's owner, so whoever
+## isn't the owner only hears about those two. Only mods that run on every PC, with the same files.
+func other_order() -> Array:
+	return _once("order", _find_other_order)
+
+
+func _find_other_order() -> Array:
+	var out := []
+	var here := {}
+	for n in _mods.size():
+		if _mods[n].kind in ["", "everyone"]:
+			here[_mods[n].id] = n
+	for id in _people if line.me() == line.owner() else [line.owner()]:
+		if id == line.me() or not _people.has(id) or _people[id].mods == null:
+			continue
+		var there := {}
+		var theirs: Array = _people[id].mods
+		for n in theirs.size():
+			var m: Dictionary = theirs[n]
+			if here.has(m.id) and m.kind in ["", "everyone"] and m.print == _mods[here[m.id]].print:
+				there[m.id] = n
+		for a in there:
+			for b in _mods[here[a]].get("clashes", []):
+				if there.has(b) and here[a] < here[b] and there[a] > there[b]:
+					out.append({"who": id, "mods": [a, b]})
+	return out
 
 
 ## For the pop-up: [{id, name, me, way, said}]. `way`: "popup", "chat", "unknown" (just came in),

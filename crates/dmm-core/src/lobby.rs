@@ -9,14 +9,17 @@
 //! again. Players are asked in the game's lobby (see `docs/lobby-consent.md`).
 
 use crate::{
+    conflicts::{self, Clash},
     ctx,
     game::Game,
     leftovers::Helper,
     mods::{self, read_json, Mod},
     online::{self, Answer, Form, Record},
+    order::Key,
     suggest, write_json, Result,
 };
 use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -112,7 +115,8 @@ pub fn prepare(game: &Game) -> Result<()> {
     let on = || all.iter().filter(|m| m.enabled);
     // Of two copies of a mod, the one in the first folder runs. The list stays in load order.
     let runs = |m: &&Mod| !on().any(|other| other.id == m.id && other.root < m.root);
-    let known: Map<String, Value> = on().filter(runs).filter_map(|m| entry(game, m)).collect();
+    let mut known: Map<String, Value> = on().filter(runs).filter_map(|m| entry(game, m)).collect();
+    name_clashes(game, &mut known);
     write_list(&dir, known)?;
     // Without a mod.json the folder does nothing yet.
     for (name, text) in PARTS {
@@ -131,8 +135,9 @@ pub fn add(game: &Game, m: &Mod) -> Result<()> {
     };
     let list = read_json(&dir.join(LIST))?;
     let mut known = list["mods"].as_object().cloned().unwrap_or_default();
-    known.remove(&m.id);
+    known.shift_remove(&m.id);
     known.extend(entry(game, m));
+    name_clashes(game, &mut known);
     write_list(&dir, known)
 }
 
@@ -143,8 +148,34 @@ pub fn remove(game: &Game, id: &str) -> Result<()> {
     };
     let list = read_json(&dir.join(LIST))?;
     let mut known = list["mods"].as_object().cloned().unwrap_or_default();
-    known.remove(id);
+    known.shift_remove(id);
     write_list(&dir, known)
+}
+
+/// Writes to each mod with which others it changes the same thing, where the load order decides who
+/// wins. If two players load those in another order, their games differ.
+fn name_clashes(game: &Game, known: &mut Map<String, Value>) {
+    if known.len() < 2 {
+        return;
+    }
+    // Mods can hold any text, and a slip in reading one must not keep the game from starting.
+    let Ok(report) = std::panic::catch_unwind(|| conflicts::find(game)) else {
+        return;
+    };
+    let all = mods::list(game);
+    let id = |key: &Key| all.iter().find(|m| Key::of(m) == *key).map(|m| &m.id);
+    let mut with: BTreeMap<&String, BTreeSet<&String>> = BTreeMap::new();
+    // Who gets a key is up to each player's own PC.
+    let matters = |c: &&Clash| c.order_decides && c.parts.iter().all(|p| p.hotkey.is_none());
+    for c in report.clashes.iter().filter(matters) {
+        if let (Some(a), Some(b)) = (id(&c.parts[0].key), id(&c.parts[1].key)) {
+            with.entry(a).or_default().insert(b);
+            with.entry(b).or_default().insert(a);
+        }
+    }
+    for (id, about) in known {
+        about["clashes"] = json!(with.get(id).into_iter().flatten().collect::<Vec<_>>());
+    }
 }
 
 fn write_list(dir: &Path, mods: Map<String, Value>) -> Result<()> {
@@ -364,6 +395,31 @@ mod tests {
         assert_eq!(listed(&g)["twice"]["print"], runs[..PRINT]);
         let order: Vec<_> = listed(&g).as_object().unwrap().keys().cloned().collect();
         assert_eq!(order, ["early", "twice"]);
+    }
+
+    #[test]
+    fn names_the_mods_whose_order_matters() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let sets = |id: &str, what: &str, value: u8| {
+            put(&g.mod_roots[0], id, "");
+            let text = format!(
+                "extends Node\nfunc _process(_d):\n\tfor v in _api.get_vehicles():\n\t\tv.set(\"{what}\", {value})\n"
+            );
+            fs::write(g.mod_roots[0].join(id).join("main.gd"), text).unwrap();
+        };
+        sets("a", "burn", 1);
+        sets("b", "burn", 2);
+        sets("c", "hp", 3);
+        prepare(&g).unwrap();
+        let clashes = |id: &str| listed(&g)[id]["clashes"].clone();
+        assert_eq!(clashes("a"), json!(["b"]));
+        assert_eq!(clashes("b"), json!(["a"]));
+        assert_eq!(clashes("c"), json!([]));
+        // Taking one out leaves the others in their order.
+        remove(&g, "a").unwrap();
+        let order: Vec<_> = listed(&g).as_object().unwrap().keys().cloned().collect();
+        assert!(order.ends_with(&["b".into(), "c".into()]), "{order:?}");
     }
 
     #[test]

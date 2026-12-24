@@ -20,6 +20,7 @@ const WIDE := 680.0
 const MOST_LIST := 360.0
 const HOLD := 0.7                    # seconds in which a press doesn't count, after it opened or changed
 const MOST_ROWS := 250
+const MOST_ORDERS := 3
 const AFTER := 0.4                   # seconds in which clicks and keys still stay here after it closed
 const WRITING := 4.0                 # seconds since the last key, after which nobody is writing any more
 const FEW := 6                       # so many players get a line each
@@ -352,7 +353,7 @@ func _fill() -> void:
 		names[p.id] = "You" if p.me else "\u2068%s\u2069" % p.name
 	var rows: Array = consent.rows()
 	var more := people.filter(func(p): return p.more > 0)
-	var shows := JSON.stringify([rows, names, more.map(func(p): return [p.id, p.more]), consent.somebody_without(), blocked])
+	var shows := JSON.stringify([rows, names, more.map(func(p): return [p.id, p.more]), consent.somebody_without(), blocked, consent.other_order()])
 	if shows != _listed:
 		_listed = shows
 		_fill_list(rows, names, blocked, more)
@@ -386,6 +387,13 @@ func _fill_list(rows: Array, names: Dictionary, blocked: bool, more: Array) -> v
 		else:
 			off.append(row)
 	_section("Stay off for now" if blocked else "If everyone agrees", "", on, names)
+	var order: Array = consent.other_order()
+	for one in order.slice(0, MOST_ORDERS):
+		_list.add_child(_wrapped(_other_order(one, rows, names), 13, WARN))
+	if order.size() > MOST_ORDERS:
+		_list.add_child(_wrapped("That goes for %d more pairs of mods." % (order.size() - MOST_ORDERS) if order.size() > MOST_ORDERS + 1 else "That goes for 1 more pair of mods.", 13, WARN))
+	if not order.is_empty():
+		_list.add_child(_wrapped("A mod that was loaded during the game comes last until Defilade is restarted. Otherwise, use the same mod list in the mod manager, which sets the order too.", 13, SOFT))
 	_section("On whatever you answer", "These mods don't check whether a match is online, so your answer doesn't change them.", anyway, names)
 	_section("Decide for themselves", "These mods look at the connection themselves. They hold back in a match as they always do, whatever you answer.", alone, names)
 	_section("Off in this match", "", off, names)
@@ -460,6 +468,11 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 	elif row.kind in ["", "everyone"] and row.asks in [1, 2] and consent.somebody_without():
 		out.add_child(_wrapped("Somebody here plays without the mod manager, so it can't be on.", 13, WARN))
 	return out
+
+
+func _other_order(one: Dictionary, rows: Array, names: Dictionary) -> String:
+	var called: Array = one.mods.map(func(id): return rows.filter(func(r): return r.id == id)[0].name)
+	return "%s and %s change the same things, and %s loads them the other way round. The match can turn out differently for you two." % [called[0], called[1], names[one.who]]
 
 
 func _who_has(ids: Array, names: Dictionary) -> String:

@@ -76,6 +76,10 @@ Two players can have different versions of the manager, and then see different t
 higher number counts at both. What a Mac leaves in folders (`._main.gd`, `.DS_Store`), our notes for people who make a mod, git's examples and
 how lines end (Windows or not) aren't in `print`.
 
+The list is in load order. Where two mods change the same thing, the order can decide who wins, so the pop-up tells the
+owner and a player who load such mods the other way round (`other_order`). Which mods those are is worked out by the
+manager at Play (`clashes` in `lobby.json`) and isn't sent. It only advises: everybody can still agree.
+
 `code`: 12 letters of a SHA-256 over the round and the mods that the question is about (id, print, kind), sorted. Everybody
 works it out from what they see. Each companion remembers what every code of this lobby stood for. An answer counts if its
 question covers what is there now: same round and no other mods. For one's own answer, everything counts that was in the list.
