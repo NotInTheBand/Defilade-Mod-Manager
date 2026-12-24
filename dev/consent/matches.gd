@@ -108,7 +108,9 @@ class PC:
 	var battle: Game                 # the process of its own
 	var consent
 	var mods := []
+	var program := 0                 # another number after each start of the game
 
+var programs := 0
 var Main: GDScript
 var Consent: GDScript
 var steam := {}
@@ -222,28 +224,40 @@ func come(id: int, mods) -> void:
 	pc.consent.line.id = id
 	pc.consent.line.lag = randf() * slowest
 	pc.consent.set_mods(mods)
-	pc.consent.keep.connect(func(answers: Dictionary) -> void: kept[id] = JSON.stringify(answers))
-	pc.consent.take_up(JSON.parse_string(kept.get(id, "{}")), false)
+	programs += 1
+	pc.program = programs
+	_give_file(pc)
 	pc.window = _game(pc, false)
 	pc.window.lobby.lobby = steam.lobby
 	pcs[id] = pc
+
+# As asking.gd does it.
+func _give_file(pc: PC) -> void:
+	pc.consent.keep.connect(func(answers: Dictionary) -> void:
+		kept[pc.id] = JSON.stringify(answers.merged({"game": pc.program}) if not answers.is_empty() else {}))
+	var before: Dictionary = JSON.parse_string(kept.get(pc.id, "{}"))
+	pc.consent.take_up(before, before.get("game") == pc.program)
 
 func _game(pc: PC, child: bool) -> Game:
 	var game := Game.new()
 	game.child = child
 	game.api.folder = folder
-	game.main = Main.new()
-	game.main.game = game
-	game.main.clock = self
-	game.main._api = game.api
-	game.main._se = game.loader
-	for m in pc.mods:
-		game.main._mods[m.id] = m
-	if not child:
-		game.main._asking = Asking.new()
-		game.main._asking.line = pc.consent.line
-		game.main._asking.consent = pc.consent
+	game.main = _helper(pc, game)
 	return game
+
+func _helper(pc: PC, game: Game) -> Node:
+	var main = Main.new()
+	main.game = game
+	main.clock = self
+	main._api = game.api
+	main._se = game.loader
+	for m in pc.mods:
+		main._mods[m.id] = m
+	if not game.child:
+		main._asking = Asking.new()
+		main._asking.line = pc.consent.line
+		main._asking.consent = pc.consent
+	return main
 
 # Out of the lobby at once. Whoever ran the battle ends it for all, as a crash does.
 func go(id: int) -> void:
@@ -591,7 +605,7 @@ func test_the_file_with_the_answer() -> void:
 	var answers: Dictionary = JSON.parse_string(kept[3])
 	asking._keep(answers.duplicate(true))
 	var back: Dictionary = asking._kept()
-	ok("what was answered comes back from the disk", back.get("game") == str(OS.get_process_id()) and back.get("answers") == answers.answers and back.get("ran") == true)
+	ok("what was answered comes back from the disk", int(back.get("game")) == pcs[3].program or back.get("game") == str(OS.get_process_id()) and back.get("answers") == answers.answers and back.get("ran") == true)
 	kept[3] = JSON.stringify(back)
 	var again := kept[3] as String
 	go(3)
@@ -670,7 +684,7 @@ func _evening(number: int) -> void:
 	start({1: some.call(), 2: some.call(), 3: some.call()})
 	for turn in 60:
 		quiet = 0.0
-		var what := randi() % 12
+		var what := randi() % 16
 		var who: int = steam.people.keys().pick_random()
 		match what:
 			0, 1:
@@ -708,6 +722,29 @@ func _evening(number: int) -> void:
 					seen.matches += 1
 					begin(pcs.keys().pick_random() if randi() % 3 == 0 else (steam.owner if pcs.has(steam.owner) else pcs.keys()[0]))
 					everybody_joins()
+			9:
+				# Back to the lobby, while the others play on, or in again.
+				if in_match and pcs.has(who) and who != steam.host:
+					if pcs[who].window.role == 2:
+						_unlink(who)
+						_leave_match(pcs[who])
+					else:
+						join(who)
+			10:
+				# START is taken back, or didn't work.
+				if not in_match:
+					steam.host = 0
+					steam.phase = "starting"
+					run(randf() * 12.0)
+					steam.phase = "open"
+			11:
+				if pcs.has(who):
+					# Answers from chat are only on the PC that asked there.
+					too_long = too_long or steam.people.size() > pcs.size()
+					if in_match:
+						_reload(pcs[who], pcs[who].mods)
+					else:
+						_reload(pcs[who], some.call())
 			_:
 				run(1.5)
 				_all_who_are_asked()
@@ -719,6 +756,22 @@ func _evening(number: int) -> void:
 			_look_around(number, turn)
 	stop()
 	slowest = 0.0
+
+# DefiladeSE loads every mod again, ours too. What the helper leaves behind on Steam is taken away first.
+func _reload(pc: PC, mods: Array) -> void:
+	for key in ["dmm", "dmm_mods", "dmm_said", "dmm_round", "dmm_chat", "dmm_match"]:
+		pc.consent.line.set_mark(key, "")
+	var line = pc.consent.line
+	pc.mods = mods
+	pc.consent = Consent.new()
+	pc.consent.line = line
+	pc.consent.set_mods(mods)
+	_give_file(pc)
+	for game in [pc.window]:
+		var was = game.main
+		game.main = _helper(pc, game)
+		was._asking.free()
+		was.free()
 
 func _all_who_are_asked() -> void:
 	for pc in pcs.values():
@@ -766,7 +819,7 @@ func _look_around(number: int, turn: int) -> void:
 				on.get_or_add(m.id, []).append(g)
 				seen.on += 1
 				if not agreed_to.call(asked + [Consent._key(m)]) and (not g[1].child or quiet > 0.8 + 3.0 * slowest): # It reads the window's word now and then.
-					_wrong("on without everybody's yes", at + [g[0].id, m.id, "battle" if g[1].child else "window", g[1].main._state, g[1].main._why, g[0].consent.state(), g[0].window.main._state, g[0].window.main._agreed.keys(), splits])
+					_wrong("on without everybody's yes", at + [g[0].id, m.id, "battle" if g[1].child else "window", g[1].main._state, g[1].main._why, g[0].consent.state(), g[0].window.main._state, g[0].window.main._agreed.keys(), splits, Consent._key(m), asked, said_yes])
 				if m.kind == "never":
 					_wrong("the author's no", at)
 				# One for looks comes on at whoever has it. The others all at once, give or take a moment.

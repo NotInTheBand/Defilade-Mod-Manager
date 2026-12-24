@@ -443,6 +443,8 @@ func _find_asker() -> void:
 				if id != line.me() and _is_round(line.mark_of(id, ROUND)):
 					_round = line.mark_of(id, ROUND)
 					break
+			if _round == "" and _may_take_up() and _is_round(_kept.round):
+				_round = _kept.round # The mods were loaded again, and nobody else has written it down.
 		if _round == "" or (_ran and not running):
 			_round = "%08x" % randi()
 			_ran = false
@@ -460,7 +462,8 @@ func _find_asker() -> void:
 			keep.emit({})
 	if running and not _ran:
 		_ran = true
-		_keep()
+		if _kept.is_empty():
+			_keep()
 
 
 func _keep() -> void:
@@ -471,16 +474,27 @@ func _keep() -> void:
 	keep.emit({"lobby": str(_lobby), "me": str(line.me()), "round": _round, "ran": _ran, "answers": answers})
 
 
+func _may_take_up() -> bool:
+	if _kept.get("lobby") != str(_lobby) or _kept.me != str(line.me()):
+		return false
+	# What was said for a match that is over holds no longer, and what was said in the open lobby
+	# only without leaving it.
+	if line.phase() not in ["ready", "playing"]:
+		return _kept.same_game and _kept.get("ran") != true
+	return _kept.same_game or _kept.get("ran") == true
+
+
 func _look_at_kept() -> void:
 	if _kept.is_empty() or _round == "":
 		return
 	var open: bool = line.phase() not in ["ready", "playing"]
-	if _kept.get("lobby") == str(_lobby) and _kept.get("me") == str(line.me()) and _kept.get("round") == _round and _mine.is_empty() and (_kept.same_game or (not open and _kept.get("ran") == true)):
+	if _may_take_up() and _kept.round == _round and _mine.is_empty():
 		for a in _kept.get("answers", []):
 			_mine.append({"said": a.said, "code": a.code, "round": _round, "asked": a.asked, "listed": a.listed})
 			for id in a.asked.values() + a.listed.values():
 				_names.get_or_add(id, id)
 		_kept = {}
+		_keep()
 	elif not _mine.is_empty() or (open and _now - _people[line.me()].since > KEPT_FOR):
 		_kept = {}                   # that match is over, or they have answered anew
 		if _mine.is_empty():
