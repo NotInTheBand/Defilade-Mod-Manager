@@ -234,6 +234,8 @@ func run() -> void:
 	ok("none of it is in the host's own chat box", lobby.lines.is_empty())
 	await wait(1)
 	ok("marks are there", link.data[ME].dmm == "2")
+	lobby.members[ANA] = {"name": "Ana"}
+	await wait(1.5)
 	theirs.going_to_restart()
 	await wait(0.7)
 	lobby.members.erase(ANA)
