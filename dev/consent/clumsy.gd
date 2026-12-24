@@ -9,6 +9,7 @@ class Menu extends CanvasLayer:
 	var _is_open := false
 
 var escapes := 0
+var mouse_below := 0
 
 func run() -> void:
 	LOBBY.i = lobby
@@ -184,6 +185,18 @@ func no_mouse() -> void:
 	ok("it doesn't open while somebody goes through the lobby with keys", not page.is_open())
 	ok("but right after", await until(func(): return page.is_open(), 2.0))
 	await enter(42)
+	mouse_below = 0
+	for at in [Vector2(20, 20), Vector2(800, 450), page._scroll.get_global_rect().get_center()]:
+		for which in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_XBUTTON1]:
+			for down in [true, false]:
+				var e := InputEventMouseButton.new()
+				e.button_index = which
+				e.position = at
+				e.global_position = at
+				e.pressed = down
+				Input.parse_input_event(e)
+				Input.flush_buffered_events()
+	ok("no wheel and no other mouse button reaches the game: %d" % mouse_below, mouse_below == 0 and page.is_open())
 	keys_below = 0
 	key(KEY_F11)
 	ok("F11 still switches to the whole screen", keys_below > 0 and page.is_open())
@@ -370,5 +383,7 @@ func button(place: Vector2, down: bool) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	super(event)
+	if event is InputEventMouseButton:
+		mouse_below += 1
 	if event is InputEventKey and event.keycode == KEY_ESCAPE and event.pressed:
 		escapes += 1

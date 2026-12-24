@@ -665,6 +665,7 @@ func _build() -> void:
 	_back.color = Color(0, 0, 0, SHADE)
 	_back.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_back.mouse_filter = Control.MOUSE_FILTER_STOP
+	_back.mouse_force_pass_scroll_events = false      # or the wheel would turn something in the game
 	_root.add_child(_back)
 	var middle := CenterContainer.new()
 	middle.set_anchors_preset(Control.PRESET_FULL_RECT)
