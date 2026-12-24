@@ -185,6 +185,8 @@ pub enum Step {
 #[derive(Default)]
 pub struct Seen {
     pub running: bool,
+    /// When that game was started, in seconds, or 0 if that isn't known.
+    pub since: u64,
     pub guarded: bool,
     /// Steam was asked and hasn't started the game yet.
     pub waiting: bool,
@@ -198,8 +200,10 @@ pub struct Seen {
 impl Seen {
     pub fn of(game: &Game) -> Seen {
         let came = folder(game).and_then(|d| read_json(&d.join(CAME)).ok());
+        let since = session::running_since(game.build);
         Seen {
-            running: session::game_running(game.build),
+            running: since.is_some(),
+            since: since.unwrap_or_default(),
             guarded: session::guarded(game),
             waiting: session::waiting(game),
             helper: folder(game).is_some(),
@@ -309,6 +313,8 @@ impl Back {
                 _ => Step::Left,
             });
         }
+        // Nobody looked between the end of the game that they left with and the start of this one.
+        self.closed |= seen.running && seen.since > self.at;
         if !self.closed {
             return Some(Step::Closing);
         }
@@ -555,6 +561,7 @@ mod tests {
     fn seen(running: bool, guarded: bool, lobby: Option<u64>) -> Seen {
         Seen {
             running,
+            since: 0,
             guarded,
             waiting: guarded && !running,
             helper: true,
@@ -646,6 +653,16 @@ mod tests {
         assert_eq!(b.look(&seen(false, false, None), 1030), Some(Step::After));
         assert!(!b.open());
         assert_eq!(b.forget(false), None);
+    }
+
+    #[test]
+    fn a_new_game_is_not_the_one_that_was_closing() {
+        let mut b = Back::new(&place(NUMBER), "Ann", None, 1000);
+        let mut game = seen(true, true, None);
+        game.since = 400;
+        assert_eq!(b.look(&game, 1001), Some(Step::Closing));
+        game.since = 1005;
+        assert_eq!(b.look(&game, 1010), Some(Step::Elsewhere));
     }
 
     #[test]

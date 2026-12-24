@@ -98,6 +98,12 @@ pub fn game_running(build: Build) -> bool {
     !processes(build).is_empty()
 }
 
+/// When the oldest of the game's processes started, in seconds. 0 if the system doesn't say.
+#[cfg(feature = "lobby-mods")]
+pub(crate) fn running_since(build: Build) -> Option<u64> {
+    processes(build).iter().map(|p| p.started).min()
+}
+
 struct Process {
     pid: u32,
     /// In seconds since 1970, or zero if the system won't tell.
