@@ -386,6 +386,7 @@ func _begin_battle() -> void:
 	_stage("making")
 	# In one process, or the number of men doesn't reach the battle. And without the game's own
 	# test, which starts by itself after a while.
+	_one_process()
 	_set_aside("core/solo_split.gd", "on")
 	_set_aside("modes/benchmark.gd", "auto_check")
 	menu.emit_signal("benchmark_pressed")
@@ -396,7 +397,24 @@ func _set_aside(path: String, name: String) -> void:
 		_job["aside " + name] = script.get(name)
 		script.set(name, false)
 
+# From 1.3.0 on, DefiladeSE turns the second process back on by itself unless its own choice says
+# one. That is changed only in memory, until the battle is there.
+func _one_process() -> void:
+	var config = _se.get("config")
+	if not config is Dictionary or _job.has("aside choice"):
+		return
+	if not config.has("battle_process") and not _api.has_method("get_battle_process_mode"):
+		return
+	_job["aside choice"] = config.get("battle_process")
+	config["battle_process"] = "one"
+
 func _all_back() -> void:
+	if _job.has("aside choice"):
+		if _job["aside choice"] == null:
+			_se.config.erase("battle_process")
+		else:
+			_se.config["battle_process"] = _job["aside choice"]
+		_job.erase("aside choice")
 	for at in [["core/solo_split.gd", "on"], ["modes/benchmark.gd", "auto_check"]]:
 		if _job.has("aside " + at[1]):
 			_script(at[0]).set(at[1], _job["aside " + at[1]])

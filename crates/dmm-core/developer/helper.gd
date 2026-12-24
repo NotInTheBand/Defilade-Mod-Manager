@@ -100,6 +100,11 @@ func _take_over(ids: Array) -> void:
 		if id != KEEP and not id in off:
 			waiting.append(id)
 	off.append_array(waiting)
+	# From 1.3.0 on, DefiladeSE has read that list by now and goes by what it noted for each mod.
+	for id in waiting:
+		var record = _se.mods.get(id)
+		if record is Dictionary and record.get("status") == "pending":
+			record["status"] = "disabled"
 	_state.waiting = true
 	_load_all.call_deferred(waiting, ids)
 

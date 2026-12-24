@@ -5,11 +5,11 @@
 //! What a development build can do about a limit is added outside of this file.
 
 use crate::{
-    extender,
     game::{Build, Game},
     mods::{self, read_json, Mod},
     online::{Answer, Record, Why},
     order::Key,
+    settings::{self, BattleProcess},
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -18,11 +18,6 @@ use std::sync::Arc;
 /// In a mod's `mod.json`: who needs the mod in an online match, `visual`, `host`, `everyone` or
 /// `never`.
 const ONLINE: &str = "lobby_mods";
-/// In a mod's `mod.json`, and for all mods in DefiladeSE's settings.
-const BATTLE: &str = "battle_process";
-/// The player's own choice for single mods, in DefiladeSE's settings.
-const BATTLE_MODS: &str = "battle_process_mods";
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum About {
@@ -150,7 +145,7 @@ fn unread(record: &Record) -> String {
 
 /// What decides whether a solo battle gets a process of its own, as DefiladeSE 1.3.0 does it.
 struct Battles {
-    config: Value,
+    said: settings::Battles,
     /// One mod can keep every solo battle in one process.
     each_counts: bool,
 }
@@ -158,31 +153,15 @@ struct Battles {
 impl Battles {
     /// Nothing before DefiladeSE 1.3.0, which always uses one process with mods.
     fn read(game: &Game) -> Option<Battles> {
-        let version = extender::version(game)?;
-        let mut parts = version.split('.').map(|p| p.parse::<u32>().ok());
-        if (parts.next()??, parts.next()??) < (1, 3) {
-            return None;
-        }
-        let config = game.loader_config.as_ref().and_then(|p| read_json(p).ok());
-        let config = config.unwrap_or_default();
-        let before = config[BATTLE].is_null() && config["single_process_sp"] == false;
-        let choice = word(&config[BATTLE]);
-        let auto = !before && !matches!(choice.as_str(), "one" | "two");
-        Some(Battles {
-            config,
-            // Defilade itself always uses one process on Mac.
-            each_counts: auto && game.build != Build::Mac,
-        })
+        let said = settings::Battles::read(game)?;
+        // Defilade itself always uses one process on Mac.
+        let each_counts = said.choice == BattleProcess::Auto && game.build != Build::Mac;
+        Some(Battles { said, each_counts })
     }
 
     fn tag(&self, id: &str, manifest: &Value) -> Tag {
-        let said = |v: &Value| match word(v).as_str() {
-            "works" => Some(true),
-            "one" => Some(false),
-            _ => None,
-        };
-        let chosen = said(&self.config[BATTLE_MODS][id]);
-        let author = said(&manifest[BATTLE]);
+        let chosen = self.said.chosen(id);
+        let author = mods::both(&manifest[mods::BATTLE_PROCESS]);
         let works = chosen.or(author).unwrap_or(false);
         let text = match (chosen, author) {
             (Some(true), _) => "You chose in DefiladeSE's F9 menu that this mod may run while a solo battle has a process of its own.",
@@ -215,11 +194,6 @@ impl Battles {
             listed: !works && self.each_counts,
         }
     }
-}
-
-/// As DefiladeSE reads it.
-fn word(value: &Value) -> String {
-    value.as_str().unwrap_or_default().trim().to_lowercase()
 }
 
 #[cfg(test)]
@@ -293,8 +267,8 @@ mod tests {
         let config = t.path().join("defiladese_config.json");
         g.loader_config = Some(config.clone());
         put(&g, "silent", "", json!({}));
-        put(&g, "works", "", json!({BATTLE: " Works "}));
-        put(&g, "one", "", json!({BATTLE: "one"}));
+        put(&g, "works", "", json!({"battle_process": " Works "}));
+        put(&g, "one", "", json!({"battle_process": "one"}));
         let of = |g: &Game, id| {
             tag(g, id, About::Battle).map(|t| (t.label, t.sure, t.listed, t.more.is_some()))
         };
@@ -310,15 +284,15 @@ mod tests {
         assert_eq!(is("works"), Some(("Two processes", true, false, false)));
 
         // The player's own choice wins.
-        let mine = json!({BATTLE: "auto", BATTLE_MODS: {"silent": "works", "works": "one"}});
+        let mine = json!({"battle_process": "auto", "battle_process_mods": {"silent": "works", "works": "one"}});
         write_json(&config, &mine, "x").unwrap();
         assert_eq!(is("silent"), Some(("Two processes", true, false, false)));
         assert_eq!(is("works"), Some(("One process", true, true, true)));
 
         // No mod holds anything back if the player decided for all battles.
         for all in [
-            json!({BATTLE: "two"}),
-            json!({BATTLE: "one"}),
+            json!({"battle_process": "two"}),
+            json!({"battle_process": "one"}),
             json!({"single_process_sp": false}),
         ] {
             write_json(&config, &all, "x").unwrap();
