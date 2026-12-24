@@ -5,6 +5,8 @@ extends Node
 # (consent.gd), the game's lobby (lobby_line.gd), the pop-up (consent_page.gd) and the chat
 # (chat_consent.gd). `main.gd` adds it, gives it this PC's mods and reads the answers.
 
+const COUNTDOWN := 10.0
+
 signal changed
 signal get_missing(list: Array)
 
@@ -16,6 +18,7 @@ var _page
 var _chat
 var _aside := false
 var _told := ""
+var _open_until := -COUNTDOWN        # when the lobby was last open and not about to start
 
 
 ## Before this is added to the tree.
@@ -75,8 +78,17 @@ func _process(_seconds: float) -> void:
 	if _page != null:
 		_page.menu_key = _menu_key()
 		_page.can_get = not get_missing.get_connections().is_empty()
-		_page.look(not _aside and line.lobby() != 0 and line.phase() == "open" and not _api.is_in_match())
+		_page.starting = line.lobby() != 0 and line.phase() == "starting"
+		_page.look(not _aside and line.lobby() != 0 and _has_time(now) and not _api.is_in_match())
 		line.hide_lines(consent.asker())
+
+
+# While the game counts down, somebody who is still reading can answer and others can change their mind.
+# The match goes by the answers it finds once it runs. Not for longer, because the game may be loading.
+func _has_time(now: float) -> bool:
+	if line.phase() == "open":
+		_open_until = now
+	return line.phase() == "open" or (line.phase() == "starting" and now - _open_until < COUNTDOWN)
 
 
 # DefiladeSE's own menu lies over the pop-up, and people type in it.

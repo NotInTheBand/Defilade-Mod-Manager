@@ -71,6 +71,11 @@ var _first_catch_up := false         # "Get missing mods" is the golden button, 
 var _after := 0.0                    # how long clicks and keys still stay here
 var _times := 0                      # how often it opened by itself lately
 var _quiet := 0.0                    # how long it leaves the player alone, see `REST`
+var starting := false:               # the game counts down
+	set(on):
+		if on != starting:
+			starting = on
+			_tell_news()
 var _held := 0                       # the key that closed it, until it is let go
 var _since_key := 1000.0
 var _looked := 0
@@ -224,6 +229,8 @@ func _is_put_off() -> bool:
 # Why it is asked again, or what has changed under the player's eyes.
 func _tell_news() -> void:
 	var text := PackedStringArray()
+	if starting:
+		text.append("The match is starting.")
 	if consent.question != "":
 		var new: Dictionary = consent.news(_shown) if consent.mine() == null or consent.no_was_for_more() else {}
 		if not new.is_empty():
