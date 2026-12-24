@@ -21,7 +21,7 @@ const GONE = ["taken", "Taken Down", "1.0", 66];
 const NOWHERE = ["home", "Homemade", "1.0", null];
 
 // The other states of dev/fake-backend.js that some of them begin in.
-const begins = { "coming back later still shows what is missing": "lobbylacks", "the game that started meanwhile counts": "none", "lists of the same friend don't pile up": "none" };
+const begins = { "coming back later still shows what is missing": "lobbylacks", "the game that started meanwhile counts": "none", "lists of the same friend don't pile up": "none", "a preset that gets another name or goes": "lobby" };
 
 const tries = {
   "coming back later still shows what is missing": async (t) => {
@@ -73,6 +73,23 @@ const tries = {
     t.is(await lobbies(), "Lobby of Ann");
     await made(listOf("Lobby of Ann", SIGHT, NIGHT), async () => {});
     t.is(await lobbies(), "Lobby of Ann,Lobby of Ann (2)");
+  },
+  "a preset that gets another name or goes": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT.with(2, "0.4.0")));
+    await t.use();
+    await t.page.keyboard.press("Escape");
+    await t.page.click("#preset");
+    await t.page.click("[data-focus='rename Lobby of Ann']");
+    await t.page.fill("[data-focus='rename']", "Fridays");
+    await t.page.keyboard.press("Enter");
+    await t.page.waitForFunction(() => view.presets.list.some((p) => p.name === "Fridays") && !document.body.inert);
+    await t.page.keyboard.press("Escape");
+    await t.page.evaluate(() => { closeGame(); return refresh(); });
+    await t.has("#get-link", "Switch to Fridays");
+    await t.click("#get-link");
+    await t.click("#missing-use", 450);
+    await t.page.waitForFunction(() => view.presets.list.find((p) => p.current).name === "Fridays");
+    await t.hidden("#get-link");
   },
   "a list without its first line still counts": async (t) => {
     await t.paste(listOf("Lobby of Ann", ROADS, SMOKE).split("\n").slice(2, 4).join("\n"));

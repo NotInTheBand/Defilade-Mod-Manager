@@ -64,6 +64,13 @@ function getForGame({ name, made }, mods, unnamed = 0) {
     mods.map((m) => ({ id: m.id, name: m.name, version: m.version, page: m.mod_id })), name, made, unnamed);
 }
 
+// The preset that this window is for has another name now, or none if it was deleted.
+function listRenamed(from, to) {
+  if (getting.preset !== from) return;
+  if (to) Object.assign(getting, { preset: to, title: `Get the mods for ${to}` });
+  else getting = nothingToGet();
+}
+
 const forRunning = () => Boolean(getting.preset) && view.running;
 const plainVersion = (v) => v.trim().toLowerCase().replace(/^v+/, "");
 const isOther = (item, mod) => (Boolean(item.version) && plainVersion(item.version) !== plainVersion(mod.version)) || getting.otherFiles.has(item.id);

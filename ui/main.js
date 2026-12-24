@@ -474,7 +474,10 @@ async function switchPreset(name) {
 async function deletePreset(preset) {
   const next = view.presets.list.find((p) => p !== preset);
   const question = `Delete the preset ${preset.name}? Your mods stay installed.${preset.current ? ` This switches to ${next.name}.` : ""}`;
-  if (await ask(question, "Delete")) run(() => invoke("preset_delete", { name: preset.name }));
+  if (await ask(question, "Delete")) run(async () => {
+    await invoke("preset_delete", { name: preset.name });
+    listRenamed(preset.name, "");
+  });
 }
 
 // ---- Saves ----
@@ -2063,7 +2066,10 @@ function drawPresets() {
         const to = input.value.trim();
         renaming = null;
         if (!to || to === preset.name) drawPresets();
-        else run(() => invoke("preset_rename", { from: preset.name, to }));
+        else run(async () => {
+          await invoke("preset_rename", { from: preset.name, to });
+          listRenamed(preset.name, to);
+        });
       };
       input.onkeydown = (e) => {
         if (e.key === "Enter") done();
