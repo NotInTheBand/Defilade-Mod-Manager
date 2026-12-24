@@ -54,7 +54,7 @@ Each part has a `type`. All texts are plain: HTML, BBCode and Markdown show up a
 | `type` | Shows | Names in it |
 | --- | --- | --- |
 | `heading` | A small heading | `text` |
-| `text` | A paragraph. `\n` starts a new line. | `text`, and `look`: `normal`, `note` or `warning` |
+| `text` | A paragraph. `\n` starts a new line. | `text`, and `look`: `normal`, `note` or `warning`. A warning says "From the mod" above it. |
 | `values` | Numbers or short texts in boxes | `items`: `[{ "label": …, "value": … }]` |
 | `progress` | A bar | `label`, `value`, and `max` (100 without it) |
 | `list` | Lines with a dot | `items`, and `empty`: what to say when there are none |

@@ -32,6 +32,7 @@ const begins = {
   "another version counts before the game starts, too": "none",
   "the way back follows a preset with another name": "lobbylacks",
   "two copies of a mod are one line": "twice",
+  "a list doesn't turn on a mod with warnings unasked": "risky",
 };
 
 const tries = {
@@ -540,6 +541,18 @@ const tries = {
     await t.has("#missing-about", "without a restart");
     await t.hidden("#missing-back");
     await t.picture("other-files");
+  },
+  "a list doesn't turn on a mod with warnings unasked": async (t) => {
+    await t.page.evaluate(() => closeGame());
+    await t.page.waitForFunction(() => checkOf(view.mods.find((m) => m.id === "night")));
+    await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT));
+    await t.click("#paste-use");
+    await t.has("#confirm-text", "Night Battles: The check found");
+    await t.click("#confirm button[value=no]");
+    t.is(await t.page.evaluate(() => $("paste").open && view.presets.list.every((p) => p.name !== "Lobby of Ann")), true);
+    await t.click("#paste-use");
+    await t.click("#confirm-yes", 450);
+    await t.page.waitForFunction(() => view.presets.list.some((p) => p.current && p.name === "Lobby of Ann"));
   },
   "two copies of a mod are one line": async (t) => {
     await t.page.evaluate(() => closeGame());

@@ -450,7 +450,9 @@ const takeOutNow = (mod) => run(() => {
 async function trust(mod, kinds = agreed.get(placeOf(mod)) ?? []) {
   // Looked at again either way, because it refuses a mod that changed since it was checked.
   checks.asked = "";
+  const found = checkOf(mod);
   await invoke("trust_mod", { key: keyOf(mod), accepted: { [mod.id]: kinds } });
+  if (found) found.trusted = true; // The new check takes a moment, and nobody should be asked twice.
 }
 
 async function removeMod(mod) {
@@ -489,16 +491,41 @@ async function switchPreset(name) {
     save = name !== current.name && answer !== "other";
   }
   closeMenus();
+  const risky = await acceptedIn(name, `Switch to ${name}`, "Switch");
+  if (!risky) return;
   await run(async () => {
+    for (const mod of risky) await trust(mod);
     if (save) await invoke("preset_save");
     await invoke("preset_switch", { name });
   });
 }
 
+// Asks once about all mods in a preset whose warnings weren't accepted yet, before a switch turns
+// them on. Returns those mods, or nothing if the person doesn't want to go on.
+function acceptedIn(name, what, yes) {
+  const { mods } = view.presets.list.find((p) => p.name === name);
+  return accepted(view.mods.filter((m) => mods.some((key) => sameKey(m, key))), what, yes);
+}
+
+async function accepted(mods, what, yes) {
+  const risky = mods.filter((m) => unasked(checkOf(m)).length);
+  if (!risky.length) return risky;
+  const can = risky.map((m) => `${m.name}: The check found that ${unasked(checkOf(m)).map((f) => `it ${lowerFirst(canDo(f))}`).join("; ")}.`);
+  const question = `${what}? ${risky.length === 1 ? "One mod in it needs" : `${risky.length} mods in it need`} a closer look:\n\n${can.join("\n")}\n\nOnly go on if you trust whoever made ${risky.length === 1 ? "it" : "them"}.`;
+  const kinds = risky.map((m) => [placeOf(m), kindsOf(m)]);
+  if (!(await ask(question, yes))) return null;
+  for (const [place, named] of kinds) agreed.set(place, named);
+  return risky;
+}
+
 async function deletePreset(preset) {
   const next = view.presets.list.find((p) => p !== preset);
   const question = `Delete the preset ${preset.name}? Your mods stay installed.${preset.current ? ` This switches to ${next.name}.` : ""}`;
-  if (await ask(question, "Delete")) run(async () => {
+  if (!(await ask(question, "Delete"))) return;
+  const risky = preset.current ? await acceptedIn(next.name, `Delete ${preset.name} and switch to ${next.name}`, "Delete and switch") : [];
+  if (!risky) return;
+  run(async () => {
+    for (const mod of risky) await trust(mod);
     await invoke("preset_delete", { name: preset.name });
     listRenamed(preset.name, "");
   });
@@ -2061,6 +2088,11 @@ $("paste-form").onsubmit = async (e) => {
   let kept;
   try {
     list = await invoke("read_list", { text });
+    if (!later) {
+      const risky = await accepted(loadable().filter((m) => list.mods.some((i) => i.id === m.id)), "Turn on the mods of this list", "Turn them on");
+      if (!risky) return void ($("paste-use").disabled = false);
+      for (const mod of risky) await trust(mod);
+    }
     if (later) kept = await invoke("preset_keep_list", { text, name, instead: pasteInstead ?? replaces() });
     else if (pasteSame && name === pasteSame) await invoke("preset_switch", { name });
     else await invoke("preset_add_list", { text, name, instead: pasteInstead });

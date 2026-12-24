@@ -171,8 +171,8 @@ function pageBody(problem) {
   const settings = new Map(entry.settings.map((s) => [s.key, s]));
   const title = page?.title || mod.name;
   const text = page ? page.text : mod.description;
-  const out = [piece("head", [title, text], () => el("div", "page-head",
-    el("div", "", el("h2", "", title), button("to mods", "link", () => showInMods(pageOf(entry)), "Show in Mods")), text && el("p", "muted about long", text)))];
+  const out = [piece("head", [title, text, Boolean(page)], () => el("div", "page-head",
+    el("div", "", el("h2", "", title), button("to mods", "link", () => showInMods(pageOf(entry)), "Show in Mods")), page && fromMod(), text && el("p", "muted about long", text)))];
   const alert = (kind, text) => out.push(piece("alert", text, () => el("div", `alert ${kind}`, icon(kind || "warn"), el("span", "", text))));
   if (problem) alert("", `This mod's own page can't be shown. ${problem}`);
   if (view.running && !view.live) alert("info", "This game wasn't started with Play here, so nothing can be changed until you close it.");
@@ -193,6 +193,9 @@ function pageBody(problem) {
   if (shows) out.push(piece("foot", [entry.settings, ownSettings(), view.presets?.edited], () => pageFoot(entry, mod)));
   return out;
 }
+
+// So that nobody takes what a mod says for something the manager found.
+const fromMod = () => el("small", "from-mod", "From the mod");
 
 function pageTabs(tabs) {
   const nav = el("div", "page-tabs", ...tabs.map((tab, i) => {
@@ -229,7 +232,7 @@ function drawPart(entry, part, at, settings) {
   switch (part.type) {
     case "heading": return el("h3", "page-title", part.text);
     case "text": return part.look === "warning"
-      ? el("div", "alert", icon("warn"), el("span", "", part.text))
+      ? el("div", "alert", icon("warn"), el("span", "", fromMod(), part.text))
       : el("p", part.look === "note" ? "page-text note" : "page-text", part.text);
     case "values": return el("dl", "page-values", ...part.items.map((i) => el("div", "", el("dt", "", i.label), el("dd", "", spoken(i.value)))));
     case "progress": {
