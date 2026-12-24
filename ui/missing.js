@@ -98,7 +98,8 @@ function listRenamed(from, to) {
   else getting = nothingToGet();
 }
 
-// Another preset while the game runs, such as in a lobby. Its settings and its order wait until the game is closed.
+// Another preset while the game runs, such as in a lobby. Its settings wait until the game is closed, and
+// its order until all of its mods run.
 async function presetInGame({ name, own_settings, current }) {
   const was = view.presets.list.find((p) => p.current).name;
   if (current && !view.presets.edited) return closeMenus();
@@ -299,7 +300,7 @@ function gameText() {
   const later = atClose().map((i) => i.name);
   const soon = queue.filter((q) => !q.closed);
   const restart = toRestart().map((i) => i.name);
-  const mixed = outOfOrder().map((m) => m.name);
+  const mixed = places.fixed.map(([name]) => name);
   const extra = notListed().map((m) => m.name);
   // As long as pages have to be opened, nothing else is said, or nobody reads any of it. The rows and
   // buttons show the rest.
@@ -326,6 +327,7 @@ function gameText() {
     atEnd && getting.unnamed && `The list isn't complete: ${count(getting.unnamed, "more mod is", "more mods are")} on for the others. Ask whoever leads the lobby for their own list: Preset, Copy for Discord.`,
     restart.length && `${areFew(restart, "needs", "need")} a restart: close Defilade, then come back to this window.`,
     atEnd && mixed.length && `${areFew(mixed, "changes", "change")} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
+    atEnd && places.to_start.length && `${few(places.to_start)} run in another order than for the others. Close this window and choose Put in order.`,
     atEnd && view.remains.length && `${few(view.remains)} left something behind in the game. Restart before the match.`,
     // One thing after the other.
     !canGet().length && lookedForAll() && !waitingFiles().length && extra.length && `You also have ${someOf(extra)} on, which ${extra.length === 1 ? "isn't" : "aren't"} on the list.`,
@@ -386,7 +388,12 @@ async function takeOutOthers() {
 async function inWindow(action) {
   let said = { text: "" };
   await run(async () => { said = await action(); });
-  getting.note = [said.text || $("message-text").textContent, await adoptIfAllRuns()].filter(Boolean).join(" ");
+  const text = said.text || $("message-text").textContent;
+  // The order of the list only counts from then on.
+  const inUse = await adoptIfAllRuns();
+  let order = "";
+  if (view.live && !view.live_busy) await run(async () => { order = await putInOrder(); });
+  getting.note = [text, inUse, order].filter(Boolean).join(" ");
 }
 
 // The next one whose page wasn't opened yet, or the first again.
@@ -536,7 +543,7 @@ async function loadListed() {
     return showMissing();
   }
   const mods = withNeeds(toLoad()).filter((m) => !m.enabled);
-  if (await sureAbout(mods, "Load")) await inWindow(() => loadEach(mods));
+  if (await sureAbout(mods, "Load")) await inWindow(() => loadEach(mods, false));
   await adoptIfAllRuns();
   showMissing();
 }

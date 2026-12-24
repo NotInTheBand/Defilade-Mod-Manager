@@ -155,7 +155,7 @@ addEventListener("DOMContentLoaded", () => {
 
   // ---- The row in the window with the mods ----
 
-  const needed = () => toRestart().length + outOfOrder().length + notListed().length + view.remains.length;
+  const needed = () => toRestart().length + places.fixed.length + notListed().length + view.remains.length;
 
   // Two who restart at the same time would both come back to a lobby that is gone.
   const alone = (text) => (where.away ? `${plain(where.away)} is restarting and will be back here. Wait for that, because the lobby closes if you leave it now.` : text);

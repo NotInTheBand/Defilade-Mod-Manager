@@ -151,6 +151,8 @@ pub struct State {
     pub failed: BTreeMap<String, String>,
     /// Names of the mods that run although their files were moved or deleted by hand.
     pub strays: Vec<String>,
+    /// Ids of the mods that run, in the order in which they were started.
+    pub order: Vec<String>,
 }
 
 pub fn state(game: &Game) -> State {
@@ -214,6 +216,7 @@ pub fn state(game: &Game) -> State {
         remains: list(&noted["remains"]),
         failed,
         strays,
+        order: list(&noted["order"]),
     }
 }
 
@@ -282,12 +285,16 @@ fn closed(game: &Game) -> impl Fn() -> bool + '_ {
 
 /// Takes a mod out of the running game and turns it off. Returns what it may have left behind,
 /// which only the next start takes away.
-pub fn unload(game: &Game, key: &Key) -> Result<Vec<String>> {
+///
+/// Mods that came later and change the same thing go and come back with it, if `may` says that the
+/// person has accepted what they can do. Otherwise it would put back what it once found there, over
+/// what they have set. `places` names those for which that isn't possible.
+pub fn unload(game: &Game, key: &Key, may: &dyn Fn(&Mod) -> bool) -> Result<Vec<String>> {
     let dir = folder(game).filter(|d| is_ours(d));
     let dir =
         dir.ok_or("The game that is running can't take mods out. Start it with Play here.")?;
     let all = mods::list(game);
-    let m = all.into_iter().find(|m| Key::of(m) == *key);
+    let m = all.iter().find(|m| Key::of(m) == *key).cloned();
     let m = m.ok_or_else(|| format!("\"{}\" is no longer there", key.entry))?;
     if !m.enabled {
         return Err(format!("{} is already off", m.name));
@@ -295,7 +302,19 @@ pub fn unload(game: &Game, key: &Key) -> Result<Vec<String>> {
     if let Some(why) = state(game).busy {
         return Err(format!("{} wasn't taken out. {why}", m.name));
     }
-    let left = ask(&dir, "unload", &m, PATIENCE, &closed(game))?;
+    let order = Order::now(game, &all);
+    let with = order.around(&[&m.id], false).unwrap_or_default();
+    let can = |id: &String| {
+        let other = all.iter().find(|m| m.enabled && m.id == *id);
+        *id == m.id || other.is_some_and(|o| !o.after.contains(&m.id) && may(o))
+    };
+    let with = match with.iter().all(can) && order.why_not(game, &with, &m.id).is_none() {
+        true => with,
+        false => vec![m.id.clone()],
+    };
+    let back: Vec<_> = with.iter().filter(|id| **id != m.id).cloned().collect();
+    let more = json!({"out": order.last_first(&with), "back": order.as_wanted(&back)});
+    let left = ask(&dir, "unload", &m, &more, PATIENCE, &closed(game))?;
     // If something stayed behind, whoever joins the lobby later still has to agree to the mod.
     #[cfg(feature = "lobby-mods")]
     let _ = crate::lobby::remove(game, &m.id, !left.is_empty());
@@ -352,7 +371,7 @@ fn load_within(
     if moved {
         // Until it runs, it is switched off there. A match that starts in between then
         // doesn't get a mod that the window lacks.
-        if let Err(e) = ask(&dir, "hold", &m, patience, closed) {
+        if let Err(e) = ask(&dir, "hold", &m, &json!({}), patience, closed) {
             // The game can have done it a moment too late.
             release(&dir, &m);
             return Err(e);
@@ -370,7 +389,7 @@ fn load_within(
     // scripts of their own then. It runs either way.
     #[cfg(feature = "lobby-mods")]
     let _ = crate::lobby::add(game, seen.clone());
-    let asked = ask(&dir, "load", &now, patience, closed);
+    let asked = ask(&dir, "load", &now, &json!({}), patience, closed);
     // Again, because only now it counts in clashes.
     #[cfg(feature = "lobby-mods")]
     let _ = match asked {
@@ -439,6 +458,7 @@ fn ask(
     dir: &Path,
     what_for: &str,
     m: &Mod,
+    more: &Value,
     patience: Duration,
     closed: &dyn Fn() -> bool,
 ) -> Result<Vec<String>> {
@@ -452,6 +472,9 @@ fn ask(
     let mut loaded = names(&last);
     let mut asked = json!({"number": number, "do": what_for, "id": m.id, "folder": m.entry,
         "loaded": loaded, "release": unheard(dir, &last)});
+    for (key, value) in more.as_object().into_iter().flatten() {
+        asked[key] = value.clone();
+    }
     send(&request, &asked)?;
     let said = match wait(&answer, number, patience, closed) {
         Ok(said) => said,
@@ -461,6 +484,13 @@ fn ask(
             let _ = send(&request, &asked);
             let name = &m.name;
             let doing = if done == "loaded" { "load" } else { "take out" };
+            if what_for == "arrange" {
+                return Err(match silence {
+                    Silence::Slow(false) => "Defilade didn't answer, so the order of your mods wasn't changed. Wait until you see the main menu or the lobby, and try again.",
+                    Silence::Slow(true) => "Defilade began to put your mods in order and hasn't finished. If it doesn't react any more, close it and start it again.",
+                    Silence::Closed(_) => "Defilade closed before your mods were in order. They are after the next start.",
+                }.into());
+            }
             return Err(match silence {
                 Silence::Slow(false) => format!("Defilade didn't answer, so {name} wasn't {done}. Wait until you see the main menu or the lobby, and try again."),
                 Silence::Slow(true) => format!("Defilade began to {doing} {name} and hasn't finished. If it doesn't react any more, close it and start it again."),
@@ -474,7 +504,7 @@ fn ask(
     let left = left.filter_map(|l| l.as_str()).map(|l| one_line(l, 100));
     let left = left.take(MAX_LEFT).collect();
     match said["problem"].as_str().unwrap_or_default() {
-        "" if what_for == "hold" => Ok(left),
+        "" if what_for != "load" && what_for != "unload" => Ok(left),
         "" => {
             loaded.push(m.entry.clone());
             asked["loaded"] = json!(loaded);
@@ -482,12 +512,231 @@ fn ask(
             let _ = send(&request, &asked);
             Ok(left)
         }
+        problem if what_for == "arrange" => Err(format!(
+            "The order of your mods wasn't changed. {}",
+            one_line(problem, 300)
+        )),
         problem => Err(format!(
             "{} wasn't {done}. {}",
             m.name,
             one_line(problem, 300)
         )),
     }
+}
+
+/// The mods that run, in the order in which they were started, beside the order they would have after
+/// a restart, which is the same for every player with the same mods.
+///
+/// DefiladeSE can only add a mod behind the others. So mods that belong after it are taken out, the
+/// last one first, and started again.
+struct Order {
+    /// Ids, as they were started.
+    started: Vec<String>,
+    /// The same ids, as they belong.
+    wanted: Vec<String>,
+    /// Which change the same thing. `true` if it matters which one is started first.
+    shared: Vec<conflicts::Shared>,
+    /// What each mod needs.
+    needs: BTreeMap<String, Vec<String>>,
+    names: BTreeMap<String, String>,
+    /// These left something behind when they went, so another time would only make it worse.
+    messy: Vec<String>,
+    /// Pairs in which the first left or was started anew while the second went on.
+    past: Vec<[String; 2]>,
+}
+
+/// What the window shows about the order in the running game.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Places {
+    /// Names of the mods that `arrange` would start again, or nothing if the order is right.
+    pub to_start: Vec<String>,
+    /// Names of the mods that only a restart puts in their place, with the reason.
+    pub fixed: Vec<(String, String)>,
+}
+
+impl Order {
+    fn now(game: &Game, all: &[Mod]) -> Order {
+        let started = state(game).order;
+        let on = all.iter().filter(|m| m.enabled && started.contains(&m.id));
+        let on: Vec<_> = on.collect();
+        let dir = folder(game).filter(|d| is_ours(d));
+        let noted = dir.and_then(|d| read_json(&d.join(LATE)).ok());
+        let noted = noted.unwrap_or_default();
+        let ids = |v: &Value| {
+            let all = v.as_array().into_iter().flatten();
+            let all = all.filter_map(|v| v.as_str()).map(String::from);
+            all.take(MAX_LOADED).collect::<Vec<_>>()
+        };
+        let mut past = vec![];
+        for (id, later) in noted["past"].as_object().into_iter().flatten() {
+            let later = ids(later).into_iter();
+            past.extend(later.map(|l| [id.clone(), l]).take(MAX_LOADED));
+        }
+        past.truncate(MAX_LOADED * 10);
+        let gone: Vec<_> = past.iter().flatten().cloned().collect();
+        Order {
+            wanted: on.iter().map(|m| m.id.clone()).collect(),
+            shared: conflicts::shared(game, &gone),
+            needs: on.iter().map(|m| (m.id.clone(), m.after.clone())).collect(),
+            names: all.iter().map(|m| (m.id.clone(), m.name.clone())).collect(),
+            messy: ids(&noted["messy"]),
+            started: started
+                .into_iter()
+                .filter(|id| on.iter().any(|m| m.id == *id))
+                .collect(),
+            past,
+        }
+    }
+
+    fn name(&self, id: &str) -> String {
+        self.names.get(id).map_or(id, |n| n).to_string()
+    }
+
+    fn share(&self, a: &str, b: &str) -> Option<bool> {
+        let same = |s: &&conflicts::Shared| s.ids == [a, b] || s.ids == [b, a];
+        self.shared.iter().find(same).map(|s| s.by_order)
+    }
+
+    /// Pairs that were started the wrong way round, where that matters.
+    fn wrong(&self) -> Vec<[&String; 2]> {
+        let mut out = vec![];
+        for (i, a) in self.started.iter().enumerate() {
+            for b in &self.started[i + 1..] {
+                let belongs_first = place(&self.wanted, b) < place(&self.wanted, a);
+                if belongs_first && self.share(a, b) == Some(true) {
+                    out.push([a, b]);
+                }
+            }
+        }
+        out
+    }
+
+    /// Everything that has to be taken out together with these, so that each puts back what it found.
+    /// With `and_sort`, also what then has to start again to come after them. `None` if one of them
+    /// doesn't run.
+    fn around(&self, ids: &[&String], and_sort: bool) -> Option<Vec<String>> {
+        if !ids.iter().all(|id| self.started.contains(id)) {
+            return None;
+        }
+        let mut with: Vec<String> = ids.iter().map(|id| (*id).clone()).collect();
+        let mut next = 0;
+        while let Some(x) = with.get(next).cloned() {
+            next += 1;
+            for y in &self.started {
+                let later = place(&self.started, y) > place(&self.started, &x);
+                let after = place(&self.wanted, y) > place(&self.wanted, &x);
+                let needs = self.needs.get(y).is_some_and(|n| n.contains(&x));
+                let has_to = match self.share(&x, y) {
+                    _ if needs => and_sort || x != *ids[0],
+                    // Whatever comes back is started in the wanted order.
+                    Some(by_order) => later || (after && by_order && (and_sort || x != *ids[0])),
+                    None => false,
+                };
+                if has_to && !with.contains(y) {
+                    with.push(y.clone());
+                }
+            }
+        }
+        Some(with)
+    }
+
+    /// Why one of these can't be taken out and started again. `leaving` doesn't come back.
+    fn why_not(&self, game: &Game, ids: &[String], leaving: &str) -> Option<String> {
+        let all = mods::list(game);
+        let back = ids.iter().filter(|id| *id != leaving);
+        back.into_iter().find_map(|id| {
+            let m = all.iter().find(|m| m.enabled && m.id == *id);
+            let name = self.name(id);
+            match m {
+                None => Some(format!("The files of {name} are gone.")),
+                Some(m) if stays(game, m) => Some(format!(
+                    "{name} brings files that the game holds on to until it closes."
+                )),
+                _ if self.messy.contains(id) => Some(format!(
+                    "{name} left something behind when it was taken out."
+                )),
+                _ => None,
+            }
+        })
+    }
+
+    fn last_first(&self, ids: &[String]) -> Vec<String> {
+        let all = self.started.iter().rev();
+        let mut out: Vec<_> = all.filter(|id| ids.contains(id)).cloned().collect();
+        // One that is on but couldn't start.
+        out.extend(ids.iter().filter(|id| !self.started.contains(id)).cloned());
+        out
+    }
+
+    fn as_wanted(&self, ids: &[String]) -> Vec<String> {
+        let all = self.wanted.iter();
+        all.filter(|id| ids.contains(id)).cloned().collect()
+    }
+
+    /// What to start again, and what can't be.
+    fn plan(&self, game: &Game) -> (Vec<String>, BTreeMap<String, String>) {
+        let (mut again, mut fixed) = (vec![], BTreeMap::new());
+        for pair in self.wrong() {
+            let Some(with) = self.around(&pair, true) else {
+                continue;
+            };
+            match self.why_not(game, &with, "") {
+                None => again.extend(with),
+                Some(why) => drop(fixed.insert(pair[1].clone(), why)),
+            }
+        }
+        // Whatever clashes with one that can't move is as fixed as that one.
+        for [gone, stayed] in self.past.iter() {
+            if self.share(gone, stayed).is_some() {
+                let why = format!(
+                    "{} changes the same things and was taken out or started again meanwhile.",
+                    self.name(gone)
+                );
+                fixed.entry(stayed.clone()).or_insert(why);
+            }
+        }
+        (self.as_wanted(&again), fixed)
+    }
+}
+
+fn place(ids: &[String], id: &str) -> usize {
+    ids.iter().position(|i| i == id).unwrap_or(ids.len())
+}
+
+/// Whether mods that change the same thing run in the order that a restart would give them.
+pub fn places(game: &Game) -> Places {
+    let order = Order::now(game, &mods::list(game));
+    let (again, fixed) = order.plan(game);
+    let fixed = fixed.iter().map(|(id, why)| (order.name(id), why.clone()));
+    Places {
+        to_start: again.iter().map(|id| order.name(id)).collect(),
+        fixed: fixed.collect(),
+    }
+}
+
+/// Starts mods of the running game again, so that those that change the same thing come in the order
+/// of a normal start. `may` says whether the person has accepted what a mod can do, because it starts
+/// with the files that are there now. Returns the names of those that were started again.
+pub fn arrange(game: &Game, may: &dyn Fn(&Mod) -> bool) -> Result<Vec<String>> {
+    let dir = folder(game).filter(|d| is_ours(d));
+    let dir = dir.ok_or("The game that is running can't start mods again.")?;
+    let all = mods::list(game);
+    let order = Order::now(game, &all);
+    let (again, _) = order.plan(game);
+    let Some(first) = again.first() else {
+        return Ok(vec![]);
+    };
+    if let Some(why) = state(game).busy {
+        return Err(format!("The order of your mods wasn't changed. {why}"));
+    }
+    let on = |id: &String| all.iter().find(|m| m.enabled && m.id == *id);
+    if let Some(m) = again.iter().filter_map(on).find(|m| !may(m)) {
+        return Err(format!("The order of your mods wasn't changed, because the files of {} can do more by now than you accepted. Look at \"What it can do\" in its details.", m.name));
+    }
+    let m = on(first).ok_or("Other mods run by now. Try again.")?;
+    let more = json!({"out": order.last_first(&again), "back": again});
+    ask(&dir, "arrange", m, &more, PATIENCE, &closed(game))?;
+    Ok(again.iter().map(|id| order.name(id)).collect())
 }
 
 /// What a mod in the running game wants to show on its page. Mods can write to this, so it is
@@ -716,7 +965,7 @@ mod tests {
         assert_eq!(asked()["release"], json!(["a", "b"]));
         // The next one is asked for before the game has looked.
         let short = Duration::from_millis(10);
-        ask(&dir, "unload", &all[2], short, &|| false).unwrap_err();
+        ask(&dir, "unload", &all[2], &json!({}), short, &|| false).unwrap_err();
         assert_eq!(asked()["release"], json!(["a", "b"]));
         let heard = json!({"number": asked()["number"], "problem": ""});
         write_json(&dir.join(ANSWER), &heard, "x").unwrap();
@@ -775,7 +1024,7 @@ mod tests {
         };
         let add = || crate::install::add_beside_game(&g, &zip, None, &Default::default());
         assert!(add().is_err(), "the game still uses it");
-        unload(&g, &now().0).unwrap();
+        unload(&g, &now().0, &|_| true).unwrap();
         add().unwrap();
         load(&g, &now().0).unwrap();
         assert_eq!((now().1.as_str(), now().2), ("2.0", true));
@@ -839,7 +1088,7 @@ mod tests {
                     }
                 }
                 (1, Some(key)) => {
-                    if unload(&g, &key).is_ok() {
+                    if unload(&g, &key, &|_| true).is_ok() {
                         there.get_mut(id).unwrap().1 = false;
                     }
                 }
@@ -870,6 +1119,96 @@ mod tests {
         helper.join().unwrap();
     }
 
+    /// `late.json` as the helper leaves it.
+    fn runs(g: &Game, order: &[&str], more: Value) {
+        let mut noted = json!({"order": order});
+        for (key, value) in more.as_object().unwrap() {
+            noted[key] = value.clone();
+        }
+        write_json(&folder(g).unwrap().join(LATE), &noted, "x").unwrap();
+    }
+
+    #[test]
+    fn puts_only_what_clashes_in_order() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let root = &g.mod_roots[0];
+        // By name, as nobody gives a priority.
+        for (id, needs, code) in [
+            ("a", "", "_x.speed = 5"),
+            ("b", "", "_x.speed = 6"),
+            ("c", "\"b\"", "pass"),
+            ("d", "", "_x.other = 1"),
+            ("e", "", "_x.speed = 7"),
+        ] {
+            add(root, id, needs);
+            let code = format!(
+                "extends Node\nvar _x = load(\"res://x.gd\")\nfunc _mod_init(api):\n\t{code}\n"
+            );
+            fs::write(root.join(id).join("main.gd"), code).unwrap();
+        }
+        prepare(&g).unwrap();
+        starts(&g);
+        let plan = || Order::now(&g, &mods::list(&g)).plan(&g);
+        runs(&g, &["a", "b", "c", "d", "e"], json!({}));
+        assert_eq!(places(&g), Places::default());
+        assert!(
+            arrange(&g, &|_| true).unwrap().is_empty(),
+            "nobody asks the game"
+        );
+        // Late, but where it belongs, or nothing to do with the others.
+        runs(&g, &["a", "b", "c", "e", "d"], json!({}));
+        assert_eq!(places(&g), Places::default());
+
+        // With the one that needs it. `d` goes on running.
+        runs(&g, &["b", "c", "d", "e", "a"], json!({}));
+        assert_eq!(
+            plan(),
+            (
+                ["a", "b", "c", "e"].map(String::from).into(),
+                BTreeMap::new()
+            )
+        );
+        let order = Order::now(&g, &mods::list(&g));
+        assert_eq!(order.last_first(&plan().0), ["a", "e", "c", "b"]);
+        let e = arrange(&g, &|m| m.id != "e").unwrap_err();
+        assert!(e.contains("files of e can do more"), "{e}");
+
+        // What leaves takes along what came after it, but not what needs it: that goes first.
+        assert_eq!(
+            order.around(&[&"b".into()], false).unwrap(),
+            ["b", "e", "a"]
+        );
+        assert_eq!(order.around(&[&"d".into()], false).unwrap(), ["d"]);
+        assert!(order.around(&[&"gone".into()], false).is_none());
+
+        // One that can't be taken out. Only those that depend on it need a restart.
+        runs(&g, &["b", "c", "d", "e", "a"], json!({"messy": ["b"]}));
+        let (again, fixed) = plan();
+        assert!(again.is_empty() && fixed["a"].starts_with("b left something"));
+        assert_eq!(places(&g).fixed.len(), 1);
+        fs::write(root.join("e/mod.json"), r#"{"id":"e","packs":["x.pck"]}"#).unwrap();
+        runs(&g, &["a", "e", "b", "c", "d"], json!({}));
+        assert!(plan().1["b"].contains("until it closes"));
+
+        // Something else went from under it, such as in the F9 menu.
+        runs(
+            &g,
+            &["a", "b", "c", "d", "e"],
+            json!({"past": {"a": ["d", "e"], "gone": ["e"]}}),
+        );
+        let (again, fixed) = plan();
+        assert!(again.is_empty() && fixed.len() == 1 && fixed["e"].contains("a changes the same"));
+        // Mods can write to that file.
+        for bad in [
+            json!({"past": [3]}),
+            json!({"past": {"a": 7, "b": [[], null]}, "messy": 1}),
+        ] {
+            runs(&g, &["a", "a", "nobody", "b"], bad);
+            assert_eq!(places(&g), Places::default());
+        }
+    }
+
     #[test]
     fn takes_a_mod_out_and_tells_what_is_left() {
         let t = tempfile::tempdir().unwrap();
@@ -893,7 +1232,9 @@ mod tests {
             })
         };
         let helper = game_side("Another needs it.");
-        assert!(unload(&g, &key).unwrap_err().contains("wasn't taken out"));
+        assert!(unload(&g, &key, &|_| true)
+            .unwrap_err()
+            .contains("wasn't taken out"));
         helper.join().unwrap();
         let on = |g: &Game| {
             mods::list(g)
@@ -904,13 +1245,15 @@ mod tests {
         };
         assert!(on(&g) && loaded(&g).is_empty());
         let helper = game_side("");
-        assert_eq!(unload(&g, &key).unwrap(), ["a", "b"]);
+        assert_eq!(unload(&g, &key, &|_| true).unwrap(), ["a", "b"]);
         helper.join().unwrap();
         // The report on the game doesn't take the move for something a mod did.
         assert!(!on(&g) && loaded(&g) == ["maps"]);
         let last = read_json(&dir.join(REQUEST)).unwrap();
         assert_eq!(last["release"], json!(["maps"]));
-        assert!(unload(&g, &key).unwrap_err().contains("no longer there"));
+        assert!(unload(&g, &key, &|_| true)
+            .unwrap_err()
+            .contains("no longer there"));
     }
 
     /// Answers like the helper in the game: yes to a hold, and `problem` to loading.
