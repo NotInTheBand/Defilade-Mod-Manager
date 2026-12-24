@@ -145,6 +145,19 @@ func _ready() -> void:
 	page.grab_focus()
 	await _click(Vector2(20, 20))
 	_check("a click beside it doesn't press the lobby's page", pressed[0] == 0)
+	page.grab_focus()
+	for down in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = JOY_BUTTON_A
+		event.pressed = down
+		get_viewport().push_input(event)
+	_check("a controller doesn't press the lobby's page", pressed[0] == 0 and window.is_open())
+	var away := InputEventKey.new()
+	away.keycode = KEY_TAB
+	away.alt_pressed = true
+	away.pressed = true
+	get_viewport().push_input(away)
+	_check("Alt and Tab chooses no button", not window._by_key)
 	for at in [Vector2(20, 20), window._copy.get_global_rect().position - Vector2(0, 8)]:
 		await _click(at, MOUSE_BUTTON_WHEEL_DOWN)
 	_check("the mouse wheel doesn't move the lobby's page", _rolled == 0)

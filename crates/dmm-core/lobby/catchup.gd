@@ -9,6 +9,7 @@ extends CanvasLayer
 # It never loads or downloads anything. The text has to stay what crates/dmm-core/src/share.rs reads.
 
 const HERE := "here.json"
+const PAD := {JOY_BUTTON_A: KEY_ENTER, JOY_BUTTON_B: KEY_ESCAPE, JOY_BUTTON_DPAD_LEFT: KEY_LEFT, JOY_BUTTON_DPAD_RIGHT: KEY_RIGHT}
 const LEAVE := "leave.json"
 const LEFT := "left.json"
 const BACK := "back.json"
@@ -253,25 +254,36 @@ func _is_settling() -> bool:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		_by_key = false
-	if not event is InputEventKey or event.keycode == KEY_F9 or not (_is_covered() or _is_settling()):
+	var key := 0
+	var is_echo := false
+	if event is InputEventKey:
+		key = event.keycode
+		is_echo = event.echo
+	elif event is InputEventJoypadButton:
+		key = PAD.get(event.button_index, 0)
+	else:
+		return
+	if key == KEY_F9 or not (_is_covered() or _is_settling()):
 		return
 	get_viewport().set_input_as_handled()
 	if not event.pressed or not _is_covered():
 		return
+	if event is InputEventKey and (event.alt_pressed or event.ctrl_pressed or event.meta_pressed):
+		return # Alt and Tab only goes to the manager.
 	var all := _keys.filter(func(b): return b.visible)
 	var at := all.find(get_viewport().gui_get_focus_owner())
-	match event.keycode:
+	match key:
 		KEY_ESCAPE:
-			if not event.echo:
+			if not is_echo:
 				close()
 				_close_miss()
 		KEY_TAB, KEY_RIGHT, KEY_LEFT:
-			var back: bool = event.keycode == KEY_LEFT or event.shift_pressed
+			var back: bool = key == KEY_LEFT or (event is InputEventKey and event.shift_pressed)
 			all[posmod(at + (-1 if back else 1), all.size())].grab_focus()
 			_by_key = true
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 			# Only what was chosen with a key, because an Enter can be meant for the chat.
-			if _by_key and at >= 0 and not event.echo:
+			if _by_key and at >= 0 and not is_echo:
 				all[at].pressed.emit()
 
 func _build() -> void:
