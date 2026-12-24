@@ -202,6 +202,12 @@ func _match() -> void:
 		_set_mods(pcs.keys().pick_random(), _some_mods())
 		all_said = false
 	_run([0.5, 6].pick_random())
+	if randi() % 5 == 0 and steam.owner != leads and steam.people.size() > 2:
+		_go(steam.owner)             # Whoever pressed START is gone before the match has begun.
+		all_said = false
+	if randi() % 5 == 0 and not steam.people.has(9):
+		_come(9, _some_mods() if randi() % 2 == 0 else null)
+		all_said = false
 	if randi() % 6 == 0:             # The chosen PC didn't answer, so START is taken back.
 		steam.phase = "open"
 		return
