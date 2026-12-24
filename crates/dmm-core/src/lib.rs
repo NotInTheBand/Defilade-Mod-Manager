@@ -21,6 +21,7 @@ pub mod game;
 pub mod install;
 pub mod keys;
 pub mod later;
+mod leaving;
 mod leftovers;
 pub mod live;
 #[cfg(feature = "lobby-mods")]

@@ -15,6 +15,7 @@ use crate::{
     files,
     game::{Build, Game},
     later::{Later, Slow},
+    leaving::Leaving,
     leftovers, live, mods, names, newest, report,
     saves::{self, LeftOut},
     Result,
@@ -396,6 +397,8 @@ pub fn guard(
     let accepted = accepted.map(|file| Accepted::new(file, late));
     let accepted = RefCell::new(accepted);
     let played = newest::lineup(&game, &mods::list(&game));
+    // Before `play` hears from us too, so that nothing is left if the computer shuts down.
+    let leaving = Leaving::listen();
     match late {
         true => mark_as(&game, &seen_by_us())?,
         false => mark(&game)?,
@@ -463,6 +466,7 @@ pub fn guard(
         wanted,
         stopped,
         asked,
+        || leaving.hurry(),
         Duration::from_secs(300),
         Duration::from_secs(2),
     );
@@ -532,6 +536,7 @@ pub fn guard(
     result.and_then(|()| restore(&game))
 }
 
+/// Without a `hurry`, because the computer shuts down, it looks once in every `step`.
 /// `start_limit` is how long Steam may take to start the game before giving up. Until then it
 /// also stops once this isn't `wanted` any more. It counts from when Steam was last `asked`. A
 /// game that the person `stopped` did start, even if it was gone again before anyone here saw it.
@@ -540,9 +545,18 @@ fn wait_for_end(
     wanted: impl Fn() -> bool,
     stopped: impl Fn() -> bool,
     asked: impl Fn() -> Option<SystemTime>,
+    hurry: impl Fn() -> bool,
     start_limit: Duration,
     step: Duration,
 ) {
+    let wait = || {
+        let begun = Instant::now();
+        while begun.elapsed() < step && !hurry() {
+            std::thread::sleep(step.min(Duration::from_millis(50)));
+        }
+        // Each look goes through all processes, so not without a break.
+        std::thread::sleep(step.min(Duration::from_millis(200)));
+    };
     let mut begun = Instant::now();
     let mut last = asked();
     while !running() && !stopped() {
@@ -550,16 +564,21 @@ fn wait_for_end(
         if now != last {
             (begun, last) = (Instant::now(), now);
         }
-        if begun.elapsed() > start_limit || !wanted() {
+        if begun.elapsed() > start_limit || !wanted() || hurry() {
             return;
         }
-        std::thread::sleep(step);
+        wait();
     }
-    // The game can close and reopen itself, so wait until it has stayed closed.
+    // The game can close and reopen itself, so wait until it has stayed closed. It won't come
+    // back if the computer shuts down.
     let mut quiet = 0;
     while quiet < 3 {
-        std::thread::sleep(step);
-        quiet = if running() { 0 } else { quiet + 1 };
+        wait();
+        quiet = match running() {
+            true => 0,
+            false if hurry() => 3,
+            false => quiet + 1,
+        };
     }
 }
 
@@ -840,10 +859,10 @@ mod tests {
             matches!(step.get(), 3..=5 | 7..=9)
         };
         let never = || false;
-        wait_for_end(running, || true, never, || None, ms(5000), ms(1));
+        wait_for_end(running, || true, never, || None, no_hurry, ms(5000), ms(1));
         assert_eq!(step.get(), 12);
-        wait_for_end(never, || true, never, || None, ms(5), ms(1));
-        wait_for_end(never, never, never, || None, ms(60_000), ms(1));
+        wait_for_end(never, || true, never, || None, no_hurry, ms(5), ms(1));
+        wait_for_end(never, never, never, || None, no_hurry, ms(60_000), ms(1));
     }
 
     #[test]
@@ -912,15 +931,40 @@ mod tests {
             let second = u64::from(begun.elapsed() > ms(100));
             Some(SystemTime::UNIX_EPOCH + ms(second))
         };
-        wait_for_end(|| false, || true, || false, asked, ms(200), ms(1));
+        wait_for_end(|| false, || true, || false, asked, no_hurry, ms(200), ms(1));
         assert!(begun.elapsed() >= ms(300));
+    }
+
+    fn no_hurry() -> bool {
+        false
+    }
+
+    #[test]
+    fn hurries_when_the_computer_shuts_down() {
+        let ms = Duration::from_millis;
+        let (begun, long) = (Instant::now(), ms(20_000));
+        let running = || begun.elapsed() < ms(300);
+        let hurry = || begun.elapsed() > ms(100);
+        wait_for_end(running, || true, || false, || None, hurry, long, long);
+        assert!((ms(300)..ms(5000)).contains(&begun.elapsed()));
+        // The game never started.
+        wait_for_end(|| false, || true, || false, || None, || true, long, long);
+        assert!(begun.elapsed() < ms(10_000));
     }
 
     #[test]
     fn a_stop_right_after_the_start_ends_the_wait() {
         let ms = Duration::from_millis;
         let begun = Instant::now();
-        wait_for_end(|| false, || true, || true, || None, ms(60_000), ms(1));
+        wait_for_end(
+            || false,
+            || true,
+            || true,
+            || None,
+            no_hurry,
+            ms(60_000),
+            ms(1),
+        );
         assert!(begun.elapsed() < ms(30_000));
         // Should the game come back all the same, this still waits for its end.
         let step = Cell::new(0);
@@ -928,7 +972,15 @@ mod tests {
             step.set(step.get() + 1);
             matches!(step.get(), 3..=5)
         };
-        wait_for_end(running, || true, || true, || None, ms(60_000), ms(1));
+        wait_for_end(
+            running,
+            || true,
+            || true,
+            || None,
+            no_hurry,
+            ms(60_000),
+            ms(1),
+        );
         assert_eq!(step.get(), 8);
     }
 

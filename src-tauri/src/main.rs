@@ -1874,14 +1874,17 @@ fn main() {
         };
         Arrived(Mutex::new(outcome))
     };
-    let mut start = config_dir_without_app().map(|dir| once::start(&dir));
+    let start = config_dir_without_app().map(|dir| once::start(&dir));
     #[cfg(feature = "github")]
-    if matches!(start, Ok(once::Start::Only(_))) && std::env::args_os().len() == 1 && updating() {
-        // Not while waiting, or the new version would find that place taken.
-        drop(start);
-        wait_for_update();
-        start = config_dir_without_app().map(|dir| once::start(&dir));
-    }
+    let start = match start {
+        Ok(once::Start::Only(only)) if std::env::args_os().len() == 1 && updating() => {
+            // Not while waiting, or the new version would find that place taken.
+            drop(only);
+            wait_for_update();
+            config_dir_without_app().map(|dir| once::start(&dir))
+        }
+        start => start,
+    };
     let only = match start {
         Ok(once::Start::Only(only)) => Some(only),
         // An update has to see its new version open, or it takes that for broken.
