@@ -103,6 +103,12 @@ struct Wanted {
     mod_id: Option<u32>,
 }
 
+/// What Steam was last asked for, if that was the way back to a lobby.
+pub fn asked(config_dir: &Path) -> Option<String> {
+    let back = Back::read(&config_dir.join(FILE)).filter(Back::sent)?;
+    back.link().ok()
+}
+
 fn presets(app: &AppHandle, game: &Game) -> Option<Presets> {
     Presets::read(&config_dir(app).ok()?.join(PRESETS), &mods::list(game)).ok()
 }

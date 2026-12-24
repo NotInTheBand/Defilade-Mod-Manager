@@ -1496,13 +1496,20 @@ fn start_game(
         return Err("Defilade is already running or starting".into());
     }
     scenarios::say_hello(game, env!("CARGO_PKG_VERSION"));
+    #[cfg(feature = "lobby-mods")]
+    let (again, link) = {
+        // Play while the way back to a lobby is already asked for asks for the same again.
+        let again = session::waiting(game);
+        let asked = || lobby::back::asked(config_dir).filter(|_| again);
+        (again, link.or_else(asked))
+    };
     session::play(
         game,
         || spawn_guard(config_dir, game, early),
         || {
             // As late as this, so that only this one game finds it. A failed start takes it out.
             #[cfg(feature = "lobby-mods")]
-            if read_settings_in(config_dir).multiplayer_mods {
+            if !again && read_settings_in(config_dir).multiplayer_mods {
                 dmm_core::lobby::prepare(game)?;
             }
             open_link(link.unwrap_or_else(|| format!("steam://rungameid/{APP_ID}")))
