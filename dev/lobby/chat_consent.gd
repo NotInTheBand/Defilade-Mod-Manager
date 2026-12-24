@@ -453,7 +453,7 @@ func test_typed_before_the_last_line() -> void:
 	while lines.is_empty():
 		wait(0.25)
 	line(BOB, "y")
-	wait(6)
+	wait(12)
 	same(said, [], "half a question isn't one")
 	check(ours()[-1].begins_with("[Mods] Bob: is that about the mods?"), "but they hear that it didn't count: " + ours()[-1])
 	line(BOB, "y")

@@ -33,6 +33,7 @@ const CONFIRM_GAP := 5.0
 const CONFIRMS_GAP := 3.0           # several who answer at once get one line
 const HINT_GAP := 12.0
 const HINT_AFTER := 1.5             # somebody who writes in two lines gets to finish
+const HINT_LATER := 6.0             # the question has only just come, which mostly is enough
 const MOST_HINTS := 3
 const HELP_GAP := 20.0
 const MOST_HELPS := 2
@@ -520,7 +521,7 @@ func _arrived() -> void:
 		if early.line.says == "no":
 			_take(id, "no")
 		elif early.half:
-			_hint(id)
+			_hint(id, HINT_LATER)
 
 
 func _others_talked(id: int) -> bool:
@@ -544,12 +545,12 @@ func _take(id: int, said: String) -> void:
 	answered.emit(id, said, p.code)
 
 
-func _hint(id: int) -> void:
+func _hint(id: int, after := HINT_AFTER) -> void:
 	var p: Dictionary = _people[id]
 	if not p.hint and p.hints < MOST_HINTS:
 		p.hints += 1
 		p.hint = true
-		p.hint_at = maxf(_now + HINT_AFTER, p.hinted_at + HINT_GAP)
+		p.hint_at = maxf(_now + after, p.hinted_at + HINT_GAP)
 
 
 func _help(id: int) -> void:

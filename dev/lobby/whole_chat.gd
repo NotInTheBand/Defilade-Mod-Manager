@@ -117,7 +117,7 @@ func _go(id: int) -> void:
 		pcs[id].consent.asks_in_chat.get_connections().map(func(c: Dictionary) -> void: c.signal.disconnect(c.callable))
 		pcs.erase(id)
 	if steam.owner == id and not steam.people.is_empty():
-		steam.owner = steam.people.keys().min()
+		steam.owner = steam.people.keys()[randi() % steam.people.size()]
 
 
 func _mods() -> Array:
@@ -177,7 +177,15 @@ func _evening() -> void:
 	_come(CHATTERS[randi() % 3])
 	for i in 80:
 		_wait([0.25, 1.0, 5.0, 12.0][randi() % 4])
-		match randi() % 16:
+		match randi() % 18:
+			16:
+				# Steam hands the lobby to somebody else, who may have no companion.
+				steam.owner = steam.people.keys()[randi() % steam.people.size()]
+				_tell("(%s owns the lobby)" % NAMES[steam.owner])
+			17:
+				for id in pcs:
+					pcs[id].chat.hidden = not pcs[id].chat.hidden
+				_tell("(the page changes)")
 			0, 1:
 				_come((WITH + CHATTERS)[randi() % 6])
 			2:
@@ -207,6 +215,8 @@ func _evening() -> void:
 				_write(id, TALK[randi() % TALK.size()])
 	if ours > 40 + now / 8:
 		_wrong("too many lines in chat")
+	for id in pcs:
+		pcs[id].chat.hidden = false
 	# Now it's quiet, and everybody wants to play with the mods.
 	_come(1)
 	for id in pcs:

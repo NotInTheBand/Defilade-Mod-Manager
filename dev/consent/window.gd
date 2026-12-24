@@ -199,6 +199,28 @@ func _ready() -> void:
 	await wait(2.5)
 	ok("nor in a quick match", not page.is_open() and not page._chip.visible)
 	QUICK.room = false
+	# A lobby of one's own with somebody who has no manager, so the question goes into the chat from here.
+	lobby.lobby = 0
+	await wait(0.4)
+	lobby.members = {ME: {"name": "NotInTheBand"}, WORF: {"name": "Worf"}}
+	lobby.owner_id = ME
+	lobby.said.clear()
+	lobby.lines.clear()
+	lobby.front = true
+	DEFEND.on = true
+	lobby.lobby = 9
+	await wait(12)
+	ok("nothing is written where the page shows no chat", lobby.said.is_empty() and page.is_open())
+	DEFEND.on = false
+	await wait(5)
+	ok("asked in chat once it does", lobby.said.size() == 3 and "consent" in lobby.said[2])
+	lobby.link.lobby_message.emit(9, WORF, "yep", 1)
+	await wait(1.5)
+	ok("the answer counts and is confirmed", asking.consent.others()[0].agree == true and "Worf: yes, noted" in lobby.said[-1] and "Others still" in lobby.said[-1])
+	asking.consent.answer(true, asking.consent.question)
+	await wait(4.5)
+	ok("and they hear that everybody agreed", asking.consent.state() == "yes" and "Everybody agreed" in lobby.said[-1])
+	ok("none of it is in the host's own chat box", lobby.lines.is_empty())
 	await wait(1)
 	ok("marks are there", link.data[ME].dmm == "2")
 	asking.free()
