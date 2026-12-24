@@ -167,6 +167,9 @@ func again_and_again() -> void:
 			opened += 1
 			await until(func(): return not page._yes.disabled, 2.5)
 			await click(page._yes)
+			if page.is_open():       # on a slow PC the click can come too early
+				await until(func(): return not page._yes.disabled, 2.5)
+				await click(page._yes)
 	ok("mods that change all the time don't open it each time: %d of 5" % opened, opened == 3 or opened == 2)
 	ok("but the small button says that an answer is missing", page._chip.visible and "answer" in page._chip.text)
 	page._quiet = 0.0
@@ -176,6 +179,14 @@ func again_and_again() -> void:
 
 # The game's lobby can be used with arrows, Enter and Escape alone.
 func no_mouse() -> void:
+	lobby.lobby = 0
+	await wait(0.6)
+	lobby.lobby = 44
+	theirs.look()
+	for n in 40:                     # the throttle of a flight stick, all the way back and never quite still
+		stick(JOY_AXIS_LEFT_Y, -1.0 + 0.01 * (n % 2), 3)
+		await wait(0.1)
+	ok("a throttle that trembles doesn't keep it away", page.is_open())
 	lobby.lobby = 0
 	await wait(0.6)
 	lobby.lobby = 43
@@ -210,6 +221,7 @@ func no_mouse() -> void:
 		Input.parse_input_event(touch.duplicate())
 	Input.flush_buffered_events()
 	ok("nor do two fingers or a touch: %d" % other_below, other_below == 0 and page.is_open())
+	stick(JOY_AXIS_LEFT_X, 0.0)
 	stick(JOY_AXIS_LEFT_X, 1.0)
 	stick(JOY_AXIS_LEFT_X, 0.0)
 	ok("a stick doesn't lead through the game's page behind it: %d" % other_below, other_below == 0)
@@ -378,6 +390,7 @@ func other_lobby() -> void:
 	ok("it asks there", await until(func(): return page.is_open(), 4.0))
 	asking.set_mods(range(40).map(func(n): return mod("mod_%d" % n, "Mod %d" % n, "1", "host", 1)))
 	await wait(2.0)
+	stick(JOY_AXIS_LEFT_Y, 0.0)
 	stick(JOY_AXIS_LEFT_Y, 1.0)
 	await wait(0.5)
 	stick(JOY_AXIS_LEFT_Y, 0.0)
@@ -407,8 +420,9 @@ func unreadable() -> void:
 	ok("and who has to update", "older version" in names_shown() and "until they update" in names_shown())
 	await picture("other-version")
 
-func stick(axis: JoyAxis, value: float) -> void:
+func stick(axis: JoyAxis, value: float, device := 0) -> void:
 	var e := InputEventJoypadMotion.new()
+	e.device = device
 	e.axis = axis
 	e.axis_value = value
 	Input.parse_input_event(e)

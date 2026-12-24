@@ -81,7 +81,7 @@ var starting := false:               # the game counts down
 var _since_choice := 99.0            # seconds since a key that chooses something in the game's lobby
 var _way_back := ""                  # what opens it again for somebody who closed it without a mouse
 var _needs := 0.0                    # how high it has to be with the shortest list
-var _stick_side := 0                 # -1 or 1 while a gamepad's stick is held to a side
+var _sticks := {}                    # [device, axis] -> 1 while it is pushed, 0 in the middle
 var _stick_down := 0.0               # how far it is held down, for the list
 var _pushed := 0.0                   # what is left of a pixel after scrolling with it
 var _held := 0                       # the key that closed it, until it is let go
@@ -211,7 +211,7 @@ func _open(by_hand: bool) -> void:
 	_back.show()
 	_chip.hide()
 	_scroll.scroll_vertical = 0
-	_stick_down = 0.0
+	_stick_down = 0.0                # whoever still holds it was in the game's page
 	_fill()
 	# Whoever is in another window would never know that everybody waits for them.
 	if not by_hand and not get_window().has_focus():
@@ -373,26 +373,33 @@ func _input(event: InputEvent) -> void:
 				all[at].pressed.emit()
 
 
-# A gamepad's stick: to the sides through the buttons, up and down through the list.
+# A gamepad's stick: to the sides through the buttons, up and down through the list. The throttle of
+# a flight stick or a pedal can report a full push all the time. So a push only counts from the middle.
 func _on_stick(event: InputEventJoypadMotion) -> void:
 	if is_covered.call():
 		return
-	var side := 0
-	if event.axis == JOY_AXIS_LEFT_X:
-		side = int(signf(event.axis_value)) if absf(event.axis_value) > 0.5 else 0
-	if not _is_open:
-		_stick_side = side
-		if event.axis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y] and absf(event.axis_value) > 0.5:
-			_since_choice = 0.0
+	if _is_open:
+		get_viewport().set_input_as_handled()
+	if not event.axis in [JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y, JOY_AXIS_RIGHT_Y]:
 		return
-	get_viewport().set_input_as_handled()
-	if event.axis in [JOY_AXIS_LEFT_Y, JOY_AXIS_RIGHT_Y]:
-		_stick_down = event.axis_value if absf(event.axis_value) > 0.3 else 0.0
-	elif event.axis == JOY_AXIS_LEFT_X and side != _stick_side:
-		_stick_side = side
-		if side != 0:
+	var which := [event.device, event.axis]
+	var much := absf(event.axis_value)
+	if much < 0.3:
+		_sticks[which] = 0
+		if event.axis != JOY_AXIS_LEFT_X:
+			_stick_down = 0.0
+		return
+	if not _sticks.has(which):
+		return
+	if event.axis != JOY_AXIS_LEFT_X:
+		_stick_down = event.axis_value
+	if much > 0.5 and _sticks[which] == 0:
+		_sticks[which] = 1
+		if not _is_open:
+			_since_choice = 0.0 if event.axis != JOY_AXIS_RIGHT_Y else _since_choice
+		elif event.axis == JOY_AXIS_LEFT_X:
 			_way_back = "Y"
-			_choose(side)
+			_choose(1 if event.axis_value > 0.0 else -1)
 
 
 # The next button for somebody without a mouse.
