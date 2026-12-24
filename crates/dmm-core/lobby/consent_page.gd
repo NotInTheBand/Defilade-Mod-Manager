@@ -64,9 +64,11 @@ var _shown := ""                     # the question that was on the screen last,
 var _fonts := {}
 var _is_open := false
 var _may := false
+var _first_catch_up := false         # "Get missing mods" is the golden button, not Agree
 var _after := 0.0                    # how long clicks and keys still stay here
 var _held := 0                       # the key that closed it, until it is let go
 var _since_key := 1000.0
+var _looked := 0
 var _focus_before: Control           # where the player was in the game's page
 var _was_editing := false
 var _listed := ""                    # what the list shows, so that it is only built again if it's different
@@ -108,9 +110,14 @@ func is_open() -> bool:
 
 
 ## Something changed, or time has passed. `may`: whether a pop-up or the small button may be there.
-func look(may: bool, seconds: float) -> void:
+func look(may: bool) -> void:
+	# Not the frame's own time: the game can slow that down, and after a hitch it's longer than
+	# anybody has seen the pop-up.
+	var now := Time.get_ticks_msec()
+	_since_key += (now - _looked) / 1000.0
+	var seconds := minf((now - _looked) / 1000.0, 0.1)
+	_looked = now
 	_hold = maxf(_hold - seconds, 0.0)
-	_since_key += seconds
 	if _after > 0.0:
 		_after -= seconds
 		if _after <= 0.0 and not _is_open:
@@ -130,6 +137,11 @@ func look(may: bool, seconds: float) -> void:
 	_catch_up.visible = can_get and not consent.missing().is_empty()
 	if _is_open:
 		_fit()
+	# First things first: whoever lacks something sees that before they agree.
+	if _catch_up.visible != _first_catch_up:
+		_first_catch_up = _catch_up.visible
+		_dress(_catch_up, _first_catch_up)
+		_dress(_yes, not _first_catch_up)
 	for b in [_yes, _no]:
 		b.disabled = _hold > 0.0 or consent.question == "" or not consent.is_calm()
 
@@ -227,7 +239,7 @@ func _is_busy() -> bool:
 		if _since_key < WRITING or at.has_ime_text():
 			return true
 	return Input.get_mouse_button_mask() != 0 or is_covered.call() \
-			or get_viewport().get_embedded_subwindows().any(func(w): return w.visible)
+			or get_viewport().get_embedded_subwindows().any(func(w): return w.visible and (w.popup_window or w.exclusive))
 
 
 func _press(yes: bool) -> void:
@@ -262,6 +274,8 @@ func _input(event: InputEvent) -> void:
 	if key == menu_key or is_covered.call():
 		return
 	if not _is_open:
+		if event.pressed and not is_echo and _after <= 0.0:
+			_held = 0                # let go while another window had the keys
 		if key != 0 and (key == _held or (_after > 0.0 and key in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE])):
 			get_viewport().set_input_as_handled()
 			if not event.pressed:
@@ -302,6 +316,14 @@ func _input(event: InputEvent) -> void:
 
 # --- What it shows -------------------------------------------------------------------------------
 
+# The small button may not grow over the game's page.
+func _short(name: String) -> String:
+	var out := name
+	while _font(620).get_string_size(out, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x > 130.0 and out.length() > 1:
+		out = out.trim_suffix("…").left(-1).strip_edges() + "…"
+	return out
+
+
 static func _some(names: Array) -> String:
 	if names.size() == 1:
 		return names[0]
@@ -322,6 +344,14 @@ func _update_chip() -> void:
 		"yes":
 			text = "Mods: everyone agreed"
 			colour = GOOD
+			# A yes doesn't bring a mod to those who lack it, and nobody else would tell them.
+			var lacking: int = consent.missing().size()
+			var late := rows.filter(consent.lacks).size()
+			if lacking > 0:
+				text += ", %d missing here" % lacking
+				colour = GOLD
+			elif late > 0:
+				text += ", %d not on yet" % late
 		"no":
 			text = "Mods stay off in this match"
 		"wait":
@@ -329,10 +359,10 @@ func _update_chip() -> void:
 			if _blocked(people):
 				text = "Mods stay off: see why"
 			elif consent.mine() == null:
-				text = "Mods: your answer is missing"
+				text = "Mods: your answer is missing" if waiting.size() > 1 else "Mods: everyone waits for your answer"
 				colour = GOLD
 			else:
-				text = "Mods: waiting for %s" % (waiting[0].name if waiting.size() == 1 else "%d players" % waiting.size())
+				text = "Mods: waiting for %s" % (_short(waiting[0].name) if waiting.size() == 1 else "%d players" % waiting.size())
 	_chip.text = text
 	for n in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_chip.add_theme_color_override(n, colour)
@@ -376,16 +406,20 @@ func _blocked(people: Array) -> bool:
 func _fill_list(rows: Array, names: Dictionary, blocked: bool) -> void:
 	_clear(_list)
 	var on := []
+	var late := []
 	var anyway := []
 	var off := []
 	for row in rows:
 		if row.asks == 0:
 			anyway.append(row)
+		elif consent.lacks(row):
+			late.append(row)
 		elif consent.depends(row):
 			on.append(row)
 		else:
 			off.append(row)
 	_section("Stay off for now" if blocked else "If everyone agrees", "", on, names)
+	_section("Off until everyone has them", "" if blocked else "Your answer counts for these too, but they can only be on once everyone has them.", late, names)
 	_section("On whatever you answer", "These mods don't check whether a match is online, so your answer doesn't change them.", anyway, names)
 	_section("Off in this match", "", off, names)
 
@@ -404,8 +438,9 @@ func _fit() -> void:
 func _section(name: String, about: String, rows: Array, names: Dictionary) -> void:
 	if rows.is_empty():
 		return
-	var head := _label(name, 12, FAINT, 620)
+	var head := _label(name if rows.size() < 4 else "%s: %d mods" % [name, rows.size()], 12, FAINT, 620)
 	head.uppercase = true
+	head.language = "en"             # Turkish has another large i
 	_list.add_child(head)
 	if about != "":
 		_list.add_child(_wrapped(about, 13, FAINT))
@@ -442,11 +477,17 @@ func _row(row: Dictionary, names: Dictionary) -> Control:
 	out.add_child(_wrapped("; ".join(have) + ".", 13, FAINT))
 	if row.versions.size() > 1:
 		out.add_child(_wrapped("The files differ between players." + (" It stays off until they are the same." if row.kind in ["", "everyone"] else ""), 13, WARN))
-	elif not row.here and row.kind in ["", "everyone"] and row.asks > 0:
-		out.add_child(_wrapped("You don't have it, or it is turned off here." + (" Everyone needs it before it can be on." if row.kind == "everyone" else ""), 13, WARN))
+	elif consent.lacks(row):
+		out.add_child(_wrapped(_who_lacks(consent.lacking(row), names), 13, WARN))
 	elif row.kind in ["", "everyone"] and row.asks > 0 and consent.somebody_without():
 		out.add_child(_wrapped("Somebody here plays without the mod manager, so it can't be on.", 13, WARN))
 	return out
+
+
+func _who_lacks(ids: Array, names: Dictionary) -> String:
+	if consent.line.me() in ids:
+		return "You don't have it, or it is turned off here."
+	return "%s %s have it, or it is turned off there." % [_some(ids.map(func(id): return names[id])), "doesn't" if ids.size() == 1 else "don't"]
 
 
 func _who_has(ids: Array, names: Dictionary) -> String:
@@ -525,6 +566,9 @@ func _person(line: Dictionary) -> Control:
 func _build() -> void:
 	_root = Control.new()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# The words are English, so it isn't mirrored in Arabic or Hebrew. The small button would lie
+	# over the game's page.
+	_root.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	add_child(_root)
 	_back = ColorRect.new()
 	_back.color = Color(0, 0, 0, SHADE)
@@ -648,6 +692,11 @@ func _button(text: String, main: bool) -> Button:
 	made.text = text
 	made.add_theme_font_override("font", _font(620))
 	made.add_theme_font_size_override("font_size", 15)
+	_dress(made, main)
+	return made
+
+
+func _dress(made: Button, main: bool) -> void:
 	for n in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
 		made.add_theme_color_override(n, Color(0.08, 0.075, 0.06) if main else INK)
 	made.add_theme_color_override("font_disabled_color", FAINT)
@@ -664,7 +713,6 @@ func _button(text: String, main: bool) -> Button:
 	ring.set_expand_margin_all(3)
 	ring.border_color = INK if main else GOLD
 	made.add_theme_stylebox_override("focus", ring)
-	return made
 
 
 func _clear(box: Control) -> void:

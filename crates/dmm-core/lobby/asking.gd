@@ -57,13 +57,13 @@ func aside(on: bool) -> void:
 	_aside = on
 
 
-func _process(seconds: float) -> void:
+func _process(_seconds: float) -> void:
 	if not line.find():
 		if line.problem != "" and _told == "":
 			_told = line.problem
 			_api.log_warn("Can't ask about mods in lobbies: this version of the game has no " + _told)
 		if _page != null:
-			_page.look(false, seconds)
+			_page.look(false)
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	consent.tick(now)
@@ -75,7 +75,7 @@ func _process(seconds: float) -> void:
 	if _page != null:
 		_page.menu_key = _menu_key()
 		_page.can_get = not get_missing.get_connections().is_empty()
-		_page.look(not _aside and line.lobby() != 0 and line.phase() == "open" and not _api.is_in_match(), seconds)
+		_page.look(not _aside and line.lobby() != 0 and line.phase() == "open" and not _api.is_in_match())
 		if line.phase() in ["ready", "playing"]:
 			_page.later_is_over()
 		line.hide_lines(consent.asker())
