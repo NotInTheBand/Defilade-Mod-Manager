@@ -937,7 +937,7 @@ func _evening(number: int) -> void:
 					var just_ended: bool = not in_match and Clock.now - ended_at < 1.0 + 3.0 * slowest
 					if not (again.get("crashed", false) and Clock.now - again.get("back", 0.0) < 5.0): # or it crashes twice
 						again = {}
-					before_crash[who] = {"crashed": in_match or _stands_still(who) or not again.is_empty() or just_ended, "unsure": just_ended, "yes": said_yes.get(who, again.get("yes", [])), "mods": pcs[who].mods if pcs.has(who) else null}
+					before_crash[who] = {"crashed": in_match or _stands_still(who) or not again.is_empty() or just_ended, "unsure": not in_match, "yes": said_yes.get(who, again.get("yes", [])), "mods": pcs[who].mods if pcs.has(who) else null}
 					said_yes.erase(who)
 					var ran: bool = in_match and steam.host == who
 					go(who)

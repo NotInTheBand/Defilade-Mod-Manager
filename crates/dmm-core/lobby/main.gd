@@ -420,7 +420,8 @@ func _shape() -> String:
 	return where
 
 func _own_number() -> int:
-	var peer = _value(NET, "session").get("_peer")
+	var session = _value(NET, "session")
+	var peer = session.get("_peer") if _alive(session) else null
 	if not peer is MultiplayerPeer or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return 0
 	return peer.get_unique_id()

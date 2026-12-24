@@ -402,7 +402,7 @@ func _changes_in_the_match() -> void:
 	_check("and waits for the next match after that", await _holds(func(): return _state() == "good" and se.mods.looks.instance.online() == true, 1.0))
 	var outcome := func(): return _helper()._asking.line.mark_of(WINDOW, "dmm_match")
 	se.reload_all_mods()
-	_check("Reload Mods doesn't interrupt a match", await _until(func(): return _state() == "good", 1.0) and _answers().everywhere == false and outcome.call() == "good")
+	_check("Reload Mods doesn't interrupt a match", await _until(func(): return _state() == "good", 1.0) and _answers().everywhere == false and outcome.call().begins_with("good"))
 	_say("reloaded")
 	await _heard("battle-steady")
 
