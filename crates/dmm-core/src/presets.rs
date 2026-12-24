@@ -123,6 +123,10 @@ pub struct Preview {
     pub lost: usize,
     /// And those that the lobby it is from had no room to name.
     pub unnamed: usize,
+    /// The preset that was made of the same list before.
+    pub same: Option<String>,
+    /// Otherwise the one that was made of an earlier list with this name.
+    pub earlier: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -487,6 +491,14 @@ impl Presets {
             n => format!("{} ({n})", short.trim()),
         });
         let name = names.into_iter().find(|n| self.usable(n, None).is_ok());
+        let this = Preset::of(String::new(), list.clone());
+        let same = self.same_list(&this).map(|p| p.name.clone());
+        let is_earlier = |p: &&Preset| {
+            let named = p.name.to_lowercase() == short.trim().to_lowercase();
+            named && p.settings.is_none() && p.mods.iter().all(|e| e.wants.is_some())
+        };
+        let earlier = self.list.iter().find(is_earlier);
+        let earlier = earlier.filter(|_| same.is_none()).map(|p| p.name.clone());
         let show = |i: Item| {
             let m = installed(mods, &i.id);
             PreviewMod {
@@ -505,13 +517,34 @@ impl Presets {
             mods: list.items.into_iter().map(show).collect(),
             lost: list.lost,
             unnamed: list.unnamed,
+            same,
+            earlier,
         }
     }
 
-    /// Makes a preset of a shared list and switches to it.
-    pub fn add_list(&mut self, name: &str, list: List, game: &Game) -> Result<()> {
-        let preset = Preset::of(self.usable(name, None)?, list);
+    /// With the same mods in the same versions as this one, which comes from a list.
+    fn same_list(&self, preset: &Preset) -> Option<&Preset> {
+        let ids = |p: &Preset| -> Vec<_> {
+            let on = p.mods.iter().filter(|e| e.on);
+            on.map(|e| (e.id.clone(), e.wants.clone())).collect()
+        };
+        self.list.iter().find(|p| ids(p) == ids(preset))
+    }
+
+    /// Makes a preset of a shared list and switches to it. `instead` is one whose place it takes.
+    pub fn add_list(
+        &mut self,
+        name: &str,
+        list: List,
+        instead: Option<&str>,
+        game: &Game,
+    ) -> Result<()> {
+        let old = instead.and_then(|old| self.find(old).ok());
+        let preset = Preset::of(self.usable(name, old)?, list);
         self.go_to(&preset, game)?;
+        if let Some(i) = old {
+            self.list.remove(i);
+        }
         self.list.push(preset);
         self.current = self.list.len() - 1;
         Ok(())
@@ -522,12 +555,8 @@ impl Presets {
     /// is a preset kept earlier in the same game, which this list replaces: a lobby's host can
     /// change their mods several times.
     pub fn keep_list(&mut self, name: &str, list: List, instead: Option<&str>) -> Result<KeptList> {
-        let ids = |p: &Preset| -> Vec<_> {
-            let on = p.mods.iter().filter(|e| e.on);
-            on.map(|e| (e.id.clone(), e.wants.clone())).collect()
-        };
         let mut preset = Preset::of(String::new(), list);
-        if let Some(same) = self.list.iter().find(|p| ids(p) == ids(&preset)) {
+        if let Some(same) = self.same_list(&preset) {
             return Ok(KeptList {
                 name: same.name.clone(),
                 made: false,
@@ -786,6 +815,41 @@ mod tests {
     }
 
     #[test]
+    fn the_next_list_of_a_friend_can_take_the_place_of_the_last() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        for id in ["a", "b"] {
+            add(&g.mod_roots[0], id, "");
+        }
+        let now = mods::list(&g);
+        let mut p = Presets::read(&t.path().join("none"), &now).unwrap();
+        let list = |id: &str| {
+            let text = format!("Defilade mod list \"Lobby of Ann\": 1 mod\n1. X | 1 | {id} | #7");
+            share::read(&text).unwrap()
+        };
+        p.add_list("Lobby of Ann", list("a"), None, &g).unwrap();
+        assert_eq!(state(&g), "a+ b-");
+        let said = |p: &Presets, id: &str| {
+            let shown = p.preview(list(id), &now);
+            (shown.same, shown.earlier)
+        };
+        let ann = || Some("Lobby of Ann".to_string());
+        assert_eq!(said(&p, "a"), (ann(), None));
+        assert_eq!(said(&p, "b"), (None, ann()));
+        let instead = ann();
+        p.add_list("Lobby of Ann", list("b"), instead.as_deref(), &g)
+            .unwrap();
+        assert_eq!(
+            (state(&g).as_str(), p.current, p.list.len()),
+            ("b+ a-", 1, 2)
+        );
+        // What somebody has changed since isn't only a list any more.
+        mods::set_enabled(&g, 0, "a", false, true).unwrap();
+        p.save(&g).unwrap();
+        assert_eq!(said(&p, "a"), (None, None));
+    }
+
+    #[test]
     fn switches_what_is_on_and_the_order() {
         let t = tempfile::tempdir().unwrap();
         let (g, file) = (game(t.path()), t.path().join("app/presets.json"));
@@ -982,7 +1046,12 @@ mod tests {
             [(false, None), (true, None), (false, None), (true, a)]
         );
 
-        assert!(p.add_list("Default", list(), &g).is_err());
+        assert!(p.add_list("Default", list(), None, &g).is_err());
+        assert_eq!(
+            (shown.same, shown.earlier),
+            (None, None),
+            "that one isn't from a list"
+        );
         assert_eq!(state(&g), "a+ b+ extra+");
         // For later, while the game runs: nothing is switched, and it is there only once.
         let before = p.current;
@@ -997,7 +1066,7 @@ mod tests {
             (before, "Later")
         );
         assert!(p.keep_list("Default", list(), None).is_err());
-        p.add_list("Friend", list(), &g).unwrap();
+        p.add_list("Friend", list(), None, &g).unwrap();
         assert_eq!(state(&g), "b+ a+ extra-");
         let view = p.view(&mods::list(&g));
         assert!(!view.edited);
@@ -1067,7 +1136,8 @@ mod tests {
         add(t.path(), "x", "");
         let mut p = Presets::read(&t.path().join("none"), &mods::list(&g)).unwrap();
         let text = "1. X | 1 | ../../x | #1\n2. Y | 1 | C:\\Windows | #1\n3. A | 1 | a | #1";
-        p.add_list("Bad", share::read(text).unwrap(), &g).unwrap();
+        p.add_list("Bad", share::read(text).unwrap(), None, &g)
+            .unwrap();
         assert!(outside.join("mod.json").is_file());
         assert_eq!(state(&g), "a+");
         assert_eq!(gone(&p, &g).len(), 2);

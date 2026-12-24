@@ -51,7 +51,7 @@ await Promise.all(
       );
     };
     for (let i = 0; i < 60; i++) {
-      const a = r(20);
+      const a = r(24);
       try {
         if ((a < 4 && i % 4 == 0) || i == 0) {
           log.push("paste");
@@ -94,6 +94,16 @@ await Promise.all(
             },
             r(2) ? ["winter"] : [],
           );
+        } else if (a == 10) {
+          const what = ["startBattle", "endBattle", "startGame"][r(3)];
+          log.push(what);
+          await p.evaluate((what) => window[what](), what);
+        } else if (a == 11) {
+          const what = ["load_now", "take_out", "install_mods", "listed_downloads", "preset_keep_list"][r(8)];
+          log.push(`failing ${what}`);
+          await p.evaluate((what) => {
+            failing = what ? { [what]: "It didn't work." } : {};
+          }, what);
         } else {
           const names = await p.evaluate(() => {
             const all = [...document.querySelectorAll("dialog[open]")];

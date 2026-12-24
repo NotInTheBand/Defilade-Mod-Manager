@@ -229,6 +229,10 @@ dialog p { white-space: pre-line; }
 .wide h2 { font-size: 16px; margin-bottom: 6px; }
 .wide textarea { width: 100%; margin: 10px 0 0; padding: 8px; display: block; resize: none; font: 12px/1.5 ui-monospace, Consolas, Menlo, monospace; color: var(--text); background: var(--bg); border: 1px solid #5a626e; border-radius: 4px; user-select: text; -webkit-user-select: text; }
 #paste-problem, #paste-summary { margin-top: 10px; }
+/* The buttons stay in sight. */
+#paste form { max-height: calc(100vh - 80px); display: flex; flex-direction: column; }
+#paste form > * { flex: none; }
+#paste form > #paste-found { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 #missing-about, #missing-note { font-size: 13px; }
 #missing-about { white-space: pre-line; }
 #missing-note { margin-top: 10px; }

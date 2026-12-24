@@ -297,7 +297,7 @@ const ways = {
     await enter(all);
     await all.manager.close();
     check("the way to the missing mod", await all.screen.press("GET MISSING MODS"));
-    check("is told to open the manager", await all.screen.shows("Open Defilade Mod Management", 5), await all.screen.seen());
+    check("is told to open the manager", await all.screen.shows("open it if it is closed", 5), await all.screen.seen());
     await all.open();
     check("which then shows the list", await until(async () => (await all.manager.text()).includes("Get the mods for Lobby of Ana"), 15), await all.manager.text());
     const presses = await follow({ ...all, files: { 77: ["rain"] } });

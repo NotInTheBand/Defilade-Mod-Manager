@@ -150,7 +150,7 @@ addEventListener("DOMContentLoaded", () => {
     // One without a link may be nowhere to be found, and that shouldn't keep anybody here.
     const left = canGet().filter((i) => i.page).length;
     // Coming back with the same wrong version would help nobody.
-    const other = toSwapClosed().length;
+    const other = toSwapClosed().length + atClose().length;
     const step = where.back?.step;
     const gone = Boolean(getting.preset) && where.back?.preset === getting.preset && (step === "left" || step === "again");
     const open = Boolean(getting.preset) && where.open;
@@ -165,16 +165,17 @@ addEventListener("DOMContentLoaded", () => {
     const must = needed() > notListed().length;
     // Once this window was closed, no download can be added before Defilade is closed.
     const first = toClose && !view.adding && !toLoad().length;
-    act.classList.toggle("primary", Boolean(gone ? !left : first || (must && restart && !canGet().length && !otherOn().length && !toLoad().length)));
+    act.classList.toggle("primary", Boolean(gone ? !left && !["missing-next", "missing-found"].some((id) => $(id).matches(".primary:not([hidden])"))
+      : first || (must && restart && !canGet().length && !otherOn().length && !toLoad().length)));
     if (first) $("missing-next").classList.remove("primary");
+    // It switches to the preset as well.
+    if (act.classList.contains("primary")) $("missing-use").classList.remove("primary");
     const come = where.own ? "Somebody else leads the lobby from then on, and you come back as a player." : "Your seat may be taken by then.";
     if (gone) {
       const back = where.back.open;
       act.textContent = back ? "Go back to the lobby" : "Start Defilade";
       about.textContent = `Defilade starts with exactly the mods of ${plain(getting.preset)}${left ? " that you have" : ""}${back ? " and joins the lobby again, if it is still open and has a place." : ". The lobby has closed, because nobody else was in it."}`;
       act.onclick = () => start(where.back.mods);
-      // Going back switches as well, and only that way leads into the lobby.
-      if (!left) $("missing-use").classList.remove("primary");
     } else if (toClose) {
       act.textContent = `Close Defilade to add ${left + other === 1 ? "it" : "them"}`;
       about.textContent = where.alone ? "You are alone in the lobby, so it closes too. Open a new one afterwards."
@@ -206,7 +207,7 @@ addEventListener("DOMContentLoaded", () => {
     const others = new Set(where.open ? where.other_files : []);
     if ([...others].join() !== [...getting.otherFiles].join()) {
       getting.otherFiles = others;
-      if ($("missing").open) keepFocus(drawMissing); // This looks again.
+      if ($("missing").open) redrawMissing(); // This looks again.
     }
     if (came && next.back.open) say("You're back in the lobby.");
     drawBar();

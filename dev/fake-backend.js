@@ -2,8 +2,7 @@
 // Add ?state=nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
-// failedmod (running, and a mod that is on couldn't start),
-// nocopy (Play can't copy the saves),
+// failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
 // lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
 // lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
@@ -65,6 +64,13 @@ const notInstalled = () => {
   return list;
 };
 const freeName = (name) => { let n = 1; while (presets.some((p) => p.name === (n > 1 ? `${name} (${n})` : name))) n++; return n > 1 ? `${name} (${n})` : name; };
+// Presets made of the same list, or of an earlier one with its name.
+const earlierList = (text) => {
+  const ids = listItems(text).map((i) => i.id).join();
+  const same = presets.find((p) => p.list && p.on.join() === ids)?.name ?? null;
+  const name = text.match(/mod list "(.*?)"/)?.[1];
+  return { same, earlier: same ? null : presets.find((p) => p.list && p.name === name)?.name ?? null };
+};
 const listItems = (text) => {
   const items = [...text.matchAll(/^\d+\. (.+?) \| (.+?) \| (.+?) \| (?:.*?(\d+)|no link)$/gm)].map(([, name, version, id, page]) => ({ id, name, version, mod_id: page ? Number(page) : null }));
   if (!items.length) throw "There is no mod list in that text.";
@@ -351,6 +357,7 @@ const commands = {
     for (const id of ids) if (!mods.some((m) => m.id === id)) mods.push(mod(id, listed[id]?.name ?? (id === "smoke" ? "Better Smoke" : "Input Helper"), "1.0.0", "Osprey9", "", [], { active_folder: false }));
     return ids.map((id) => mods.find((m) => m.id === id).name);
   }),
+  live_stays: ({ key }) => find({ key }).id === "sight",
   live_stuck: () => (running ? waits : "Defilade isn't running any more."),
   take_out: ({ key }) => {
     const mod = find({ key });
@@ -524,15 +531,17 @@ const commands = {
     return { text, too_long: state === "many", no_link: on.filter((m) => !m.source).map((m) => m.name), left_out: [] };
   },
   read_list: ({ text }) => ({
+    ...earlierList(text),
     name: freeName(text.match(/mod list "(.*?)"/)?.[1] ?? "Shared list"), lost: 0, unnamed: Number(text.match(/^And (\d+) more/m)?.[1] ?? 0), mods: listItems(text).map((i) => {
       const m = mods.find((x) => x.id === i.id);
       return { ...i, name: m?.name ?? i.name, installed: Boolean(m), have: m && m.version !== i.version ? m.version : null };
     }),
   }),
-  preset_add_list: change(({ text, name }) => {
+  preset_add_list: change(({ text, name, instead }) => {
     const items = listItems(text);
     for (const i of items) listed[i.id] = i;
-    presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
+    presets = presets.filter((p) => p.name !== instead);
+    presets.push({ name, list: true, on: items.map((i) => i.id), order: items.map((i) => i.id) });
     commands.preset_switch({ name });
   }),
   preset_keep_list: ({ text, name, instead }) => {
@@ -542,7 +551,7 @@ const commands = {
     if (same) return { name: same.name, made: false };
     presets = presets.filter((p) => p === preset || p.name !== instead);
     if (presets.some((p) => p.name === name)) throw `There is already a preset called ${name}`;
-    presets.push({ name, on: items.map((i) => i.id), order: items.map((i) => i.id) });
+    presets.push({ name, list: true, on: items.map((i) => i.id), order: items.map((i) => i.id) });
     return { name, made: true };
   },
   closed_pages: ({ pages }) => { if (!checkUpdates) return {}; return pages.includes(66) ? { 66: "staff" } : {}; },

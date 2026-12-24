@@ -9,7 +9,8 @@ const nothingToGet = () => ({ title: "", list: [], shown: [], opened: new Set(),
   tried: new Set(), // Files that were added already.
   misled: new Set(), // Ids of mods whose page gave another mod.
   closed: new Map(), // Page numbers to why Nexus Mods doesn't offer them any more.
-  waiting: [], unfinished: 0, mark: "" }); // What was found in the downloads folder.
+  waiting: [], unfinished: 0, mark: "", // What was found in the downloads folder.
+  since: 0, asked: false }); // Since when that many downloads run, and whether a hint about it shows.
 let getting = nothingToGet();
 
 // Two copies of a mod can be there. The one that is on counts.
@@ -38,7 +39,7 @@ function getMissing(title, list, preset = "", made = false, unnamed = 0) {
 // anything here.
 let begun = 0;
 for (const what of ["click", "keydown"]) $("missing").addEventListener(what, (e) => {
-  if (!e.repeat && Date.now() - begun > 400) return;
+  if (!e.repeat && Date.now() - (what === "click" ? begun : Math.max(begun, moved)) > 400) return;
   if (what === "keydown" && !["Enter", " "].includes(e.key)) return;
   e.preventDefault();
   e.stopPropagation();
@@ -63,6 +64,13 @@ function getForGame({ name, made }, mods, unnamed = 0) {
     mods.map((m) => ({ id: m.id, name: m.name, version: m.version, page: m.mod_id })), name, made, unnamed);
 }
 
+// The preset that this window is for has another name now, or none if it was deleted.
+function listRenamed(from, to) {
+  if (getting.preset !== from) return;
+  if (to) Object.assign(getting, { preset: to, title: `Get the mods for ${to}` });
+  else getting = nothingToGet();
+}
+
 const forRunning = () => Boolean(getting.preset) && view.running;
 const plainVersion = (v) => v.trim().toLowerCase().replace(/^v+/, "");
 const isOther = (item, mod) => (Boolean(item.version) && plainVersion(item.version) !== plainVersion(mod.version)) || getting.otherFiles.has(item.id);
@@ -70,8 +78,12 @@ const isOther = (item, mod) => (Boolean(item.version) && plainVersion(item.versi
 const otherOn = () => getting.list.filter((i) => copyOf(i)?.enabled && isOther(i, copyOf(i)));
 // The game lets go of the wrong one, and loads the right one in its place.
 const canSwap = () => forRunning() && view.adding && view.live && !view.live_problem;
+// The right version is chosen, and goes in after the battle or once the game has closed.
+const isChosen = (item) => Boolean(copyOf(item) && queued(copyOf(item))?.items);
+// Those that wait for the game to close, because it reads their files until then.
+const atClose = () => otherOn().filter((i) => isChosen(i) && queued(copyOf(i)).closed);
 // Those that only a closed game lets go.
-const toSwapClosed = () => otherOn().filter((i) => !canSwap() || held.has(i.id));
+const toSwapClosed = () => otherOn().filter((i) => !isChosen(i) && (!canSwap() || held.has(i.id)));
 const toLoad = () => {
   if (view.live_problem) return [];
   const off = getting.list.filter((i) => copyOf(i) && !copyOf(i).enabled);
@@ -104,7 +116,7 @@ async function lookAtPages() {
   const closed = await invoke("closed_pages", { pages }).catch(() => ({}));
   if (mine !== getting) return;
   for (const [page, trouble] of Object.entries(closed)) mine.closed.set(Number(page), trouble);
-  if ($("missing").open) keepFocus(drawMissing);
+  if ($("missing").open) redrawMissing();
 }
 
 // Downloads show up by themselves, ready to be added with one press.
@@ -118,8 +130,11 @@ async function lookForDownloads() {
   try {
     const { mark, files, unfinished } = await invoke("listed_downloads", { wanted, seen: mine.mark });
     const same = unfinished === mine.unfinished && (files === null || JSON.stringify(files) === JSON.stringify(mine.waiting));
+    if (unfinished !== mine.unfinished) mine.since = Date.now();
     Object.assign(mine, { mark, unfinished, waiting: files ?? mine.waiting });
-    if (mine === getting && !same && $("missing").open) keepFocus(drawMissing);
+    const hint = mine === getting && mayAsk() !== mine.asked;
+    mine.asked = mayAsk();
+    if (mine === getting && (!same || hint) && $("missing").open) redrawMissing();
   } catch {
     // Nobody asked for this, and files can still be dropped on the window.
   }
@@ -130,7 +145,8 @@ setInterval(lookForDownloads, 3000);
 // Only what still helps: the file may have been added since it was found.
 const waitingFor = (item) => {
   const mod = copyOf(item);
-  if (mod && (!isOther(item, mod) || (view.running && mod.enabled && (!canSwap() || view.live_busy)))) return null;
+  if (isChosen(item)) return null;
+  if (mod && (!isOther(item, mod) || (view.running && mod.enabled && !canSwap()))) return null;
   const file = getting.waiting.find((f) => f.id === item.id && !getting.tried.has(f.path));
   // One wrong version for another would be no help.
   return file && !(mod && item.version && plainVersion(file.version) !== plainVersion(item.version)) ? file : null;
@@ -150,7 +166,7 @@ async function openToGet(item, byName = false) {
   } catch (e) {
     getting.note = String(e);
   }
-  keepFocus(drawMissing);
+  redrawMissing();
 }
 
 const CLOSED = { staff: "Nexus Mods staff removed its page", review: "Nexus Mods staff closed its page while they look into it", gone: "its author closed its page" };
@@ -200,11 +216,13 @@ function gameText() {
   const left = toGet().length;
   const ready = toLoad().length;
   const closed = toGet().filter((i) => getting.closed.has(i.page)).map((i) => i.name);
-  const other = getting.list.filter((i) => copyOf(i) && isOther(i, copyOf(i)) && !waitingFor(i));
+  const other = getting.list.filter((i) => copyOf(i) && isOther(i, copyOf(i)) && !waitingFor(i) && !isChosen(i));
   const closing = toSwapClosed().map((i) => i.name);
-  const swap = otherOn().filter((i) => !toSwapClosed().includes(i));
+  const swap = otherOn().filter((i) => !isChosen(i) && !toSwapClosed().includes(i));
   const there = swap.filter(waitingFor).map((i) => i.name);
   const wrong = swap.filter((i) => !waitingFor(i)).map((i) => i.name);
+  const later = atClose().map((i) => i.name);
+  const soon = queue.filter((q) => !q.closed);
   const restart = toRestart().map((i) => i.name);
   const mixed = outOfOrder().map((m) => m.name);
   const extra = notListed().map((m) => m.name);
@@ -214,15 +232,17 @@ function gameText() {
       : view.live_problem ? "Close Defilade to add downloads."
       : "Downloads can't be added to this game, because this window was closed since you pressed Play. You can add them once Defilade is closed."),
     closed.length && `${areFew(closed, "can't", "can't")} be downloaded any more. You can go on without ${closed.length === 1 ? "it" : "them"}, or ask the host to turn ${closed.length === 1 ? "it" : "them"} off.`,
-    other.length && "In a lobby, everybody needs the same version of a mod. Earlier ones are often under Old files on its Files page.",
-    there.length && `The other ${there.length === 1 ? "version" : "versions"} of ${named(there)} can go into the running game now, without a restart.`,
-    wrong.length && `${areFew(wrong, "is", "are")} on, but not as in the list. Once you add the right ${wrong.length === 1 ? "one" : "ones"} here, Defilade changes over without a restart.`,
-    view.live_busy && swap.length && !ready && `That has to wait a moment. ${view.live_busy}`,
+    other.some((i) => !swap.includes(i)) && "In a lobby, everybody needs the same version of a mod. Earlier ones are often under Old files on its Files page.",
+    there.length && (view.live_busy ? `The other ${there.length === 1 ? "version" : "versions"} of ${named(there)} can be added now, and ${there.length === 1 ? "goes" : "go"} in a little later. ${view.live_busy}`
+      : `The other ${there.length === 1 ? "version" : "versions"} of ${named(there)} can go into the running game now, without a restart.`),
+    wrong.length && `${areFew(wrong, "is", "are")} on, but not as in the list. Add the right ${wrong.length === 1 ? "one" : "ones"} here, and Defilade changes over without a restart. Earlier versions are often under Old files on a mod's Files page.`,
+    view.live_busy && (soon.length || wrong.length) && !there.length && !ready && `That has to wait a moment. ${view.live_busy}`,
     closing.length && `${areFew(closing, "runs", "run")} already, so close Defilade before you add the right ${closing.length === 1 ? "one" : "ones"}.`,
     ready && view.live_busy ? `${count(ready, "mod")} can be loaded into the running game, but not right now. ${view.live_busy}`
       : ready && !loadsOther() && `${count(ready, "mod")} can be loaded into the running game now.`,
-    queue.length && `${someOf(queue.map((q) => q.name))} ${queue.length === 1 ? "waits" : "wait"} for that. Keep the manager open.`,
-    !left && !ready && !restart.length && !other.length && !there.length && "All of them are on in the running game. Go back to Defilade.",
+    soon.length && `${someOf(soon.map((q) => q.name))} ${soon.length === 1 ? "waits" : "wait"} for that. Keep the manager open.`,
+    later.length && `${named(later)} can only be replaced once Defilade is closed. The new ${later.length === 1 ? "version goes" : "versions go"} in by ${later.length === 1 ? "itself" : "themselves"} then, if you keep the manager open.`,
+    !left && !ready && !restart.length && !other.length && !there.length && !later.length && !soon.length && "All of them are on in the running game. Go back to Defilade.",
     getting.unnamed && `The list isn't complete: ${count(getting.unnamed, "more mod is", "more mods are")} on for the others. Ask whoever leads the lobby for their own list: Preset, Copy for Discord.`,
     restart.length && `${areFew(restart, "needs", "need")} a restart: close Defilade, then come back to this window.`,
     mixed.length && `${areFew(mixed, "changes", "change")} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
@@ -232,9 +252,13 @@ function gameText() {
   ].filter(Boolean);
 }
 
+// Browsers can hold a file back until somebody says that they want to keep it.
+const ASKS_MS = 60000;
+const mayAsk = () => getting.unfinished > 0 && Date.now() - getting.since > ASKS_MS;
 const howToGet = () => [
-  "Download each mod from its page. It shows up here when it is in your Downloads folder, or drop the files on this window.",
+  "Choose the manual download on each mod's page. The file shows up here when it is in your Downloads folder, or drop it on this window.",
   getting.unfinished && `${count(getting.unfinished, "download is", "downloads are")} still running.`,
+  mayAsk() && "If it doesn't get any further, look at the downloads in your browser. It may be asking whether to keep the file.",
 ].filter(Boolean).join(" ");
 
 // Takes out what the list doesn't name.
@@ -257,12 +281,12 @@ async function inWindow(action) {
 // The next one whose page wasn't opened yet, or the first again.
 const nextToGet = () => {
   const left = getting.shown.filter((i) => canGet().includes(i));
-  const wrong = getting.shown.find((i) => copyOf(i) && isOther(i, copyOf(i)) && !getting.closed.has(i.page) && !getting.opened.has(i.id) && !waitingFor(i));
+  const wrong = getting.shown.find((i) => copyOf(i) && isOther(i, copyOf(i)) && !getting.closed.has(i.page) && !getting.opened.has(i.id) && !waitingFor(i) && !isChosen(i));
   // Those that are downloaded already come last.
   return left.find((i) => !getting.opened.has(i.id) && !waitingFor(i)) ?? wrong ?? left.find((i) => !waitingFor(i)) ?? left[0];
 };
 // Everything has been looked for. Until then, a restart or taking mods out would only distract.
-const lookedForAll = () => [...canGet(), ...otherOn()].every((i) => getting.opened.has(i.id));
+const lookedForAll = () => [...canGet(), ...otherOn()].every((i) => getting.opened.has(i.id) || isChosen(i));
 const isInUse = () => view.presets?.list.find((p) => p.current)?.name === getting.preset;
 
 function listText() {
@@ -313,6 +337,18 @@ function drawMissing() {
   $("missing-close").textContent = left ? "Later" : "Close";
   drawResume();
   dispatchEvent(new Event("missing-drawn"));
+}
+
+// Whoever uses only Enter gets to the button that comes next, instead of staying on one that has done
+// its part. Never to the restart, which isn't among these.
+let moved = 0;
+function redrawMissing() {
+  keepFocus(drawMissing);
+  const at = document.activeElement;
+  const next = document.querySelector("#missing .actions .primary:not([hidden])");
+  if (!next || !["missing-next", "missing-found", "missing-on"].includes(at?.id) || at.matches(".primary")) return;
+  next.focus();
+  moved = Date.now();
 }
 
 // The way back into the window after Later, Escape or a wrong click.

@@ -21,7 +21,14 @@ const GONE = ["taken", "Taken Down", "1.0", 66];
 const NOWHERE = ["home", "Homemade", "1.0", null];
 
 // The other states of dev/fake-backend.js that some of them begin in.
-const begins = { "coming back later still shows what is missing": "lobbylacks", "the game that started meanwhile counts": "none" };
+const begins = {
+  "an update in the middle of a battle waits for its end": "battle",
+  "coming back later still shows what is missing": "lobbylacks",
+  "the game that started meanwhile counts": "none",
+  "lists of the same friend don't pile up": "none",
+  "a preset that gets another name or goes": "lobby",
+  "only the Enter key": "lobby",
+};
 
 const tries = {
   "coming back later still shows what is missing": async (t) => {
@@ -37,6 +44,9 @@ const tries = {
     await t.has("#missing-list", "page opened");
     await t.set("unfinished", 1);
     await t.has("#missing-about", "1 download is still running");
+    await t.hasNot("#missing-about", "in your browser");
+    await t.page.evaluate(() => { getting.since -= 60000; });
+    await t.has("#missing-about", "It may be asking whether to keep the file");
     await t.set("unfinished", 0);
     await t.arrive("roads@2.0", "fog@1.3");
     await t.has("#missing-found", "Add 2 downloads");
@@ -47,6 +57,60 @@ const tries = {
     await t.click("#missing-on");
     await t.has("#missing-about", "All of them are on");
     await t.click("#missing-close");
+    await t.hidden("#get-link");
+  },
+  "lists of the same friend don't pile up": async (t) => {
+    const lobbies = () => t.page.evaluate(() => view.presets.list.map((p) => p.name).filter((n) => n.startsWith("Lobby")).join());
+    const made = async (list, press) => {
+      await t.paste(list);
+      await t.page.waitForSelector("#paste-use:enabled");
+      await press();
+      await t.page.click("#paste-use");
+      await t.page.waitForSelector("#paste:not([open])", { state: "attached" });
+      await t.page.waitForFunction(() => !document.body.inert);
+      await t.page.keyboard.press("Escape");
+    };
+    await made(listOf("Lobby of Ann", SIGHT), () => t.has("#paste-use", "Make preset"));
+    await made(listOf("Lobby of Ann", SIGHT), () => t.has("#paste-use", "Switch to it"));
+    await made(listOf("Lobby of Ann", SIGHT, WINTER), async () => {
+      await t.picture("earlier-list");
+      await t.click("[data-focus='paste instead']");
+      await t.has("#paste-notes", "takes the place of the earlier one");
+    });
+    t.is(await lobbies(), "Lobby of Ann");
+    await made(listOf("Lobby of Ann", SIGHT, NIGHT), async () => {});
+    t.is(await lobbies(), "Lobby of Ann,Lobby of Ann (2)");
+  },
+  "only the Enter key": async (t) => {
+    const enter = async () => { await t.page.waitForTimeout(500); await t.page.keyboard.press("Enter"); };
+    const at = (id) => t.page.waitForFunction((id) => document.activeElement?.id === id && !document.body.inert, id, { timeout: 6000 });
+    await t.paste(listOf("Lobby of Ann", ROADS, SMOKE));
+    await at("paste-use");
+    await enter();
+    await at("missing-next");
+    await enter();
+    await t.arrive("roads@2.0", "fog@1.3");
+    await at("missing-found");
+    await enter();
+    await t.page.waitForSelector("#review[open]");
+    await enter();
+    await t.page.waitForFunction(() => view.mods.some((m) => m.id === "roads"));
+  },
+  "a preset that gets another name or goes": async (t) => {
+    await t.paste(listOf("Lobby of Ann", SIGHT, NIGHT.with(2, "0.4.0")));
+    await t.use();
+    await t.page.keyboard.press("Escape");
+    await t.page.click("#preset");
+    await t.page.click("[data-focus='rename Lobby of Ann']");
+    await t.page.fill("[data-focus='rename']", "Fridays");
+    await t.page.keyboard.press("Enter");
+    await t.page.waitForFunction(() => view.presets.list.some((p) => p.name === "Fridays") && !document.body.inert);
+    await t.page.keyboard.press("Escape");
+    await t.page.evaluate(() => { closeGame(); return refresh(); });
+    await t.has("#get-link", "Switch to Fridays");
+    await t.click("#get-link");
+    await t.click("#missing-use", 450);
+    await t.page.waitForFunction(() => view.presets.list.find((p) => p.current).name === "Fridays");
     await t.hidden("#get-link");
   },
   "a list without its first line still counts": async (t) => {
@@ -231,6 +295,7 @@ const tries = {
     await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));
     await t.use();
     await t.hidden("#missing-back");
+    await t.has("#missing-next", "Open first page");
     await t.arrive("winter@1.1.0");
     await t.has("#missing-found", "Add 1 download");
     await t.hidden("#missing-back");
@@ -258,18 +323,40 @@ const tries = {
     await t.use();
     await t.page.evaluate(() => startBattle());
     await t.arrive("winter@1.1.0");
-    await t.has("#missing-about", "not right now", 8000);
-    await t.has("#missing-about", "Winter Camouflage is on, but not as in the list");
-    await t.hidden("#missing-found");
+    await t.has("#missing-about", "can be added now, and goes in a little later", 8000);
+    await t.click("#missing-found");
+    await t.confirmReview("winter");
+    await t.has("#missing-about", "Winter Camouflage waits for that");
     await t.click("#missing-on");
-    await t.has("#missing-about", "Night Battles waits for that");
+    await t.has("#missing-about", "Winter Camouflage, Night Battles wait for that");
     await t.has("#missing-list", "Waits");
     await t.picture("battle");
     await t.page.evaluate(() => endBattle());
-    await t.has("#missing-found", "Add 1 download", 9000);
-    await t.has("#missing-list", "On");
+    await t.page.waitForFunction(() => view.mods.find((m) => m.id === "winter").version === "1.1.0" && view.mods.find((m) => m.id === "night").enabled, null, { timeout: 15000 });
+    await t.hasNot("#missing-about", "not as in the list");
+    t.is(await t.page.evaluate(() => queue.length), 0);
+  },
+  "an update in the middle of a battle waits for its end": async (t) => {
+    await t.drop("radio@1.2.0");
+    await t.has("#message", "Quiet Radio Chatter waits until Defilade is at its main menu");
+    await t.has("#mods", "On, update waits");
+    await t.page.evaluate(() => { endBattle(); dispatchEvent(new Event("focus")); });
+    await t.has("#message", "Added Quiet Radio Chatter. Loaded Quiet Radio Chatter");
+    t.is(await t.page.evaluate(() => view.mods.find((m) => m.id === "radio").version), "1.2.0");
+  },
+  "a mod whose files the game reads until it closes waits for that": async (t) => {
+    await t.set("otherFiles", ["sight"]);
+    await t.paste(listOf("Lobby of Ann", SIGHT));
+    await t.use();
+    await t.arrive("sight@0.9.1");
     await t.click("#missing-found");
-    await t.has("#missing-note", "Added Winter Camouflage");
+    await t.confirmReview("sight");
+    await t.has("#missing-about", "Longer Sight Ranges can only be replaced once Defilade is closed.");
+    await t.has("#missing-back", "Close Defilade to add it");
+    await t.hidden("#missing-found");
+    await t.picture("at-close");
+    await t.page.evaluate(() => closeGame());
+    await t.has("#missing-note", "Added Longer Sight Ranges", 8000);
   },
   "a bad file brings the old version back": async (t) => {
     await t.paste(listOf("Lobby of Ann", SIGHT, WINTER));

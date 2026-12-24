@@ -636,7 +636,7 @@ fn is_trusted(m: &Candidate, trusted: &Trusted) -> bool {
 #[tauri::command(async)]
 fn new_downloads(app: AppHandle, busy: State<Busy>) -> Result<Vec<Download>> {
     let trusted = read_trusted(&app)?;
-    let Some(dir) = dirs::download_dir() else {
+    let Some(dir) = downloads_folder() else {
         return Ok(vec![]);
     };
     change_or_add(&app, &busy, |game, running| {
@@ -662,10 +662,16 @@ fn listed_downloads(
     wanted: Vec<Wanted>,
     seen: String,
 ) -> Result<InDownloads> {
-    let dir = dirs::download_dir().ok_or("There is no downloads folder")?;
+    let dir = downloads_folder().ok_or("There is no downloads folder")?;
     change_or_add(&app, &busy, |game, _| {
         Ok(scan::arrived(game, &dir, &wanted, &seen))
     })
+}
+
+/// Some Linux systems don't say where it is.
+fn downloads_folder() -> Option<PathBuf> {
+    let usual = || dirs::home_dir().map(|home| home.join("Downloads"));
+    dirs::download_dir().or_else(|| usual().filter(|d| d.is_dir()))
 }
 
 /// Which pages of a pasted list are closed. Asks Nexus Mods, so not if the player turned that off.
@@ -835,6 +841,14 @@ fn load_now(app: AppHandle, busy: State<Busy>, key: Key) -> Result<Vec<String>> 
         return Err(format!("{} can do things outside the game that you haven't accepted yet. Look at \"What it can do\" in its details first.", m.name));
     }
     live::load(&game, &key)
+}
+
+/// Whether the running game holds on to files of this mod until it closes, also after taking it out.
+#[tauri::command(async)]
+fn live_stays(app: AppHandle, busy: State<Busy>, key: Key) -> Result<bool> {
+    let _guard = busy.0.lock().unwrap_or_else(|e| e.into_inner());
+    let game = game(&app)?;
+    Ok(live::stays(&game, &find_mod(&game, &key)?))
 }
 
 /// Why the running game can't load or take out anything at the moment, or nothing.
@@ -1395,10 +1409,18 @@ fn read_list(app: AppHandle, busy: State<Busy>, text: String) -> Result<presets:
 }
 
 #[tauri::command(async)]
-fn preset_add_list(app: AppHandle, busy: State<Busy>, text: String, name: String) -> Result<()> {
+fn preset_add_list(
+    app: AppHandle,
+    busy: State<Busy>,
+    text: String,
+    name: String,
+    instead: Option<String>,
+) -> Result<()> {
     let list = share::read(&text)?;
     change(&app, &busy, |game| {
-        change_presets(&app, game, |p, _| p.add_list(&name, list, game))
+        change_presets(&app, game, |p, _| {
+            p.add_list(&name, list, instead.as_deref(), game)
+        })
     })
 }
 
@@ -1970,6 +1992,7 @@ fn main() {
             set_all_enabled,
             load_now,
             take_out,
+            live_stays,
             live_stuck,
             remove,
             reorder,

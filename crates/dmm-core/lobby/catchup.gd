@@ -447,7 +447,7 @@ func _show_rows() -> void:
 	elif changed:
 		_say.text = "The mods in this lobby have changed since you copied the list. Copy it again and paste it into Defilade Mod Management once more. What you have already got stays."
 	else:
-		_say.text = "The list is copied. Open Defilade Mod Management and press Ctrl+V there (Cmd+V on a Mac). It shows what to download and loads it into this game. You stay in the lobby."
+		_say.text = "The list is copied. Go to Defilade Mod Management, open it if it is closed, and press %s there. It shows what to download and loads it into this game. You stay in the lobby." % ("Cmd+V" if OS.get_name() == "macOS" else "Ctrl+V")
 
 # The mod on the left may be cut off, but never what is said about it.
 func _row(text: String, state: String, colour: Color) -> HBoxContainer:
