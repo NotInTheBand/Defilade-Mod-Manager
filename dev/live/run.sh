@@ -17,6 +17,8 @@ cp -r "$here/mods/plain" "$here/mods/switched" "$here/mods/paged" "$here/../../d
 cp -r "$here/mods/late" "$here/mods/child" "$here/mods/broken" "$here/mods/looks" "$here/mods/rules" "$here/mods/messy" "$here/mods/half" "$dir/mods_disabled"
 cp -r "$here/mods/late" "$dir/mods_disabled/lobbied"
 sed -i 's/late/lobbied/g' "$dir/mods_disabled/lobbied/"*
+cp -r "$here/mods/late" "$dir/mods_disabled/percent"
+sed -i 's/late/percent/g' "$dir/mods_disabled/percent/"*
 cp "$here/../../crates/dmm-core/live/"*.gd "$dir/mods/dmm_live"
 echo '{"id": "dmm_live", "priority": -1500000}' > "$dir/mods/dmm_live/mod.json"
 cp -r "$dir/mods" "$dir/mods_first"

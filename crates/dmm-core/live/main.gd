@@ -237,19 +237,24 @@ func _release(id: String) -> void:
 # "" if the mod runs now, or why it doesn't.
 func _load(id: String, folder: String) -> String:
 	var dir := ""
-	for root in _se.mod_search_dirs:
-		if folder.is_valid_filename() and FileAccess.file_exists(str(root).path_join(folder).path_join("mod.json")):
-			dir = str(root).path_join(folder)
+	var manifest := {}
+	# Only a plain name. Godot's own check for that also refuses "%", which a folder may have.
+	var plain := folder != "" and not folder.begins_with(".") and not "/" in folder and not "\\" in folder and not ":" in folder
+	# Both mods folders can have one of that name, with different mods in them.
+	for root in _se.mod_search_dirs if plain else []:
+		var file := str(root).path_join(folder).path_join("mod.json")
+		var json := JSON.new()
+		if FileAccess.file_exists(file) and json.parse(FileAccess.get_file_as_string(file).trim_prefix("\ufeff")) == OK \
+				and json.data is Dictionary and str(json.data.get("id", folder)) == id:
+			dir = file.get_base_dir()
+			manifest = json.data
 			break
 	var known = _se.mods.get(id)
 	if known is Dictionary and known.get("status") == "loaded":
 		return "It is already running." if known.get("dir") == dir else "Another mod with the same id is running."
-	var text := FileAccess.get_file_as_string(dir.path_join("mod.json")).trim_prefix("\ufeff") if dir != "" else ""
-	var json := JSON.new()
-	if json.parse(text) != OK or not json.data is Dictionary or str(json.data.get("id", folder)) != id:
+	if dir == "":
 		return "Its files can't be read."
 	# What DefiladeSE fills in itself when it looks for mods.
-	var manifest: Dictionary = json.data
 	manifest.merge({"id": id, "name": id, "version": "0.1.0", "author": "Unknown", "description": "", "priority": 100, "depends": [], "entry": "main.gd"})
 	var record := {"id": id, "dir": dir, "manifest": manifest, "status": "pending", "error": "", "script": null, "instance": null, "api": null, "nodes": []}
 	_se.mods[id] = record

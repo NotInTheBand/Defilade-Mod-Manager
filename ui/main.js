@@ -245,26 +245,32 @@ async function loadNow(mod) {
   if (document.activeElement === document.body) document.querySelector('[data-focus="take-out"]')?.focus();
 }
 
-// What the running game does next, as { root, entry, name, on }: mods to load or take out as soon as
+// What the running game does next, as { root, entry, name, on, closed }: mods to load or take out as soon as
 // the battle is over. If the game closes first, they are turned on or off for the next start.
+// With `closed` they wait for that in any case.
 let queue = [];
 const queued = (mod) => queue.find((q) => q.root === mod.root && q.entry === mod.entry);
 const forget = (mods) => { queue = queue.filter((q) => !mods.some((m) => m.root === q.root && m.entry === q.entry)); };
+
+// Loading is off, or it needs a yes that can't be saved now: during a game only the window that
+// started it can do that.
+const onlyClosed = (mods) => Boolean(view.live_problem) || (!view.adding && mods.some((m) => !m.enabled && unasked(checkOf(m)).length));
 
 async function putInQueue(mods, on) {
   if (on) await waitForCheck();
   const all = on ? withNeeds(mods).filter((m) => !m.enabled) : await sureToTakeOut(mods);
   if (on && !(await sureAbout(all, "Load"))) return;
+  const closed = onlyClosed(all);
   await run(async () => {
-    if (on) for (const mod of all) if (unasked(checkOf(mod)).length) await trust(mod);
+    if (on && !closed) for (const mod of all) if (unasked(checkOf(mod)).length) await trust(mod);
     forget(all);
-    queue.push(...all.map((m) => ({ root: m.root, entry: m.entry, name: m.name, on })));
+    queue.push(...all.map((m) => ({ root: m.root, entry: m.entry, name: m.name, on, closed })));
   });
 }
 
 // From the list: now if the game can, otherwise as soon as it can.
 async function changeInGame(mods, on) {
-  if (view.live_problem || view.live_busy) await putInQueue(mods, on);
+  if (view.live_busy || onlyClosed(on ? withNeeds(mods) : mods)) await putInQueue(mods, on);
   else if (mods.length === 1 && (on || withUsers(mods).length === 1)) await (on ? loadNow(mods[0]) : takeOutNow(mods[0]));
   else {
     if (on) await waitForCheck();
@@ -285,16 +291,18 @@ async function workOffQueue() {
   if (!queue.length || document.body.inert || document.querySelector("dialog[open]:not(#missing)")) return;
   const closed = !view.running && !view.guarded;
   if (!closed && (!view.live || view.live_problem || view.live_busy)) return;
+  const now = queue.filter((q) => closed || !q.closed);
+  if (!now.length) return;
   const find = (q) => view.mods.find((m) => m.root === q.root && m.entry === q.entry && m.enabled !== q.on);
-  const [on, off] = [true, false].map((which) => queue.filter((q) => q.on === which).map(find).filter(Boolean));
-  const now = queue;
-  queue = [];
+  const [on, off] = [true, false].map((which) => now.filter((q) => q.on === which).map(find).filter(Boolean));
+  queue = queue.filter((q) => !now.includes(q));
   if (!on.length && !off.length) return draw();
   const open = $("missing").open;
   if (open) $("missing").close();
   if (closed) {
     await run(async () => {
       if (off.length) await invoke("set_all_enabled", { keys: off.map(keyOf), enabled: false });
+      for (const mod of on) if (unasked(checkOf(mod)).length) await trust(mod);
       if (on.length) await invoke("set_all_enabled", { keys: on.map(keyOf), enabled: true });
     }, [on.length && `${named(on.map((m) => m.name))} ${on.length === 1 ? "is" : "are"} on for the next start.`, off.length && `${named(off.map((m) => m.name))} ${off.length === 1 ? "is" : "are"} off now.`].filter(Boolean).join(" "));
   } else {
@@ -1472,11 +1480,14 @@ const openPage = (page) => run(() => invoke("open_page", { page }));
 function liveRow(mod) {
   const on = !mod.enabled;
   if (queued(mod))
-    return [`${view.live_problem ? `This mod is turned ${on ? "on" : "off"} once Defilade is closed.` : `This mod is ${on ? "loaded" : "taken out"} as soon as Defilade is at its main menu or in an open lobby.`} Keep this window open until then.`,
+    return [`${view.live_problem || queued(mod).closed ? `This mod is turned ${on ? "on" : "off"} once Defilade is closed.` : `This mod is ${on ? "loaded" : "taken out"} as soon as Defilade is at its main menu or in an open lobby.`} Keep this window open until then.`,
       button("not-then", "link", () => { forget([mod]); draw(); }, "Cancel")];
   if (view.live_problem)
     return [`Defilade is running, but can't ${on ? "load mods" : "take mods out"} now. ${view.live_problem}`,
       button("later-now", "link", () => putInQueue([mod], on), on ? "Turn on when it closes" : "Turn off when it closes")];
+  if (on && onlyClosed([mod]))
+    return ["This mod needs your OK first. That can't be saved during this game, because this window was closed since you pressed Play.",
+      button("later-now", "link", () => putInQueue([mod], on), "Turn on when it closes")];
   if (view.live_busy)
     return [view.live_busy, button("later-now", "link", () => putInQueue([mod], on), on ? "Load when possible" : "Take out when possible")];
   return on
@@ -1500,7 +1511,7 @@ function drawIssues() {
   if (view.running && !view.guarded && extender === "installed") add(false, "Defilade is running without mods. To play with them, close it and choose Play here.");
   else if (view.running) add(false, view.live_problem ? `Defilade is running, but can't load mods now. ${view.live_problem}` : view.live ? "Defilade is running. Turn mods on or off here to load them or take them out, without a restart. Close the game for other changes." : "Defilade is running. Close it to change mods.");
   if (queue.length)
-    add(false, `${someOf(queue.map((q) => q.name))} ${queue.length === 1 ? "waits" : "wait"} for ${view.live_problem ? "Defilade to close" : "Defilade's main menu or an open lobby"}. Keep this window open until then.`,
+    add(false, `${someOf(queue.map((q) => q.name))} ${queue.length === 1 ? "waits" : "wait"} for ${view.live_problem || queue.every((q) => q.closed) ? "Defilade to close" : "Defilade's main menu or an open lobby"}. Keep this window open until then.`,
       button("queue-cancel", "link", () => { queue = []; draw(); }, "Cancel"));
   if (view.running && view.remains.length)
     add(true, `${named(view.remains)} left something behind in the game. Restart Defilade before you play with others.`);

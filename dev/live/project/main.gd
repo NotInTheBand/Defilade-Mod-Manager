@@ -88,6 +88,13 @@ func _ready() -> void:
 	_check("a mistake is told and leaves nothing behind", "main.gd" in said and "newer version" in said and not se.mods.has("broken") and not "broken" in se.mod_order)
 	_check("one that was switched off under F9", se.mods.switched.status == "disabled" and await _ask("switched") == "" and _runs("switched"))
 	_check("and stays on", not "switched" in _off())
+	DirAccess.rename_absolute(mods.path_join("../mods_disabled/percent"), mods.path_join("100% more"))
+	_check("a folder with an unusual name", await _ask("percent", "100% more") == "" and _runs("percent"))
+	var other := OS.get_user_data_dir().path_join("mods/plain")
+	DirAccess.make_dir_recursive_absolute(other)
+	for file in ["mod.json", "main.gd"]:
+		FileAccess.open(other.path_join(file), FileAccess.WRITE).store_string(FileAccess.get_file_as_string(mods.path_join("plain").path_join(file)).replace("plain", "twin"))
+	_check("the right one of two folders with the same name", await _ask("twin", "plain") == "" and _runs("twin"))
 	_check("nothing outside the mods folder", "can't be read" in await _ask("late2", "../late"))
 	await _pages()
 	await _taking_out(rule)
