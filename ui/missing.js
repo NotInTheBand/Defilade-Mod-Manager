@@ -119,7 +119,10 @@ const toLoad = () => {
   // Another version doesn't count for the others, but whoever wants it can have it.
   return (right.length ? right : off).map(copyOf);
 };
-const loadsOther = () => toLoad().some((m) => getting.list.some((i) => i.id === m.id && isOther(i, m)));
+const loadsOther = () => {
+  const loads = new Set(toLoad().map((m) => m.id));
+  return getting.list.some((i) => loads.has(i.id) && isOther(i, copyOf(i)));
+};
 // Runs only partly, which a running game can't change. Or nothing can be loaded into it.
 const toRestart = () => getting.list.filter((i) => copyOf(i)
   && (copyOf(i).enabled ? view.partly.includes(i.id) : view.live_problem));
@@ -245,16 +248,18 @@ function hereRow(item, mod) {
     el("span", "", mod.name, about && el("small", "", about)), el("span", "muted", state), ...(other ? openButton(item) : []));
 }
 
-// Several names in one sentence.
-const areFew = (names, one, many) => `${named(names)} ${names.length === 1 ? one : many}`;
+// Several names in one sentence. A list can have hundreds.
+const few = (names) => (names.length > 5 ? `${names.slice(0, 4).join(", ")} and ${names.length - 4} more` : named(names));
+const areFew = (names, one, many) => `${few(names)} ${names.length === 1 ? one : many}`;
 
 function gameText() {
   const left = toGet().length;
   const ready = toLoad().length;
   const closed = toGet().filter((i) => getting.closed.has(i.page)).map((i) => i.name);
   const other = getting.list.filter((i) => copyOf(i) && isOther(i, copyOf(i)) && !waitingFor(i) && !isChosen(i));
-  const closing = toSwapClosed().map((i) => i.name);
-  const swap = otherOn().filter((i) => !isChosen(i) && !toSwapClosed().includes(i));
+  const stays = toSwapClosed();
+  const closing = stays.map((i) => i.name);
+  const swap = otherOn().filter((i) => !isChosen(i) && !stays.includes(i));
   const there = swap.filter(waitingFor).map((i) => i.name);
   const wrong = swap.filter((i) => !waitingFor(i)).map((i) => i.name);
   const later = atClose().map((i) => i.name);
@@ -269,20 +274,20 @@ function gameText() {
       : "Downloads can't be added to this game, because this window was closed since you pressed Play. You can add them once Defilade is closed."),
     closed.length && `${areFew(closed, "can't", "can't")} be downloaded any more. You can go on without ${closed.length === 1 ? "it" : "them"}, or ask the host to turn ${closed.length === 1 ? "it" : "them"} off.`,
     other.some((i) => !swap.includes(i)) && "In a lobby, everybody needs the same version of a mod. Earlier ones are often under Old files on its Files page.",
-    there.length && (view.live_busy ? `The other ${there.length === 1 ? "version" : "versions"} of ${named(there)} can be added now, and ${there.length === 1 ? "goes" : "go"} in a little later. ${view.live_busy}`
-      : `The other ${there.length === 1 ? "version" : "versions"} of ${named(there)} can go into the running game now, without a restart.`),
+    there.length && (view.live_busy ? `The other ${there.length === 1 ? "version" : "versions"} of ${few(there)} can be added now, and ${there.length === 1 ? "goes" : "go"} in a little later. ${view.live_busy}`
+      : `The other ${there.length === 1 ? "version" : "versions"} of ${few(there)} can go into the running game now, without a restart.`),
     wrong.length && `${areFew(wrong, "is", "are")} on, but not as in the list. Add the right ${wrong.length === 1 ? "one" : "ones"} here, and Defilade changes over without a restart. Earlier versions are often under Old files on a mod's Files page.`,
     view.live_busy && (soon.length || wrong.length) && !there.length && !ready && `That has to wait a moment. ${view.live_busy}`,
     closing.length && `${areFew(closing, "runs", "run")} already, so close Defilade before you add the right ${closing.length === 1 ? "one" : "ones"}.`,
     ready && view.live_busy ? `${count(ready, "mod")} can be loaded into the running game, but not right now. ${view.live_busy}`
       : ready && !loadsOther() && `${count(ready, "mod")} can be loaded into the running game now.`,
     soon.length && `${someOf(soon.map((q) => q.name))} ${soon.length === 1 ? "waits" : "wait"} for that. Keep the manager open.`,
-    later.length && `${named(later)} can only be replaced once Defilade is closed. The new ${later.length === 1 ? "version goes" : "versions go"} in by ${later.length === 1 ? "itself" : "themselves"} then, if you keep the manager open.`,
+    later.length && `${few(later)} can only be replaced once Defilade is closed. The new ${later.length === 1 ? "version goes" : "versions go"} in by ${later.length === 1 ? "itself" : "themselves"} then, if you keep the manager open.`,
     !left && !ready && !restart.length && !other.length && !there.length && !later.length && !soon.length && "All of them are on in the running game. Go back to Defilade.",
     getting.unnamed && `The list isn't complete: ${count(getting.unnamed, "more mod is", "more mods are")} on for the others. Ask whoever leads the lobby for their own list: Preset, Copy for Discord.`,
     restart.length && `${areFew(restart, "needs", "need")} a restart: close Defilade, then come back to this window.`,
     mixed.length && `${areFew(mixed, "changes", "change")} the same things as another mod. Restart before the match, so that they load in the same order as for the others.`,
-    view.remains.length && `${named(view.remains)} left something behind in the game. Restart before the match.`,
+    view.remains.length && `${few(view.remains)} left something behind in the game. Restart before the match.`,
     // One thing after the other.
     !canGet().length && lookedForAll() && !waitingFiles().length && extra.length && `You also have ${someOf(extra)} on, which ${extra.length === 1 ? "isn't" : "aren't"} on the list.`,
   ].filter(Boolean);
@@ -318,7 +323,8 @@ async function inWindow(action) {
 
 // The next one whose page wasn't opened yet, or the first again.
 const nextToGet = () => {
-  const left = getting.shown.filter((i) => canGet().includes(i));
+  const get = new Set(canGet());
+  const left = getting.shown.filter((i) => get.has(i));
   const wrong = getting.shown.find((i) => copyOf(i) && isOther(i, copyOf(i)) && !getting.closed.has(i.page) && !getting.opened.has(i.id) && !waitingFor(i) && !isChosen(i));
   // Those that are downloaded already come last.
   return left.find((i) => !getting.opened.has(i.id) && !waitingFor(i)) ?? wrong ?? left.find((i) => !waitingFor(i)) ?? left[0];
@@ -419,7 +425,7 @@ async function addToMissing(getPaths) {
     failed,
     !failed && added.length && `Added ${someOf(added.map((m) => m.name))}.`,
     extra.length && `${areFew(extra, "isn't", "aren't")} on the list, so ${extra.length === 1 ? "it stays" : "they stay"} off.`,
-    misled.length && `The page for ${named(misled.map((i) => i.name))} gave another mod. Look for another file there, or search for the name.`,
+    misled.length && `The page for ${few(misled.map((i) => i.name))} gave another mod. Look for another file there, or search for the name.`,
   ].filter(Boolean).join(" ");
   say("");
   getting.mark = ""; // Some files may not count any more.
