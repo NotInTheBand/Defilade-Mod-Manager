@@ -46,9 +46,24 @@ enum Format {
     Rar,
 }
 
+fn open(archive: &Path) -> Result<File> {
+    use std::io::ErrorKind::{NotFound, PermissionDenied};
+    File::open(archive).map_err(|e| match e.kind() {
+        NotFound => "This file isn't there any more. Was it moved or deleted?".into(),
+        // Windows says 32 while another program holds it, such as a virus scanner.
+        PermissionDenied => {
+            "Another program may still be using this file. Try again in a moment.".into()
+        }
+        _ if cfg!(windows) && e.raw_os_error() == Some(32) => {
+            "Another program is still using this file. Try again in a moment.".into()
+        }
+        _ => format!("Could not open the file: {e}"),
+    })
+}
+
 fn format(archive: &Path) -> Result<Format> {
     let mut start = Vec::new();
-    let file = ctx(File::open(archive), "Could not open the file")?;
+    let file = open(archive)?;
     ctx(
         file.take(8).read_to_end(&mut start),
         "Could not read the file",
@@ -237,7 +252,7 @@ fn unpack_zip(archive: &Path, to: &Path, want: Want, max: u64) -> Result<()> {
     let bad = |e: zip::result::ZipError| {
         format!("This isn't a complete .zip, .7z or .rar file. Try downloading it again. ({e})")
     };
-    let file = ctx(File::open(archive), "Could not open the file")?;
+    let file = open(archive)?;
     let mut zip = zip::ZipArchive::new(file).map_err(bad)?;
     if zip.len() > MAX_FILES {
         return Err(TOO_MANY.into());
@@ -275,7 +290,7 @@ fn unpack_7z(archive: &Path, to: &Path, want: Want, max: u64) -> Result<()> {
         Error::MaxMemLimited { .. } => "The archive needs too much memory to unpack".into(),
         e => format!("Could not read the .7z file. Try downloading it again. ({e})"),
     };
-    let file = ctx(File::open(archive), "Could not open the file")?;
+    let file = open(archive)?;
     let memory = (MAX_MEMORY / 1024) as usize;
     let mut reader =
         ArchiveReader::new_with_memory_limit(file, Password::empty(), memory).map_err(bad)?;
@@ -393,6 +408,15 @@ pub(crate) mod tests {
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
 
     pub(crate) type Files<'a> = &'a [(&'a str, &'a [u8])];
+
+    #[test]
+    fn says_when_the_file_is_gone() {
+        let t = tempfile::tempdir().unwrap();
+        for name in ["a.zip", "a.7z", "a.rar"] {
+            let said = format(&t.path().join(name)).err().unwrap();
+            assert!(said.contains("isn't there any more"), "{said}");
+        }
+    }
 
     pub(crate) fn make_7z(path: &Path, files: Files, attributes: u32) {
         let mut w = ArchiveWriter::create(path).unwrap();

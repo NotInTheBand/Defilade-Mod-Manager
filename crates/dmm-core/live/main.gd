@@ -13,9 +13,11 @@ const POLL_MS := 400
 const PAGE_REQUEST := "page.json"
 const PAGE_ANSWER := "page_answer.json"
 const SHOWN := "shown.json"
-# Why loading is off in this version of the game or of DefiladeSE, or nothing.
+# Why loading is off in this version of the game or of DefiladeSE, or nothing. And why it has to
+# wait right now, and whether a lobby is open.
 const STATE := "state.json"
-# The mods that were loaded late, in that order.
+# The mods that were loaded late, in that order. Also those of which a part waits for the next
+# start, and the names of those that left something behind.
 const LATE := "late.json"
 const LOBBY := "res://scripts/core/net_lobby.gd"
 const SHOW_MS := 1000
@@ -30,31 +32,59 @@ var _last := -1
 var _last_page := -1
 var _shown := {}
 var _news := false
-# The mod that is switched off until it is loaded, because its files are being moved.
-var _held := ""
+# The mods that are switched off until they are loaded, because their files are being moved.
+var _held := []
+# What the manager was told last about where the player is.
+var _told := {}
+var _problem := ""
 # Whether the mod brings something that only the next start takes in.
 var _stale := false
+# What the mod or DefiladeSE wrote into the log as an error while it was loaded. It can run without
+# one of its parts, and nothing else would say so.
+var _errors := []
 var _late := []
+var _partly := []
+var _remains := []
 # Remembers how things were before the other mods, to tell what one left behind.
 var _taken
 var _taking := false
+# Mods that are on and couldn't start, with the reason.
+var _failed := {}
+# When each mod was started, by the object that DefiladeSE makes for it. Empty until all are.
+var _started := {}
 # The nodes that a mod put into the game while it was loaded.
 var _made := {}
 var _next_show := 0
+# What could not be written yet, by file.
+var _unsaved := {}
 
 func _mod_init(api) -> void:
 	_api = api
 	_se = api.get_se()
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	# What was asked before this game, or before a reload, is settled.
-	_last = int(_read(REQUEST).get("number", 0))
+	# What was asked before this game, or before a reload, isn't done any more.
+	var asked := _read(REQUEST)
+	_last = int(asked.get("number", 0))
 	_last_page = int(_read(PAGE_REQUEST).get("number", 0))
 	_api.on("manager_show", _on_show)
 	if DisplayServer.get_name() == "headless":
 		_same_order()
 		return
-	_api.save_json(STATE, {"problem": _changed()})
-	_api.save_json(LATE, {"late": _late})
+	_problem = _changed()
+	_tell_where()
+	# After a reload from the F9 menu the order is the usual one again, but what stayed behind stays.
+	var before := _read(LATE)
+	_partly = before.get("partly", [])
+	_remains = before.get("remains", [])
+	_held = before.get("held", [])
+	_note()
+	_se.mods_changed.connect(_look_for_late)
+	# Asked for a moment before a reload from the F9 menu. Nobody should wait for that in vain.
+	if int(_read(ANSWER).get("number", 0)) != _last or not _read(ANSWER).has("problem"):
+		var given_back = asked.get("release")
+		for id in given_back if given_back is Array else []:
+			_release(str(id))
+		_save(ANSWER, {"number": _last, "problem": "Defilade reloaded its mods in the middle of that. Look at the list, and try again if it is needed."})
 	var script = _api.load_script("taken.gd")
 	if script:
 		_taken = script.new(_se)
@@ -62,10 +92,13 @@ func _mod_init(api) -> void:
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
+	for file in _unsaved.keys():
+		_save(file, _unsaved[file])
 	# Battles can run in a process of their own, which reads the mods when it starts.
 	if now < _next or _taking or DisplayServer.get_name() == "headless":
 		return
 	_next = now + POLL_MS
+	_tell_where()
 	_page()
 	if _news and now >= _next_show:
 		_next_show = now + SHOW_MS
@@ -75,22 +108,67 @@ func _process(_delta: float) -> void:
 	if number == _last or number == 0:
 		return
 	_last = number
+	# Comes with whatever is asked next, so that it can't get lost.
+	var done = request.get("release")
+	for id in done if done is Array else []:
+		_release(str(id))
 	if request.get("do") == "unload":
 		_unload(str(request.get("id", "")), number)
 		return
 	_stale = false
-	var problem := _handle(request)
-	_api.save_json(ANSWER, {"number": number, "problem": problem, "later": _stale})
+	_errors = []
+	var problem := _handle(request, number)
+	_save(ANSWER, {"number": number, "problem": problem, "later": _stale, "errors": _errors.slice(0, 5)})
 
-func _handle(request: Dictionary) -> String:
+# A mod that is switched off and on again in the F9 menu also comes last from then on.
+func _look_for_late() -> void:
+	var now := {}
+	for id in _se.mods:
+		var record = _se.mods[id]
+		if record.get("status") == "loaded" and is_instance_valid(record.get("api")):
+			now[id] = record.api.get_instance_id()
+	var before := _late.duplicate()
+	_late = _late.filter(func(id): return id in now)
+	for id in now if not _started.is_empty() else {}:
+		if _started.get(id) != now[id]:
+			_late.erase(id)
+			_late.append(id)
+	_started = now
+	var failed := {}
+	for id in _se.mods:
+		if _se.mods[id].get("status") == "error":
+			failed[id] = _why(str(_se.mods[id].get("error", "")))
+	if _late != before or failed != _failed:
+		_failed = failed
+		_note()
+
+# The manager or a virus scanner can be in the way for a moment. Then the next frame tries again.
+func _save(file: String, data: Dictionary) -> void:
+	if _api.save_json(file, data):
+		_unsaved.erase(file)
+	else:
+		_unsaved[file] = data
+
+func _note() -> void:
+	_save(LATE, {"late": _late, "partly": _partly, "remains": _remains, "held": _held, "failed": _failed})
+
+# So that the manager can say beforehand why something has to wait. Written only when it changes.
+func _tell_where() -> void:
+	var where := {"problem": _problem, "busy": "" if _problem != "" else _in_battle(), "lobby": _problem == "" and _in_lobby()}
+	if where != _told:
+		_told = where
+		_save(STATE, where)
+
+func _handle(request: Dictionary, number: int) -> String:
 	var id := str(request.get("id", ""))
-	if request.get("do") == "release":
-		_release(id)
+	if not request.get("do") in ["hold", "load"]:
 		return ""
 	var why := _busy()
 	if why == "" and request.get("do") == "hold":
 		_hold(id)
 	elif why == "":
+		# A large mod can stop the game for longer than the manager waits for a sign of life.
+		_save(ANSWER, {"number": number, "begun": true})
 		why = _load(id, str(request.get("folder", "")))
 	return why
 
@@ -118,22 +196,27 @@ func _changed() -> String:
 
 func _busy() -> String:
 	var changed := _changed()
-	if changed != "":
-		return changed
+	return changed if changed != "" else _in_battle()
+
+func _in_battle() -> String:
 	if _api.is_in_match():
 		return "Go to Defilade's main menu first. In a battle, only some units would get the change."
 	if _api.is_online_mp() or _has_begun():
-		return "The match has already begun. Load it after the match, or in the next lobby before it starts."
+		return "The match has already begun. This works again after it, or in the next lobby before the start."
 	return ""
 
 # DefiladeSE only knows about a match that is under way. From the moment the host starts it,
 # every player's game builds the map, and the host's starts a process that reads the mods.
 func _has_begun() -> bool:
-	var lobbies = load(LOBBY).get("i")
-	if not is_instance_valid(lobbies) or (lobbies.get("lobby") is int and lobbies.get("lobby") == 0):
+	if not _in_lobby():
 		return false
+	var lobbies = load(LOBBY).get("i")
 	# Anything else, also something that an update of the game brought, counts as begun.
 	return not lobbies.get("lobby") is int or not lobbies.get("state") is String or lobbies.get("state") != "open"
+
+func _in_lobby() -> bool:
+	var lobbies = load(LOBBY).get("i")
+	return is_instance_valid(lobbies) and not (lobbies.get("lobby") is int and lobbies.get("lobby") == 0)
 
 # The host can start the match while the manager moves the files. The battle's own process then
 # must not find a mod that isn't running here.
@@ -145,7 +228,8 @@ func _hold(id: String) -> void:
 	if not id in off:
 		off.append(id)
 		_se.save_config()
-		_held = id
+		_held.append(id)
+		_note()
 
 # The manager gave up, and the files are where they were.
 func _release(id: String) -> void:
@@ -155,54 +239,119 @@ func _release(id: String) -> void:
 		_se.unload_mod(id)
 		_se.mods.erase(id)
 		_se.mod_order.erase(id)
+		_free(_made.get(id, []))
+		_made.erase(id)
+		_late.erase(id)
+		_note()
 		_se.mods_changed.emit()
+		_refresh_menu()
 	var off = _se.config.get("disabled_mods")
-	if _held == id and off is Array:
+	if id in _held and off is Array:
 		off.erase(id)
 		_se.save_config()
-	_held = ""
+		_held.erase(id)
+		_note()
 
 # "" if the mod runs now, or why it doesn't.
 func _load(id: String, folder: String) -> String:
 	var dir := ""
-	for root in _se.mod_search_dirs:
-		if folder.is_valid_filename() and FileAccess.file_exists(str(root).path_join(folder).path_join("mod.json")):
-			dir = str(root).path_join(folder)
+	var manifest := {}
+	# Only a plain name. Godot's own check for that also refuses "%", which a folder may have.
+	var plain := folder != "" and not folder.begins_with(".") and not "/" in folder and not "\\" in folder and not ":" in folder
+	# Both mods folders can have one of that name, with different mods in them.
+	for root in _se.mod_search_dirs if plain else []:
+		var file := str(root).path_join(folder).path_join("mod.json")
+		var json := JSON.new()
+		if FileAccess.file_exists(file) and json.parse(FileAccess.get_file_as_string(file).trim_prefix("\ufeff")) == OK \
+				and json.data is Dictionary and str(json.data.get("id", folder)) == id:
+			dir = file.get_base_dir()
+			manifest = json.data
 			break
 	var known = _se.mods.get(id)
 	if known is Dictionary and known.get("status") == "loaded":
 		return "It is already running." if known.get("dir") == dir else "Another mod with the same id is running."
-	var text := FileAccess.get_file_as_string(dir.path_join("mod.json")).trim_prefix("\ufeff") if dir != "" else ""
-	var json := JSON.new()
-	if json.parse(text) != OK or not json.data is Dictionary or str(json.data.get("id", folder)) != id:
+	if dir == "":
 		return "Its files can't be read."
 	# What DefiladeSE fills in itself when it looks for mods.
-	var manifest: Dictionary = json.data
 	manifest.merge({"id": id, "name": id, "version": "0.1.0", "author": "Unknown", "description": "", "priority": 100, "depends": [], "entry": "main.gd"})
 	var record := {"id": id, "dir": dir, "manifest": manifest, "status": "pending", "error": "", "script": null, "instance": null, "api": null, "nodes": []}
 	_se.mods[id] = record
 	_se.mod_order.erase(id)
 	_se.mod_order.append(id)
+	_forget(dir)
 	var there := _nodes()
+	if _se.has_signal("log_added"):
+		_se.log_added.connect(_hear)
 	_se._load_single_mod(record)
+	if _se.has_signal("log_added"):
+		_se.log_added.disconnect(_hear)
+	_errors = _errors.map(func(e): return e.replace(dir + "/", ""))
 	_made[id] = _new_nodes(there)
 	var good: bool = record["status"] == "loaded"
 	if good:
 		_refresh(dir, manifest.get("packs"))
 		_late.append(id)
-		_api.save_json(LATE, {"late": _late})
+		_partly.erase(id)
+		if _stale:
+			_partly.append(id)
+		_held.erase(id)
+		_note()
 		# Otherwise it would be off again after a reload, and in a battle's own process.
 		var off = _se.config.get("disabled_mods")
 		if off is Array and id in off:
 			off.erase(id)
 			_se.save_config()
+		_say("%s is on now." % manifest.name)
 	else:
 		_se.unload_mod(id)
 		_se.mods.erase(id)
 		_se.mod_order.erase(id)
+		_free(_not_the_games(_made[id]))
+		_made.erase(id)
 	_se.mods_changed.emit()
 	_refresh_menu()
-	return "" if good else "DefiladeSE couldn't load it: %s" % str(record["error"])
+	return "" if good else _why(str(record["error"]))
+
+# Godot keeps scripts and some other files that it loaded once. Without this, an update that comes
+# into the running game would go on with parts of the version before. What still uses the old ones
+# keeps them, under no name.
+func _forget(dir: String) -> void:
+	for file in DirAccess.get_files_at(dir):
+		var path := dir.path_join(file)
+		if ResourceLoader.has_cached(path):
+			var old := ResourceLoader.get_cached_ref(path)
+			if old:
+				old.resource_path = ""
+	for folder in DirAccess.get_directories_at(dir):
+		_forget(dir.path_join(folder))
+
+func _hear(entry) -> void:
+	var text := str(entry)
+	if "[ERROR]" in text:
+		_errors.append(text.get_slice("[ERROR]", 1).strip_edges())
+
+# What DefiladeSE noted, with what the player can do about it.
+func _why(error: String) -> String:
+	var last := error.get_slice(": ", error.get_slice_count(": ") - 1)
+	if error.begins_with("Missing or inactive dependency"):
+		var needed = _se.mods.get(last)
+		return "It needs %s, which isn't running. Load that first." % str(needed.manifest.get("name", last) if needed is Dictionary else last)
+	if error.begins_with("Failed to mount pack"):
+		return "Its file %s can't be opened. Download the mod again." % last
+	if error.begins_with("Failed to compile "):
+		return "DefiladeSE can't read its script %s. A restart won't change that, so look for a newer version of the mod." % error.trim_prefix("Failed to compile ")
+	return "DefiladeSE couldn't load it: %s" % error
+
+# In the game, because the player may be back there before the manager has finished.
+func _say(text: String) -> void:
+	if _se.has_method("show_toast"):
+		_se.show_toast("Mod manager", text, "info", 4.0)
+
+func _free(nodes: Array) -> void:
+	for number in nodes:
+		var node = instance_from_id(number)
+		if is_instance_valid(node) and not node.is_queued_for_deletion():
+			node.queue_free()
 
 # A battle in a process of its own starts all mods anew. Those that came late in the window have
 # to come last here too, or two that change the same thing would end up differently. This mod
@@ -236,16 +385,23 @@ func _load_late(late: Array) -> void:
 func _unload(id: String, number: int) -> void:
 	var problem := _busy()
 	var known = _se.mods.get(id)
-	if problem == "" and (not known is Dictionary or known.get("status") != "loaded"):
-		problem = "It isn't running."
 	for other in _se.mods if problem == "" else []:
 		var needs = _se.mods[other].get("manifest", {}).get("depends")
 		if _se.mods[other].get("status") == "loaded" and needs is Array and id in needs:
 			problem = "%s needs it. Take that out first." % str(_se.mods[other].manifest.get("name", other))
-	if problem != "":
-		_api.save_json(ANSWER, {"number": number, "problem": problem})
+	# One that is on but couldn't start. There is nothing to clean up, and it goes off like any other.
+	if problem == "" and (not known is Dictionary or known.get("status") != "loaded"):
+		_se.mods.erase(id)
+		_se.mod_order.erase(id)
+		_hold(id)
+		_se.mods_changed.emit()
+		_refresh_menu()
+	if problem != "" or not _se.mods.has(id):
+		_save(ANSWER, {"number": number, "problem": problem, "left": []})
 		return
 	_taking = true
+	_save(ANSWER, {"number": number, "begun": true})
+	var title := str(known.get("manifest", {}).get("name", id))
 	var texts := []
 	_scripts_of(str(known.dir), texts)
 	var left := []
@@ -270,23 +426,29 @@ func _unload(id: String, number: int) -> void:
 	# Off until the manager has moved it, in case a match starts in between.
 	_hold(id)
 	_late.erase(id)
-	_api.save_json(LATE, {"late": _late})
+	_partly.erase(id)
 	_se.mods_changed.emit()
 	_refresh_menu()
 	# What was freed is gone at the end of a frame, and mods may finish something in the next.
 	for i in 5:
 		await get_tree().process_frame
 	# Nobody else can have made these, so they go too.
-	for number_of_node in made:
-		var node = instance_from_id(number_of_node)
-		if is_instance_valid(node) and not node.is_queued_for_deletion():
-			node.queue_free()
+	_free(made)
 	await get_tree().process_frame
 	if _taken:
-		left.append_array(_taken.left(texts))
+		# Mods made from the same example often share a file.
+		var others := []
+		for other in _se.mods.values():
+			if other.get("status") == "loaded":
+				_scripts_of(str(other.get("dir", "")), others)
+		left.append_array(_taken.left(texts, others))
 	else:
 		left.append("something this couldn't check")
-	_api.save_json(ANSWER, {"number": number, "problem": "", "left": left})
+	if not left.is_empty() and not title in _remains:
+		_remains.append(title)
+	_note()
+	_say("%s is out." % title)
+	_save(ANSWER, {"number": number, "problem": "", "left": left})
 	_taking = false
 
 # Everything outside DefiladeSE, which looks after its own.
@@ -363,7 +525,7 @@ func _page() -> void:
 		return
 	_last_page = number
 	# If a mod's own function fails, this one still goes on, so the manager gets its answer.
-	_api.save_json(PAGE_ANSWER, {"number": number, "problem": _do(asked)})
+	_save(PAGE_ANSWER, {"number": number, "problem": _do(asked)})
 
 func _do(asked: Dictionary) -> String:
 	var id := str(asked.get("mod", ""))

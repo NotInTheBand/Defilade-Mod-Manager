@@ -27,8 +27,9 @@ func begin() -> void:
 			_before[path] = _statics(script)
 	_godot = _engine()
 
-# Names of what is left, for the player. `texts` is every script of the mod.
-func left(texts: Array) -> Array:
+# Names of what is left, for the player. `texts` is every script of the mod, `others` those of the
+# mods that go on running: a node with a script that both have is probably theirs.
+func left(texts: Array, others: Array) -> Array:
 	var all := "\n".join(texts)
 	var found := []
 	for path in _before:
@@ -47,6 +48,8 @@ func left(texts: Array) -> Array:
 	var sources := {}
 	for text in texts:
 		sources[text.hash()] = true
+	for text in others:
+		sources.erase(text.hash())
 	_nodes(_se.get_tree().root, sources, found)
 	return found
 
