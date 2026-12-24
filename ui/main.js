@@ -448,8 +448,9 @@ const takeOutNow = (mod) => run(() => {
 });
 
 async function trust(mod, kinds = agreed.get(placeOf(mod)) ?? []) {
-  await invoke("trust_mod", { key: keyOf(mod), kinds });
+  // Looked at again either way, because it refuses a mod that changed since it was checked.
   checks.asked = "";
+  await invoke("trust_mod", { key: keyOf(mod), accepted: { [mod.id]: kinds } });
 }
 
 async function removeMod(mod) {
@@ -2264,6 +2265,8 @@ async function refresh() {
   const turn = ++loads;
   const next = await invoke("load");
   if (turn !== loads) return; // A newer refresh has started.
+  // A mod can change any other while the game runs, so all of them are looked at again.
+  if ((view.running || view.guarded) && !next.running && !next.guarded) checks.asked = "";
   view = next;
   // Once the game is there, or closed again, this is old news.
   if (startNote.text && (view.running || Date.now() - startNote.at > 180000)) {
