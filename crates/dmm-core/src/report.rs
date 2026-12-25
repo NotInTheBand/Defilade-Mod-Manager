@@ -462,6 +462,9 @@ const STARTED: &str = "Initialized v";
 const RELOAD: &str = "[INFO] [DefiladeSE] Hot-reloading all mods...";
 /// What our helper `live/main.gd` logs before it loads a mod into the running game.
 const LATE: &str = "] [INFO] [dmm_live] Starting mod: ";
+/// The game's own words in the log of a solo battle's own process, and there about its window.
+const OWN_BATTLE: &str = "[solosplit] the battle's process";
+const OTHER_MAP: &str = "[net] fingerprint mismatch";
 const NEEDS: &str = "Missing or inactive dependency: ";
 const NO_PACK: &str = "Pack not found: ";
 const BAD_PACK: &str = "Failed to mount resource pack: ";
@@ -546,6 +549,9 @@ impl Logs {
                 mod_line(&mut found, mods, source, message, line);
             }
         }
+        if let Some(line) = self.split_failed() {
+            found.add(None, true, "A solo battle couldn't run in two processes", "The map wasn't the same in both. A mod is the likely cause, but the game doesn't say which. Such a battle may not start properly, or runs less smoothly than you'd expect. Under Options, let solo battles run in one process while you use these mods.", line);
+        }
         if let Some((title, advice, line)) = self.crash(exits) {
             found.add(None, true, title, advice, line);
         }
@@ -566,6 +572,13 @@ impl Logs {
         } else {
             None
         }
+    }
+
+    /// The line that says that the window and the process of a solo battle had different maps. A
+    /// host's log can say the same about a player who joins, which is another matter.
+    fn split_failed(&self) -> Option<&str> {
+        let own = self.game.iter().filter(|l| l.contains(OWN_BATTLE));
+        own.flat_map(|l| l.lines()).find(|l| l.contains(OTHER_MAP))
     }
 
     /// Where a line of the log begins.
@@ -878,6 +891,25 @@ mod tests {
         assert!(text.contains("gone didn't load, because its mod.json is damaged"));
         assert!(text.contains("C:/Users/…/mods/maps/maps.pck"));
         assert!(!text.contains("Ann") && !text.contains("ann\\"), "{text}");
+    }
+
+    #[test]
+    fn says_when_a_solo_battle_could_not_run_in_two_processes() {
+        let t = tempfile::tempdir().unwrap();
+        let g = played(t.path(), START);
+        let log = g.dir.join("user/logs/godot.log");
+        let other = "WARNING: [net] fingerprint mismatch from 12345: boxes\n";
+        // Somebody who joined a lobby.
+        fs::write(&log, other).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        assert!(titles(&g, true).is_empty());
+
+        let own = "[solosplit] the battle's process 77 builds its window's match: mode 4\n";
+        fs::write(&log, format!("{own}{other}{other}")).unwrap();
+        record_with(&g, now() - 60, None, &[]).unwrap();
+        let title = "A solo battle couldn't run in two processes";
+        assert_eq!(titles(&g, true), [title]);
+        assert!(report(&g).text.contains("mismatch"));
     }
 
     #[test]

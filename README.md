@@ -245,7 +245,7 @@ The manager also watches its own list of the mod warnings you accepted. If somet
 
 The last thing it looks for is what was set to start by itself while you played: with your computer, when you sign in, or as a scheduled task. Other programs do that too, for example when they update themselves, so the manager shows you what is new and changes nothing. If it couldn't read one of these places, the report says so. It knows the usual places, not every one, and can't see what a program does after the game has closed.
 
-It also tells you when Steam has updated Defilade since your last game with mods, because an update can break them.
+It says when a solo battle couldn't run in two processes, most likely because of a mod. It also tells you when Steam has updated Defilade since your last game with mods, because an update can break them.
 
 ### DefiladeSE's switches
 
