@@ -69,7 +69,8 @@ class Api:
 	var folder := ""
 	var said := []                   # [time, text] of what the player was told
 	func resolve_path(file: String) -> String: return folder.path_join(file)
-	func log_info(_text: String) -> void: pass
+	var logged := []
+	func log_info(text: String) -> void: logged.append(text)
 	func notify(text: String, _kind := "", _seconds := 0.0) -> void: said.append([Clock.now, text])
 
 class Loader extends Node:           # what DefiladeSE is
@@ -515,6 +516,16 @@ func test_somebody_new_without_the_manager() -> void:
 	run(10)
 	ok("somebody new without the manager: off", not on("maps", 5) and not on("maps", 3) and not on_in_battle("maps"))
 	ok("and who it was", told(5)[-1].contains("Player 9"))
+
+func test_no_tags_in_the_log() -> void:
+	start({5: [mod("maps")], 3: [mod("maps")]})
+	all_agree()
+	match_of()
+	come(9, null)
+	steam.people[9] = "[b]Nine[/b]"
+	run(10)
+	var logged: Array = pcs[5].window.api.logged
+	ok("a player's name is only text in the log", logged.any(func(l): return "(b)Nine(/b)" in l) and not logged.any(func(l): return "[" in l))
 
 # The one who comes in counts as somebody new from the first moment, at whatever point of the quarter
 # second between two looks at the lobby they come, and also with nobody else there to say so.
