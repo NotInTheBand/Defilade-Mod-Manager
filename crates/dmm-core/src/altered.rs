@@ -190,9 +190,10 @@ fn read(path: &Path, is_manifest: bool, left: &mut u64) -> Option<(String, Optio
     Some((print, Some(bytes)))
 }
 
-/// Helpers of ours, which come and go or are written to while the game runs.
+/// Helpers of ours, which come and go or are written to while the game runs. Another name that
+/// only looks like one is a mod.
 fn is_helper(entry: &str) -> bool {
-    entry.starts_with("dmm_")
+    crate::install::HELPERS.contains(&entry)
 }
 
 impl Mods {
@@ -583,6 +584,21 @@ mod tests {
         put(&g, "mods/DefiladeSE/dmm-loader.dll", "x");
         put(&g, "mods/dmm_names/main.gd", "x");
         assert_eq!(before.changes(&g, &[]), Changes::default());
+    }
+
+    #[test]
+    fn tells_of_a_mod_named_like_a_helper() {
+        let t = tempfile::tempdir().unwrap();
+        let g = setup(t.path());
+        let before = Mods::take(&g);
+        put(&g, "mods/dmm_something/main.gd", "x");
+        put(
+            &g,
+            "mods/dmm_something/mod.json",
+            "{\"id\": \"dmm_something\"}",
+        );
+        let found = before.changes(&g, &[]);
+        assert!(!found.all.is_empty());
     }
 
     #[test]

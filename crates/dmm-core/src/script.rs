@@ -10,6 +10,7 @@
 
 use regex::Regex;
 use serde::Serialize;
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
@@ -62,6 +63,11 @@ pub struct Touch {
 /// Groups of settings that can stand in for each other.
 pub type Needs = BTreeSet<BTreeSet<String>>;
 type Origins = BTreeSet<String>;
+
+/// Longer lines hold data. People write far shorter ones.
+const MAX_LINE: usize = 4000;
+/// How many names may stand for each other in one expression. Real ones have a handful.
+const MAX_STEPS: usize = 60;
 
 /// Marks a mod's own menu switch among its settings.
 const TOGGLE: char = '~';
@@ -179,7 +185,7 @@ fn parse(name: &str, text: &str) -> File {
         }
         let text = without_comment(&raw);
         let trimmed = text.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() || trimmed.len() > MAX_LINE {
             continue;
         }
         let indent = text.len() - text.trim_start().len();
@@ -386,6 +392,8 @@ struct Reader<'a> {
     toggles: BTreeSet<String>,
     /// Variables that hold whether a unit is dead.
     dead: BTreeSet<String>,
+    /// How far into an expression `origins` is.
+    steps: Cell<usize>,
 }
 
 impl<'a> Reader<'a> {
@@ -406,6 +414,7 @@ impl<'a> Reader<'a> {
             constants: HashMap::new(),
             toggles: BTreeSet::new(),
             dead: BTreeSet::new(),
+            steps: Cell::new(0),
         }
     }
 
@@ -514,6 +523,18 @@ impl<'a> Reader<'a> {
 
     /// What an expression stands for in the game, or nothing if that can't be told.
     fn origins(&self, text: &str, scope: Option<usize>) -> Origins {
+        // Each step calls this again.
+        let steps = self.steps.get();
+        if steps >= MAX_STEPS {
+            return Origins::new();
+        }
+        self.steps.set(steps + 1);
+        let found = self.step(text, scope);
+        self.steps.set(steps);
+        found
+    }
+
+    fn step(&self, text: &str, scope: Option<usize>) -> Origins {
         let mut t = text.trim().trim_end_matches([':', ';']).trim();
         if let Some((value, other)) = t.split_once(" else ") {
             let value = value.split(" if ").next().unwrap_or(value);

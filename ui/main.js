@@ -222,6 +222,8 @@ async function sureAbout(mods, what) {
 }
 
 async function setAllEnabled(asked, enabled, done = "") {
+  // Right after the window opened, nobody knows yet what there is to ask about.
+  if (enabled) await waitForCheck();
   const mods = enabled ? withNeeds(asked) : asked;
   const extra = mods.slice(asked.length);
   if (extra.length)
@@ -1179,7 +1181,7 @@ function drawChosen() {
 }
 
 function status(mod) {
-  if (mod.problem) return el("span", "warn", icon("warn"), "Won't load");
+  if (mod.problem) return el("span", "warn", icon("warn"), mod.may_load ? "Can't be read" : "Won't load");
   const next = view.running && queued(mod);
   if (next) return next.items ? `${mod.enabled ? "On" : "Off"}, update waits` : next.on ? "Off, waits" : "On, leaves soon";
   if (!mod.enabled) return "Off";
@@ -1681,7 +1683,7 @@ function need(id, start) {
   }
   const wanted = gone().find((g) => g.id === id);
   const page = button(`need ${id}`, "link", () => (wanted ? openGone(wanted) : findOnNexus(id)), "Find it");
-  return { text: `${start} ${wanted?.name ?? nameOf(id)}, which ${other ? "won't load" : "isn't installed"}.`, action: page };
+  return { text: `${start} ${wanted?.name ?? nameOf(id)}, which ${!other ? "isn't installed" : other.may_load ? "can't be read" : "won't load"}.`, action: page };
 }
 
 // ---- The last game with mods ----
@@ -1879,7 +1881,8 @@ function drawIssues() {
   for (const mod of view.mods.filter((m) => m.enabled && unasked(checkOf(m)).length))
     add(true, `${mod.name} needs a closer look before you play.`, showButton(mod));
   for (const mod of view.mods.filter((m) => m.problem))
-    add(true, `${mod.name} won't load.`, showButton(mod));
+    add(true, mod.may_load ? `The manager can't read ${mod.name}, but Defilade may still load it.` : `${mod.name} won't load.`, showButton(mod),
+      mod.may_load && !view.running && button(`off ${placeOf(mod)}`, "link", () => setEnabled(mod, false), "Turn off"));
   const seen = new Set();
   for (const mod of loadable()) {
     const id = mod.id.toLowerCase();

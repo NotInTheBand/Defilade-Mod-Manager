@@ -1020,7 +1020,7 @@ fn check_files(app: AppHandle) -> Result<Vec<Checked>> {
         let threads: Vec<_> = (0..4).map(|_| s.spawn(look)).collect();
         let done = threads
             .into_iter()
-            .map(|t| t.join().expect("the check doesn't panic"));
+            .map(|t| t.join().expect("the check catches its own mistakes"));
         done.flatten().collect()
     });
     let checked = found.into_iter().map(|(m, findings)| Checked {

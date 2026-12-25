@@ -185,6 +185,20 @@ pub(crate) fn join(found: &mut Vec<Finding>, more: Vec<Finding>) {
 
 /// Everything worth telling about the mod in this folder.
 pub fn folder(dir: &Path) -> Vec<Finding> {
+    or_unknown(|| look_through(dir))
+}
+
+/// A mistake of ours in reading one mod mustn't pass for a mod without findings, or keep the
+/// others from being checked.
+fn or_unknown(check: impl FnOnce() -> Vec<Finding>) -> Vec<Finding> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).unwrap_or_else(|_| {
+        let mut report = Report::default();
+        report.add(Kind::Packed, "the check stopped in the middle".into());
+        report.done()
+    })
+}
+
+fn look_through(dir: &Path) -> Vec<Finding> {
     let mut report = Report::default();
     let mut scripts = Scripts::default();
     let entry = manifest(dir, &mut report).map(|e| same_path(&e));
@@ -1326,6 +1340,28 @@ mod tests {
 
     fn script(text: &str) -> Vec<Kind> {
         check_part(&[("main.gd", text.as_bytes())])
+    }
+
+    #[test]
+    fn a_check_that_breaks_is_no_clean_result() {
+        let found = or_unknown(|| panic!("a mistake of ours"));
+        assert_eq!(found.len(), 1);
+        assert!(found[0].kind == Kind::Packed && found[0].asks);
+    }
+
+    #[test]
+    fn asks_about_code_kept_in_a_picture_or_a_pack() {
+        let run = "extends Node\nfunc _mod_init(api):\n\tvar b = FileAccess.get_file_as_bytes(api.resolve_path(\"art.png\"))\n\tvar s = GDScript.new()\n\ts.source_code = b.get_string_from_utf8()\n\ts.reload()\n\ts.new()\n";
+        let picture: &[u8] = b"\x89PNG\r\n\x1a\n\xff\xfe and more";
+        let found = check(&[("main.gd", run.as_bytes()), ("art.png", picture)]);
+        assert!(found.contains(&Kind::Hidden), "{found:?}");
+        // The same picture, only shown.
+        let show = "extends Node\nfunc _mod_init(api):\n\tvar i = Image.new()\n\ti.load_png_from_buffer(FileAccess.get_file_as_bytes(api.resolve_path(\"art.png\")))\n";
+        let found = check(&[("main.gd", show.as_bytes()), ("art.png", picture)]);
+        assert!(!found.contains(&Kind::Hidden), "{found:?}");
+        let pack = run.replace("api.resolve_path(\"art.png\")", "\"res://art/a.bin\"");
+        let found = check(&[("main.gd", pack.as_bytes()), ("art.pck", b"GDPC\0\0")]);
+        assert!(found.contains(&Kind::Hidden), "{found:?}");
     }
 
     #[test]
