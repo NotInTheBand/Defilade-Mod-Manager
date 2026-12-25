@@ -45,6 +45,7 @@ Only versions that players could download are listed, newest first. The manager 
 - See which of your mods use something that an update of Defilade removed or changed.
 - Some mods could crash Defilade while it closed, because they left models behind. The manager now clears those away first.
 - With DefiladeSE 1.3.0, choose in Options whether solo battles run in one or two processes, and see which of your mods keep them in one. The report on your last game then also covers mistakes that mods made in the battle's own process.
+- The report on your last game says when a solo battle couldn't run in two processes, which Defilade itself doesn't tell you.
 - Going back to vanilla after a game with mods is more reliable, also when you shut down your computer or uninstall the manager on Windows while you play.
 - When Defilade starts or runs without your mods, the manager says so and why.
 - If your saves can't be copied, for example because the disk is full, you can choose to start Defilade without a copy.
