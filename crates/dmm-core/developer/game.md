@@ -22,6 +22,9 @@ How sure each part is:
 A **[names]** line can be wrong about what something does. Try it before you build on it. A **[code]** line says how the
 game works in that version, not that a mod has tried it.
 
+**For exact numbers, don't trust a text, this one included.** The Game data tab of Defilade Mod Management reads them from
+the running game. An assistant can ask for them with `defilade-mod-manager numbers list`, or through MCP.
+
 ## Find your way
 
 **Read [The short version](#the-short-version) and [What goes wrong most](#what-goes-wrong-most) first, always.** Then go

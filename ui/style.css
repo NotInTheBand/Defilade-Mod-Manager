@@ -524,3 +524,14 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .more-about { display: flex; gap: 6px; margin-top: 6px; }
 .more-about svg { width: 13px; height: 13px; margin-top: 2px; color: var(--muted); }
 .more-about b { display: block; font-weight: 600; }
+
+#data { flex: 1; min-height: 0; display: flex; }
+#data > #sheets { flex: 1; min-width: 0; }
+#data-start { max-width: 560px; margin: 40px auto; padding: 0 20px; font-size: 14px; }
+#data-start > * + * { margin-top: 12px; }
+#data-start h2 { font-size: 18px; }
+#data-start .warn { color: var(--warn); }
+.data-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#ai label { display: block; margin-top: 14px; font-size: 13px; }
+#ai textarea { margin: 6px 0; }
+#ai-copied { margin-right: auto; color: var(--accent); }

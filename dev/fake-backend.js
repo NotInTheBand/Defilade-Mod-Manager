@@ -5,7 +5,7 @@
 // failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
 // lobby (running, in a lobby), lobbylater (the same, with the window opened later), lobbyalone, lobbyhost,
 // lobbyfull (no place after the restart), lobbyslow (Steam takes long), lobbystuck (the game closes slowly),
-// lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js),
+// lobbyleft, lobbylacks (mods of its list are missing), lobbyagain, lobbyafter (the game is closed; see src-tauri/src/lobby/back.js), numbers (the Game data tab with something in it), numbersold (with explanations that no longer fit),
 // tags (how mods are limited), agreed (the same in a development build with mods in agreed lobbies), scenarios, scenariosgame (running), broken (by an update), developer, devgame (running, with a log) or problem, damaged to the
 // address for other situations.
 // /splash.html is the picture shown while the game starts, with ?state=long, updating (by Steam), failed, never or nomods.
@@ -251,7 +251,48 @@ const deletes = finding("deletes", "Can delete or rename files. Many mods do thi
 const findings = { names: [deletes], ...(state.endsWith("risky") && { drone: [online, locked], night: [online, sends, signIn] }) };
 const trusted = new Set();
 let damaged = state === "damaged";
+// The Game data tab, with units and numbers that are made up. /?state=numbers has them,
+// /?state=numbersold a note that no longer fits, and any other shows how it begins.
+const hasNumbers = state.startsWith("numbers");
+let readsNumbers = hasNumbers;
+const madeUpNumbers = (when) => {
+  const far = when === "match" ? 1.5 : 1;
+  const column = (name, first = true, from = `vehicles/vehicle.gd: ${name}`) => ({ name, from, first });
+  const line = (name, count, f) => ({ name, points: Array.from({ length: count + 1 }, (_, i) => [i * 5, f(i * 5)]) });
+  const kinds = ["CART", "SLED", "BARGE", "KITE", "RAFT", "TUBA_CARRIER_WITH_A_LONG_NAME"];
+  const men = ["ROOK", "PIPER", "MOLE", "WREN", "HARE", "NEWT", "TOAD", "CROW", "SWAN", "DEER"];
+  return {
+    when, game: "0.0.9", build: "1", made: 1797890000 + (when === "match" ? 600 : 0), mods: ["Winter Camouflage 1.1.0", "<b>Squad Names</b> 1.1.0"], missing: [],
+    sheets: [
+      { id: "vehicles", group: "Units", title: "Vehicles", about: "Every list in the game that has a number for each kind of vehicle.", columns: [column("id", true, ""), column("KIND_NAME"), column("TOP_SPEED"), column("hp"), column("plate"), column("rockets"), ...Array.from({ length: 12 }, (_, i) => column(`MADE_UP_${i}`, false))],
+        rows: kinds.map((k, i) => [k, k.toLowerCase(), 4 + i * 2.5, 100 * (i + 1), 0.25 * i, i % 2 === 0, ...Array.from({ length: 12 }, (_, n) => (n === 3 ? [1, 2, i] : n === 5 ? { loud: 3, tune: "beep <i>beep</i>" } : n * i || null))]) },
+      { id: "soldiers", group: "Units", title: "Soldiers", about: "Made up.", columns: [column("id", true, ""), column("damage"), column("range")], rows: men.map((m, i) => [m, 10 + i, (50 + 5 * i) * far]) },
+      { id: "explosions", group: "Explosions", title: "Explosions", about: "Radii in metres.", columns: [column("id", true, ""), column("lethal"), column("blast")], rows: [["squib", 1.5, 4], ["popper", 2, 5]] },
+    ],
+    curves: [
+      { id: "hit", group: "Bullets", title: "Chance to hit a standing man", about: "For the spread of each kind of soldier.", x: "metres", y: "chance (0 to 1)", from: "ui/unit_stats.gd: hit_chance()", ours: "", lines: men.map((m, i) => line(m, 40, (x) => Math.min(1, (20 + 8 * i) / Math.max(x, 1)))) },
+      { id: "drop", group: "Bullets", title: "Drop", about: "", x: "metres", y: "metres of drop", from: "weapons/b.gd: drop()", ours: "", lines: [line("bullet", 60, (x) => 0.0002 * x * x)] },
+      { id: "harm", group: "Explosions", title: "Damage by distance", about: "", x: "metres", y: "damage", from: "worked out here from the table of explosions", ours: "blast", lines: [line("squib", 3, (x) => Math.max(0, 60 - 9 * x)), line("popper", 3, (x) => Math.max(0, 50 - 4 * x))] },
+    ],
+    values: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`weapons/squib_${i}.gd`, { constants: { LETHAL: i / 4, BLAST: [i, 2], ...(i ? {} : { NAMES: ["<img src=x onerror=alert(1)>"] }) }, variables: { count: i } }])),
+  };
+};
+const numberNotes = [
+  { id: "blast", group: "Explosions", title: "Damage from a blast", version: "0.0.8", text: "The full damage up to the lethal radius, then in a straight line to nothing at the blast radius.", scripts: ["core/game.gd", "units/soldier.gd"], values: [["units/soldier.gd: MAX_HP", 100]], fit: state === "numbersold" ? { changed: ["core/game.gd"] } : "same" },
+  { id: "bullets", group: "Bullets", title: "Bullets", version: "0.0.8", text: "A straight line, checked at the moment of firing.", scripts: ["units/soldier.gd"], values: [], fit: state === "numbersold" ? "unknown" : "same" },
+];
 const commands = {
+  set_numbers: ({ on }) => { readsNumbers = on; },
+  numbers_state: () => ({ on: readsNumbers, have: hasNumbers || (readsNumbers && running) ? ["menu", ...(hasNumbers ? ["match"] : [])].map((when) => ({ when, build: "1", made: madeUpNumbers(when).made })) : [] }),
+  numbers: ({ when }) => ({ reading: madeUpNumbers(when), notes: numberNotes }),
+  numbers_changes: ({ when, against }) => {
+    if (against === "last") throw "Nothing to compare with yet. This compares with the time before, for example without one of your mods";
+    const about = ({ when, game, build, made, mods }) => ({ when, game, build, made, mods });
+    return { before: { ...about(madeUpNumbers("menu")), game: "0.0.8", mods: [] }, after: about(madeUpNumbers(when)), left_out: 0, curves: ["Drop"], scripts: ["core/game.gd", "weapons/squib_1.gd"],
+      changes: [{ place: "Vehicles", what: "CART, TOP_SPEED", before: 5, after: 4 }, { place: "Vehicles", what: "RAFT", before: null, after: "new" }, { place: "weapons/squib_1.gd", what: "LETHAL", before: 0.5, after: 0.25 }] };
+  },
+  export_numbers: ({ when, kind }) => `C:\\Users\\you\\Documents\\Defilade 0.0.9 ${when}${kind === "page" ? ".html" : " (CSV)"}`,
+  numbers_setup: () => ({ command: 'claude mcp add --scope user defilade -- "C:\\Program Files\\Defilade Mod Management\\defilade-mod-manager.exe" mcp', config: JSON.stringify({ mcpServers: { defilade: { command: "C:\\Program Files\\Defilade Mod Management\\defilade-mod-manager.exe", args: ["mcp"] } } }, null, 2) }),
   start_over: () => { damaged = false; return ["presets.damaged.json"]; },
   check_files: () => mods.map((m) => ({ root: m.root, entry: m.entry, active_folder: m.active_folder, findings: findings[m.entry] ?? [], trusted: trusted.has(m.entry) || !(findings[m.entry] ?? []).some((f) => f.asks) })),
   mod_tags: () => {

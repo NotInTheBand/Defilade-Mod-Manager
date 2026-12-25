@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width">
   <title>Defilade Mod Management</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="sheets.css">
   <script src="main.js" defer></script>
   <script src="snapshots.js" defer></script>
   <script src="developer.js" defer></script>
@@ -13,6 +14,8 @@
   <script src="missing.js" defer></script>
   <script src="scenarios.js" defer></script>
   <script src="pages.js" defer></script>
+  <script src="sheets.js" defer></script>
+  <script src="data.js" defer></script>
 </head>
 <body>
   <svg hidden aria-hidden="true">
@@ -51,6 +54,7 @@
       <button id="tab-mods" role="tab" aria-selected="true" aria-controls="mods-side">Mods</button>
       <button id="tab-pages" role="tab" aria-selected="false" aria-controls="pages" tabindex="-1">Mod pages</button>
       <button id="tab-scenarios" role="tab" aria-selected="false" aria-controls="scenarios" tabindex="-1" hidden>Scenarios</button>
+      <button id="tab-data" role="tab" aria-selected="false" aria-controls="data" tabindex="-1">Game data</button>
     </div>
     <button id="play" class="primary"><svg><use href="#i-play"/></svg><span id="play-text">Play</span></button>
     <button id="stop" class="primary" hidden><svg><use href="#i-stop"/></svg>Stop game</button>
@@ -170,6 +174,10 @@
     </nav>
     <div id="page"></div>
   </main>
+  <main id="data" aria-label="Game data" hidden>
+    <div id="data-start"></div>
+    <div id="sheets" hidden></div>
+  </main>
 
   <section id="dev" aria-label="Developer log" hidden>
     <div id="dev-options" class="menu" hidden>
@@ -265,6 +273,17 @@
     </form>
   </dialog>
 
+  <dialog id="ai" class="wide" aria-labelledby="ai-title">
+    <h2 id="ai-title">Use the numbers with an AI program</h2>
+    <p>Programs such as Claude can ask this manager for the same tables, curves and values, through a connection called MCP. It only reads what you see in this tab, and works while this window is closed. What the program reads goes to the company behind it.</p>
+    <label for="ai-command">For Claude Code, run this once</label>
+    <textarea id="ai-command" rows="2" readonly spellcheck="false"></textarea>
+    <button id="ai-command-copy">Copy</button>
+    <label for="ai-config">For other programs, add this to their list of MCP servers</label>
+    <textarea id="ai-config" rows="8" readonly spellcheck="false"></textarea>
+    <button id="ai-config-copy">Copy</button>
+    <div class="actions"><span id="ai-copied" role="status"></span><button id="ai-close">Close</button></div>
+  </dialog>
   <dialog id="report" aria-labelledby="report-title">
     <form method="dialog">
       <h2 id="report-title">Last game with mods</h2>
