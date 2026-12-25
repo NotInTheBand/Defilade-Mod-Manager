@@ -25,6 +25,9 @@ Only versions that players could download are listed, newest first. The manager 
 - Put back a mod you removed, or go back to the version you had before an update. Look for **Put back a mod** in Options.
 - Type a number to move a mod in the load order, instead of dragging it past every other mod.
 - A mod that clashes says with which mod and over what when you open it. If neither mod has a setting for it, you can turn one of them off right there.
+- Mods that you put into the game's folder yourself, and that the manager can't read, are now named even if Defilade may still load them. You can turn them off from there.
+- The manager copes better with unusually written mods.
+- The check for what a mod can do now also asks when a mod runs code that it keeps in a picture or a packed file.
 - Starting out is clearer: until you have a mod, the window shows the four steps to playing with mods and ticks them off. It also helps you find Defilade's folder.
 - **Get update** and **Get DefiladeSE** open the page at its downloads, and the manager says what to do there. **Find it** searches Nexus Mods for a mod that is missing.
 - A picture shows while Defilade starts, and tells you if Steam is updating the game or if it didn't open. You can turn it off in Options.

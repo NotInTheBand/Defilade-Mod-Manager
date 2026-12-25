@@ -161,20 +161,22 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
     }
 }
 
+/// The folders of our helper mods, which are also their ids.
+pub(crate) const HELPERS: &[&str] = &[
+    keys::FOLDER,
+    developer::FOLDER,
+    closing::FOLDER,
+    live::FOLDER,
+    names::FOLDER,
+    snapshots::HELPER_FOLDER,
+    #[cfg(feature = "lobby-mods")]
+    crate::lobby::FOLDER,
+];
+
 /// Whether a mod can have this id. The ones of DefiladeSE and our helpers are taken.
 pub(crate) fn is_usable(id: &str) -> bool {
-    let taken = [
-        EXTENDER_FOLDER,
-        keys::FOLDER,
-        developer::FOLDER,
-        closing::FOLDER,
-        live::FOLDER,
-        names::FOLDER,
-        snapshots::HELPER_FOLDER,
-        #[cfg(feature = "lobby-mods")]
-        crate::lobby::FOLDER,
-    ];
-    is_plain_name(id) && is_safe_name(id) && !taken.iter().any(|t| id.eq_ignore_ascii_case(t))
+    let mut taken = HELPERS.iter().chain([&EXTENDER_FOLDER]);
+    is_plain_name(id) && is_safe_name(id) && !taken.any(|t| id.eq_ignore_ascii_case(t))
 }
 
 impl Contents {

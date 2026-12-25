@@ -573,6 +573,27 @@ func _process(_delta):
     }
 
     #[test]
+    fn copes_with_endless_expressions() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        add(&g, "god", 1, GOD);
+        let many = 40_000;
+        for value in [
+            format!("{}1{}", "(".repeat(many), ")".repeat(many)),
+            format!("{}b", "a.".repeat(many)),
+            format!("{}b", "a if b else ".repeat(many)),
+            // Short enough to be read, and still far deeper than anybody writes.
+            format!("{}b", "a.".repeat(1900)),
+            format!("{}b", "a if b else ".repeat(330)),
+        ] {
+            let long = format!("extends Node\nfunc _process(_d):\n\tvar x = {value}\n");
+            add(&g, "fire", 2, &(long + FIRE));
+            // What is on the lines of a usual length still counts.
+            assert!(!find(&g).clashes.is_empty());
+        }
+    }
+
+    #[test]
     fn living_and_dead_units_are_kept_apart() {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());

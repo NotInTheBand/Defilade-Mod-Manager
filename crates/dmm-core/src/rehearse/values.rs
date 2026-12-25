@@ -13,6 +13,8 @@ pub const NET: From = 2;
 pub const CLIPBOARD: From = 4;
 pub const SCREEN: From = 8;
 pub const PERSON: From = 16;
+/// A file of the mod's own that nobody here can read, such as a picture.
+pub const SEALED: From = 32;
 
 /// How many different values are kept for one variable.
 const MAX_CHOICES: usize = 12;

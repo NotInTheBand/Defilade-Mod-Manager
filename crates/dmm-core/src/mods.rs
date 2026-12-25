@@ -233,6 +233,8 @@ pub struct Mod {
     #[serde(skip)]
     pub(crate) both_processes: bool,
     pub problem: Option<String>,
+    /// There is a problem, but the loader may run it all the same.
+    pub may_load: bool,
     /// The download it came from, if that is known.
     pub source: Option<Source>,
     /// It has a page of its own for the manager to show.
@@ -307,8 +309,17 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
         }
         let (manifest, problem) = match Manifest::read(&path) {
             Ok(m) => (m, None),
-            Err(e) => (Manifest::default(), Some(format!("Won't load. {e}"))),
+            Err(e) => (Manifest::default(), Some(e)),
         };
+        let inside = problem.as_ref().and_then(|_| manifest_in(&path, 0));
+        let may_load = active_folder && inside.is_some();
+        let problem = problem.map(|e| match inside.filter(|_| may_load) {
+            None => format!("Won't load. {e}"),
+            Some(at) if at.is_empty() => {
+                format!("The manager can't read this mod, but Defilade may still load it. {e}")
+            }
+            Some(at) => format!("This mod is in a folder inside its folder ({at}), so the manager can't read it. Defilade may still load it. Turn it off, then add its download again."),
+        });
         let source = Source::read(&path, &manifest);
         let or_entry = |s: String| if s.is_empty() { entry.clone() } else { s };
         out.push(Mod {
@@ -326,6 +337,7 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
             priority: manifest.priority,
             both_processes: manifest.both_processes,
             problem,
+            may_load,
             source,
             page: pages::has(&path),
             entry,
@@ -337,7 +349,40 @@ fn scan(dir: &Path, root: usize, active_folder: bool, out: &mut Vec<Mod>) {
 /// capitals it loads what is in there as a mod, so that has to be shown.
 fn is_extender(entry: &str, path: &Path) -> bool {
     entry == EXTENDER_FOLDER
-        || (entry.eq_ignore_ascii_case(EXTENDER_FOLDER) && !path.join("mod.json").exists())
+        || (entry.eq_ignore_ascii_case(EXTENDER_FOLDER) && manifest_in(path, 0).is_none())
+}
+
+/// Where the loader would find a mod in this folder. It also looks up to two folders deeper, for
+/// downloads that were unpacked with a folder too many. Empty for this folder itself.
+fn manifest_in(dir: &Path, depth: usize) -> Option<String> {
+    /// Nobody can tell what a stranger puts there, and this runs at every refresh.
+    const MOST: usize = 1000;
+    let mut folders = Vec::new();
+    for (i, e) in fs::read_dir(dir).ok()?.flatten().enumerate() {
+        if i == MOST {
+            return Some(String::new());
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        let path = e.path();
+        // Under Proton, capitals don't matter to the game.
+        if name.eq_ignore_ascii_case("mod.json") && path.is_file() {
+            return Some(String::new());
+        }
+        let skipped =
+            name.starts_with('.') || [EXTENDER_FOLDER, "dumps", "__MACOSX"].contains(&&*name);
+        if depth < 2 && !skipped && path.is_dir() {
+            folders.push((name, path));
+        }
+    }
+    folders.sort();
+    folders.into_iter().find_map(|(name, path)| {
+        let rest = manifest_in(&path, depth + 1)?;
+        let name = one_line(&name, MAX_NAME);
+        Some(match rest.is_empty() {
+            true => name,
+            false => format!("{name}/{rest}"),
+        })
+    })
 }
 
 /// True for one plain file name, so a request can never reach outside the mod folders.
@@ -578,6 +623,35 @@ pub(crate) mod tests {
         fs::create_dir_all(g.mod_roots[0].join(EXTENDER_FOLDER)).unwrap();
         add(&g.mod_roots[1], "defiladese", "");
         assert_eq!(list(&g).len(), 1);
+    }
+
+    #[test]
+    fn says_when_the_loader_may_run_what_the_manager_cannot_read() {
+        let t = tempfile::tempdir().unwrap();
+        let g = game(t.path());
+        let one = |entry: &str| list(&g).into_iter().find(|m| m.entry == entry);
+        let root = &g.mod_roots[0];
+        add(&root.join("download"), "deep", "");
+        let m = one("download").unwrap();
+        assert!(m.may_load && !m.enabled && m.problem.unwrap().contains("(deep)"));
+        add(&root.join("two/more"), "deep", "");
+        assert!(one("two").unwrap().may_load);
+        add(&root.join("three/more/folders"), "deep", "");
+        let m = one("three").unwrap();
+        assert!(!m.may_load && m.problem.unwrap().starts_with("Won't load"));
+        for skipped in [".git", "dumps", EXTENDER_FOLDER] {
+            add(&root.join("fine").join(skipped), "deep", "");
+        }
+        assert!(!one("fine").unwrap().may_load);
+        fs::create_dir_all(root.join("odd")).unwrap();
+        fs::write(root.join("odd/mod.json"), "{\"id\": \"odd\", \"n\": 1.}").unwrap();
+        assert!(one("odd").unwrap().may_load);
+        // In the loader's own folder, but in other capitals.
+        add(&g.mod_roots[1].join("defiladese"), "deep", "");
+        assert!(one("defiladese").unwrap().may_load);
+        // Turning it off is what keeps it from loading.
+        set_enabled(&g, 0, "download", true, false).unwrap();
+        assert!(!one("download").unwrap().may_load);
     }
 
     #[test]

@@ -497,13 +497,21 @@ impl Stage<'_> {
         }
     }
 
+    /// Code is started that came from where nobody can look before the mod is added.
+    fn unseen_code(&mut self, from: From) {
+        if from & NET != 0 {
+            self.ask(Kind::Fetches, String::new());
+        }
+        if from & SEALED != 0 {
+            self.ask(Kind::Hidden, String::new());
+        }
+    }
+
     /// Starts a script that was put together while running.
     fn run_code(&mut self, code: &Val) -> Val {
         let mut made = Vec::new();
         for code in code.each() {
-            if code.from & NET != 0 {
-                self.ask(Kind::Fetches, String::new());
-            }
+            self.unseen_code(code.from);
             // Good mods do this too in ways that can't be followed, so it isn't asked about.
             if is_blank(&code) {
                 continue;
@@ -601,6 +609,12 @@ impl Stage<'_> {
         }
     }
 
+    fn has_pack(&self) -> bool {
+        let packs = ["pck", "zip", "pcz"];
+        let mut names = self.files.keys();
+        names.any(|n| packs.contains(&&*places::extension(n)))
+    }
+
     /// What a file holds, as text or bytes.
     fn content(&mut self, path: &Val) -> Val {
         self.touch(path, Way::Read, 0);
@@ -621,10 +635,13 @@ impl Stage<'_> {
                     let file = files.iter().find(|(n, _)| n.eq_ignore_ascii_case(&own));
                     match file.and_then(|(_, text)| text.as_deref()) {
                         Some(t) if t.len() <= MAX_TEXT && self.room(t.len()) => Val::text(t),
+                        _ if file.is_some() => Val::unknown(SEALED),
                         _ => Val::unknown(0),
                     }
                 }
                 Place::Outside(_) => Val::unknown(FILES),
+                // The files of a pack turn up among those of the game.
+                Place::Harmless | Place::Game(_) if self.has_pack() => Val::unknown(SEALED),
                 _ => Val::unknown(0),
             });
         }
@@ -1050,9 +1067,7 @@ impl Stage<'_> {
             }
             (_, "execute") if class == "Expression" => {
                 let code = object.and_then(|o| o.get("~code")).unwrap_or(unknown);
-                if code.from & NET != 0 {
-                    self.ask(Kind::Fetches, String::new());
-                }
+                self.unseen_code(code.from);
                 let names = object.and_then(|o| o.get("~names"));
                 let mut inputs: Vec<(Name, Val)> = Vec::new();
                 if let Some(V::Array(names)) = names.map(|n| n.v) {

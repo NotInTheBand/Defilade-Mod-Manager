@@ -1,5 +1,5 @@
 // Stands in for the Rust side, so the window can be opened in a normal browser. Not shipped.
-// Add ?state=se13 (DefiladeSE 1.3.0, all mods say they work in two processes), se13many (none says it), nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
+// Add ?state=se13 (DefiladeSE 1.3.0, all mods say they work in two processes), se13many (none says it), nogame, gonegame (its drive is gone), first (nothing installed yet), nomods, many, unreadable (two mods the manager can't read, one of which may load), noextender, running, battle, starting (running, and mods have to wait; `endBattle()` in the console ends that), frozen (running, and loading a mod never ends), livegone (running, but an update stopped Load now), steam (running without mods), mac, nosaves, offline, checksoff,
 // badupdate, justupdated, wentback (after an update of the manager), githubonly, apart, badzip, twice, shared, risky, clash,
 // clashrunning, clashused, takendown, crash, quiet, stopped, leftover, altered, updated,
 // failedmod (running, and a mod that is on couldn't start), nocopy (Play can't copy the saves),
@@ -16,7 +16,7 @@ window.startBattle = () => { waits = "Go to Defilade's main menu first. In a bat
 let order = [], remains = []; // Ids of the mods that were loaded late or started again.
 const failed = state === "failedmod" ? { sight: "DefiladeSE can't read its script main.gd. A restart won't change that, so look for a newer version of the mod." } : {};
 const mod = (entry, name, version, author, description, settings = [], extra = {}) => ({
-  root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
+  root: 0, entry, id: entry, name, version, author, description, active_folder: true, problem: null, may_load: false, source: { mod_id: entry.length, size: 1 }, needs: [], settings, ...extra,
 });
 const bool = (key, label, value) => ({ key, label, kind: "bool", description: "", value, min: null, max: null, step: null, options: [], default: value, at_once: true });
 const number = (key, label, value, min = null, max = null) => ({ ...bool(key, label, value), kind: "int", min, max });
@@ -32,6 +32,10 @@ let mods = [
 ];
 if (["nomods", "nogame", "gonegame", "first"].includes(state)) mods = [];
 if (state === "many") for (let i = 30; i--; ) mods.push(mod(`extra${i}`, `Extra mod ${i} with a rather long name <b>x</b>`, "1.0.0-beta.12", "Someone With A Long Name", "Text. ".repeat(80), [], i ? {} : { problem: "Won't load. mod.json is not valid: EOF while parsing" }));
+if (state === "unreadable") {
+  mods.push(mod("wrapped", "wrapped", "", "", "", [], { problem: "This mod is in a folder inside its folder (wrapped), so the manager can't read it. Defilade may still load it. Turn it off, then add its download again.", may_load: true }));
+  mods.push(mod("empty", "empty", "", "", "", [], { problem: "Won't load. There is no mod.json in its folder." }));
+}
 if (state === "twice") mods.push(mod("Winter camo", "Winter Camouflage", "1.1.0", "Kestrel", "", [], { id: "winter", root: 1 }));
 // The Scenario Box, with made-up scenarios and lobbies.
 const boxed = state?.startsWith("scenarios");
