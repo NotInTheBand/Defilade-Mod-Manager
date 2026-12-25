@@ -791,8 +791,7 @@ func _in_lobby(now: int) -> void:
 				for m in consent.missing():
 					if m.asks > 0 and not _mods.has(m.id):
 						verdict["off"][m.id] = MISSING_HERE
-						# From another player, and it ends up in DefiladeSE's log view, which knows tags.
-						_lacking[m.id] = m.name.replace("[", "(").replace("]", ")")
+						_lacking[m.id] = m.name
 				_settle("good", "", verdict["on"], verdict["off"])
 			"off":
 				_settle("off", verdict["why"])
@@ -1161,8 +1160,9 @@ func _names(ids: Dictionary) -> String:
 func _name_of(id: String) -> String:
 	return str(_asked.get(id, _mods.get(id, {})).get("name", _lacking.get(id, id)))
 
+# Names of players and of their mods come from others, and DefiladeSE's log view knows tags.
 func _say(text: String) -> void:
-	_api.log_info(text)
+	_api.log_info(text.replace("[", "(").replace("]", ")"))
 
 
 # ---- Cards ----
