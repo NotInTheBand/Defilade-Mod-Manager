@@ -17,6 +17,9 @@ func _ready() -> void:
 	var Lobby = load("res://scripts/core/net_lobby.gd")
 	Lobby.i = Lobby.new()
 	game.add_child(Lobby.i)
+	var Split = load("res://scripts/core/solo_split.gd")
+	Split.i = Split.new()
+	game.add_child(Split.i)
 	mods = OS.get_executable_path().get_base_dir().path_join("mods")
 	var script := GDScript.new()
 	script.source_code = FileAccess.get_file_as_string(mods.path_join("DefiladeSE/core/DefiladeSE.gd"))
@@ -56,8 +59,13 @@ func _ready() -> void:
 	_check("loads at the main menu", await _ask("late") == "" and _runs("late"))
 	_check("the other mod keeps running", is_instance_valid(plain) and se.mods.plain.instance == plain)
 	_check("never twice", "already" in await _ask("late") and _copies("late") == 1)
+	var ahead = load("res://scripts/core/solo_split.gd").i.ahead
+	ahead.pid = 100
+	await get_tree().create_timer(0.6).timeout
+	_check("the process of a battle that was started ahead may stay", ahead.pid == 100)
 	_turn_on("child")
 	_check("one that builds on another", await _ask("child") == "" and _runs("child"))
+	await _started_ahead(ahead)
 	_check("it says that in the game, too", said_there.has("late is on now.") and said_there.has("child is on now."))
 	_check("the manager's report can tell from the log when", se.log_lines.any(func(l): return l.ends_with("] [INFO] [dmm_live] Starting mod: late")))
 	Lobby.i.lobby = 7
@@ -142,6 +150,25 @@ func _ready() -> void:
 	se.set_mod_enabled("child", true)
 	_check("and what was asked before isn't done again", await _ask("child") == "It is already running.")
 	_done()
+
+# Such a process has read the mods when it was started, so it has to go when they change.
+func _started_ahead(ahead) -> void:
+	await get_tree().process_frame
+	_check("a mod that loads after that sends it away", ahead.pid == -1 and ahead.told.size() == 1)
+	var change := func(pid: int, what: Callable) -> bool:
+		var before: int = ahead.told.size()
+		ahead.pid = pid
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var stayed: bool = ahead.pid == pid
+		what.call()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		return stayed and ahead.pid == -1 and ahead.told.size() == before + 1
+	_check("so does a changed setting", await change.call(101, func(): se.set_setting("plain", "made_up", 5)))
+	_check("and a mod that is switched off under F9", await change.call(102, func(): se.set_mod_enabled("switched", true)) and not ahead._spent)
+	_check("a mod that changes things all the time doesn't make the game start one after the other",
+			await change.call(103, func(): se.set_mod_enabled("switched", false)) and ahead._spent)
 
 # The second run: the game's lobby has another name for its state.
 func _after_an_update() -> void:

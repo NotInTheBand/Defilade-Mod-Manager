@@ -44,11 +44,15 @@ pub enum Status {
 
 /// Fingerprints of releases that were checked by hand, made by `fingerprint` from the
 /// download on Nexus Mods. The loader is program code, so any other one is asked about.
-const KNOWN: [&str; 2] = [
+const KNOWN: [&str; 4] = [
     // 1.1.3 for Windows
     "f77e6a176e18e666b6494981509d437a7e20b3779307a8d01e5e0679b4c9c00d",
     // 1.3.0 for Windows
     "6744572479153bc80c2d881ebb6dd54fe213b81910480a651b25f4f9230012aa",
+    // 1.3.1 for Windows
+    "0b30f8a9a3a28b5524da4a9ab611d27d72d28e8d1310888b3db85d5b989f0656",
+    // 1.3.2 for Windows
+    "21261ab32a4f08e11f3d1dea924d238ea9431dd4317b7181e3c3234b40d64277",
 ];
 
 pub(crate) fn is_known(loader: &Path, folder: &Path) -> bool {
