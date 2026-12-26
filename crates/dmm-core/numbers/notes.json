@@ -1,0 +1,72 @@
+[
+  {
+    "id": "blast", "group": "Explosions", "title": "Damage from a blast", "version": "0.1.275",
+    "text": "Every explosion has two radii and a damage. A man in the open takes the full damage up to the lethal radius. From there it falls in a straight line to nothing at the blast radius. Within half the lethal radius, rockets, shells and bombs kill him outright; hand grenades and the small shells of autocannons don't. Farther out, a blast that should kill often leaves him barely alive instead, but only once. Lying down lets only a part through, and a solid wall or roof between the blast and his chest stops all of it. A trench takes most of it away, except close to the blast or when it goes off inside. Nobody's side is asked, so your own men are hit too.",
+    "scripts": ["core/game.gd", "units/soldier.gd", "modes/balance_1218.gd", "world/trench.gd"], "values": ["units/soldier.gd: MAX_HP", "units/soldier.gd: PRONE_BLAST", "units/soldier.gd: BLAST_SURVIVAL"]
+  },
+  {
+    "id": "blast_vehicles", "group": "Explosions", "title": "Damage from a blast to vehicles", "version": "0.1.275",
+    "text": "Vehicles take the explosion's armour value instead, times the plate on the side that is hit. It is full up to about half of the lethal radius and falls to nothing a little beyond it. Explosions without an armour value do nothing to vehicles this way. Mortar shells and Grad rockets have a rule of their own for a hit or a near miss: see the curve \"What a shell close by does to a vehicle\".",
+    "scripts": ["core/game.gd", "vehicles/vehicle.gd", "vehicles/artillery_armour.gd"], "values": []
+  },
+  {
+    "id": "splinters", "group": "Explosions", "title": "Splinters", "version": "0.1.275",
+    "text": "On top of the blast, splinters can hit men, also beyond the blast radius. The chance is the same everywhere inside the radius and shrinks quickly outside, until it ends at a multiple of the radius. Crouching about halves it, and lying down lowers it further.",
+    "scripts": ["fx/shrapnel.gd"], "values": ["fx/shrapnel.gd: REACH_X"]
+  },
+  {
+    "id": "cookoff", "group": "Explosions", "title": "Ammunition that blows up", "version": "0.1.275",
+    "text": "An ammunition truck blows up whenever it is destroyed, whatever did it. What it carries decides how large that is and how many smaller bursts follow. Bases, outposts and rocket vehicles do the same with their stock, and one truck can set off the next.",
+    "scripts": ["vehicles/ammo_truck.gd", "fx/dump_chain.gd", "fx/ammo_cookoff.gd", "fx/tos_cookoff.gd"], "values": ["vehicles/ammo_truck.gd: STOCK_MAX"]
+  },
+  {
+    "id": "guns_fire", "group": "Artillery", "title": "Who fires by himself", "version": "0.1.275",
+    "text": "Of a player's artillery only mortars pick targets themselves. Howitzers and rocket vehicles wait for an order. A circle they are told to shell stays their order until it is called off: they load and go on.",
+    "scripts": ["units/mortar_team.gd", "vehicles/heavy_artillery_launcher.gd", "vehicles/grad_launcher.gd"], "values": []
+  },
+  {
+    "id": "howitzer", "group": "Artillery", "title": "Howitzer: one target or a circle", "version": "0.1.275",
+    "text": "Aimed at one soldier or vehicle that stands still, a howitzer corrects itself: the first shell falls well off, the second closer, and the later ones almost on the spot. A circle has a smallest size and the shells are spread over all of it, so it never becomes exact.",
+    "scripts": ["vehicles/howitzer_launcher.gd", "vehicles/heavy_artillery_launcher.gd"], "values": ["vehicles/heavy_artillery_launcher.gd: HEAVY_SHEAF_MIN", "vehicles/heavy_artillery_launcher.gd: HEAVY_AIM_ERROR"]
+  },
+  {
+    "id": "scatter", "group": "Artillery", "title": "Why shells miss by more at a distance", "version": "0.1.275",
+    "text": "The errors of guns and launchers are shares of the distance, so the same launcher scatters twice as wide at twice the range. There are two of them: one moves the whole salvo, the other spreads single rounds around that point. The circle a player orders is added to that.",
+    "scripts": ["vehicles/grad_launcher.gd", "vehicles/bm13_launcher.gd", "vehicles/tos_launcher.gd"], "values": ["vehicles/grad_launcher.gd: AIM_ERROR", "vehicles/grad_launcher.gd: SPREAD_ERROR"]
+  },
+  {
+    "id": "mortar", "group": "Artillery", "title": "Mortar: finding the range", "version": "0.1.275",
+    "text": "A mortar gets closer with each round on the same place. It keeps what it has found for a new target nearby and starts again for one farther away.",
+    "scripts": ["units/mortar_team.gd"], "values": ["units/mortar_team.gd: SHEAF_MIN"]
+  },
+  {
+    "id": "scud", "group": "Artillery", "title": "Scud: raising the missile", "version": "0.1.275",
+    "text": "The missile has to be raised before it can fly, and any other order in that time calls the launch off. It loads only at a base.",
+    "scripts": ["vehicles/scud_launcher.gd"], "values": ["vehicles/scud_launcher.gd: SCUD_SHEAF", "vehicles/scud_launcher.gd: SCUD_ERROR_K"]
+  },
+  {
+    "id": "height", "group": "Artillery", "title": "High ground", "version": "0.1.275",
+    "text": "A gun that stands higher than its target reaches farther, up to a limit. The curve \"Longer reach from high ground\" shows by how much.",
+    "scripts": ["weapons/high_ground.gd"], "values": []
+  },
+  {
+    "id": "bullets", "group": "Bullets", "title": "Bullets", "version": "0.1.275",
+    "text": "A bullet is a straight line that is checked at the moment of firing, and the tracer is only a picture. The exception are long shots with a scope, which fly for some time and fall on the way. A shot also frightens soldiers near its line.",
+    "scripts": ["weapons/sniper_ballistics.gd", "units/soldier.gd"], "values": []
+  },
+  {
+    "id": "reach", "group": "Bullets", "title": "Reach on large maps", "version": "0.1.275",
+    "text": "Some matches stretch how far infantry sees and shoots. The factor is in the table \"What the match changes\", so numbers read at the main menu can be smaller than those in a battle.",
+    "scripts": ["units/soldier_class.gd"], "values": ["units/soldier_class.gd: reach_scale"]
+  },
+  {
+    "id": "atgm", "group": "Rockets and grenades", "title": "Guided missile teams", "version": "0.1.275",
+    "text": "A team has to set up before it can fire and pack up before it can move. How far it reaches depends on how high it stands: see the curve \"Guided missile team: reach from a height\". Any larger distance in its script is only how far the crew looks for something to face. If something close by would catch the missile, the team aims higher, and if that doesn't help it holds fire for a moment and looks for another target.",
+    "scripts": ["units/atgm_team.gd", "units/atgm_tube.gd", "ai/roof_reach.gd"], "values": []
+  },
+  {
+    "id": "prices", "group": "Economy", "title": "Prices", "version": "0.1.275",
+    "text": "A price starts from the shop's own list. The faction multiplies some, a skirmish or an infantry match raises some, and finished barracks or factories lower those of units. Frontlines has prices of its own for some air strikes. So compare the main menu with a battle.",
+    "scripts": ["core/rts_settings.gd", "ui/command.gd", "core/faction.gd", "modes/skirmish_balance.gd", "modes/infantry_mode.gd", "logistics/supply_net.gd"], "values": []
+  }
+]

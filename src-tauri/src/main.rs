@@ -4,6 +4,7 @@
 mod command;
 #[cfg(feature = "lobby-mods")]
 mod lobby;
+mod mcp;
 mod once;
 mod splash;
 
@@ -24,7 +25,9 @@ use dmm_core::{
     mods::{self, Mod},
     names::{self, Affected, Hits, Reference, Show},
     nexus::{self, Source, Trouble},
-    notes, online,
+    notes,
+    numbers::{self, Against, Reading, Told, When},
+    online,
     order::{self, Key},
     pack::{self, Packed},
     pages,
@@ -83,6 +86,7 @@ const DEVELOPER: &str = "developer.json";
 const GODOT_PAGE: &str = "https://godotengine.org/download/archive/4.7.1-stable/";
 /// The folder with the lists of names in the game.
 const NAMES: &str = "names";
+const NUMBERS: &str = "numbers";
 const TRUSTED: &str = "trusted.json";
 const REOPENED: &str =
     "Close Defilade first. That only works during a game if this window was open when it started.";
@@ -197,6 +201,8 @@ struct Settings {
     splash: bool,
     /// Where mods were last added from.
     add_from: Option<PathBuf>,
+    /// Read the game's numbers with every game that Play starts.
+    numbers: bool,
     /// Mods the person keeps although Nexus Mods took them down, as `kept_name` writes them.
     kept: Vec<String>,
     /// "Allow Multiplayer Mods", only in development builds.
@@ -211,6 +217,7 @@ impl Default for Settings {
             check_updates: true,
             splash: true,
             add_from: None,
+            numbers: false,
             kept: vec![],
             #[cfg(feature = "lobby-mods")]
             multiplayer_mods: false,
@@ -371,6 +378,7 @@ fn load(app: AppHandle, busy: State<Busy>) -> View {
     if let (Some(g), Ok(dir), false) = (&game, config_dir(&app), running || guarded) {
         // Only extra information, so a failure isn't worth a message.
         let _ = names::collect(g, &dir.join(NAMES));
+        let _ = numbers::collect(g, &dir.join(NUMBERS));
         look_early(&app);
     }
     #[cfg(feature = "lobby-mods")]
@@ -589,6 +597,12 @@ fn set_check_updates(app: AppHandle, on: bool) -> Result<()> {
 #[tauri::command(async)]
 fn set_splash(app: AppHandle, on: bool) -> Result<()> {
     change_settings(&app, |s| s.splash = on)
+}
+
+/// Whether Play also reads the game's numbers.
+#[tauri::command(async)]
+fn set_numbers(app: AppHandle, on: bool) -> Result<()> {
+    change_settings(&app, |s| s.numbers = on)
 }
 
 #[tauri::command]
@@ -1378,6 +1392,81 @@ fn developer_check(app: AppHandle) -> Result<mistakes::Checked> {
     Ok(mistakes::check(&game(&app)?, &config))
 }
 
+#[derive(Serialize)]
+struct NumbersState {
+    on: bool,
+    have: Vec<numbers::Kept>,
+}
+
+/// Whether the game's numbers are read, and which readings there are.
+#[tauri::command(async)]
+fn numbers_state(app: AppHandle) -> Result<NumbersState> {
+    let store = config_dir(&app)?.join(NUMBERS);
+    Ok(NumbersState {
+        on: read_settings(&app).numbers,
+        have: numbers::have(game(&app).ok().as_ref(), &store),
+    })
+}
+
+#[derive(Serialize)]
+struct Numbers {
+    reading: Reading,
+    notes: Vec<Told>,
+}
+
+#[tauri::command(async)]
+fn numbers(app: AppHandle, when: When) -> Result<Numbers> {
+    let store = config_dir(&app)?.join(NUMBERS);
+    let reading = numbers::read(game(&app).ok().as_ref(), &store, when)?;
+    let notes = numbers::told(&store, &reading);
+    Ok(Numbers { reading, notes })
+}
+
+#[tauri::command(async)]
+fn numbers_changes(app: AppHandle, when: When, against: Against) -> Result<numbers::Changes> {
+    let store = config_dir(&app)?.join(NUMBERS);
+    numbers::changes(game(&app).ok().as_ref(), &store, when, against)
+}
+
+/// Saves the numbers where the person chooses, as one web page or a folder of tables, and shows
+/// them there. Nothing if the person closed the picker.
+#[tauri::command(async)]
+fn export_numbers(app: AppHandle, when: When, kind: String) -> Result<Option<PathBuf>> {
+    let store = config_dir(&app)?.join(NUMBERS);
+    let game = game(&app).ok();
+    let reading = numbers::read(game.as_ref(), &store, when)?;
+    let told = numbers::told(&store, &reading);
+    let picker = app.dialog().file();
+    let path = if kind == "page" {
+        let picker = picker
+            .set_title("Save the numbers as a web page")
+            .set_file_name(format!("{}.html", numbers::file_name(&reading)))
+            .add_filter("Web page", &["html"]);
+        let Some(picked) = picker.blocking_save_file() else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|e| e.to_string())?;
+        let changes = numbers::changes(game.as_ref(), &store, when, Against::Update).ok();
+        numbers::write_page(&reading, &told, changes.as_ref(), &path)?;
+        path
+    } else {
+        let picker = picker.set_title("Choose where to put the folder with the tables");
+        let Some(picked) = picker.blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let into = picked.into_path().map_err(|e| e.to_string())?;
+        numbers::write_all(&reading, &told, &into)?
+    };
+    // It is there either way.
+    let _ = app.opener().reveal_item_in_dir(&path);
+    Ok(Some(path))
+}
+
+#[tauri::command(async)]
+fn numbers_setup() -> Result<mcp::Setup> {
+    mcp::setup()
+}
+
 /// Packs a mod for Nexus Mods and shows the zip. Nothing if the person closed the picker.
 /// Nothing is sent anywhere.
 #[tauri::command(async)]
@@ -1722,6 +1811,8 @@ fn start_with(
             Some(_) => names::collect(game, &store),
             None => names::prepare(game, &store),
         };
+        let on = ask.is_none() && read_settings_in(config_dir).numbers;
+        let _ = numbers::prepare(game, &config_dir.join(NUMBERS), on);
     } else if ask.is_some() {
         return Err("Defilade is already running or starting".into());
     }
@@ -2020,6 +2111,13 @@ fn main() {
         let args: Vec<_> = args.map(|a| a.to_string_lossy().into_owned()).collect();
         std::process::exit(command::run(&args));
     }
+    if first.as_ref().is_some_and(|a| a == mcp::NAME) {
+        std::process::exit(mcp::run());
+    }
+    if first.as_ref().is_some_and(|a| a == mcp::NUMBERS) {
+        let args: Vec<_> = args.map(|a| a.to_string_lossy().into_owned()).collect();
+        std::process::exit(mcp::command(&args));
+    }
     if first.as_ref().is_some_and(|a| a == PUT_BACK) {
         let settings = config_dir_without_app().map(|dir| read_settings_in(&dir));
         std::process::exit(match settings.ok().and_then(|s| find_game_with(&s)) {
@@ -2136,6 +2234,12 @@ fn main() {
             update_outcome,
             set_check_updates,
             set_splash,
+            set_numbers,
+            numbers_state,
+            numbers,
+            numbers_changes,
+            export_numbers,
+            numbers_setup,
             #[cfg(feature = "lobby-mods")]
             lobby::multiplayer_mods,
             #[cfg(feature = "lobby-mods")]

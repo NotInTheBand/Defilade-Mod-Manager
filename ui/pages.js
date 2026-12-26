@@ -14,7 +14,7 @@ const pages = {
   before: new Map(), // What settings were when they were last changed here, until the window closes.
 };
 const LOOK_AGAIN_MS = 1000;
-const TABS = { mods: "mods-side", pages: "pages", scenarios: "scenarios" }; // And what each one shows.
+const TABS = { mods: "mods-side", pages: "pages", scenarios: "scenarios", data: "data" }; // And what each one shows.
 let openTab = "mods";
 
 const isListening = () => view.running && view.live;
@@ -30,6 +30,7 @@ function showTab(name) {
   drawTabs();
   if (name === "pages") loadPages();
   if (name === "scenarios") readScenes();
+  if (name === "data") loadNumbers();
 }
 
 function drawTabs() {

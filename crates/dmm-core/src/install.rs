@@ -9,7 +9,7 @@ use crate::{
     mods::{self, is_plain_name, Manifest},
     names,
     nexus::{self, Source},
-    order, pages, removed, snapshots,
+    numbers, order, pages, removed, snapshots,
     unpack::{copy_in, is_safe_name, unpack, unpack_some, MAX_BYTES},
     Result,
 };
@@ -168,6 +168,7 @@ pub(crate) const HELPERS: &[&str] = &[
     closing::FOLDER,
     live::FOLDER,
     names::FOLDER,
+    numbers::FOLDER,
     snapshots::HELPER_FOLDER,
     #[cfg(feature = "lobby-mods")]
     crate::lobby::FOLDER,

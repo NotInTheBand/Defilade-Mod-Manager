@@ -25,6 +25,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
 - Tells you when a newer version of the manager is out, installs it when you press **Update**, and shows what changed in each version.
 - Lists your scenarios for The Scenario Box, turns on what one needs and starts the game with it chosen, and shows the open lobbies the game saw last.
+- Shows the numbers behind the game in a tab of its own: units, guns, explosions, artillery, prices and every value in the scripts, read from your own game. You can save them as a web page or as tables, and AI programs can read them.
 - Has a developer mode for people who make mods, with a live log, a check for mistakes in scripts, and a search through what mods can use in the game.
 
 It never changes `Defilade.exe` or `Defilade.pck`.
@@ -345,6 +346,33 @@ This hasn't been tried with the real game yet, so please report how it goes. mac
 - If it stops the manager from changing Defilade, open System Settings, then Privacy & Security, then App Management, and allow Defilade Mod Management.
 - If it blocks Defilade itself, open Privacy & Security and choose Open Anyway.
 - If the manager says this copy of Defilade only loads files from its own developer, use the Terminal command in the Mac instructions on DefiladeSE's page. It signs the game again on your Mac. Steam's Verify integrity of game files undoes it.
+
+## Game data
+
+The **Game data** tab shows the numbers behind Defilade, for people who make mods or want to know how something works. Press **Turn on and play** there. A small helper mod called `dmm_numbers` then reads them from your running game: a few seconds after the main menu appears, and once more in your first battle against the computer, because the kind of match changes some prices, ranges and damage. It does nothing in matches with other players, changes nothing in the game, and is removed when the game closes. Everything stays on your PC.
+
+- **Tables** of soldiers, ranks, squads, vehicles, guns, artillery, explosions, prices, buildings and factions. Click a unit for everything about it.
+- **Curves** over distance, speed or height, such as the chance to hit or a shell's time in the air. The game's own functions give the answers. Where the game has none that can be asked, as for damage by distance, the page says that we worked it out.
+- **All values** of every script, with a search.
+- **How it works** explains in words how the numbers belong together. We wrote these texts, so an update can make them wrong. Each says which version it was read in, and warns you when a script it is about has changed. If you began to use this after an update, it can only say that it doesn't know.
+- **What changed** compares with the numbers from before the last update of Defilade, with the time before (such as without one of your mods), or a battle with the main menu.
+
+Because they come from the running game, the numbers include what your mods change. The page and the exports say which mods were on. Turn your mods off once if you want to see the game's own.
+
+**Save as web page** makes one file that works in any browser, with search and charts. **Save as CSV** makes a folder with a file for each table and curve, for spreadsheets.
+
+**Use with AI** gives you the lines that connect a program such as Claude, through the Model Context Protocol. The manager then answers its questions about the same numbers. It only reads, and the window doesn't have to be open. Scripts can ask the same:
+
+```
+defilade-mod-manager numbers list
+defilade-mod-manager numbers sheet id=vehicles rows=[TANK]
+defilade-mod-manager numbers find text="grenade lethal"
+defilade-mod-manager numbers csv <folder>
+```
+
+`numbers` without anything behind it lists the rest. Use the name of the program you downloaded.
+
+This was tried in a stand-in for the game with made-up numbers, not in Defilade itself yet (December 2026).
 
 ## Where files go
 
