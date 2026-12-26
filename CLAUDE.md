@@ -166,7 +166,7 @@ Asked for by the user in December 2026: tables and curves of the game's numbers 
 - `ui/sheets.js` and `ui/sheets.css` draw the window's tab and the exported page, so they may use nothing from `main.js`.
 - `src-tauri/src/mcp.rs` answers AI programs on standard input and output, both with the greeting of older versions of the protocol and without it (2026-07-28). It only reads. A new question goes into `tools` and `answer` in `ask.rs`, and the command line has it too.
 - The helper has no `"battle_process": "works"` yet: that needs a try in the real game first. Until then, solo battles of whoever turned this on stay in one process with DefiladeSE 1.3.0, and its message names the helper. So don't release it before that try.
-- After a change run `dev/numbers/run.sh` and look at `/?state=numbers`. Checked against the names in v0.1.261, never run in the real game (December 2026).
+- After a change run `dev/numbers/run.sh` and look at `/?state=numbers`. Names and notes were checked against v0.1.275, never run in the real game (December 2026).
 
 ## Developer mode
 
