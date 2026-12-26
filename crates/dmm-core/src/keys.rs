@@ -21,17 +21,18 @@ pub(crate) const FOLDER: &str = "dmm_keys";
 const SCRIPT: &str = include_str!("../helper/main.gd");
 const PLAN: &str = "plan.json";
 /// The keys on offer: ones without a use while typing, in the game, or in what runs with it.
-pub(crate) const OFFERED: [&str; 11] = [
-    "F1", "F2", "F5", "F6", "F7", "F10", "Insert", "Home", "End", "PageUp", "PageDown",
+pub(crate) const OFFERED: [&str; 10] = [
+    "F1", "F2", "F5", "F6", "F7", "Insert", "Home", "End", "PageUp", "PageDown",
 ];
 /// Keys that are never on offer, with who uses them for what. The game's are its defaults, from
-/// its menu (F3, F11) and tried in it (F4, F8, F11). A mod on F11 stops it going fullscreen.
+/// its menu (F3, F11), tried in it (F4, F8, F11) and read in v0.1.275 (F10). A mod on F11 stops it going fullscreen.
 /// F12 is Steam's default.
-pub(crate) const USED: [(&str, &str); 6] = [
+pub(crate) const USED: [(&str, &str); 7] = [
     ("F3", "Defilade uses to show the frame time"),
     ("F4", "Defilade uses to hide what it shows over your units"),
     ("F8", "Defilade uses for its tilt-shift view"),
     ("F9", "DefiladeSE uses for its mod menu"),
+    ("F10", "Defilade uses to change the lighting"),
     ("F11", "Defilade uses for fullscreen"),
     ("F12", "Steam uses for screenshots"),
 ];
@@ -190,7 +191,7 @@ mod tests {
             action: s("welcome"),
             mod_name: s("The Undead"),
             label: s("Welcome"),
-            from: s("F10"),
+            from: s("F5"),
             to: s(key),
         }
     }
@@ -210,7 +211,7 @@ mod tests {
         set(&g, again).unwrap();
         assert_eq!(moves(&g), [to("F6")]);
         assert!(set(&g, to("Escape")).is_err() && set(&g, to("F11")).is_err());
-        set(&g, to("F10")).unwrap();
+        set(&g, to("F5")).unwrap();
         assert!(!dir.exists());
         set(&g, to("F7")).unwrap();
         undo(&g, "undead", "welcome").unwrap();

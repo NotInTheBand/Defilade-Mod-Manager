@@ -6,7 +6,8 @@ from the game's makers. It describes the structure in our own words and names th
 that a mod is most likely to need. It holds none of the game's code.
 
 **Checked against Defilade v0.1.261 (21 December 2026) and DefiladeSE 1.1.3, unless a line says otherwise.** The big
-battles were measured with DefiladeSE 1.2.1. The game is in early access and changes often. In another version, treat
+battles were measured with DefiladeSE 1.2.1. For v0.1.275 (25 December 2026) all names in this guide were looked up again
+and are still there, and lines that name that version are new. The rest wasn't tried again there. The game is in early access and changes often. In another version, treat
 every name here as a guess until you have seen it.
 
 How sure each part is:
@@ -170,7 +171,7 @@ to one quick check.
 A skirmish ends for a side when it has lost its last base, or all its soldiers if it never had a base. `match_over`,
 `winner` and `win_reason` hold the result, and `ui/match_end.gd` shows it. **[code]**
 
-**Defilade keeps one saved war, and a Defend battle can overwrite it.** Only the campaign's own code writes that file, and
+**Up to v0.1.261, a Defend battle can overwrite the one war that Defilade keeps.** v0.1.275 repairs that. **[code]** Only the campaign's own code writes that file, and
 Skirmish and Sandbox don't use it. Defend does, with a file of its own, but goes back to the player's file a moment too
 early when you leave. **[code]** We lost a saved war that way once, and haven't repeated it on purpose. So before you ask
 someone to try a mod in Defend, tell them to copy their saves. Defilade Mod Management does that when it starts a modded
@@ -517,7 +518,7 @@ For a mod that sets up a battle and lets things happen in it. All **[code]**, an
   soldiers. **[code]**
 - The radar is `ui/rts_radar.gd`, the panels are `ui/hud.gd`, `ui/squad_bar.gd` and `ui/unit_roster.gd`, and fog of war is
   `ui/fog_of_war.gd`.
-- Keys the game uses: F3, F4, F8 and F11. F9 is DefiladeSE's menu and F12 is Steam's. Players can change the
+- Keys the game uses: F3, F4, F8 and F11, and F10 since v0.1.275. F9 is DefiladeSE's menu and F12 is Steam's. Players can change the
   game's keys. **[seen]**
 
 ## Text and speech
@@ -596,7 +597,10 @@ To measure your own mod:
 
 - **Without mods**, a battle for one player normally runs in a second `Defilade.exe`, while the first one is the window
   that draws it. They talk over a local connection. **[seen]** The script is `core/solo_split.gd`. Only the `RTS` mode does this,
-  and not on Mac. **[code]**
+  and not on Mac. Since v0.1.275 Frontlines and Defend do it too, and with little free memory none of them does. **[code]**
+- **Since v0.1.275 the second copy can start before the battle**, as soon as the player opens a page to set one up. It has
+  loaded the mods and their settings by then. **[code]** Defilade Mod Management has the game start a new one when they
+  change after that. A file that your mod writes for the battle can come too late, so read it when the battle begins.
 - **DefiladeSE turns this off** by default (`single_process_sp`), so with mods the battle normally runs in the game you
   see. **[seen]** If a player turns it back on, a change made from a key or a menu reaches only the copy that draws, and
   the battle overwrites it. **[mods]** `api.is_solo_split_active()` tells whether it is in use, and the static `is_child`

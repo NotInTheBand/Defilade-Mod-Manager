@@ -62,6 +62,9 @@ Only versions that players could download are listed, newest first. The manager 
 - Developer mode can pack your mod into a zip for Nexus Mods, and tells you what to look at before you upload it.
 - Fixed: if you have two copies of a mod, an update now goes to the one that is turned on.
 - Checking for updates and showing very large mods is more reliable, and so is developer mode's check for mistakes in scripts. It no longer lists parts of your own mod as possible mistakes.
+- Ready for Defilade v0.1.275: that version can get a solo battle ready while you are still choosing it, so a mod or setting you changed in that moment could be missing in the battle. The manager now makes sure that it counts.
+- Defilade now uses F10 for its lighting, so the manager no longer offers that key when two mods clash over one. If you moved a mod to F10 before, it tells you.
+- DefiladeSE 1.3.1 and 1.3.2 can be added without a question about their program file.
 
 ## 0.6.0 (2026-12-22)
 

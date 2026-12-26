@@ -20,6 +20,8 @@ const STATE := "state.json"
 # next start, and the names of those that left something behind.
 const LATE := "late.json"
 const LOBBY := "res://scripts/core/net_lobby.gd"
+# Where the game has the process of a solo battle that it starts ahead (since v0.1.275).
+const SPLIT := "res://scripts/core/solo_split.gd"
 const SHOW_MS := 1000
 const MOST_SHOWN := 1000000
 # Loading files again stops the whole game for as long as it takes.
@@ -71,6 +73,12 @@ var _after := {}
 var _next_show := 0
 # What could not be written yet, by file.
 var _unsaved := {}
+# The process of a battle that the game has started ahead, and what the mods were like then. -1 before
+# the first look: one that is there by then has read the mods before they were loaded again.
+var _ahead := -1
+var _ahead_mods := 0
+# When such a process was sent away, for the last few.
+var _renewed := []
 
 func _mod_init(api) -> void:
 	_api = api
@@ -114,7 +122,10 @@ func _process(_delta: float) -> void:
 	for file in _unsaved.keys():
 		_save(file, _unsaved[file])
 	# Battles can run in a process of their own, which reads the mods when it starts.
-	if now < _next or _taking or DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless":
+		return
+	_renew_ahead(now)
+	if now < _next or _taking:
 		return
 	_next = now + POLL_MS
 	# The mods can start before the game's main object is complete.
@@ -144,6 +155,35 @@ func _process(_delta: float) -> void:
 	_errors = []
 	var problem := _handle(request, number)
 	_save(ANSWER, {"number": number, "problem": problem, "later": _stale, "errors": _errors.slice(0, 5)})
+
+# While the player still chooses a battle, Defilade can already start the process that will run it. That
+# one has read the mods and their settings by then, so a change after that would be missing in the
+# battle. The game has its own way to send such a process away, for its own settings, and starts
+# another one. If an update takes that away, nothing happens here.
+func _renew_ahead(now: int) -> void:
+	var split = load(SPLIT).get("i") if ResourceLoader.exists(SPLIT) else null
+	var ahead = split.get("ahead") if is_instance_valid(split) else null
+	var process = ahead.get("pid") if is_instance_valid(ahead) else null
+	if not process is int or process <= 0 or not ahead.has_method("let_go"):
+		_ahead = 0
+		return
+	var mods := [_se.mod_order]
+	for part in ["mod_settings", "disabled_mods"]:
+		mods.append(_se.config.get(part))
+	for id in _se.mods:
+		var api = _se.mods[id].get("api")
+		mods.append([id, _se.mods[id].get("status"), api.get_instance_id() if is_instance_valid(api) else 0])
+	var like := mods.hash()
+	if process != _ahead and _ahead != -1:
+		_ahead = process
+		_ahead_mods = like
+	elif like != _ahead_mods or _ahead == -1:
+		_ahead = 0
+		ahead.let_go("the mods or their settings changed")
+		# A mod may change something all the time. Then the battle gets its process only when it starts.
+		_renewed = _renewed.filter(func(at): return now - at < 30000) + [now]
+		if _renewed.size() > 3:
+			ahead.set("_spent", true)
 
 # A mod that is switched off and on again in the F9 menu also comes last from then on.
 func _look_for_late() -> void:
