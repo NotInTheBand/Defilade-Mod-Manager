@@ -212,6 +212,10 @@ func _taking_out(rule) -> void:
 	_check("an update brings all of its files", before == [1, 1, 1, 0.5] and se.mods.parts.nodes[0].versions == [2, 2, 2, 0.75])
 	_check("one that brought files says so", await _ask("rules", "rules", "unload") == "" and _noted().remains == ["rules"] and _noted().partly == [] and _left().size() == 1 and "files" in _left()[0])
 	await _ask("rules")
+	# A sound channel that wasn't there before the first mod, like the ones of a radio mod.
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(AudioServer.bus_count - 1, "RadioChannel")
+	AudioServer.set_bus_volume_db(AudioServer.bus_count - 1, -5.0)
 	_turn_on("messy")
 	var fps := Engine.max_fps
 	await _ask("messy")
@@ -222,7 +226,7 @@ func _taking_out(rule) -> void:
 	Lobby_i().state = "open"
 	_check("in an open lobby too", await _ask("messy", "messy", "unload") == "" and not se.mods.has("messy"))
 	Lobby_i().lobby = 0
-	_check("it finds what is left, and only that", _left() == ["net_lobby.gd: with_friends", "rule.gd: kept", "max_fps", "Stray", "game.gd: deleted", "Part", "StrayLabel"])
+	_check("it finds what is left, and only that", _left() == ["net_lobby.gd: with_friends", "rule.gd: kept", "max_fps", "set_bus_volume_db MessyChannel", "Stray", "game.gd: deleted", "Part", "StrayLabel"])
 	_check("what mods forget is put back", rule.shown and game.taken_for_good != null and game.came_later != null and game.part == game.get_node("Part") and game.smoke.cast_shadow == 1)
 	_check("and what it surely made is gone", not game.has_node("Made") and not game.has_node("BuiltWhileLeaving"))
 	_check("but not what the mod put back for the game", game.has_node("GameMenu") and game.get_node("GameMenu").get_child_count() == 1)

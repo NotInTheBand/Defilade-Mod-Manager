@@ -13,6 +13,10 @@ func _mod_init(api) -> void:
 	rule.borrowed = _own
 	add_child(_own)
 	Engine.max_fps = 77
+	# A sound channel of its own that it leaves behind. The other new one isn't its doing.
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(AudioServer.bus_count - 1, "MessyChannel")
+	AudioServer.set_bus_volume_db(AudioServer.bus_count - 1, -7.0)
 	# What mods forget, and the helper puts back.
 	rule.shown = false
 	var game = api.get_game()

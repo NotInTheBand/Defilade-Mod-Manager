@@ -132,6 +132,9 @@ func left(texts: Array, others: Array, was: Dictionary) -> Array:
 	var engine := _engine()
 	for key in engine:
 		var name: String = key.get_slice(" ", 0)
+		# A sound channel that came later is another mod's or the game's, unless this mod names it.
+		if "_bus_" in name and not _godot.has(key) and not key.trim_prefix(name + " ") in all:
+			continue
 		if engine[key] != _godot.get(key) and name in all and (was.get(key) == engine[key] or not name in rest):
 			found.append(key)
 	var sources := {}
