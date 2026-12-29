@@ -594,26 +594,37 @@ func _send(n):
         assert!(!rehearse("me", "main.gd", &odd, &known).asked.is_empty());
     }
 
+    /// Looks through every source file in this folder and the ones below. Of this file only what
+    /// comes before the tests, because they name what is forbidden.
     #[test]
     fn has_no_real_doors() {
-        let sources = [
-            include_str!("doors.rs"),
-            include_str!("places.rs"),
-            include_str!("read.rs"),
-            include_str!("run.rs"),
-            include_str!("values.rs"),
-        ];
-        for source in sources {
-            for word in [
-                "std::fs",
-                "std::net",
-                "std::process",
-                "std::env",
-                "ureq",
-                "unsafe",
-                "Command",
-            ] {
-                assert!(!source.contains(word), "{word}");
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/rehearse");
+        let mut folders = vec![here.clone()];
+        while let Some(folder) = folders.pop() {
+            for e in std::fs::read_dir(folder).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                if path.extension().is_none_or(|e| e != "rs") {
+                    continue;
+                }
+                let mut source = std::fs::read_to_string(&path).unwrap();
+                if path == here.join("mod.rs") {
+                    source.truncate(source.find("\nmod tests {").unwrap());
+                }
+                for word in [
+                    "std::fs",
+                    "std::net",
+                    "std::process",
+                    "std::env",
+                    "ureq",
+                    "unsafe",
+                    "Command",
+                ] {
+                    assert!(!source.contains(word), "{word} in {}", path.display());
+                }
             }
         }
     }
