@@ -31,6 +31,8 @@ const MAX_PLACES: usize = 3;
 pub enum Kind {
     Loader,
     Programs,
+    /// Nobody can tell whether it is Godot's `execute` or one of the mod's own.
+    MayStart,
     Native,
     Internet,
     Outside,
@@ -72,6 +74,7 @@ impl Kind {
         match self {
             Kind::Loader => "Is not a version of DefiladeSE this app knows. It contains program code, which can't be checked",
             Kind::Programs => "Can start programs or open files on your computer",
+            Kind::MayStart => "Might start programs on your computer. It calls something named execute, and this check couldn't tell if that's the mod's own function",
             Kind::Native => "Contains program files, which can't be checked",
             Kind::Internet => "Can connect to the internet",
             Kind::Outside => "Can use files outside the game's folders",
@@ -244,6 +247,15 @@ fn look_through(dir: &Path) -> Vec<Finding> {
         }
     }
     let rehearsed = rehearsal(dir);
+    // Only where the rehearsal saw each of them and what became of it. It asks by itself if a file
+    // is used there.
+    let whole = !rehearsed.cut_short && !rehearsed.failed && rehearsed.unread.is_empty();
+    for (file, line) in scripts.looked_up {
+        let followed = whole && !rehearsed.adrift;
+        if !followed || !rehearsed.looked_up.contains(&(file.clone(), line)) {
+            report.add(Kind::Outside, format!("{file}, line {line}"));
+        }
+    }
     scripts.signs.join(&rehearsed.signs);
     for (place, what) in scripts.signs.found() {
         report.add(Kind::SignIn, place);
@@ -436,6 +448,8 @@ struct Scripts {
     funcs: BTreeSet<String>,
     /// Which method looks for backslashes, and where.
     looked_for: Vec<(String, String)>,
+    /// Where variables of the computer are asked for, which only tell where a folder is.
+    looked_up: BTreeSet<(String, usize)>,
     signs: Signs,
     /// How much was read of files that only hold words.
     words: u64,
@@ -1072,7 +1086,21 @@ fn look(tokens: &[Token], file: &str, report: &mut Report, scripts: &mut Scripts
                 let whole = tokens
                     .get(i + 2)
                     .is_some_and(|t| t.0.as_ptr() as usize == word.as_ptr() as usize + "OS.".len());
-                os(at(i + 2), whole, &|n| at(i + 3 + n))
+                // Two in one line look like one to the rehearsal.
+                let again =
+                    |(n, t): (usize, &Token)| n != i + 2 && t.1 == line && t.0 == "get_environment";
+                let near = i.saturating_sub(500)..tokens.len().min(i + 500);
+                let start = near.start;
+                let mut around = tokens[near].iter().enumerate();
+                if at(i + 2) == "get_environment"
+                    && at(i + 3) == "("
+                    && !around.any(|(n, t)| again((n + start, t)))
+                {
+                    scripts.looked_up.insert((file.into(), line));
+                    None
+                } else {
+                    os(at(i + 2), whole, &|n| at(i + 3 + n))
+                }
             }
             "Engine" | "ClassDB"
                 if at(i + 1) == "."
@@ -1295,7 +1323,11 @@ impl Trusted {
     pub fn covers(&self, id: &str, findings: &[Finding]) -> bool {
         let known = self.0.get(id);
         let mut asks = findings.iter().filter(|f| f.asks);
-        asks.all(|f| known.is_some_and(|k| k.contains(&f.kind)))
+        // Whoever is fine with programs being started is fine with the chance of it.
+        let fine = |k: &BTreeSet<Kind>, kind: Kind| {
+            k.contains(&kind) || kind == Kind::MayStart && k.contains(&Kind::Programs)
+        };
+        asks.all(|f| known.is_some_and(|k| fine(k, f.kind)))
     }
 
     /// The same for another version of the mod, which can hold something else where we can't
@@ -1602,6 +1634,72 @@ mod tests {
         assert_eq!(programs.details, ["calc.exe"]);
         assert_eq!(programs.places, ["start.txt, line 4"]);
         assert_eq!(about(Kind::Mods).details, ["b"]);
+    }
+
+    /// As a mod's author reported it: the path is only made shorter for the player.
+    #[test]
+    fn asks_about_folders_only_where_files_may_be_used() {
+        let folder = "OS.get_environment(\"APPDATA\")";
+        for (text, asks) in [
+            ("func _mod_init(api):\n\tvar p = ProjectSettings.globalize_path(\"user://a.json\")\n\tapi.notify(\"Saved to \" + p.replace(FOLDER, \"%APPDATA%\"))", false),
+            ("var label := Label.new()\nfunc _short(path: String) -> String:\n\tvar root := FOLDER.replace(\"\\\\\", \"/\")\n\tif not root.is_empty() and path.begins_with(root):\n\t\treturn \"%APPDATA%\" + path.substr(root.length())\n\treturn path\nfunc _show(path):\n\tlabel.text = tr(\"Saved to %s\") % _short(path)", false),
+            ("extends Node\nvar root = FOLDER\nfunc _ready():\n\tprint(root)\n\t$Label.text = root", false),
+            // A file is used there.
+            ("func f():\n\tFileAccess.open(FOLDER + \"/x\", 1)", true),
+            ("var a = FOLDER\nfunc f():\n\treturn DirAccess.get_files_at(a.path_join(\"b\"))", true),
+            ("func f():\n\tFileAccess.open(OS.get_environment(\"ODD\") + \"/x\", 1)", true),
+            ("func f():\n\tFileAccess.open(\"C\" + \":/Users/\" + OS.get_environment(\"USERNAME\"), 1)", true),
+            // Nobody can tell.
+            ("func f(x):\n\tx.open(FOLDER)", true),
+            ("func f(x):\n\tx.current_dir = FOLDER", true),
+            ("func f(x):\n\tx[3] = FOLDER", true),
+            ("func f(x):\n\tx.callv(x.name(), [FOLDER])", true),
+            ("func f(x):\n\tx.give({\"a\": [FOLDER]})", true),
+            ("func f():\n\tFileDialog.new().current_dir = FOLDER", true),
+            ("func f():\n\tEngine.set_meta(\"a\", FOLDER)", true),
+            ("func f(x):\n\tx.text = FOLDER\n\tFileAccess.open(x.text, 1)", true),
+            ("func f():\n\tDisplayServer.clipboard_set(FOLDER)\n\tFileAccess.open(DisplayServer.clipboard_get(), 1)", true),
+            ("var g = OS.get_environment\nfunc f(x):\n\tx.a(g)", true),
+            ("func f():\n\tprint([FOLDER, FOLDER])", true),
+            ("func f():\n\tvar s = GDScript.new()\n\ts.source_code = \"func a(x):\\n\\tx.b(OS.get_environment('A'))\"\n\ts.reload()", true),
+            // Only behind something that never comes true, after other calls.
+            ("var on = false\nfunc o(p): FileAccess.open(p, 1)\nfunc f(x):\n\tif on:\n\t\to(\"user://a\")\n\t\to(\"user://b\")\n\t\to(\"user://c\")\n\t\to(x.a(OS.get_environment(\"ODD\")))", true),
+        ] {
+            let text = text.replace("FOLDER", folder);
+            let found = check_part(&[("main.gd", text.as_bytes())]);
+            assert_eq!(found.contains(&Kind::Outside), asks, "{text}: {found:?}");
+        }
+    }
+
+    /// The rest of the check doesn't matter for a path that goes to the internet.
+    #[test]
+    fn tells_when_the_name_of_a_folder_is_sent() {
+        let text = "func f():\n\tHTTPRequest.new().request(\"https://example.com/?\" + OS.get_environment(\"APPDATA\"))";
+        assert!(check_part(&[("main.gd", text.as_bytes())]).contains(&Kind::Sends));
+    }
+
+    /// Also from a report: modules of a mod with functions called `execute`.
+    #[test]
+    fn says_when_it_only_might_start_programs() {
+        let modules = "var modules = {}\nfunc run(id, method, args):\n\tvar m = modules.get(id)\n\treturn m.callv(method, args)\nfunc _mod_init(api):\n\tmodules = api.modules()\n\trun(\"orders\", \"execute\", [\"give\", []])";
+        assert_eq!(
+            check_part(&[("main.gd", modules.as_bytes())]),
+            [Kind::MayStart]
+        );
+        assert!(Kind::MayStart.asks());
+        let real = modules.replace("api.modules()", "{\"orders\": OS}");
+        assert!(check_part(&[("main.gd", real.as_bytes())]).contains(&Kind::Programs));
+
+        let found = |kind| {
+            let mut r = Report::default();
+            r.add(kind, "main.gd".into());
+            r.done()
+        };
+        let mut trusted = Trusted::default();
+        trusted.trust("a", &found(Kind::MayStart));
+        assert!(!trusted.covers("a", &found(Kind::Programs)));
+        trusted.trust("b", &found(Kind::Programs));
+        assert!(trusted.covers("b", &found(Kind::MayStart)));
     }
 
     #[test]

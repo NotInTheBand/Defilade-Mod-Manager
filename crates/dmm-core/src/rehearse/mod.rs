@@ -44,6 +44,11 @@ pub struct Rehearsal {
     pub failed: bool,
     pub steps: u64,
     pub signs: Signs,
+    /// Where it asked for a variable of the computer, such as `APPDATA`.
+    pub looked_up: BTreeSet<(String, usize)>,
+    /// Whether something from there may have gone where we can't follow it, so that nobody knows
+    /// if a file is opened with it.
+    pub adrift: bool,
 }
 
 /// The files of a mod: their path in the mod, and the text of those that are text.

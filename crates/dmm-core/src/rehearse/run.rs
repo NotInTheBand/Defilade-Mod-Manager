@@ -118,6 +118,9 @@ pub struct Stage<'a> {
     /// How many there are of each kind.
     counts: BTreeMap<Kind, usize>,
     signs: Signs,
+    /// See `Rehearsal`.
+    looked_up: BTreeSet<(String, usize)>,
+    pub adrift: bool,
     /// Everything that was changed since the last fork, if both ways are tried.
     log: Option<Log>,
     /// How many of the ways we are on may not be taken.
@@ -178,6 +181,8 @@ impl Stage<'_> {
             asked: BTreeMap::new(),
             counts: BTreeMap::new(),
             signs: Signs::default(),
+            looked_up: BTreeSet::new(),
+            adrift: false,
             log: None,
             forks: 0,
             written: HashMap::new(),
@@ -227,6 +232,8 @@ impl Stage<'_> {
             steps: self.steps,
             unread: self.unread,
             signs: self.signs,
+            looked_up: self.looked_up,
+            adrift: self.adrift,
         }
     }
 
@@ -245,6 +252,11 @@ impl Stage<'_> {
             // Nobody hears of the rest otherwise.
             self.cut_short = true;
         }
+    }
+
+    /// Remembers that a variable of the computer was asked for here.
+    pub fn looks_up(&mut self) {
+        self.looked_up.insert((self.file.to_string(), self.line));
     }
 
     /// Notes a text that players get to see.
@@ -710,6 +722,12 @@ impl Stage<'_> {
         // A walk through a tree of things nobody knows has no end.
         let deeper = calls.open >= 2 && args.iter().any(|a| matches!(a.v, V::Unknown));
         if calls.times >= limit || deeper {
+            // With both ways there is only time for a few, so this counts where it matters.
+            if (!self.both || self.missing.contains(&key))
+                && args.iter().any(|a| a.all_from() & PERSON != 0)
+            {
+                self.adrift = true;
+            }
             // Mostly it only hands them on.
             let texts = args.iter().flat_map(Val::each);
             texts.for_each(|a| drop_text(&a));
@@ -1134,6 +1152,10 @@ impl Stage<'_> {
                 if self.accessed(o, name, Some(&value)).is_some() {
                     return;
                 }
+                let own = |d: &Rc<Def>| self.has_var(d, name);
+                if !super::doors::SHOWN.contains(&name) && !o.def.as_ref().is_some_and(own) {
+                    self.drifts(&value);
+                }
                 self.property_set(o, name, &value);
                 self.set_field(o, name, value);
             }
@@ -1153,10 +1175,24 @@ impl Stage<'_> {
             _ => {
                 if super::doors::SHOWN.contains(&name) {
                     self.shows(&value);
+                } else {
+                    self.drifts(&value);
                 }
                 self.call_later(&[value], object.from)
             }
         }
+    }
+
+    /// Whether the mod's own script has this variable, and not only the class it builds on.
+    fn has_var(&self, def: &Rc<Def>, name: &str) -> bool {
+        let mut def = Some(def.clone());
+        while let Some(d) = def {
+            if d.class.vars.iter().any(|(n, _)| **n == *name) {
+                return true;
+            }
+            def = d.base.clone();
+        }
+        false
     }
 
     /// `text[key] = value`. `None` if that isn't a text.
@@ -1234,11 +1270,10 @@ impl Stage<'_> {
                     self.index_set(&o, key, value.clone());
                 }
             }
-            _ => {
-                if let V::Text(name) = &key.v {
-                    self.member_set(object, name, value);
-                }
-            }
+            _ => match &key.v {
+                V::Text(name) => self.member_set(object, name, value),
+                _ => self.drifts(&value),
+            },
         }
     }
 
@@ -1636,6 +1671,7 @@ impl Stage<'_> {
             Some(this) => self.natively(&Val::new(V::Object(this.clone())), name, args),
             None => {
                 let from = args.iter().fold(0, |f, a| f | a.all_from());
+                args.iter().for_each(|a| self.drifts(a));
                 self.call_later(&args, 0);
                 Val::unknown(from)
             }

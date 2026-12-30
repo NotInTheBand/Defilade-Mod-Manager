@@ -40,6 +40,77 @@ const SHOW: [&str; 11] = [
     "register_setting",
 ];
 
+/// What can get a path without using it: it shows or logs it, compares it, or makes another text of
+/// it.
+const ONLY_TEXT: [&str; 50] = [
+    "tr",
+    "tr_n",
+    "set_tooltip_text",
+    "set_dialog_text",
+    "push_text",
+    "notify",
+    "log",
+    "log_info",
+    "log_warn",
+    "log_warning",
+    "log_error",
+    "log_debug",
+    "alert",
+    "clipboard_set",
+    "begins_with",
+    "ends_with",
+    "contains",
+    "containsn",
+    "find",
+    "findn",
+    "rfind",
+    "count",
+    "replace",
+    "replacen",
+    "trim_prefix",
+    "trim_suffix",
+    "split",
+    "rsplit",
+    "join",
+    "format",
+    "path_join",
+    "substr",
+    "left",
+    "right",
+    "erase",
+    "get_slice",
+    "simplify_path",
+    "strip_edges",
+    "to_lower",
+    "to_upper",
+    "insert",
+    "similarity",
+    "nocasecmp_to",
+    "casecmp_to",
+    "is_subsequence_of",
+    "get_environment",
+    "has_environment",
+    // The functions in there are followed.
+    "connect",
+    "bind",
+    "bindv",
+];
+/// Ways to a file, whatever object they are asked of.
+const OPENS: [&str; 12] = [
+    "open",
+    "open_encrypted_with_pass",
+    "open_compressed",
+    "get_file_as_string",
+    "get_file_as_bytes",
+    "file_exists",
+    "dir_exists",
+    "dir_exists_absolute",
+    "get_files_at",
+    "get_directories_at",
+    "remove_absolute",
+    "copy_absolute",
+];
+
 fn shown(text: &str) -> String {
     let text = text.replace(GAP, "…");
     crate::text::one_line(&text, MAX_SHOWN)
@@ -87,6 +158,50 @@ fn is_net(class: &str) -> bool {
 }
 
 impl Stage<'_> {
+    /// This goes where we can't see what is done with it.
+    pub fn drifts(&mut self, v: &Val) {
+        self.adrift |= v.all_from() & PERSON != 0;
+    }
+
+    /// A file or folder is used, and nobody knows which. That can be one that a variable of the
+    /// computer led to. What only stands for anything at all doesn't count.
+    fn lost_place(&mut self, path: &Val) {
+        let blank = match text_of(path) {
+            Some(t) => !t.is_empty() && places::place(t, &self.id) == Place::Unknown,
+            None => matches!(path.v, V::Unknown),
+        };
+        if blank && (path.from & MADE_UP == 0 || path.from & ORIGIN != 0) {
+            self.adrift = true;
+        }
+    }
+
+    /// A function that isn't the mod's own gets these.
+    fn hands_out(&mut self, object: &Val, name: &str, args: &[Val]) {
+        if !matches!(
+            object.v,
+            V::Native(_) | V::Object(_) | V::Script(_) | V::Unknown | V::Null
+        ) {
+            return;
+        }
+        if OPENS.contains(&name) {
+            args.iter().take(1).for_each(|a| self.lost_place(a));
+        }
+        if !args.iter().any(|a| a.all_from() & PERSON != 0) {
+            return;
+        }
+        let first = args.first().and_then(known);
+        let followed = match name {
+            _ if SHOW.contains(&name) || ONLY_TEXT.contains(&name) => true,
+            // Comes back here with the name of the function or variable.
+            "call" | "callv" | "call_deferred" | "call_thread_safe" | "set" | "set_deferred"
+            | "set_indexed" => first.is_some(),
+            // One of the mod's own signals.
+            "emit" => matches!(&object.v, V::Object(o) if &*o.native == "Signal"),
+            _ => false,
+        };
+        self.adrift |= !followed;
+    }
+
     fn new_text(&mut self, text: String, from: From) -> Val {
         if text.len() > MAX_TEXT || !self.room(text.len()) {
             return Val::unknown(from);
@@ -671,6 +786,7 @@ impl Stage<'_> {
         let mut all = Vec::new();
         for path in path.each() {
             self.lost_path(&path);
+            self.lost_place(&path);
             let Some(p) = text_of(&path).map(str::to_string) else {
                 self.missed();
                 all.push(Val::unknown(0));
@@ -720,6 +836,7 @@ impl Stage<'_> {
     fn touch(&mut self, path: &Val, way: Way, from: From) {
         for path in path.each() {
             self.lost_path(&path);
+            self.lost_place(&path);
             let Some(p) = text_of(&path).map(str::to_string) else {
                 self.missed();
                 continue;
@@ -805,7 +922,7 @@ impl Stage<'_> {
     }
 
     /// A program is started, or a file opened with the program that belongs to it.
-    fn starts(&mut self, args: &[Val]) {
+    fn starts(&mut self, args: &[Val], kind: Kind) {
         for program in args.first().map(Val::each).unwrap_or_default() {
             let mut line = String::new();
             self.written_out(&program, &mut line, 0);
@@ -816,10 +933,7 @@ impl Stage<'_> {
                 }
             }
             let blank = line.chars().all(|c| c == GAP || c == ' ');
-            self.ask(
-                Kind::Programs,
-                if blank { String::new() } else { shown(&line) },
-            );
+            self.ask(kind, if blank { String::new() } else { shown(&line) });
         }
     }
 
@@ -833,7 +947,7 @@ impl Stage<'_> {
                     self.ask(Kind::Links, host);
                     self.sends(std::slice::from_ref(&what), Some(what.clone()));
                 }
-                _ => self.starts(std::slice::from_ref(&what)),
+                _ => self.starts(std::slice::from_ref(&what), Kind::Programs),
             }
         }
     }
@@ -880,6 +994,7 @@ impl Stage<'_> {
             let ways = ways(&args);
             return join(ways.into_iter().map(|a| self.natively(object, name, a)));
         }
+        self.hands_out(object, name, &args);
         if let Some(v) = self.any_object(object, name, &args) {
             return v;
         }
@@ -1100,10 +1215,10 @@ impl Stage<'_> {
         let text = |i: usize| args.get(i).is_some_and(|a| matches!(a.v, V::Text(_)));
         let list = args.get(1).is_some_and(|a| matches!(a.v, V::Array(_)));
         match name {
-            "execute" | "create_process" | "execute_with_pipe" | "open_with_program"
-                if text(0) && list =>
-            {
-                self.starts(args);
+            // Many mods have a function of that name for something else.
+            "execute" if text(0) && list => self.starts(args, Kind::MayStart),
+            "create_process" | "execute_with_pipe" | "open_with_program" if text(0) && list => {
+                self.starts(args, Kind::Programs);
             }
             "shell_open" if text(0) => self.opens(&args[0]),
             "get_singleton" if text(0) => {
@@ -1209,13 +1324,13 @@ impl Stage<'_> {
         match (class, name) {
             (_, "new") if object.is_none() => return self.native(class),
             ("OS", "execute" | "create_process" | "execute_with_pipe") => {
-                self.starts(args);
+                self.starts(args, Kind::Programs);
                 // What it prints ends up in the third.
                 if let Some(V::Array(out)) = args.get(2).map(|a| &a.v) {
                     out.borrow_mut().push(Val::unknown(FILES));
                 }
             }
-            ("OS", "open_with_program") => self.starts(args),
+            ("OS", "open_with_program") => self.starts(args, Kind::Programs),
             ("OS", "create_instance" | "set_restart_on_exit" | "kill") => {
                 self.ask(Kind::Programs, String::new());
             }
@@ -1230,6 +1345,10 @@ impl Stage<'_> {
                 }
             }
             ("OS", "get_environment") => {
+                self.looks_up();
+                // Most of them hold the name of the person.
+                let env_folder = |rest: &str| env_folder(rest).and_from(PERSON);
+                let fixed = |path: &str| Val::text(path).and_from(PERSON);
                 let Some(n) = known(&first) else {
                     return Val::unknown(PERSON);
                 };
@@ -1239,9 +1358,9 @@ impl Stage<'_> {
                     "USERPROFILE" | "HOME" => env_folder(""),
                     "TEMP" | "TMP" => env_folder("/AppData/Local/Temp"),
                     "XDG_CONFIG_HOME" => env_folder("/.config"),
-                    "PROGRAMFILES" => Val::text("C:/Program Files"),
-                    "PROGRAMDATA" => Val::text("C:/ProgramData"),
-                    "WINDIR" | "SYSTEMROOT" => Val::text("C:/Windows"),
+                    "PROGRAMFILES" => fixed("C:/Program Files"),
+                    "PROGRAMDATA" => fixed("C:/ProgramData"),
+                    "WINDIR" | "SYSTEMROOT" => fixed("C:/Windows"),
                     _ => Val::unknown(PERSON),
                 };
             }
