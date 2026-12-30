@@ -1,5 +1,5 @@
 //! Lets mods that hold themselves back online run in a match where everybody agreed. Experimental, and
-//! off until the player turns it on.
+//! on unless the player turns it off.
 //!
 //! Play puts a small helper mod in place. It answers each mod's own question whether the match
 //! is online (see `lobby/main.gd`). No file of a mod changes, and the guard takes the helper out

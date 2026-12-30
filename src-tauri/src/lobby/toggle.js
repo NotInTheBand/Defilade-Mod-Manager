@@ -45,7 +45,7 @@ addEventListener("DOMContentLoaded", async () => {
   };
   before.before(
     make("h2", { textContent: "Modded lobbies (experimental)" }),
-    make("p", { textContent: "New, and so far mostly tried by one person alone, hardly with other players. Mods can behave oddly online or end a match early. If something goes wrong, turn this off again and tell us." }),
+    make("p", { textContent: "New, and so far mostly tried by one person alone, hardly with other players. Mods can behave oddly online or end a match early. If something goes wrong, turn this off and tell us." }),
     make("label", { className: "switch" }, box, make("span", {}, "Allow Multiplayer Mods", note, more)),
     ...((await invoke("can_keep_mods")) ? [keep] : []),
   );

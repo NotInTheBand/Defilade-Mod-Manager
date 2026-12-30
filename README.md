@@ -25,7 +25,7 @@ A small desktop app that installs and manages mods for [Defilade](https://store.
 - Copies your campaign, saved battles and game settings before each game with mods, and puts back the ones you choose.
 - Tells you when a newer version of the manager is out, installs it when you press **Update**, and shows what changed in each version.
 - Lists your scenarios for The Scenario Box, turns on what one needs and starts the game with it chosen, and shows the open lobbies the game saw last.
-- Adds a menu to the game for finding and hosting lobbies with mods, if you turn it on. This is [experimental](#modded-lobbies-experimental).
+- Adds a menu to the game for finding and hosting lobbies with mods. You can turn it off. This is [experimental](#modded-lobbies-experimental).
 - Shows the numbers behind the game in a tab of its own: units, guns, explosions, artillery, prices and every value in the scripts, read from your own game. You can save them as a web page or as tables, and AI programs can read them.
 - Has a developer mode for people who make mods, with a live log, a check for mistakes in scripts, and a search through what mods can use in the game.
 - Has a button beside **Play** that opens the invite to our Discord in your browser.
@@ -186,7 +186,7 @@ A link to a mod's page comes from the player who opened the lobby, so check that
 
 ### Modded lobbies (experimental)
 
-This is new, and off until you turn it on under **Options** with **Allow Multiplayer Mods**. **Modded Multiplayer has only been tried by one person alone, never with other players.** The question about mods had one evening in a real lobby. Mods can behave oddly online or end a match early. Please [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) what goes wrong.
+This is new. It is on by default, and you can turn it off under **Options** with **Allow Multiplayer Mods**. **Modded Multiplayer has only been tried by one person alone, never with other players.** The question about mods had one evening in a real lobby. Mods can behave oddly online or end a match early. Please [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) what goes wrong.
 
 It adds **Modded Multiplayer** to Defilade's main menu, from the next **Play** on:
 

@@ -261,8 +261,10 @@ struct Settings {
     world_editor: Option<PathBuf>,
     /// Mods the person keeps although Nexus Mods took them down, as `kept_name` writes them.
     kept: Vec<String>,
-    /// "Allow Multiplayer Mods". Experimental.
+    /// "Allow Multiplayer Mods". Experimental, and on unless the player turns it off. 0.6.2 had it off at first
+    /// and saved that as `multiplayer_mods` with any other option, so that name says nothing about a choice.
     #[cfg(feature = "lobby-mods")]
+    #[serde(rename = "modded_lobbies")]
     multiplayer_mods: bool,
     /// Ids of mods that others in a lobby don't hear of. Can only be chosen in test versions.
     #[cfg(feature = "lobby-mods")]
@@ -280,7 +282,7 @@ impl Default for Settings {
             world_editor: None,
             kept: vec![],
             #[cfg(feature = "lobby-mods")]
-            multiplayer_mods: false,
+            multiplayer_mods: true,
             #[cfg(feature = "lobby-mods")]
             private_mods: vec![],
         }
@@ -289,10 +291,12 @@ impl Default for Settings {
 
 impl Settings {
     /// For a file that can't be read or understood. The person may have turned the update checks
-    /// off, so don't go online.
+    /// off, so don't go online. The same goes for modded lobbies.
     fn unknown() -> Self {
         Settings {
             check_updates: false,
+            #[cfg(feature = "lobby-mods")]
+            multiplayer_mods: false,
             ..Settings::default()
         }
     }
@@ -2609,6 +2613,25 @@ mod tests {
         std::fs::create_dir(&file).unwrap();
         assert!(!online());
         assert!(change().is_err() && file.is_dir());
+        std::fs::remove_dir_all(t).unwrap();
+    }
+
+    #[cfg(feature = "lobby-mods")]
+    #[test]
+    fn modded_lobbies_are_on_until_the_player_turns_them_off() {
+        let t = folder("lobbies");
+        let file = t.join(super::SETTINGS);
+        let on = || super::read_settings_in(&t).multiplayer_mods;
+        assert!(on());
+        // 0.6.2 wrote this whenever any other option was changed.
+        std::fs::create_dir_all(&t).unwrap();
+        std::fs::write(&file, r#"{"splash":false,"multiplayer_mods":false}"#).unwrap();
+        assert!(on());
+        super::change_settings_in(&file, |s| s.multiplayer_mods = false).unwrap();
+        super::change_settings_in(&file, |s| s.splash = true).unwrap();
+        assert!(!on());
+        std::fs::write(&file, "{ damaged").unwrap();
+        assert!(!on());
         std::fs::remove_dir_all(t).unwrap();
     }
 

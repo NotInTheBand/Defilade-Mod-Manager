@@ -27,7 +27,7 @@ If you use the `.zip` version from Nexus Mods on Windows, delete that program af
 - **Game data**, a tab for people who make mods: the numbers behind Defilade, read from your own game.
 - **Join our Discord** with the button beside **Play**.
 
-Both experimental parts are off until you turn on **Allow Multiplayer Mods** under **Options**. **The new menu has only been tried by one person alone, never with other players**, so expect faults and [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) about them. With the switch on, everybody in a lobby with you can see which mods you have on. Modded lobbies need the newest manager on every PC, so they pause while an update is out. Defilade's own multiplayer isn't affected.
+Both experimental parts are now on by default. To turn them off, untick **Allow Multiplayer Mods** under **Options**. **The new menu has only been tried by one person alone, never with other players**, so expect faults and [tell us](https://github.com/NotInTheBand/Defilade-Mod-Manager/issues) about them. With the switch on, everybody in a lobby with you can see which mods you have on. Modded lobbies need the newest manager on every PC, so they pause while an update is out. Defilade's own multiplayer isn't affected.
 
 **Updating:** in 0.6.1 from here, close Defilade and press **Update** at the bottom of the window. The `.deb` and older versions have to be installed by hand.
 

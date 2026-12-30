@@ -4,6 +4,7 @@ Only versions that players could download are listed, newest first. The manager 
 
 ## 0.6.3
 
+- **Modded lobbies are now on by default**, also if you had them off in 0.6.2. Modded Multiplayer is in Defilade's main menu, and everybody in a lobby is asked whether mods may be on. Others in a lobby with you can see which mods you have on. Still experimental. To turn it off, untick **Allow Multiplayer Mods** under **Options**.
 - **Mod inspector**: press F6 in a game started with **Play** to see all your mods, and a page for each with what it changes, clashes, warnings and settings. At the main menu you can turn mods on and off there too. It hasn't been tried in a lobby yet.
 - **Edit** your scenarios for The Scenario Box from the **Scenarios** tab: in Defilade, where the editor opens by itself, or without the game in the World Editor, a program of its own that isn't out yet. Scenarios made by others open as a copy.
 - When you add a mod that needs others you don't have, a window names them right away and opens their pages on Nexus Mods. If its author didn't say where they are, you get a search instead.
