@@ -18,7 +18,7 @@ addEventListener("DOMContentLoaded", () => {
   link.onclick = async () => {
     if (!view.game || view.extender !== "installed") return void (await ask(`${about}\n\nIt needs DefiladeSE, like all mods. Install that first.`, "OK"));
     if (!(await invoke("multiplayer_mods"))) {
-      if (!(await ask(`${about}\n\nIt isn't turned on yet. Once it is, everybody in a lobby is asked whether mods may be on, and mods that hold back online run in full if everyone agrees. Everybody in a lobby with you can see which mods you have on. You can turn it off again under Options.`, "Turn it on"))) return;
+      if (!(await ask(`${about}\n\nIt is turned off at the moment. Once it's on, everybody in a lobby is asked whether mods may be on, and mods that hold back online run in full if everyone agrees. Everybody in a lobby with you can see which mods you have on. You can turn it off again under Options.`, "Turn it on"))) return;
       await run(async () => {
         await invoke("set_multiplayer_mods", { on: true });
         document.getElementById("lobby-mods").checked = true;

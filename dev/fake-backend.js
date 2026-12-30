@@ -694,7 +694,7 @@ const commands = {
     const mark = JSON.stringify([files, window.noMod, wanted, mods.map((m) => m.version)]);
     return { mark, files: mark === seen ? null : files, unfinished: window.unfinished, no_mod: window.noMod ?? null };
   },
-  multiplayer_mods: () => window.allowed ?? false,
+  multiplayer_mods: () => window.allowed ?? true,
   set_multiplayer_mods: ({ on }) => { window.allowed = on; },
   can_keep_mods: () => true,
   private_mods: () => mods.filter((m) => m.enabled).map((m) => [m.id, m.name, false]),

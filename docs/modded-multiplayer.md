@@ -1,6 +1,6 @@
 # Modded Multiplayer
 
-**Experimental, from 0.6.2 on** (feature `lobby-mods`), and off until the player turns it on. A menu of its own beside MULTIPLAYER in Defilade's main menu: a list of lobbies that says which mods each one runs, and a lobby page for the game's normal modes. It isn't The Scenario Box's list of lobbies. Tried in the real game (v0.1.277, DefiladeSE 1.3.2) and with real Steam by one person alone, in private lobbies: every page, all set-ups, two matches against a bot and the way back. Never with a second player, so finding, joining and playing in somebody else's lobby were only tried outside the game (December 2026).
+**Experimental, from 0.6.2 on** (feature `lobby-mods`), and since 0.6.3 on unless the player turns it off. A menu of its own beside MULTIPLAYER in Defilade's main menu: a list of lobbies that says which mods each one runs, and a lobby page for the game's normal modes. It isn't The Scenario Box's list of lobbies. Tried in the real game (v0.1.277, DefiladeSE 1.3.2) and with real Steam by one person alone, in private lobbies: every page, all set-ups, two matches against a bot and the way back. Never with a second player, so finding, joining and playing in somebody else's lobby were only tried outside the game (December 2026).
 
 ## The idea
 

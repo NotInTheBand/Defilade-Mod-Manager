@@ -172,7 +172,7 @@ async function evening(name, { host: hosts, me: mine, settings = {}, pack = "gam
   fs.writeFileSync(join(host.game, "libsentry.windows.release.x86_64.dll"), LOADER);
   hosts(host);
   mine(me);
-  fs.writeFileSync(join(place, "me/config/settings.json"), JSON.stringify({ game_dir: me.game, check_updates: true, multiplayer_mods: true, ...settings }));
+  fs.writeFileSync(join(place, "me/config/settings.json"), JSON.stringify({ game_dir: me.game, check_updates: true, modded_lobbies: true, ...settings }));
   spawnSync(env.DMM_PUT, [host.game], { stdio: "inherit" });
   const vars = { DMM_STEAM: steam, DMM_PORT: String(port + 20000), TMPDIR: temp };
   const hosting = spawn(join(host.game, "hostgame"), pack === "game.pck" ? ["--headless"] : ["--rendering-driver", "opengl3", "--audio-driver", "Dummy"], { env: { ...env, ...vars, DMM_ROLE: role, XDG_DATA_HOME: host.roaming }, stdio: ["ignore", fs.openSync(join(place, "host.log"), "w"), "inherit"] });
@@ -705,22 +705,23 @@ const ways = {
     check("and everybody has agreed", await until(() => all.hostRuns() === "yes 2", 10), all.hostRuns());
   }],
 
-  "Turns modded lobbies on": [{
+  "Turns modded lobbies off and on": [{
     pack: "modded.pck",
-    settings: { multiplayer_mods: undefined }, // As the versions before it left the file.
+    settings: { modded_lobbies: undefined, multiplayer_mods: false }, // As 0.6.2 left the file.
     host: (pc) => mod(pc.mods, "snow", { page: 78 }),
     me: (pc) => mod(pc.mods, "snow", { page: 78 }),
   }, async ({ manager, screen, me }) => {
     await manager.run(`document.getElementById("options-button").click()`);
     await manager.run(`document.getElementById("lobby-mods").scrollIntoView({ block: "center" })`);
     await manager.picture(`${current}-options`);
-    const saved = () => JSON.parse(fs.readFileSync(join(me.place, "config/settings.json"), "utf8")).multiplayer_mods;
+    const saved = () => JSON.parse(fs.readFileSync(join(me.place, "config/settings.json"), "utf8")).modded_lobbies;
     const flip = async () => (await manager.run(`document.getElementById("lobby-mods").click()`), wait(500));
-    check("the switch under Options is off", saved() === undefined && !await manager.run(`return document.getElementById("lobby-mods").checked`));
+    check("the switch under Options is on at first", saved() === undefined && await manager.run(`return document.getElementById("lobby-mods").checked`));
     await flip();
-    check("goes on", saved() === true);
+    check("goes off", saved() === false);
     await flip();
-    check("and off", saved() === false);
+    check("and on", saved() === true);
+    await flip();
     await manager.keys("\uE00C");
     check("the window has a way to modded lobbies", await manager.press("Modded lobbies"), await manager.text());
     check("which says that they are experimental", /experimental/.test(await manager.text()), await manager.text());

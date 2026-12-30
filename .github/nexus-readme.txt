@@ -45,9 +45,10 @@ UPDATES
   then delete the program.
 
 MODDED LOBBIES (EXPERIMENTAL)
-  Off until you turn on "Allow Multiplayer Mods" under Options. It adds
-  Modded Multiplayer to Defilade's main menu. That menu has never been
-  tried with other players, so expect faults and tell us about them.
+  On by default. To turn it off, untick "Allow Multiplayer Mods" under
+  Options. It adds Modded Multiplayer to Defilade's main menu. That
+  menu has never been tried with other players, so expect faults and
+  tell us about them.
   Everybody in a lobby with you can see which mods you have on. Leave
   the manager open while you play: it then looks for a newer version of
   itself about every 20 minutes, because these lobbies pause while an
