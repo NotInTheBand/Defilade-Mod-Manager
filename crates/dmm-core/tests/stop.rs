@@ -56,12 +56,13 @@ fn stops_a_running_game_and_says_so() {
         .drain(..)
         .map(|mut p| std::thread::spawn(move || p.wait().unwrap()))
         .collect();
-    while !(session::guarded(&game) && session::game_running(game.build)) {
-        assert!(begun.elapsed() < Duration::from_secs(20));
+    // The guard writes that into its mark when it first sees the game.
+    let mark = dir.join("mods/DefiladeSE/dmm-session");
+    let seen = format!("{} seen", std::process::id());
+    while !fs::read_to_string(&mark).is_ok_and(|m| m == seen) {
+        assert!(begun.elapsed() < Duration::from_secs(30), "{seen}");
         std::thread::sleep(Duration::from_millis(100));
     }
-    // Long enough for the guard to have seen it.
-    std::thread::sleep(Duration::from_secs(3));
     // The player accepts something and adds a mod, which the window tells the guard. Another mod
     // turns up without that.
     let more = serde_json::from_str(r#"{"late":["internet"]}"#).unwrap();
@@ -82,7 +83,6 @@ fn stops_a_running_game_and_says_so() {
     }
     // The mark is gone, and a window starts another guard before this one looks. That one knows
     // nothing from before the game, so it mustn't write the report or take over.
-    let mark = dir.join("mods/DefiladeSE/dmm-session");
     fs::remove_file(&mark).unwrap();
     fs::create_dir_all(mark.join("x")).unwrap();
     let mut second = Command::new(std::env::current_exe().unwrap())

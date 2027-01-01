@@ -62,7 +62,12 @@ fn the_players_own_changes_are_no_tampering() {
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    std::thread::sleep(Duration::from_secs(3));
+    // The guard writes that into its mark when it first sees the game.
+    let mark = dir.join("mods/DefiladeSE/dmm-session");
+    let seen = format!("{} seen", std::process::id());
+    until("the game", || {
+        fs::read_to_string(&mark).is_ok_and(|m| m == seen)
+    });
     // Something a mod does isn't covered by it, also if the window says so too late.
     add(&dir.join("mods"), "stowaway");
     tell.send(session::News::Changed).unwrap();

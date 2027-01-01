@@ -161,7 +161,10 @@ mod tests {
             let dir = dir.clone();
             std::thread::spawn(move || start(&dir))
         };
+        // Longer than the second one waits before it gives up.
+        let begun = Instant::now();
         while !only.asked() {
+            assert!(begun.elapsed() < PATIENCE * 5, "nobody asked for the first");
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(matches!(second.join().unwrap(), Start::Another));

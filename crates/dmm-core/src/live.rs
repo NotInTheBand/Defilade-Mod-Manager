@@ -893,6 +893,12 @@ mod tests {
 
     use crate::mods::tests::{add, game};
 
+    /// Ends a made-up game that waits for a request which never comes. A mod is loaded with two
+    /// requests, and each may take as long as `PATIENCE`.
+    fn still_waiting(begun: Instant) {
+        assert!(begun.elapsed() < PATIENCE * 3, "the game was asked nothing");
+    }
+
     /// As if the helper had started in the game.
     fn starts(g: &Game) {
         let state = json!({"problem": "", "busy": "", "lobby": false});
@@ -1230,7 +1236,9 @@ mod tests {
         let game_side = |problem: &'static str| {
             let dir = dir.clone();
             let last = read_json(&dir.join(REQUEST)).unwrap_or_default()["number"].clone();
+            let begun = Instant::now();
             std::thread::spawn(move || loop {
+                still_waiting(begun);
                 let asked = read_json(&dir.join(REQUEST)).unwrap_or_default();
                 if !asked["number"].is_null() && asked["number"] != last {
                     assert_eq!(asked["do"], "unload");
@@ -1270,7 +1278,9 @@ mod tests {
         let dir = folder(g).unwrap();
         let mut last = read_json(&dir.join(REQUEST)).unwrap_or_default()["number"].clone();
         let there = g.mod_roots[0].clone();
+        let begun = Instant::now();
         std::thread::spawn(move || loop {
+            still_waiting(begun);
             let asked = read_json(&dir.join(REQUEST)).unwrap_or_default();
             if !asked["number"].is_null() && asked["number"] != last {
                 let hold = asked["do"] == "hold";
@@ -1453,7 +1463,9 @@ mod tests {
         let next = |problem: &'static str| {
             let dir = dir.clone();
             let last = read_json(&dir.join(PAGE_REQUEST)).unwrap_or_default()["number"].clone();
+            let begun = Instant::now();
             std::thread::spawn(move || loop {
+                still_waiting(begun);
                 let asked = read_json(&dir.join(PAGE_REQUEST)).unwrap_or_default();
                 if !asked["number"].is_null() && asked["number"] != last {
                     // Godot writes some numbers with a decimal point.
