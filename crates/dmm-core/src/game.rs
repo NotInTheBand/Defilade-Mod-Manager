@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 pub const APP_ID: &str = "5246700";
 const GAME_FOLDER: &str = "Defilade";
+/// Beside each mods folder. Holds what was removed or replaced, with the time in front.
+pub(crate) const REMOVED_FOLDER: &str = "mods_removed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -89,6 +91,22 @@ impl Game {
 
     pub fn detect() -> Option<Game> {
         steam_roots().iter().find_map(|r| find_in_steam(r))
+    }
+}
+
+/// The time and the name that `mods::retire` puts together.
+pub(crate) fn split_removed(entry: &str) -> Option<(u64, &str)> {
+    let (time, name) = entry.split_once('-')?;
+    Some((time.parse().ok()?, name))
+}
+
+/// A mod folder's name, without the time it was removed.
+pub(crate) fn own_folder_name(dir: &Path) -> String {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    let is_removed = dir.parent().is_some_and(|p| p.ends_with(REMOVED_FOLDER));
+    match split_removed(&name) {
+        Some((_, own)) if is_removed => own.into(),
+        _ => name.into(),
     }
 }
 

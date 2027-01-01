@@ -4,12 +4,12 @@ use crate::{
     check::{self, Finding, Trusted},
     closing, ctx, developer, extender,
     extender::EXTENDER_FOLDER,
-    game::{Build, Game},
+    game::{own_folder_name, Build, Game},
     inspector, keys, live,
     mods::{self, is_plain_name, Manifest},
     names,
     nexus::{self, Source},
-    numbers, order, pages, removed, snapshots,
+    numbers, order, pages, snapshots,
     unpack::{copy_in, is_safe_name, unpack, unpack_some, MAX_BYTES},
     Result,
 };
@@ -125,7 +125,7 @@ fn contents(game: &Game, dir: &Path, nameless: Option<&Path>) -> Result<Contents
         let mut m = Manifest::read(&dir)?;
         if m.id.is_empty() && Some(dir.as_path()) != nameless {
             // Like the loader, fall back to the folder's name.
-            m.id = removed::own_name(&dir);
+            m.id = own_folder_name(&dir);
         }
         if !is_usable(&m.id) {
             return Err(format!("mod.json has an unusable id: \"{}\"", m.id));
@@ -449,6 +449,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::extender::{status, Status, DLL, MAC_DYLIB, MAC_FRAMEWORKS};
     use crate::mods::tests::{add, game, mac_game};
+    use crate::removed;
     use std::fs::File;
     use std::io::Write;
     use zip::{write::SimpleFileOptions, ZipWriter};

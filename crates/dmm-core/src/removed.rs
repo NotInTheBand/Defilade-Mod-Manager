@@ -5,7 +5,7 @@ use crate::{
     check::Trusted,
     ctx,
     extender::EXTENDER_FOLDER,
-    game::Game,
+    game::{own_folder_name, split_removed, Game, REMOVED_FOLDER},
     install,
     mods::{self, is_plain_name, sibling, Manifest},
     order,
@@ -15,8 +15,6 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-const FOLDER: &str = "mods_removed";
 
 /// Which one it is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -40,32 +38,18 @@ pub struct Removed {
     pub installed: Option<String>,
 }
 
-/// The time and the name that `mods::retire` puts together.
-fn split(entry: &str) -> Option<(u64, &str)> {
-    let (time, name) = entry.split_once('-')?;
-    Some((time.parse().ok()?, name))
-}
-
-/// A mod folder's name, without the time it was removed.
-pub(crate) fn own_name(dir: &Path) -> String {
-    let name = dir.file_name().unwrap_or_default().to_string_lossy();
-    let is_removed = dir.parent().is_some_and(|p| p.ends_with(FOLDER));
-    match split(&name) {
-        Some((_, own)) if is_removed => own.into(),
-        _ => name.into(),
-    }
-}
-
 /// Every mod in there, the latest first. Leaves out what isn't a mod, because other things the
 /// manager took away are kept there too, and links, which only ever led to the real folder.
 pub fn list(game: &Game) -> Vec<Removed> {
     let now = mods::list(game);
     let mut found = Vec::new();
     for (root, dir) in game.mod_roots.iter().enumerate() {
-        let entries = fs::read_dir(sibling(dir, FOLDER)).into_iter().flatten();
+        let entries = fs::read_dir(sibling(dir, REMOVED_FOLDER))
+            .into_iter()
+            .flatten();
         for e in entries.flatten() {
             let entry = e.file_name().to_string_lossy().into_owned();
-            let Some((time, own)) = split(&entry) else {
+            let Some((time, own)) = split_removed(&entry) else {
                 continue;
             };
             if own.eq_ignore_ascii_case(EXTENDER_FOLDER) || !is_folder(&e.path()) {
@@ -108,9 +92,10 @@ fn is_folder(path: &Path) -> bool {
 fn path_of(game: &Game, place: &Place) -> Result<PathBuf> {
     let root = game.mod_roots.get(place.root).filter(|_| {
         // The name comes from the window, so it must not lead anywhere else.
-        is_plain_name(&place.entry) && split(&place.entry).is_some_and(|(_, n)| is_plain_name(n))
+        is_plain_name(&place.entry)
+            && split_removed(&place.entry).is_some_and(|(_, n)| is_plain_name(n))
     });
-    let path = root.map(|r| sibling(r, FOLDER).join(&place.entry));
+    let path = root.map(|r| sibling(r, REMOVED_FOLDER).join(&place.entry));
     path.filter(|p| is_folder(p))
         .ok_or_else(|| "That mod is no longer in mods_removed".into())
 }
@@ -118,7 +103,7 @@ fn path_of(game: &Game, place: &Place) -> Result<PathBuf> {
 /// What it can do, and how it compares with the installed copy. Changes nothing.
 pub fn look(game: &Game, place: &Place) -> Result<Candidate> {
     let path = path_of(game, place)?;
-    scan::one(game, &path, &own_name(&path))
+    scan::one(game, &path, &own_folder_name(&path))
 }
 
 /// Puts a mod back and returns its name. It starts turned off, or takes the place of the
@@ -133,7 +118,7 @@ pub fn put_back(game: &Game, place: &Place, trusted: &Trusted) -> Result<String>
     let old = mods::copy_of(&all, &found.id);
     let Some(old) = old else {
         let root = &game.mod_roots[place.root];
-        let (off, name) = (mods::disabled_dir(root), own_name(&from));
+        let (off, name) = (mods::disabled_dir(root), own_folder_name(&from));
         // It needs a free place to be turned on, too.
         if off.join(&name).exists() || root.join(&name).exists() {
             return Err(format!("The folder \"{name}\" in your mods folder belongs to another mod. Remove or rename that one first."));
@@ -279,7 +264,7 @@ mod tests {
     fn lists_only_mods_and_stays_in_its_folder() {
         let t = tempfile::tempdir().unwrap();
         let g = game(t.path());
-        let bin = t.path().join(FOLDER);
+        let bin = t.path().join(REMOVED_FOLDER);
         for (entry, json) in [
             ("5-DefiladeSE", r#"{"id":"example"}"#),
             ("6-dmm_live", r#"{"id":"dmm_live"}"#),
